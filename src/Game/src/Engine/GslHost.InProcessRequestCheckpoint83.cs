@@ -126,7 +126,9 @@ public sealed partial class GslHost
         var cabCatalog=ActiveInProcessRestoreContext83 is{} cabCandidate
             ?TrainzLab.Assets.CabControlSources.Load(Path.Combine(cabCandidate.Assets.AssetsDir,"catalog")):null;
         var cabAttachments=ActiveInProcessRestoreContext83 is{} attachmentsCandidate
-            ?TrainzLab.Assets.VehicleRenderAttachments.Load(Path.Combine(attachmentsCandidate.Assets.AssetsDir,"catalog","vehicle_render_attachments.json")):null;
+            ? attachmentsCandidate.Assets.Cabs?.RenderAttachments ?? TrainzLab.Assets.VehicleRenderAttachments.Load(
+                Path.Combine(attachmentsCandidate.Assets.AssetsDir, "catalog", "vehicle_render_attachments.json"))
+            : null;
         var verifiedCabScripts922=new Dictionary<string,InProcessCabScript83>(saved.CabScripts,StringComparer.Ordinal);
         foreach(var pair in saved.CabScripts)
         {
