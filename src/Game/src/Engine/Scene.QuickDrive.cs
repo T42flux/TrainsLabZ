@@ -46,7 +46,8 @@ public sealed partial class Scene
     private (ConsistInfo Source,ConsistInstance Instance) BuildQuickDriveActors(string name,IReadOnlyList<TrainVehicle> vehicles)
     {
         var source=new ConsistInfo{Name=name,Position=Network.PositionAt(vehicles[0].Pose),
-            Vehicles=vehicles.Select(car=>new ConsistVehicleData{Name=car.Name,TraincarKuid=car.SourceTraincarKuid, // build97-fix10: LOD needs the asset
+            Vehicles=vehicles.Select(car=>new ConsistVehicleData{Name=car.Name,
+                TraincarKuid=car.SourceTraincarKuid ?? (car.Spec.Source == "prepared-local-vehicle" ? car.Spec.Traincar : null),
                 Position=Network.PositionAt(car.Pose),Parts=car.SourceParts.ToList(),
                 PreparedPhysics98=car.Spec.Source=="prepared-local-vehicle"?car.Spec:null}).ToList()};
         var parts=new List<ConsistDraw>();var starts=new int[vehicles.Count];var counts=new int[vehicles.Count];
