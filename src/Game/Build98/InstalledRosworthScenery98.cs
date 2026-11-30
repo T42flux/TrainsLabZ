@@ -32,7 +32,10 @@ public static partial class AssetLoader
         using var document = JsonDocument.Parse(File.ReadAllBytes(manifest));
         string textureManifest = Path.Combine(root, "textures.json");
         using var sources = File.Exists(textureManifest) ? JsonDocument.Parse(File.ReadAllBytes(textureManifest)) : null;
-        var local = ParseMaterials(document.RootElement);
+        var materialTable = document.RootElement;
+        if (materialTable.ValueKind == JsonValueKind.Object)
+            materialTable = materialTable.GetProperty("materials");
+        var local = ParseMaterials(materialTable);
         var (parts, _) = LoadCatalogMeshes(root, "meshes.bin");
         if (local.Count == 0 || parts.Count == 0 ||
             parts.Any(mesh => (uint)mesh.MaterialId >= (uint)local.Count))
