@@ -405,6 +405,16 @@ public static partial class AssetLoader
                     throw new InvalidDataException("Prepared bogey bone hierarchy is invalid.");
                 bones.Add(new(bone, parent, PreparedLocalVehicleStore98.Vector(entry.GetProperty("translation")), new(q[0], q[1], q[2], q[3])));
             }
+            var sourceParts = bogey.GetProperty("parts").EnumerateArray().ToArray();
+            PreparedGarrattRearInfluences98? rearInfluences = null;
+            if (garratt && i == 1)
+            {
+                if (bones.Count != 0 || sourceParts.Any(part => part.GetProperty("parent").ValueKind != JsonValueKind.Null))
+                    throw new InvalidDataException("The Garratt tender unexpectedly supplies modern rigid bindings.");
+                rearInfluences = PreparedGarrattRearInfluences98.Read(directory, sourceDirectory, meshName, sha, modelKey,
+                    sourceParts.Select(MeshId).ToArray(), meshes, clip);
+                bones.AddRange(rearInfluences.Bones);
+            }
             skeletons.Add(modelKey, new(meshName, sha, bones, Array.Empty<VehicleAnimationCatalogue.Attachment>()));
             var rotation = bogey.GetProperty("orientationTrainz").EnumerateArray().Select(PreparedLocalVehicleStore98.Number).ToArray();
             var local = VehicleBoneCatalogue.ToRenderMatrix(Vector3.Zero, rotation);
@@ -420,11 +430,11 @@ public static partial class AssetLoader
             var indices = new List<int>();
             var ground = bogey.GetProperty("groundTrainz").EnumerateArray()
                 .Select(PreparedLocalVehicleStore98.Vector).ToArray();
-            foreach (var part in bogey.GetProperty("parts").EnumerateArray())
+            foreach (var part in sourceParts)
             {
                 int id = MeshId(part);
                 string? parent = part.GetProperty("parent").GetString();
-                VehicleBoneBinding? binding = null;
+                VehicleBoneBinding? binding = rearInfluences?.Parts[indices.Count];
                 if (parent is not null)
                 {
                     if (!bones.Any(b => b.Name == parent) || !clip.Bones.Any(b => b.Name == parent))

@@ -207,6 +207,7 @@ public sealed partial class TrainzLabWindow
                     if (_audio is null) _audio = new AudioEngine(_options.AssetsDir);
                     else _audio.ActivateAudio97f11();
                     _audio.BindPreparedVehicleAudio98(assets.PreparedVehicles98);
+                    _audio.BindNorthbayJunctionAudio98(assets);
                     _audio.SetMasterVolume(_shellSettings.SoundVolume);
                     _audio.SetSpatialSound(_shellSettings.Sound3D);
                 }

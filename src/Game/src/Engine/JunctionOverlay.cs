@@ -410,6 +410,10 @@ public sealed partial class JunctionOverlay : IDisposable
             schema.GetString() != "native-source-attachments/1")
             throw new InvalidDataException($"{path}: unsupported attachment schema");
         var sourceIds89 = LoadSourceLeverRecordIds89(documents.Scenery);
+        bool highland = assets.MapId == HighlandCompoundDriver98.Map && _nativeRoute?.Sha256 == HighlandProfile4Placement98.TrackSha;
+        bool northbay = assets.MapId == NorthbayFreeDrive98.MapId;
+        var importedNames = !documents.Edited && (highland || northbay)
+            ? NativeMapNameSource.Load(Path.GetDirectoryName(path)!) : null;
         // fix8 (user report 7 Nov 2026): Rosworth's imported lever records all carry yaw 0, so every arrow pair was
         // drawn along world X whatever way the track ran. The lever MODELS already use the presentation yaw from
         // trackside_orientation926.json (saved TrackCoordinate tangent; the same formula reproduces the original
@@ -439,6 +443,16 @@ public sealed partial class JunctionOverlay : IDisposable
                 presentation929.TryGetValue(leverOffset929.GetInt32(), out float presented929) ? presented929 :
                 row.TryGetProperty("yaw", out JsonElement yaw) ? yaw.GetSingle() : null;
             bool session = SessionLeverBank98(row);
+            uint? sourceId = row.TryGetProperty("recordOffset", out var offset89) &&
+                sourceIds89.TryGetValue((session, offset89.GetInt32()), out uint id89) ? id89 : null;
+            if (importedNames is not null && !session && sourceId is uint actor &&
+                importedNames.TryActor("route:native:route:" + actor, out var original) &&
+                original.Family == NativeMapNameFamily.Junction)
+            {
+                name = original.AuthoredName.Length == 0 ? "Unnamed junction" : original.AuthoredName;
+                if (highland)
+                    leverYaw929 = MathHelper.RadiansToDegrees(row.GetProperty("rotation").GetSingle());
+            }
             int placement = row.TryGetProperty("placementIndices", out var placements) &&
                 placements.GetArrayLength() == 1 ? placements[0].GetInt32() : -1;
             Vector3 position = new(pos[0].GetSingle(), pos[1].GetSingle(), pos[2].GetSingle());
@@ -474,8 +488,7 @@ public sealed partial class JunctionOverlay : IDisposable
                 Name = name,
                 SourceSession98 = session,
                 SourcePlacement98 = placement,
-                SourceRecordId89 = row.TryGetProperty("recordOffset", out var offset89) &&
-                    sourceIds89.TryGetValue((session, offset89.GetInt32()), out uint id89) ? id89 : null,
+                SourceRecordId89 = sourceId,
                 Kuid = row.TryGetProperty("kuid",out var kuid)?kuid.GetString()??"":"",
                 Position = position,
                 TransverseAxis = transverse,
@@ -515,6 +528,21 @@ public sealed partial class JunctionOverlay : IDisposable
             foreach (int vertex in owner.MappedVertices)
                 if (owner.TryGetPointControl(vertex, out var point, out _))
                     vertices.Add(point.Knot, vertex);
+            if (_nativeRoute.Sha256 == HighlandProfile4Placement98.TrackSha &&
+                ReferenceEquals(network.AuthoredRoute, _nativeRoute))
+            {
+                var levers = _named.Where(lever => !lever.SourceSession98 && lever.SourceRecordId89.HasValue)
+                    .ToDictionary(lever => "native:route:" + lever.SourceRecordId89.GetValueOrDefault(), StringComparer.Ordinal);
+                foreach (var record in owner.Records)
+                {
+                    if (!vertices.TryGetValue(record.Knot, out int vertex) || !levers.TryGetValue(record.Id, out var lever))
+                        continue;
+                    lever.MappedVertex = vertex;
+                    lever.MappedDistance = (network.Vertex(vertex) - lever.Position).Length;
+                    _labelAtVertex.Add(vertex, lever);
+                }
+                return;
+            }
             foreach (NamedJunction named in _named.OrderBy(n => n.Hidden98).ThenBy(n => n.Name.Length == 0))
             {
                 if (named.SourceHandle is not uint handle || named.SourceDistance is not float distance ||
