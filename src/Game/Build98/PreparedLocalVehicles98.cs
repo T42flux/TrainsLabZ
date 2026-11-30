@@ -10,6 +10,7 @@ using TrainzLab.Engine.Surveyor.TrainAuthoring;
 namespace TrainzLab.Assets;
 
 internal sealed record PreparedVehicleLod98(float Threshold, int[] Meshes);
+internal sealed record PreparedAttachmentLod98(float Cutoff, int[] Meshes);
 
 internal sealed record PreparedLocalVehicle98(
     SurveyorNativeKuid Resource, string ManifestSha256, QuickDriveVehicleTemplate Template, NativeTrainStockSource93? Donor,
@@ -20,6 +21,7 @@ internal sealed record PreparedLocalVehicle98(
     string Origin, string Company, string Description)
 {
     internal VehicleMeshSlotCatalogue.Slot[] MeshSlots { get; init; } = [];
+    internal PreparedAttachmentLod98? AttachmentLod98 { get; init; }
     internal PreparedVehicleBumpPart98[] BumpParts98 { get; init; } = [];
     internal CabCatalogue? Interior { get; init; }
     internal VehicleRenderAttachments.Vehicle? RenderAttachment { get; init; }
@@ -507,6 +509,7 @@ public static partial class AssetLoader
             PreparedLocalVehicleStore98.Text(row, "company"), PreparedLocalVehicleStore98.Text(row, "description"))
         {
             MeshSlots = slots.ToArray(),
+            AttachmentLod98 = garratt ? PreparedGarrattVehicle98.AttachmentLod(row, parts, bogies) : null,
             Interior = electric ? PreparedElectricVehicle98.Cab(directory, row, config, meshBase, meshes) : null,
             RenderAttachment = electric ? PreparedElectricVehicle98.CabMounts(directory, config, key, sourceBody, bodySha) : null,
             ElectricAudio = electric ? PreparedElectricAudio98.Read(directory, row, config) : null,

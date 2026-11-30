@@ -14,7 +14,11 @@ public sealed partial class Scene
     private readonly ConditionalWeakTable<ConsistInstance, LodSlot[]> _lodSlots = new();
     private Dictionary<string, LodDefinition[][]>? _lodDefinitions;
 
-    private sealed record LodDefinition(float Threshold, int[] Meshes, int[] AvailableAlternates);
+    private sealed record LodDefinition(float Threshold, int[] Meshes, int[] AvailableAlternates)
+    {
+        internal PreparedAttachmentLod98? AttachmentLod98 { get; init; }
+    }
+    private sealed record LodAttachment(ConsistDraw[] Parts, float Cutoff);
     private sealed record LodLevel(float Threshold, ConsistDraw[] Parts, int[] AlternateMeshes)
     {
         public ConsistDraw[]? AlternateDraws;
@@ -22,6 +26,7 @@ public sealed partial class Scene
 
     private sealed record LodSlot(LodLevel[] Levels, ConsistDraw Anchor, Vector3 Center, float Radius)
     {
+        internal LodAttachment? AttachmentLod98 { get; init; }
         public float[] Thresholds { get; } = Levels.Select(level => level.Threshold).ToArray();
         public int Selected = -1;
     }
@@ -95,7 +100,7 @@ public sealed partial class Scene
         {
             if (vehicle.Lod.Length < 2) continue;
             var slot = vehicle.Lod.Select((level, index) => index == vehicle.Lod.Length - 1
-                ? new LodDefinition(level.Threshold, level.Meshes, Array.Empty<int>())
+                ? new LodDefinition(level.Threshold, level.Meshes, Array.Empty<int>()) { AttachmentLod98 = vehicle.AttachmentLod98 }
                 : new LodDefinition(level.Threshold, Array.Empty<int>(), level.Meshes)).ToArray();
             definitions.Add(vehicle.Template.Kuid, new[] { slot });
         }
@@ -145,7 +150,17 @@ public sealed partial class Scene
                     min = Vector3.ComponentMin(min, part.LocalMin);
                     max = Vector3.ComponentMax(max, part.LocalMax);
                 }
-                result.Add(new(levels.ToArray(), anchor, (min + max) * .5f, (max - min).Length * .5f + LodRadiusMargin));
+                var binding = new LodSlot(levels.ToArray(), anchor, (min + max) * .5f, (max - min).Length * .5f + LodRadiusMargin);
+                if (slot[^1].AttachmentLod98 is { } attachment)
+                {
+                    var children = Enumerable.Range(0, count)
+                        .Where(p => car.Parts[p].IsBogey && attachment.Meshes.Contains(car.Parts[p].MeshId))
+                        .Select(p => consist.Parts[start + p]).ToArray();
+                    if (children.Length != attachment.Meshes.Length)
+                        throw new InvalidDataException("A prepared vehicle lost an authored Cull attachment.");
+                    binding = binding with { AttachmentLod98 = new(children, attachment.Cutoff) };
+                }
+                result.Add(binding);
             }
         }
         return result.ToArray();
@@ -210,6 +225,11 @@ public sealed partial class Scene
                         foreach (var part in candidate.Parts) part.LodHidden = true;
                     foreach (var part in slot.Levels[level].Parts) part.LodHidden = false;
                     slot.Selected = level;
+                }
+                if (slot.AttachmentLod98 is { } attachment)
+                {
+                    bool hidden = LowEnd97f10.Enabled && size < attachment.Cutoff;
+                    foreach (var part in attachment.Parts) part.LodHidden = hidden;
                 }
                 var selected = slot.Levels[level];
                 if (selected.Parts.Length == 0 && !slot.Anchor.Hidden)

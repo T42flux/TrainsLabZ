@@ -45,6 +45,22 @@ internal static class PreparedGarrattVehicle98
                 PreparedLocalVehicleStore98.Number(row.GetProperty("shininess"))));
     }
 
+    internal static PreparedAttachmentLod98 AttachmentLod(JsonElement row, IReadOnlyList<ConsistPartData> parts,
+        IReadOnlyList<VehicleAnimationCatalogue.Bogie> bogies)
+    {
+        var lod = row.GetProperty("lod");
+        var invariant = System.Globalization.CultureInfo.InvariantCulture;
+        float cutoff = float.Parse(PreparedLocalVehicleStore98.Text(lod, "attachmentCutOff"), invariant);
+        float render = float.Parse(PreparedLocalVehicleStore98.Text(lod, "renderCutOff"), invariant);
+        float multiplier = float.Parse(PreparedLocalVehicleStore98.Text(lod, "multiplier"), invariant);
+        // The original LM builder uses the greater cutoff, normalized by the LM multiplier.
+        if (!float.IsFinite(cutoff) || cutoff < 0f || !float.IsFinite(render) || render < 0f || multiplier != 1f)
+            throw new InvalidDataException("Unexpected detail values in the authenticated Garratt LM.");
+        int[] meshes = bogies.Where(bogie => BogieAttachments[bogie.Ordinal].EndsWith(":Cull", StringComparison.OrdinalIgnoreCase))
+            .SelectMany(bogie => bogie.Parts).Select(ordinal => parts[ordinal].MeshId).Distinct().ToArray();
+        return new(MathF.Max(cutoff, render) / multiplier, meshes);
+    }
+
     internal static Matrix4 BogieMount(JsonElement bogie, int ordinal, VehicleAnimationCatalogue.Attachment frame,
         string directory, JsonElement row)
     {
