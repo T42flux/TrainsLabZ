@@ -521,6 +521,8 @@ public static partial class AssetLoader
         var highlandSearchlights = AppendHighlandTracksideVisuals98(assetsDir, mapDir, catalogDir, mapMan,
             authoredRoute, materials, meshes, textures, placements);
         AppendNorthbayPhysicalTrackside98(mapDir, catalogDir, mapMan, authoredRoute, materials, meshes, textures, placements);
+        highlandStaticExpansion98 = AppendHighlandLinkedCars98(mapDir, catalogDir, mapMan, authoredTerrain,
+            materials, meshes, textures, placements, highlandStaticExpansion98);
         Snapshot(Contract.SceneryPlacements, placements.Count, "contract scenery placements");
 
         var stockBogieRigs = StockBogieAnimation98.Read(catalogDir).Values

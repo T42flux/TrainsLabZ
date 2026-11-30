@@ -1,0 +1,1057 @@
+"""Install local KUID folders, CDPs, or compatible JAs into a TrainzLab state directory."""
+
+import argparse
+from contextlib import ExitStack, contextmanager, nullcontext
+from dataclasses import dataclass
+import hashlib
+import io
+import json
+import math
+import os
+from pathlib import Path, PurePosixPath
+import posixpath
+import re
+import shutil
+import struct
+import sys
+import tempfile
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
+
+ROOT = Path(__file__).resolve().parents[1]
+LAB = ROOT / "TrainsLabZ"
+sys.path[:0] = [str(LAB / relative) for relative in (
+    "tools/content", "tools/research/scripts", "artifacts/build92-fix2-20261105",
+)]
+
+from cdp_source import cdp_assets, chunks, extract_asset, files_in, key as cdp_key
+from chump_read import ChumpError, decode_kuid, parse_chump
+from ja_format import JaArchive, JaError
+from kuid_hash import bucket_for
+from mesh_read import MeshParseError, flatten_mesh, parse_jirf
+from spline_semantics import spline_class
+
+SCHEMA = "trainzlab-local-addons/1"
+KUID_FOLDER = re.compile(r"kuid(2?)\s+([-_]?\d+)\s+(\d+)(?:\s+(\d+))?$", re.I)
+KUID_TAG = re.compile(r"<kuid(2?):(-?\d+):(\d+)(?::(\d+))?>$", re.I)
+TOKEN = re.compile(r'//[^\r\n]*|"(?:\\.|[^"\\])*"|<[^>\r\n]+>|[{}]|[^\s{}"]+')
+SOURCE_ERRORS = (ValueError, OSError, KeyError, IndexError, TypeError, UnicodeError,
+                 struct.error, AssertionError, ChumpError, JaError, MeshParseError, StopIteration)
+MIB = 1024 * 1024
+
+
+def checked_key(user, content, version):
+    if not (-16777216 <= user <= 16777215 and 0 <= content <= 4294967295 and 0 <= version <= 127):
+        raise ValueError("KUID outside native bounds")
+    if user == -1 and content == 4294967295 and version == 127:
+        raise ValueError("Reserved null KUID")
+    return user, content, 127 if user < 0 and version == 0 else version
+
+
+def folder_key(name):
+    match = KUID_FOLDER.fullmatch(name)
+    if not match or bool(match[1]) != bool(match[4]):
+        return None
+    return checked_key(int(match[2].replace("_", "-")), int(match[3]), int(match[4] or 0))
+
+
+def config_key(value):
+    if isinstance(value, dict) and "kuid" in value:
+        user, content = map(int, value["kuid"].split(":"))
+        return checked_key(user, content, int(value.get("version", 0)))
+    match = KUID_TAG.fullmatch(value) if isinstance(value, str) else None
+    if match and bool(match[1]) == bool(match[4]):
+        return checked_key(int(match[2]), int(match[3]), int(match[4] or 0))
+    if isinstance(value, list) and len(value) == 2:
+        user, content, revision = decode_kuid(struct.pack("<II", value[1] & 0xFFFFFFFF, value[0] & 0xFFFFFFFF))
+        return checked_key(user, content, revision)
+    raise ValueError("Missing or invalid config KUID")
+
+
+def source_folder(key):
+    user, content, revision = key
+    if revision == 0 or (user < 0 and revision == 127):
+        return Path(bucket_for(content, user), f"kuid {user} {content}")
+    return Path(bucket_for(content, user), f"kuid2 {user} {content} {revision}")
+
+
+def label(key):
+    return ":".join(map(str, key))
+
+
+def parse_text_config(blob):
+    if blob.startswith((b"\xff\xfe", b"\xfe\xff")):
+        text = blob.decode("utf-16")
+    else:
+        try:
+            text = blob.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            text = blob.decode("cp1252")
+    tokens = []
+    end = 0
+    for match in TOKEN.finditer(text):
+        if text[end:match.start()].strip():
+            raise ValueError("Invalid config.txt token")
+        end = match.end()
+        if not match[0].startswith("//"):
+            tokens.append(match[0])
+    if text[end:].strip():
+        raise ValueError("Invalid config.txt tail")
+    tokens = iter(tokens)
+
+    def read(depth):
+        if depth > 40:
+            raise ValueError("Config nesting exceeds supported depth")
+        output = {}
+        for raw in tokens:
+            if raw == "}" and depth:
+                return output
+            if raw in ("{", "}"):
+                raise ValueError("Unbalanced config.txt container")
+            name = raw.strip('"').lower()
+            value = next(tokens, None)
+            if name in output or value in (None, "}"):
+                raise ValueError(f"Duplicate or incomplete config.txt tag {name}")
+            if value == "{":
+                value = read(depth + 1)
+            elif value.startswith('"'):
+                value = re.sub(r'\\(["\\])', r'\1', value[1:-1])
+            output[name] = value
+        if depth:
+            raise ValueError("Unclosed config.txt container")
+        return output
+    return read(0)
+
+
+def scalar(cfg, name, default=None):
+    value = cfg.get(name, default)
+    if isinstance(value, list):
+        if len(value) != 1:
+            raise ValueError(f"Expected one value for {name}")
+        return value[0]
+    return value
+
+
+def read_config(name, blob):
+    if name == "config.txt":
+        return parse_text_config(blob)
+    if len(blob) < 16 or blob[:4] != b"ACS$" or struct.unpack_from("<I", blob, 12)[0] != len(blob) - 16:
+        raise ValueError("Invalid config.chump header")
+    return parse_chump(blob)
+
+
+def safe_member(name):
+    raw = name.replace("\\", "/")
+    parts = raw.split("/")
+    for part in parts:
+        if (not part or part in (".", "..") or part.endswith((".", " ")) or
+                re.search(r'[<>:"|?*\x00-\x1f]', part) or
+                re.fullmatch(r'(?i:con|prn|aux|nul|com[1-9]|lpt[1-9])', part.split(".")[0]) or
+                part.lower().endswith(".tzarc")):
+            raise ValueError(f"Unsupported source member {name}")
+    return PurePosixPath(*parts)
+
+
+def put_members(target, members):
+    target.mkdir()
+    seen = set()
+    for name, read in members:
+        logical = safe_member(name)
+        folded = logical.as_posix().casefold()
+        if folded in seen:
+            raise ValueError(f"Duplicate archive member {name}")
+        seen.add(folded)
+        path = target.joinpath(*logical.parts)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(read())
+
+
+@dataclass
+class Source:
+    origin: str
+    key: tuple
+    config: dict
+    extract: object
+    download_station_id: str | None = None
+
+    @property
+    def name(self):
+        return str(scalar(self.config, "username") or scalar(self.config, "asset-filename") or label(self.key))
+
+    @property
+    def kind(self):
+        return str(scalar(self.config, "kind", "")).lower()
+
+    def dependencies(self):
+        for container in ("kuid-table", "optional-kuid-table"):
+            values = self.config.get(container, {})
+            if not isinstance(values, dict):
+                raise ValueError(f"Invalid {container}")
+            yield container, sorted({config_key(value) for value in values.values()})
+
+
+def make_source(origin, expected, config, extract):
+    value = config.get("kuid")
+    if expected is not None and isinstance(value, list) and value == [expected[1]]:
+        # The legacy CDP adapter validates content-only configs against the
+        # typed package member identity. The containing KUID supplies its author.
+        key = expected
+    else:
+        key = config_key(value)
+    if expected is not None and expected != key:
+        raise ValueError(f"Config KUID {label(key)} differs from folder/package {label(expected)}")
+    return Source(origin, key, config, extract)
+
+
+def reparse(path):
+    return bool(getattr(path.lstat(), "st_file_attributes", 0) & 0x400) or path.is_symlink()
+
+
+def scan_folder(path):
+    files = {}
+    for leaf in path.iterdir():
+        if not leaf.is_file() or reparse(leaf):
+            continue
+        name = leaf.name.casefold()
+        if name in files:
+            raise ValueError(f"Ambiguous case-insensitive asset member: {leaf.name}")
+        files[name] = leaf
+    cfg = next((name for name in ("config.chump", "config.txt") if name in files), None)
+    if cfg is None:
+        raise ValueError("KUID folder has no config.chump or config.txt")
+    def extract(dest):
+        def members():
+            for root, dirs, names in os.walk(path):
+                root = Path(root)
+                dirs[:] = [d for d in dirs if not reparse(root / d)]
+                for name in names:
+                    file = root / name
+                    if not reparse(file) and not file.name.lower().endswith(".tzarc"):
+                        yield file.relative_to(path).as_posix(), file.read_bytes
+        put_members(dest, members())
+    return make_source(str(path), folder_key(path.name), read_config(cfg, files[cfg].read_bytes()), extract)
+
+
+def scan_cdp(path, errors):
+    data = path.read_bytes()
+    if len(data) < 16 or data[:4] != b"ACS$" or struct.unpack_from("<I", data, 12)[0] != len(data) - 16:
+        raise ValueError("Invalid CDP header or body size")
+    containers = [raw for name, kind, raw, _ in chunks(data[16:]) if name == "assets" and kind == 0]
+    if len(containers) != 1:
+        raise ValueError("Expected one CDP assets container")
+    for name, kind, raw, _ in chunks(containers[0]):
+        try:
+            if kind != 0:
+                raise ValueError("CDP asset is not a container")
+            nodes = chunks(raw)
+            body = b"".join(row[3] for row in nodes if row[0] not in ("files", "compression", "dsid"))
+            config = b"ACS$" + struct.pack("<III", 1, 0, len(body)) + body
+            asset = {"nodes": nodes, "configBytes": config, "config": parse_chump(config)}
+
+            def extract(dest, asset=asset):
+                files = [row[2] for row in asset["nodes"] if row[0] == "files"]
+                if len(files) > 1:
+                    raise ValueError("CDP contains more than one asset files container")
+                names = [safe_member(member).as_posix().casefold()
+                         for member, _ in files_in(chunks(files[0]))] if files else []
+                if len(names) != len(set(names)) or "config.chump" in names or "config.json" in names:
+                    raise ValueError("CDP contains conflicting asset member names")
+                extract_asset(asset, dest)
+                (dest / "config.json").unlink()
+
+            source = make_source(str(path), checked_key(*cdp_key(name)), asset["config"], extract)
+            ids = [value for field, field_kind, value, _ in nodes if field == "dsid" and field_kind == 3]
+            if len(ids) == 1 and re.fullmatch(rb"[0-9]{1,10}:-?[0-9]{1,10}\x00", ids[0]):
+                source.download_station_id = ids[0][:-1].decode("ascii")
+            yield source
+        except SOURCE_ERRORS as error:
+            errors.append({"source": f"{path} [{name}]", "status": "unreadable",
+                           "reason": str(error) or type(error).__name__})
+
+
+def scan_ja(path, scope, *, requested=None, errors=None):
+    archive = scope.enter_context(JaArchive(path))
+    groups = {}
+    for row in archive.records:
+        parts = row["name"].replace("\\", "/").split("/")
+        for i, part in enumerate(parts[:-1]):
+            key = folder_key(part)
+            if key is not None:
+                if requested is None or key in requested:
+                    root = "/".join(parts[:i + 1])
+                    groups.setdefault(root, []).append(("/".join(parts[i + 1:]), row))
+                break
+
+    def read(row):
+        raw, complete, _ = archive.get_data(row)
+        if not complete or archive.check(row, raw) is not True:
+            raise ValueError(f"Incomplete JA entry or failed CRC: {row['name']}")
+        return raw
+
+    for root, rows in groups.items():
+        table = {name.casefold(): row for name, row in rows}
+        cfg = next((name for name in ("config.chump", "config.txt") if name in table), None)
+        if cfg is None:
+            continue
+        def extract(dest, rows=rows):
+            put_members(dest, ((name, lambda row=row: read(row)) for name, row in rows
+                               if not name.lower().endswith(".tzarc")))
+        try:
+            yield make_source(f"{path}/{root}", folder_key(root.rsplit("/", 1)[-1]),
+                              read_config(cfg, read(table[cfg])), extract)
+        except SOURCE_ERRORS as error:
+            if errors is None:
+                raise
+            errors.append({"source": f"{path}/{root}", "status": "unreadable",
+                           "reason": str(error) or type(error).__name__})
+
+
+def scan_inputs(paths, scope, errors):
+    for path in paths:
+        if path.suffix.lower() == ".tzarc":
+            errors.append({"source": str(path), "status": "excluded", "reason": "TZARC is outside the local import formats"})
+            continue
+        try:
+            if reparse(path):
+                raise ValueError("Local import source uses a filesystem link")
+            if path.is_dir():
+                children = sorted(path.iterdir(), key=lambda child: (child.name.casefold(), child.name))
+                if folder_key(path.name) is not None or any(child.name.casefold() in ("config.chump", "config.txt")
+                                                          for child in children):
+                    yield scan_folder(path)
+                else:
+                    inputs = (child for child in children if not reparse(child) and (child.is_dir() or
+                              child.suffix.lower() in (".cdp", ".cdp2", ".ja", ".tzarc")))
+                    yield from scan_inputs(inputs, scope, errors)
+            elif path.suffix.lower() in (".cdp", ".cdp2"):
+                yield from scan_cdp(path, errors)
+            elif path.suffix.lower() == ".ja":
+                yield from scan_ja(path, scope, errors=errors)
+            else:
+                raise ValueError("Expected a KUID folder, CDP or compatible JA")
+        except SOURCE_ERRORS as error:
+            errors.append({"source": str(path), "status": "unreadable", "reason": str(error) or type(error).__name__})
+
+
+def single_mesh_track(cfg):
+    track = cfg.get("track")
+    table = cfg.get("mesh-table")
+    if not isinstance(track, dict) or track.keys() != {"mesh-length", "track-lod-tree"} or not isinstance(table, dict):
+        return None
+    tree = track["track-lod-tree"]
+    if not isinstance(tree, dict) or tree.keys() != {"mesh"} or not isinstance(tree["mesh"], str):
+        return None
+    owner = tree["mesh"]
+    if table.keys() != {owner} or not isinstance(mesh := table[owner], dict):
+        return None
+    if mesh.keys() - {"mesh", "auto-create"} or not isinstance(mesh.get("mesh"), str):
+        return None
+    return mesh["mesh"], scalar(track, "mesh-length")
+
+
+def unsupported(source):
+    cfg = source.config
+    if any(re.search(r'\bpayware\b|\bpaid content\b|\brequires purchase\b', str(value), re.I)
+           for name, value in cfg.items() if name in ("license", "description", "username")) or any(
+               str(scalar(cfg, name, "0")).lower() not in ("", "0", "false")
+               for name in ("payware", "privileges", "drm")):
+        return "Payware or rights-restricted metadata"
+    if source.kind == "traincar" and scalar(cfg, "engine", 0) == 1 and cfg.get("pantograph"):
+        return "For a supported powered traincar, use --powered-vehicle with its dependency CDPs"
+    if any(scalar(cfg, name, "") for name in ("script", "class")):
+        return "Authored script or runtime class requires its own port"
+    if (source.kind == "scenery" and "trackside" in cfg) or source.kind in ("mosignal", "mospeedboard"):
+        return "Track Objects need an original track-attached placement frame and runtime binding"
+    if source.kind == "traincar":
+        return ("Use prepare_local_vehicle98.py for a supported prepared vehicle, or import_local_stock98.py "
+                "for an exact native donor when its model is already installed")
+    if source.kind in ("map", "profile"):
+        return "Use import_local_route98.py with a complete TrainzLab New Route export, including its paired profile"
+    if source.kind not in ("groundtexture", "scenery", "track"):
+        return f"Kind {source.kind or '(unspecified)'} needs a dedicated importer"
+    fields = ("track", "track-lod-tree", "bridgetrack", "nightmode", "attached-track",
+              "snapgrid", "snapmode", "rotate-yz", "animation-loop-speed", "soundscript")
+    simple_track = single_mesh_track(cfg) if source.kind == "track" else None
+    active = [name for name in fields if name in cfg and (name != "track" or simple_track is None)]
+    if active:
+        return "Authored fields require their own runtime support: " + ", ".join(active)
+    return None
+
+
+class Conversion:
+    def __init__(self, payload):
+        self.files = {path.relative_to(payload).as_posix().lower(): path for path in payload.rglob("*") if path.is_file()}
+        self.materials = []
+        self.meshes = []
+        self.images = {}
+
+    @staticmethod
+    def relative(name, parent=""):
+        value = str(name).replace("\\", "/").casefold()
+        norm = posixpath.normpath(posixpath.join(parent, value))
+        return safe_member(norm).as_posix()
+
+    def read_image(self, filename):
+        from PIL import Image
+        from texture_decode import decode_texture
+
+        if filename.endswith(".texture.txt"):
+            settings = dict((key.lower(), val.strip().strip('"')) for key, val in re.findall(
+                r"^\s*([A-Za-z-]+)\s*=\s*([^\r\n]+)", self.files[filename].read_text(encoding="utf-8-sig"), re.M))
+            parent = posixpath.dirname(filename)
+            primary = self.relative(settings["primary"], parent)
+            with Image.open(self.files[primary]) as source:
+                rgba = source.convert("RGBA")
+            if "alpha" in settings:
+                alpha = self.relative(settings["alpha"], parent)
+                with Image.open(self.files[alpha]) as source:
+                    mask = source.getchannel("A") if "A" in source.getbands() else source.convert("L")
+                if mask.size != rgba.size:
+                    raise ValueError("Ground or mesh texture's declared alpha dimensions disagree")
+                rgba.putalpha(mask)
+            else:
+                rgba.putalpha(255)
+            return rgba
+        if filename.endswith(".texture"):
+            blob = self.files[filename].read_bytes()
+            if blob.startswith(b"FT2E"):
+                from pc_baked_texture98 import decode_pc_baked_texture
+                rgba = decode_pc_baked_texture(blob)
+            else:
+                rgba, _, _, _ = decode_texture(blob)
+            return Image.fromarray(rgba)
+        with Image.open(self.files[filename]) as image:
+            return image.convert("RGBA")
+
+    def texture_path(self, requested, parent=""):
+        raw = str(requested).replace("\\", "/").casefold()
+        if re.match(r"^(?:[a-z]:)?/", raw):
+            # Native IM materials can store the author's absolute working path.
+            # Resolve its packaged tail without opening anything outside the asset.
+            authored_base = raw.removesuffix(".txt")
+            basename = self.relative(posixpath.basename(authored_base))
+            matches = {key.removesuffix(".txt") for key in self.files
+                       if posixpath.basename(key) in (basename, basename + ".txt")}
+            if len(matches) > 1:
+                tails = [base for base in matches if authored_base.endswith("/" + base) and ("/" in base or not parent)]
+                most_specific = max((base.count("/") for base in tails), default=-1)
+                if tails:
+                    matches = {base for base in tails if base.count("/") == most_specific}
+            if len(matches) > 1:
+                # Some authored start/end modules retain absolute paths from a
+                # previous project name. A duplicate is interchangeable only
+                # if the packaged declarations and decoded RGBA both match.
+                def member(base):
+                    return base if base in self.files else base + ".txt"
+
+                ordered = sorted(matches)
+                first = member(ordered[0])
+                declaration = self.files[first].read_bytes()
+                image = self.read_image(first)
+                if all(self.files[member(base)].read_bytes() == declaration and
+                       (other := self.read_image(member(base))).size == image.size and
+                       other.tobytes() == image.tobytes() for base in ordered[1:]):
+                    matches = {ordered[0]}
+            if len(matches) != 1:
+                raise ValueError(f"No unique packaged texture for authored reference {requested}")
+            bases = matches
+        else:
+            bases = [self.relative(raw, parent)]
+            if parent and not raw.startswith("../"):
+                bases.append(self.relative(raw))
+        path = next((path for base in bases for path in (base, base + ".txt") if path in self.files), None)
+        if path is None:
+            raise ValueError(f"Missing declared texture {requested}")
+        return path
+
+    def texture(self, requested, parent=""):
+        from PIL import Image
+        image = Image.new("RGBA", (1, 1), (255, 255, 255, 255)) if requested is None else self.read_image(
+            self.texture_path(requested, parent))
+        stream = io.BytesIO()
+        image.save(stream, format="PNG")
+        png = stream.getvalue()
+        name = hashlib.sha256(png).hexdigest() + ".png"
+        self.images.setdefault(name, png)
+        return "addons/textures/" + name
+
+    def add_material(self, name, texture, color, double_sided=False):
+        material = {"name": name, "texture": texture, "baseColor": color, "doubleSided": double_sided}
+        for prior in self.materials:
+            if all(prior[key] == value for key, value in material.items()):
+                return prior["id"]
+        index = len(self.materials)
+        self.materials.append(dict(material, id=index))
+        return index
+
+    def resolve_mesh(self, reference):
+        path = self.relative(reference)
+        if path in self.files and path.endswith((".im", ".pm")):
+            return path
+        filenames = {path + suffix for suffix in (".im", ".pm")}
+        filenames.update(path + "/" + posixpath.basename(path) + suffix for suffix in (".im", ".pm"))
+        matches = sorted(filenames.intersection(self.files))
+        if len(matches) == 1:
+            return matches[0]
+        raise ValueError(f"Expected one authored IM/PM mesh at {reference}")
+
+    def add_mesh(self, reference, name, *, shared_texture_binding=False, typed_bumps=None, rigid_root=None):
+        path = self.resolve_mesh(reference)
+        blob = self.files[path].read_bytes()
+        if len(blob) < 8 or struct.unpack_from("<I", blob, 4)[0] != len(blob) - 8:
+            raise ValueError(f"Invalid native mesh extent: {path}")
+        parsed = parse_jirf(blob)
+        if any(raw["geom"].get("weights") or raw["geom"].get("influences") or
+               (raw["geom"].get("parent") or None) not in (None, rigid_root) for raw in parsed["meshes"]):
+            raise ValueError(f"Mesh hierarchy or skinning requires runtime support: {path}")
+        pieces = []
+        for chunk, mesh in zip(parsed["meshes"], flatten_mesh(parsed, name), strict=True):
+            material = mesh["material"]
+            textures = material["textures"]
+            if shared_texture_binding:
+                textures = list(dict.fromkeys(textures))
+            material_type = material["name"].lower().rsplit("m.", 1)[-1]
+            bump = typed_bumps is not None and material_type == "tbumptex"
+            if not bump and (len(textures) > 1 or material_type not in ("onetex", "notex", "reflect", "gloss")):
+                raise ValueError(f"Material requires its own renderer contract: {material['name']}")
+            if material_type == "onetex" and not textures:
+                raise ValueError(f"Missing authored texture binding for {material['name']} in {path}")
+            parent = posixpath.dirname(path)
+            if bump:
+                terms = chunk["material"]
+                roles = {entry["type"]: entry for entry in terms["textures"]}
+                tangents = chunk["geom"].get("tangents") or []
+                if (roles.keys() != {1, 8} or len(terms["textures"]) != 2 or len(tangents) != len(mesh["verts"]) or
+                        not all(math.isfinite(number) for tangent in tangents for number in tangent)):
+                    raise ValueError(f"Missing authored diffuse/normal pair or tangents for {material['name']}")
+                routed = [{"type": entry["type"], "source": entry["path"], "amount": entry["amount"],
+                           "texture": self.texture(entry["path"], parent)} for entry in terms["textures"]]
+                texture = next(entry["texture"] for entry in routed if entry["type"] == 1)
+                mid = len(self.materials)
+                self.materials.append(dict(id=mid, name=material["name"], texture=texture,
+                                           baseColor=material["color"], doubleSided=material["doubleSided"]))
+                typed_bumps.append(dict(meshId=len(self.meshes), materialId=mid, material=material["name"],
+                                        roles=routed, sourceMesh=path,
+                                        tangents=[(x, z, -y) for x, y, z in tangents],
+                                        terms={field: terms[field] for field in ("ambient", "diffuse", "specular",
+                                                                                "emissive", "opacity", "shininess")}))
+            else:
+                texture = self.texture(textures[0] if textures else None, parent)
+                mid = self.add_material(material["name"], texture, material["color"], material["doubleSided"])
+            verts = [(x, z, -y, nx, nz, -ny, u, v) for x, y, z, nx, ny, nz, u, v in mesh["verts"]]
+            indices = mesh["indices"]
+            if not verts or not indices or len(indices) % 3 or not all(0 <= i < len(verts) for i in indices):
+                raise ValueError(f"Invalid source mesh geometry: {path}")
+            if not all(math.isfinite(value) for vertex in verts for value in vertex):
+                raise ValueError(f"Nonfinite source mesh geometry: {path}")
+            length = max(vertex[2] for vertex in verts) - min(vertex[2] for vertex in verts)
+            pieces.append({"id": len(self.meshes), "file": path, "length": length})
+            if chunk["geom"].get("parent"):
+                pieces[-1]["rigidBone"] = rigid_root
+            self.meshes.append((mesh["name"], verts, indices, mid))
+        if not pieces:
+            raise ValueError(f"No drawable source geometry: {path}")
+        return pieces
+
+    def mesh_file(self, target):
+        with target.open("wb") as stream:
+            stream.write(struct.pack("<4sII", b"TLCM", 1, len(self.meshes)))
+            for i, (_, verts, indices, material) in enumerate(self.meshes):
+                stream.write(struct.pack("<III", len(verts), len(indices), material))
+                for vertex in verts:
+                    stream.write(struct.pack("<8f", *vertex))
+                stream.write(struct.pack(f"<{len(indices)}I", *indices))
+                stream.write(struct.pack("<I", i))
+            stream.write(struct.pack("<I", len(self.meshes)))
+            for name, _, _, _ in self.meshes:
+                data = name.encode()
+                stream.write(struct.pack("<I", len(data)))
+                stream.write(data)
+
+
+def write_json(path, value):
+    with path.open("w", encoding="utf-8", newline="\n") as stream:
+        json.dump(value, stream, indent=2, ensure_ascii=False, allow_nan=False)
+        stream.write("\n")
+
+
+def authored_ground(conversion, cfg):
+    names = [name for name in conversion.files if "/" not in name and name.endswith((".texture", ".texture.txt"))]
+    bases = sorted({name.removesuffix(".txt") for name in names})
+    chosen = scalar(cfg, "texture")
+    if chosen is None and "texture-variants" in cfg:
+        variants = cfg["texture-variants"]
+        if not isinstance(variants, dict) or set(variants) != {"0"} or not isinstance(variants["0"], dict):
+            raise ValueError("Ground format requires one authored diffuse texture variant")
+        chosen = scalar(variants["0"], "diffuse-texture")
+        if not isinstance(chosen, str) or not chosen.strip():
+            raise ValueError("Ground texture variant has no authored diffuse binding")
+    if chosen is None:
+        filename = scalar(cfg, "asset-filename")
+        matched = conversion.relative(filename) if filename else None
+        valid = {matched, matched + ".texture"} if matched else set()
+        preferred = [name for name in bases if name in valid]
+        if len(preferred) == 1:
+            chosen = preferred[0]
+        elif len(bases) == 1:
+            chosen = bases[0]
+        else:
+            raise ValueError("Ground texture has no unambiguous authored primary texture")
+    return conversion.texture(chosen)
+
+
+def scenery_meshes(cfg):
+    table = cfg.get("mesh-table")
+    if table is None:
+        return [scalar(cfg, "asset-filename")]
+    entries = []
+    for kind, entry in table.items():
+        if not isinstance(entry, dict):
+            raise ValueError("Unsupported mesh-table entry")
+        auto = int(scalar(entry, "auto-create", int(kind == "default")))
+        if not auto:
+            continue
+        if set(entry).intersection({"anim", "animation-loop-speed", "att", "att-parent", "mesh-asset", "effects"}):
+            raise ValueError("Scenery attachment or animation requires its own runtime owner")
+        entries.append(scalar(entry, "mesh"))
+    return entries
+
+
+def convert(source, payload, output):
+    from PIL import Image
+    from texture_decode import TextureError
+    cfg = source.config
+    c = Conversion(payload)
+    row = {"kind": source.kind, "name": source.name, "materials": c.materials}
+    if source.download_station_id:
+        row["downloadStationId"] = source.download_station_id
+    try:
+        if source.kind == "groundtexture":
+            texture = authored_ground(c, cfg)
+            image = Image.open(io.BytesIO(c.images[texture.rsplit("/", 1)[-1]]))
+            if image.size != (128, 128):
+                raise ValueError(f"Ground texture {image.width}x{image.height} cannot join the 128x128 terrain palette")
+            c.add_material(source.name, texture, [1, 1, 1, 1])
+            row["dimensions"] = list(image.size)
+        elif source.kind == "scenery":
+            refs = scenery_meshes(cfg)
+            if not refs or any(not ref for ref in refs):
+                raise ValueError("No authored scenery mesh reference")
+            for ref in refs:
+                c.add_mesh(ref, source.name)
+            row["rotationRadians"] = math.radians(float(scalar(cfg, "rotstep", 1)))
+            if not math.isfinite(row["rotationRadians"]) or row["rotationRadians"] < 0:
+                raise ValueError("Invalid authored rotation increment")
+        else:
+            classification = dict(cfg, istrack=int(scalar(cfg, "istrack", 0)), isroad=int(scalar(cfg, "isroad", 0)))
+            clazz, reason = spline_class(classification)
+            simple_track = single_mesh_track(cfg)
+            # Modern decorative splines can use the same single-leaf schema as track.
+            # An explicit istrack=0 and the absence of road or legacy type behaviour
+            # leave this authored shape in the ordinary non-rail class.
+            simple_decoration = (simple_track is not None and "istrack" in cfg and
+                                 classification["istrack"] == 0 and classification["isroad"] == 0 and
+                                 not scalar(cfg, "type", ""))
+            river = (str(scalar(cfg, "type", "")).strip().casefold() == "river" and "istrack" in cfg and
+                     classification["istrack"] == 0 and classification["isroad"] == 0)
+            if reason is None and not (simple_decoration or river):
+                raise ValueError("Legacy spline class is not present in its source config")
+            length = float(simple_track[1] if simple_track is not None else scalar(cfg, "length"))
+            if not math.isfinite(length) or length <= 0:
+                raise ValueError("Legacy spline segment length needs a positive authored value")
+            references = {"body": simple_track[0]} if simple_track is not None else {
+                role: scalar(cfg, field) for role, field in (("body", "asset-filename"), ("initiator", "initiator"),
+                                                           ("divider", "divider"), ("terminator", "terminator"))}
+            roles = {role: c.add_mesh(ref, source.name) for role, ref in references.items() if ref}
+            if "body" not in roles:
+                raise ValueError("Legacy spline has no authored body mesh reference")
+            if river and scalar(cfg, "light", 1) == 0:
+                for material in c.materials:
+                    material["unlitAlphaSurface"] = True
+            # The original legacy spline reader supplies binary32 +0 when
+            # grounded is absent (GROUNDED-DEFAULT114.json).
+            raw_grounded = cfg.get("grounded")
+            grounded = 0.0 if clazz == "road" else None
+            if raw_grounded not in (None, "", []):
+                grounded = float(scalar(cfg, "grounded"))
+            if grounded is not None and not math.isfinite(grounded):
+                raise ValueError("Legacy spline has a nonfinite grounded offset")
+            row["spline"] = {"class": clazz, "type": str(scalar(cfg, "type", "")), "length": length,
+                             "upright": int(scalar(cfg, "upright", 0)), "silent": bool(int(scalar(cfg, "is_silent", 0))),
+                             "grounded": grounded, "roles": roles}
+    except TextureError as error:
+        raise ValueError(f"Unrenderable source texture: {error}") from error
+    output.mkdir()
+    if c.meshes:
+        c.mesh_file(output / "meshes.bin")
+    write_json(output / "asset.json", row)
+    return c.images, row
+
+
+def installed_keys(assets):
+    sources = read_builtin_sources(assets)
+    index = assets / "prebuilt" / "assets-index.json"
+    if index.is_file():
+        try:
+            document = json.loads(index.read_bytes())
+            if isinstance(document, dict) and document.get("schema") == BUILTIN_SCHEMA and document.get("sourceSha256") == source_hashes(sources):
+                keys = [checked_key(*row[:3]) for row in document["assets"]]
+                if len(keys) == len(set(keys)):
+                    return set(keys)
+        except SOURCE_ERRORS:
+            pass
+    return {checked_key(*row[:3]) for row in build_builtin_index(sources)["assets"]}
+
+
+BUILTIN_SCHEMA = "trainzlab-prebuilt-kuid-index/1"
+BUILTIN_DATABASE = "backend/assetdb.json"
+BUILTIN_SPLINES = "catalog/spline_assets.json"
+BUILTIN_GROUND = "maps/new-route/manifest.json"
+BUILTIN_ROSWORTH = "catalog/surveyor-rosworth-scenery98/identities.json"
+BUILTIN_PAINT = "catalog/surveyor-paint98/manifest.json"
+
+
+def read_builtin_sources(assets):
+    if not (assets / "manifest.json").is_file():
+        raise ValueError(f"Expected the game's asset root with manifest.json: {assets}")
+    return {relative: (assets / relative).read_bytes()
+            for relative in (BUILTIN_DATABASE, BUILTIN_SPLINES, BUILTIN_GROUND, BUILTIN_ROSWORTH, BUILTIN_PAINT)
+            if (assets / relative).is_file()}
+
+
+def source_hashes(sources):
+    return {relative: hashlib.sha256(data).hexdigest() for relative, data in sources.items()}
+
+
+def build_builtin_index(sources):
+    archive_members = {}
+    entries = {}
+    if BUILTIN_DATABASE in sources:
+        for item in json.loads(sources[BUILTIN_DATABASE])["entries"]:
+            if item.get("user") is None or item.get("content") is None:
+                continue
+            key = checked_key(item["user"], item["content"], item.get("version") or 0)
+            location = (item["archive"], item["name"])
+            if key not in archive_members or location[1].endswith("/config.chump") and not archive_members[key][1].endswith("/config.chump"):
+                archive_members[key] = location
+        for key, (archive, member) in archive_members.items():
+            entries[key] = [BUILTIN_DATABASE, archive, member]
+    if BUILTIN_SPLINES in sources:
+        for value in json.loads(sources[BUILTIN_SPLINES]):
+            wire, content = map(int, value.split(":"))
+            key = checked_key(*decode_kuid(struct.pack("<II", wire & 0xFFFFFFFF, content)))
+            entries[key] = [BUILTIN_SPLINES, value]
+    if BUILTIN_GROUND in sources:
+        ground = json.loads(sources[BUILTIN_GROUND]).get("ground", {}).get("availablePalette97f1", [])
+        for i, item in enumerate(ground):
+            key = checked_key(*decode_kuid(struct.pack("<II", item["packed"], item["content"])))
+            entries[key] = [BUILTIN_GROUND, i]
+    if BUILTIN_ROSWORTH in sources:
+        addon = json.loads(sources[BUILTIN_ROSWORTH])
+        if addon["schema"] != "trainzlab-rosworth-surveyor-identities/1":
+            raise ValueError("Unsupported packaged Rosworth asset identities")
+        for i, row in enumerate(addon["assets"]):
+            entries.setdefault(checked_key(*row), [BUILTIN_ROSWORTH, i])
+    if BUILTIN_PAINT in sources:
+        addon = json.loads(sources[BUILTIN_PAINT])
+        if addon["schema"] != "trainzlab-installed-surveyor-paint/1":
+            raise ValueError("Unsupported packaged Surveyor paint identities")
+        for i, row in enumerate(addon["entries"]):
+            if "texture" not in row:
+                continue
+            keys = decode_kuid(struct.pack("<II", row["packed"], row["content"]))
+            entries.setdefault(checked_key(*keys), [BUILTIN_PAINT, i])
+    return {"schema": BUILTIN_SCHEMA, "sourceSha256": source_hashes(sources),
+            "assets": [[*key, *selector] for key, selector in sorted(entries.items())]}
+
+
+def stage_builtin_index(assets):
+    index = build_builtin_index(read_builtin_sources(assets))
+    target = assets / "prebuilt" / "assets-index.json"
+    target.parent.mkdir(exist_ok=True)
+    with target.open("x", encoding="utf-8") as output:
+        json.dump(index, output, separators=(",", ":"), ensure_ascii=True)
+        output.write("\n")
+    return len(index["assets"]), target.stat().st_size
+
+
+@contextmanager
+def lock_store(addons):
+    with (addons / "import.lock").open("a+b") as lock:
+        if os.name == "nt":
+            import msvcrt
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+
+
+def same_tree(left, right):
+    files = sorted(path.relative_to(left) for path in left.rglob("*") if path.is_file())
+    if files != sorted(path.relative_to(right) for path in right.rglob("*") if path.is_file()):
+        return False
+    for name in files:
+        if (left / name).read_bytes() != (right / name).read_bytes():
+            return False
+    return True
+
+
+def install_tree(staging, target):
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if not target.exists():
+        staging.rename(target)
+    elif not same_tree(staging, target):
+        raise ValueError(f"Existing unindexed payload differs at {target}")
+
+
+def data_root(state):
+    return state if state.name.casefold() == "userdata" else state / "UserData"
+
+
+def legacy_root(state):
+    configured = os.environ.get("TRAINZLAB_LEGACY_STATE")
+    return Path(configured).absolute() if configured else state if state != data_root(state) else None
+
+
+def selected_sources(paths, scope, records):
+    for path in paths:
+        before = len(records)
+        yield from scan_inputs([path], scope, records)
+        if len(records) == before:
+            records.append({"source": str(path), "status": "unreadable",
+                            "reason": "No KUID asset folders or supported package files found"})
+
+
+def add_sources(paths, state, assets, *, include_legacy=True):
+    known = installed_keys(assets)
+    user_data = data_root(state)
+    addons = user_data / "local"
+    addons.mkdir(parents=True, exist_ok=True)
+    result = []
+    with lock_store(addons), ExitStack() as scope:
+        index_path = user_data / "assets-index.json"
+        previous = index_path.read_bytes() if index_path.is_file() else None
+        index = json.loads(previous) if previous else {"schema": SCHEMA, "assets": []}
+        installed_indexes = [index]
+        old_root = legacy_root(state) if include_legacy else None
+        for legacy_path in [addons / "addons" / "index.json"] + (
+                [old_root / "addons" / "index.json"] if old_root else []):
+            if legacy_path.is_file():
+                installed_indexes.append(json.loads(legacy_path.read_bytes()))
+        for installed in installed_indexes:
+            if installed.get("schema") != SCHEMA or not isinstance(installed.get("assets"), list):
+                raise ValueError("Invalid or incompatible local add-on index")
+            for record in installed["assets"]:
+                known.add(checked_key(record["user"], record["content"], record["version"]))
+        batch = {}
+        for source in selected_sources(paths, scope, result):
+            record = {"source": source.origin, "kuid": label(source.key)}
+            result.append(record)
+            try:
+                record.update(name=source.name, kind=source.kind)
+                if source.key in known:
+                    record.update(status="duplicate", reason="This KUID is already present")
+                elif reason := unsupported(source):
+                    record.update(status="unsupported", reason=reason)
+                else:
+                    deps = dict(source.dependencies())
+                    record.update(dependencies=[label(key) for key in deps["kuid-table"]])
+                    batch.setdefault(source.key, []).append((source, deps, record))
+            except SOURCE_ERRORS as error:
+                record.update(status="unreadable", reason=str(error) or type(error).__name__)
+
+        def exclude_missing(candidates):
+            while True:
+                changed = False
+                for key, options in list(candidates.items()):
+                    viable = []
+                    for option in options:
+                        _, deps, record = option
+                        missing = sorted(set(deps["kuid-table"]).difference(known, candidates))
+                        if missing:
+                            record.update(status="missing-dependencies", missing=[label(value) for value in missing])
+                            changed = True
+                        else:
+                            viable.append(option)
+                    if viable:
+                        candidates[key] = viable
+                    else:
+                        del candidates[key]
+                if not changed:
+                    return candidates
+
+        selected = exclude_missing(batch)
+        converted = {}
+        temporary = Path(scope.enter_context(tempfile.TemporaryDirectory(dir=user_data, prefix="import-")))
+        texture_dir = addons / "textures"
+        texture_dir.mkdir(exist_ok=True)
+        pending_textures = temporary / "textures"
+        pending_textures.mkdir()
+        valid = {}
+        for key, options in sorted(selected.items()):
+            for ordinal, option in enumerate(options):
+                source, _, record = option
+                folder = "-".join(map(str, key))
+                option_path = temporary / f"{folder}-{ordinal}"
+                option_path.mkdir()
+                original = option_path / "original"
+                output = option_path / folder
+                try:
+                    source.extract(original)
+                    images, data = convert(source, original, output)
+                    for texture, png in images.items():
+                        dest = texture_dir / texture
+                        scratch = pending_textures / texture
+                        if dest.exists():
+                            if dest.read_bytes() != png:
+                                raise ValueError(f"Existing converted texture does not match its hash: {texture}")
+                        elif not scratch.exists():
+                            scratch.write_bytes(png)
+                    converted[id(option)] = (original, output, data, tuple(images))
+                    valid.setdefault(key, []).append(option)
+                except SOURCE_ERRORS as error:
+                    record.update(status="conversion-failed", reason=str(error) or type(error).__name__)
+
+        selected = exclude_missing(valid)
+        for key in sorted(selected):
+            first, *duplicates = selected[key]
+            for _, _, record in duplicates:
+                record.update(status="duplicate", reason="This KUID is already present in the import")
+            original, output, data, seen_textures = converted[id(first)]
+            source, deps, record = first
+            for texture in seen_textures:
+                scratch = pending_textures / texture
+                if scratch.exists():
+                    scratch.replace(texture_dir / texture)
+            target = source_folder(key)
+            install_tree(original, addons / target)
+            install_tree(output, addons / "converted" / output.name)
+            user, content, version = key
+            index["assets"].append({"user": user, "content": content, "version": version,
+                                    "name": source.name, "kind": source.kind, "source": source.origin,
+                                    "folder": target.as_posix(), "converted": f"converted/{output.name}",
+                                    "dependencies": [label(dep) for dep in deps["kuid-table"]]})
+            record.update(status="installed", original=target.as_posix(), converted=f"converted/{output.name}",
+                          missingOptional=[label(dep) for dep in deps["optional-kuid-table"]
+                                           if dep not in known and dep not in selected])
+            if "dimensions" in data:
+                record["dimensions"] = data["dimensions"]
+        if selected:
+            if previous is not None:
+                backup = temporary / "assets-index.bku"
+                backup.write_bytes(previous)
+                backup.replace(user_data / "assets-index.bku")
+            scratch_index = temporary / "index.json"
+            write_json(scratch_index, index)
+            scratch_index.replace(index_path)
+    return result
+
+
+def package_sources(paths, assets, target, *, directory=False):
+    if target.exists() or target.is_symlink() or not directory and target.suffix.casefold() != ".tlkuid":
+        raise ValueError("Choose a new prepared folder destination" if directory else "Choose a new .tlkuid destination")
+    with tempfile.TemporaryDirectory(dir=target.parent, prefix=".prepare-kuid-") as scratch:
+        work = Path(scratch)
+        rows = add_sources(paths, work, assets, include_legacy=False)
+        userdata = data_root(work)
+        index = userdata / "assets-index.json"
+        if not index.is_file():
+            return rows
+        records = json.loads(index.read_bytes())["assets"]
+        for record in records:
+            record.pop("source", None)  # The portable package does not need the converter's local path.
+        if len(records) > 256:
+            raise ValueError("Prepared package exceeds 256 KUIDs")
+        local = userdata / "local"
+        members = {}
+        total = 0
+        decoded = 0
+        archive = work / "archive.zip"
+        with (nullcontext() if directory else ZipFile(archive, "w", compression=ZIP_DEFLATED)) as output:
+            for path in sorted(local.rglob("*")):
+                if not path.is_file() or path.name == "import.lock" and path.parent == local:
+                    continue
+                name = path.relative_to(local).as_posix()
+                safe_member(name)
+                size = path.stat().st_size
+                total += size
+                if (size > 64 * MIB or total > 256 * MIB or len(members) >= 8192 or
+                        len(name) > 450 or any(len(part) > 255 for part in name.split("/"))):
+                    raise ValueError("Prepared package exceeds its member or unpacked size limit")
+                raw = path.read_bytes()
+                if name.startswith("textures/"):
+                    width, height = struct.unpack_from(">II", raw, 16)
+                    decoded += width * height * 4
+                    if not (1 <= width <= 4096 and 1 <= height <= 4096) or decoded > 128 * MIB:
+                        raise ValueError("Prepared package exceeds its decoded texture size limit")
+                members[name] = {"size": len(raw), "sha256": hashlib.sha256(raw).hexdigest()}
+                if output is not None:
+                    output.writestr(ZipInfo(name), raw, compress_type=ZIP_DEFLATED)
+            descriptor = json.dumps({"schema": "trainzlab-prepared-kuid/1", "assets": records, "members": members},
+                                    ensure_ascii=True, separators=(",", ":")).encode()
+            if len(descriptor) > 4 * MIB:
+                raise ValueError("Prepared package manifest exceeds its size limit")
+            if output is not None:
+                output.writestr(ZipInfo("package.json"), descriptor, compress_type=ZIP_DEFLATED)
+        if target.exists() or target.is_symlink():
+            raise ValueError("The prepared package destination already exists")
+        if directory:
+            (local / "import.lock").unlink(missing_ok=True)
+            (local / "package.json").write_bytes(descriptor)
+            local.rename(target)
+        else:
+            if archive.stat().st_size > 256 * MIB:
+                raise ValueError("Prepared package exceeds its archive size limit")
+            archive.rename(target)
+        for row in rows:
+            if row["status"] == "installed":
+                row["status"] = "prepared"
+    return rows
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--state-dir", type=Path,
+                        default=Path(os.environ.get("LOCALAPPDATA", Path.home())) / "TrainzLab",
+                        help="Game state directory, matching the game's --state-dir when customized")
+    parser.add_argument("--assets", type=Path, default=LAB / "assets",
+                        help="Installed game asset root used to check KUID conflicts and dependencies")
+    portable = parser.add_mutually_exclusive_group()
+    portable.add_argument("--package", type=Path,
+                          help="Prepare a new .tlkuid archive for the game inbox instead of writing player state")
+    portable.add_argument("--package-folder", type=Path,
+                          help="Prepare a new folder for the Android importer, with package.json at its root")
+    parser.add_argument("--powered-vehicle", help="Install a supported powered traincar's exact user:content:revision")
+    parser.add_argument("--red-corona-archive", type=Path, help="Local original ts12h.ja for the legacy red corona")
+    parser.add_argument("sources", nargs="+", type=Path, help="Local folders, .cdp/.cdp2 files or .ja archives")
+    args = parser.parse_args()
+    destination = args.package or args.package_folder
+    if args.powered_vehicle and destination:
+        parser.error("--powered-vehicle installs a prepared vehicle directly in the specified state")
+    if args.red_corona_archive and not args.powered_vehicle:
+        parser.error("--red-corona-archive requires --powered-vehicle")
+    try:
+        import numpy
+        from PIL import Image
+    except ImportError as error:
+        parser.exit(2, f"Local import needs the existing converter dependencies numpy and Pillow. {error}\n")
+    try:
+        paths = [path.absolute() for path in args.sources]
+        assets = args.assets.resolve()
+        if args.powered_vehicle:
+            from prepare_powered_vehicle98 import install
+            key = checked_key(*map(int, args.powered_vehicle.split(":")))
+            row, path = install(paths, key, args.state_dir.resolve(), args.red_corona_archive)
+            rows = [{"kuid": label(key), "name": row["name"], "kind": "traincar",
+                     "status": "installed", "manifest": str(path / "vehicle.json")}]
+        else:
+            rows = (package_sources(paths, assets, destination.absolute(), directory=args.package_folder is not None) if destination else
+                    add_sources(paths, args.state_dir.resolve(), assets))
+    except SOURCE_ERRORS as error:
+        parser.exit(2, f"Local import failed: {error}\n")
+    print(json.dumps({"assets": rows}, indent=2, ensure_ascii=True))
+
+
+if __name__ == "__main__":
+    main()
