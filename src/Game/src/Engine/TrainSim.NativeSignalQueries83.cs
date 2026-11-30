@@ -215,7 +215,9 @@ public static class NativeSignalQuerySources83
         using var attached=JsonDocument.Parse(File.ReadAllBytes(Path.Combine(dir,"source_attachments.json")));
         using var crossing=JsonDocument.Parse(File.ReadAllBytes(Path.Combine(dir,"crossing_data.json")));
         using var scripts=JsonDocument.Parse(File.ReadAllBytes(Path.Combine(dir,"trackside_scripts.json")));
-        using var special=JsonDocument.Parse(File.ReadAllBytes(Path.Combine(dir,"special_records.json")));
+        byte[] specialBytes = File.ReadAllBytes(Path.Combine(dir, "special_records.json"));
+        HighlandCompoundDriver98.ValidateTableBank(assets, specialBytes);
+        using var special=JsonDocument.Parse(specialBytes);
         if(scenery.RootElement.GetProperty("schema").GetString()!="source-scenery/1"||
             attached.RootElement.GetProperty("schema").GetString()!="native-source-attachments/1"||
             crossing.RootElement.GetProperty("schema").GetString()!="trainzlab-crossing-data/1")
@@ -279,7 +281,7 @@ public static class NativeSignalQuerySources83
                     throw new InvalidDataException("Malformed original turntable knot reference.");
                 knots.Add(knot);
             }
-            var endpoints=row.GetProperty("outlets").EnumerateArray().SelectMany(o=>o.GetProperty("knots").EnumerateArray().Select(k=>k.GetUInt32())).ToHashSet();
+            var endpoints = HighlandCompoundDriver98.TurntableOutletKnots(assets, route, row);
             if(!endpoints.SetEquals(knots))throw new InvalidDataException("Turntable auxiliary differs from original outlet endpoints.");
             result.Add(new("turntable:"+offset,offset,row.GetProperty("recordId").GetUInt32(),kuid,"Turntable","MOTurntable",0x0000000182700ac4UL,
                 ["route:turntable:"+offset],knots.ToArray(),Pose(row.GetProperty("position"))));

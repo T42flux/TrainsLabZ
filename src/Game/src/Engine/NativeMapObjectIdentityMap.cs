@@ -489,7 +489,7 @@ public sealed class NativeMapObjectIdentityMap
     public static string NativeClassForAuthoredKind(string kind) => kind switch
     {
         "signal" => "MOSignal",
-        "trackside" => "MOTrackside",
+        "trackside" or "decoration" => "MOTrackside",
         "trackmark" or "trigger" or "speedboard" => "MOTrackside",
         "crossing" => "MOCrossing",
         "junction" => "MOJunction",

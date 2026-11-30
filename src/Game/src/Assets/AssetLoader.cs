@@ -1638,8 +1638,10 @@ public static partial class AssetLoader
         var seen = new HashSet<int>();
         foreach (JsonElement row in doc.RootElement.GetProperty("instances").EnumerateArray())
         {
+            var indices = row.GetProperty("placementIndices");
+            if (indices.GetArrayLength() == 0) continue;
             JsonElement pos = row.GetProperty("resolvedPosition");
-            foreach (JsonElement index in row.GetProperty("placementIndices").EnumerateArray())
+            foreach (JsonElement index in indices.EnumerateArray())
             {
                 int i = index.GetInt32();
                 if (i < 0 || i >= placements.Count || !seen.Add(i))

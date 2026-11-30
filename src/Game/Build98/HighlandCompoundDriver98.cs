@@ -32,6 +32,28 @@ internal static class HighlandCompoundDriver98
             throw new InvalidDataException("Highland turntable records differ from the original carried track and source actors.");
     }
 
+    internal static HashSet<uint> TurntableOutletKnots(SceneAssets assets, AuthoredRouteData route, JsonElement row)
+    {
+        var endpoints = new HashSet<uint>();
+        foreach (var outlet in row.GetProperty("outlets").EnumerateArray())
+        {
+            if (assets.MapId == Map)
+            {
+                uint handle = outlet.GetProperty("handle").GetUInt32();
+                if (!route.Links.TryGetValue(handle, out var link))
+                    throw new InvalidDataException("Highland turntable outlet has no original link: " + handle);
+                endpoints.Add(link.Start);
+                endpoints.Add(link.End);
+            }
+            else
+            {
+                foreach (var knot in outlet.GetProperty("knots").EnumerateArray())
+                    endpoints.Add(knot.GetUInt32());
+            }
+        }
+        return endpoints;
+    }
+
     // The original MapObject3 frame is retained in source_scenery and
     // special_records. It has no compound members or live shape to acquire.
     internal static bool IsDormantTable(SceneAssets assets, JsonElement row, ReadOnlySpan<byte> scenery) =>

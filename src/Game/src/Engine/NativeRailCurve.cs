@@ -9,6 +9,7 @@ public sealed class NativeRailCurve
 {
     private readonly float[] _coefficients;
     private float[]? _arc;
+    private float[]? _highlandRenderParameters98;
     public float Length => GetArc97f11()[^1];
     public IReadOnlyList<float> ArcSamples => Array.AsReadOnly(GetArc97f11());
     public IReadOnlyList<float> Coefficients => Array.AsReadOnly(_coefficients);
@@ -40,6 +41,9 @@ public sealed class NativeRailCurve
         curve._arc = arc;
         return curve;
     }
+
+    internal static NativeRailCurve FromHighlandRendererCache98(IEnumerable<float> coefficients,
+        float[] arcs, float[] parameters) => new(coefficients) { _arc = arcs, _highlandRenderParameters98 = parameters };
 
     private float[] GetArc97f11()
     {
@@ -126,7 +130,10 @@ public sealed class NativeRailCurve
             if (arc[middle] > distance) high = middle;
             else low = middle;
         }
-        return (low + (distance - arc[low]) / (arc[high] - arc[low])) / intervals;
+        float fraction = (distance - arc[low]) / (arc[high] - arc[low]);
+        if (_highlandRenderParameters98 is { } parameters)
+            return parameters[low] + (parameters[high] - parameters[low]) * fraction;
+        return (low + fraction) / intervals;
     }
 
     public Vector3 PositionAt(float distance)
