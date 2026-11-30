@@ -72,7 +72,11 @@ public sealed partial class Renderer
         bool lowEnd = LowEnd97f10.Enabled;
         int remainingUploads = 2;
         bool uploadPending = false;
-        var (nearest, nextNearest) = FindTerrainUploadCandidates98(boards, frustum);
+        // Northbay's shoreline spans several baseboards in one view. Retain the
+        // existing off-screen warm-up budget and upload the visible blocks' owners
+        // before drawing them so an exposed baseboard never becomes sky.
+        bool requireVisibleCoverage = scene.Assets.MapId == NorthbayFreeDrive98.MapId;
+        var (nearest, nextNearest) = requireVisibleCoverage ? default : FindTerrainUploadCandidates98(boards, frustum);
         TerrainBoards97f1.Board? first = null, second = null;
         float firstDistance = float.PositiveInfinity, secondDistance = float.PositiveInfinity;
         foreach (var board in boards.Boards)
@@ -114,7 +118,7 @@ public sealed partial class Renderer
                 {
                     if (!board.Resident)
                     {
-                        if (!ReferenceEquals(board,nearest) && !ReferenceEquals(board,nextNearest))
+                        if (!requireVisibleCoverage && !ReferenceEquals(board, nearest) && !ReferenceEquals(board, nextNearest))
                         {
                             uploadPending = true;
                             break;
