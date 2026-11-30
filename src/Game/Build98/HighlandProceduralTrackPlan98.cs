@@ -19,10 +19,10 @@ internal sealed class HighlandProceduralTrackPlan98
     private static readonly Vector3 NextCapTangent = new Vector3(BitConverter.UInt32BitsToSingle(0x3f7eb850u), BitConverter.UInt32BitsToSingle(0x3dcc72d1u), BitConverter.UInt32BitsToSingle(0xbb497307u));
     private static readonly float NextCapSpan = BitConverter.UInt32BitsToSingle(0x4089999au);
 
-    internal readonly record struct Seat(float First, float Last, float MeshFrom, float MeshTo, float Nominal);
+    internal readonly record struct Seat(float First, float Last, float Span);
 
     internal sealed record VisualPart(string Owner, string File, HighlandProceduralMeshPart98 Part,
-        Seat Seat, float Offset, string HeightMode);
+        Seat Seat, float Offset, float MeshStart, float MeshSpan);
     internal sealed class LodHistory
     {
         private HashSet<(string Owner, object Node, Seat Seat)> _prior = new();
@@ -44,7 +44,8 @@ internal sealed class HighlandProceduralTrackPlan98
     }
     private sealed record Node(string? Mesh, float? Distance, float? Length, int? Season, int Split, Node? High, Node? Low);
     private sealed record Placement(Seat Seat, IReadOnlyDictionary<int, Placement[]> Splits);
-    private sealed record Owner(string Name, Node Tree, ExternalRouteSeasonSelector98 Season, float Offset, string HeightMode, Placement[] Seats);
+    private sealed record Owner(string Name, Node Tree, ExternalRouteSeasonSelector98 Season, float Offset,
+        float Before, float After, Placement[] Seats);
     private readonly HighlandProceduralTrackData98 _source;
     private readonly HighlandStoredCurve98 _curve;
     private readonly Owner[] _owners;
@@ -68,20 +69,24 @@ internal sealed class HighlandProceduralTrackPlan98
         if (!File.Exists(layoutPath))
             throw new InvalidDataException("Highland procedural rail requires the original ordinary-track layout capture.");
         var data = HighlandProceduralTrackData98.Read(shapeDirectory, MeshReceipt, route);
-        using var document = JsonDocument.Parse(PreparedLocalVehicleStore98.Read(layoutPath, 1024 * 1024,
-            declaration.GetProperty("nativeLayoutSha256").GetString() ?? throw new InvalidDataException("Missing native layout fingerprint.")));
-        return FromNativeLayout(route, data, document.RootElement);
+        const string layoutSha256 = "045479f397457f71789c42089d2d7fe35ba9d6d2a10c3dd0c3f830536ab75879";
+        if (declaration.GetProperty("nativeLayoutSha256").GetString() != layoutSha256)
+            throw new InvalidDataException("Highland procedural layout fingerprint differs.");
+        using var document = JsonDocument.Parse(PreparedLocalVehicleStore98.Read(layoutPath, 1024 * 1024, layoutSha256));
+        if (route.HighlandCurves98 is not { } curves || !curves.TryGetValue(Handle, out var physical))
+            throw new InvalidDataException("Highland native track bank has no saved procedural curve.");
+        var render = HighlandRenderCurve98.Read(shapeDirectory, declaration.GetProperty("renderCurveSha256").GetString(), physical);
+        return FromNativeLayout(route, data, render, document.RootElement);
     }
 
     internal static HighlandProceduralTrackPlan98 FromNativeLayout(AuthoredRouteData route, HighlandProceduralTrackData98 source,
-        JsonElement layout)
+        HighlandStoredCurve98 curve, JsonElement layout)
     {
-        if (route.Sha256 != Graph || route.HighlandCurves98 is not { } curves ||
-            layout.GetProperty("schema").GetString() != "trainzlab-highland-procedural-native-layout/1" ||
+        if (route.Sha256 != Graph || layout.GetProperty("renderCurveSha256").GetString() != HighlandRenderCurve98.Sha256 ||
+            layout.GetProperty("schema").GetString() != "trainzlab-highland-procedural-native-layout/2" ||
             layout.GetProperty("trackSha256").GetString() != Graph || layout.GetProperty("meshReceiptSha256").GetString() != MeshReceipt ||
             layout.GetProperty("sourceLink").GetUInt32() != Handle)
             throw new InvalidDataException("The native Highland render layout has another source owner.");
-        var curve = curves[Handle];
         var configs = source.SourceConfigs;
         var parent = configs.GetProperty(Parent);
         var attached = parent.GetProperty("attached-splines");
@@ -103,20 +108,31 @@ internal sealed class HighlandProceduralTrackPlan98
                 config = configs.EnumerateObject().Single(value => value.Name.StartsWith(family + ":", StringComparison.Ordinal)).Value;
                 slot = "track";
             }
-            string mode = row.Value.GetProperty("heightMode").GetString()!;
-            if (mode is not ("curve" or "terrain-center" or "terrain-vertex"))
-                throw new InvalidDataException("Unsupported source Highland height projection.");
+
             var seats = row.Value.GetProperty("seats").EnumerateArray().Select(value => ReadSeat(value, curve.Curve.Length, 0)).ToArray();
             if (seats.Length is < 1 or > 128 || seats.Zip(seats.Skip(1), (a, b) => a.Seat.Last == b.Seat.First).Any(equal => !equal) ||
                 slot == "track" && (seats[0].Seat.First != 0f || seats[^1].Seat.Last != curve.Curve.Length) ||
                 slot != "track" && seats.Length != 1)
                 throw new InvalidDataException("The Highland native repeat or endcap layout is incomplete.");
             var definition = config.GetProperty(slot);
+            if (definition.TryGetProperty("coordinate-transformation", out _) ||
+                definition.TryGetProperty("adjust-height-to-ground-threshold", out _) ||
+                definition.TryGetProperty("adjust-height-to-ground-offset", out _) ||
+                OptionalScalar(definition, "adjust-cross-section-to-ground") != 0f ||
+                OptionalScalar(definition, "follows-spline-gradient") != 0f ||
+                OptionalScalar(definition, "follows-ground-height-at-ends-of-mesh") != 0f ||
+                OptionalScalar(definition, "dont-scale-mesh-to-fit-length") != 0f)
+                throw new InvalidDataException("Highland's original ordinary mesh requires a different stitch owner.");
+            float before = OptionalScalar(definition, "spacing-length-before");
+            float after = OptionalScalar(definition, "spacing-length-after");
+            if (!float.IsFinite(before) || !float.IsFinite(after) || before < 0f || after < 0f)
+                throw new InvalidDataException("Highland's original ordinary mesh spacing differs.");
             if (slot == "endcap-prev" && seats[0].Seat.Last != 0f || slot == "endcap-next" && seats[0].Seat.First != curve.Curve.Length)
                 throw new InvalidDataException("The Highland endcap lost its authored outer endpoint.");
             var tree = ReadTree(definition.GetProperty("track-lod-tree"), config.GetProperty("mesh-table"), source.Meshes);
             foreach (var seat in seats) ValidateSplits(tree, seat);
-            owners.Add(new(row.Name, tree, ExternalRouteSeasonSelector98.Read(config.GetProperty("season-selector")), offset, mode, seats));
+            owners.Add(new(row.Name, tree, ExternalRouteSeasonSelector98.Read(config.GetProperty("season-selector")),
+                offset, before, after, seats));
         }
         if (keys.Count != 0) throw new InvalidDataException("Missing Highland ballast, attachment or endcap layout.");
         float altitude = layout.GetProperty("originAltitude").GetSingle(), snow = layout.GetProperty("snowLine").GetSingle();
@@ -127,9 +143,8 @@ internal sealed class HighlandProceduralTrackPlan98
     private static Placement ReadSeat(JsonElement value, float sourceLength, int depth)
     {
         float[] a = value.GetProperty("arc").EnumerateArray().Select(n => n.GetSingle()).ToArray();
-        if (a.Length != 5 || a.Any(n => !float.IsFinite(n)) || a[0] < -20f || a[1] > sourceLength + 20f ||
-            !(a[0] < a[1]) || a[2] == a[3] || MathF.Min(a[2], a[3]) < a[0] || MathF.Max(a[2], a[3]) > a[1] ||
-            !(a[4] > 0f) || depth > 4)
+        if (a.Length != 3 || a.Any(n => !float.IsFinite(n)) || a[0] < -20f || a[1] > sourceLength + 20f ||
+            !(a[0] < a[1]) || !(a[2] > 0f) || depth > 4)
             throw new InvalidDataException("Invalid original Highland render seat.");
         var splits = new Dictionary<int, Placement[]>();
         if (value.TryGetProperty("splits", out var split))
@@ -146,7 +161,7 @@ internal sealed class HighlandProceduralTrackPlan98
                     throw new InvalidDataException("The Highland native subdivision does not cover its original seat.");
                 splits.Add(maximum, parts);
             }
-        return new(new(a[0], a[1], a[2], a[3], a[4]), splits);
+        return new(new(a[0], a[1], a[2]), splits);
     }
 
     private static void ValidateSplits(Node node, Placement seat)
@@ -164,6 +179,9 @@ internal sealed class HighlandProceduralTrackPlan98
     }
 
     private static float Scalar(JsonElement obj, string key) => obj.GetProperty(key)[0].GetSingle();
+
+    private static float OptionalScalar(JsonElement obj, string key)
+        => obj.TryGetProperty(key, out var value) ? value[0].GetSingle() : 0f;
 
     private static Node ReadTree(JsonElement value, JsonElement meshes, IReadOnlyDictionary<string, HighlandProceduralMeshPart98[]> shapes)
     {
@@ -211,7 +229,16 @@ internal sealed class HighlandProceduralTrackPlan98
             var slice = place.Seat;
             if (node.Mesh is { } file)
             {
-                foreach (var part in _source.Meshes[file]) yield return new(owner.Name, file, part, slice, owner.Offset, owner.HeightMode);
+                foreach (var part in _source.Meshes[file])
+                {
+                    // TRS22 0x1668cc7 / 0x1668fba use the selected model's negative Y bound.
+                    float denominator = owner.Before + part.LongitudinalBound;
+                    denominator += owner.After;
+                    float scale = slice.Span / denominator;
+                    float start = slice.First + owner.Before * scale;
+                    float width = slice.Span - (owner.Before + owner.After) * scale;
+                    yield return new(owner.Name, file, part, slice, owner.Offset, start, width);
+                }
                 continue;
             }
             Vector3 a = Point(slice.First, owner.Name), b = Point(slice.Last, owner.Name);
@@ -219,7 +246,7 @@ internal sealed class HighlandProceduralTrackPlan98
             bool detailed = node.Distance is float far ?
                 history.Choose(owner.Name, node, slice, ExternalSplineLodDraw98.DistanceSquared(a, b, view.Eye) *
                     view.DistanceScale * view.DistanceScale, far * far, view.MinimumDistanceSquared) :
-                node.Length is float length ? slice.Last - slice.First < length : node.Season is int threshold && season >= threshold;
+                node.Length is float length ? (b - a).LengthSquared < length * length : node.Season is int threshold && season >= threshold;
             var branch = detailed ? node.High : node.Low;
             if (branch is not null)
                 foreach (var part in SelectNode(owner, branch, place, view, snowLine, history)) yield return part;
@@ -253,17 +280,14 @@ internal sealed class HighlandProceduralTrackPlan98
         for (int i = 0; i < count; i++)
         {
             int at = i * MeshData.VertexStrideFloats, tangent = i * 3;
-            float along = visual.Seat.MeshFrom + input[at + 2] / visual.Seat.Nominal * (visual.Seat.MeshTo - visual.Seat.MeshFrom);
+            float along = visual.MeshStart + (input[at + 2] / visual.Part.LongitudinalBound) * visual.MeshSpan;
             Vector3 direction = NativeVehicleRenderPlacement.ToRender(_curve.Curve.PlanarTangentAt(along));
-            if (visual.Seat.MeshTo < visual.Seat.MeshFrom) direction = -direction;
             Vector3 across = Vector3.Cross(Vector3.UnitY, direction);
-            Vector3 middle = Point(along), p = middle + across * (visual.Offset + input[at]);
-            if (visual.HeightMode != "curve")
-            {
-                Vector3 sample = visual.HeightMode == "terrain-center" ? middle : p;
-                p.Y = terrain.SampleNativeSurveyorHeight98(sample.X, sample.Z) ??
-                    throw new InvalidDataException("A projected Highland vertex leaves admitted ground.");
-            }
+            Vector3 middle = Point(along, visual.Owner), p = middle + across * (visual.Offset + input[at]);
+            // The authored zero cross-section flag and native initialized ground mode
+            // sample height at the spline center, then retain the source vertex height.
+            p.Y = terrain.SampleNativeSurveyorHeight98(middle.X, middle.Z) ??
+                throw new InvalidDataException("A projected Highland vertex leaves admitted ground.");
             p.Y += input[at + 1];
             Write(v, at, p);
             Write(v, at + 3, across * input[at + 3] + Vector3.UnitY * input[at + 4] + direction * input[at + 5]);

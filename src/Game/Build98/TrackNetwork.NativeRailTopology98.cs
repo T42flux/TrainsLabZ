@@ -8,9 +8,10 @@ public sealed partial class TrackNetwork
     private static int[]? SourceRailCanonicalVertices98(TrackData track, SceneAssets? assets)
     {
         if (assets?.SourceRailTopology98 != true) return null;
-        if (assets.MapId != NorthbayFreeDrive98.MapId || !ReferenceEquals(track, assets.Track) ||
-            assets.AuthoredRoute is not { } route || !assets.NativeSplineIdentities)
-            throw new InvalidDataException("Explicit rail topology requires the original Northbay map context.");
+        if (assets.MapId is not (NorthbayFreeDrive98.MapId or HighlandCompoundDriver98.Map) ||
+            !ReferenceEquals(track, assets.Track) || assets.AuthoredRoute is not { } route || !assets.NativeSplineIdentities ||
+            (assets.MapId == HighlandCompoundDriver98.Map && route.Sha256 != HighlandProfile4Placement98.TrackSha))
+            throw new InvalidDataException("Explicit rail topology requires its original source map context.");
 
         int[] canonical = Enumerable.Range(0, track.VertexCount).ToArray();
         var assigned = new int[track.VertexCount];

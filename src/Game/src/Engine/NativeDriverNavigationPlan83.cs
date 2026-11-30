@@ -27,11 +27,13 @@ public static class NativeDriverNavigationPlan83
                     if(source.Knots.ContainsKey(identity))members.Add(identity);
                 }
         }
-        using(var special=JsonDocument.Parse(File.ReadAllBytes(Path.Combine(directory,"special_records.json"))))
+        byte[] specialBytes = File.ReadAllBytes(Path.Combine(directory, "special_records.json"));
+        HighlandCompoundDriver98.ValidateTableBank(assets, specialBytes);
+        using(var special=JsonDocument.Parse(specialBytes))
             foreach(var row in special.RootElement.EnumerateArray())
             {
                 if(!row.TryGetProperty("classification",out var kind)||kind.GetString()!="turntable")continue;
-                var endpoints=row.GetProperty("outlets").EnumerateArray().SelectMany(outlet=>outlet.GetProperty("knots").EnumerateArray().Select(v=>v.GetUInt32())).ToHashSet();
+                var endpoints = HighlandCompoundDriver98.TurntableOutletKnots(assets, source, row);
                 var states=new HashSet<uint>();
                 foreach(var pair in row.GetProperty("knotStates").EnumerateArray())
                 {

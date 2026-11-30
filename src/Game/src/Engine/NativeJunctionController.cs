@@ -39,6 +39,7 @@ public static class NativeJunctionSources
     {
         ArgumentException.ThrowIfNullOrEmpty(mapDirectory);
         ArgumentNullException.ThrowIfNull(route);
+        if (HighlandTrackTargets98.IsMap(mapDirectory)) return HighlandJunctionTopology98.Load(mapDirectory, route);
         string path = Path.Combine(mapDirectory, TracksideObjectSource.FileName);
         if (!File.Exists(path))
             throw new FileNotFoundException(

@@ -5,7 +5,7 @@ using TrainzLab.Engine;
 namespace TrainzLab.Assets;
 
 internal sealed record HighlandProceduralMeshPart98(float[] Vertices, float[] Tangents, uint[] Indices,
-    JsonElement Material, IReadOnlyDictionary<string, string> MapFiles);
+    JsonElement Material, IReadOnlyDictionary<string, string> MapFiles, float LongitudinalBound);
 
 internal sealed record HighlandProceduralTrackData98(JsonElement SourceConfigs,
     IReadOnlyDictionary<string, HighlandProceduralMeshPart98[]> Meshes)
@@ -38,6 +38,10 @@ internal sealed record HighlandProceduralTrackData98(JsonElement SourceConfigs,
         foreach (var mesh in root.GetProperty("meshes").EnumerateObject())
         {
             var shape = new List<HighlandProceduralMeshPart98>();
+            float bound = -mesh.Value.GetProperty("bounds")[1].GetSingle();
+            float vertexBound = float.NegativeInfinity;
+            if (!float.IsFinite(bound) || bound <= 0f)
+                throw new InvalidDataException("Highland mesh lacks its original longitudinal bound.");
             foreach (var part in mesh.Value.GetProperty("parts").EnumerateArray())
             {
                 int nv = part.GetProperty("vertexCount").GetInt32(), ni = part.GetProperty("indexCount").GetInt32();
@@ -51,6 +55,7 @@ internal sealed record HighlandProceduralTrackData98(JsonElement SourceConfigs,
                 {
                     int from = cursor + i * 44, to = i * MeshData.VertexStrideFloats;
                     ReadVector(from, vertices, to);
+                    vertexBound = MathF.Max(vertexBound, vertices[to + 2]);
                     ReadVector(from + 12, vertices, to + 3);
                     ReadVector(from + 24, tangents, i * 3);
                     vertices[to + 6] = F(from + 36);
@@ -78,10 +83,11 @@ internal sealed record HighlandProceduralTrackData98(JsonElement SourceConfigs,
                         throw new InvalidDataException("Highland authored material texture differs from its pin.");
                     files.Add(role, file);
                 }
-                shape.Add(new(vertices, tangents, indices, material.Clone(), files));
+                shape.Add(new(vertices, tangents, indices, material.Clone(), files, bound));
                 cursor = stopIndices;
             }
-            if (shape.Count == 0) throw new InvalidDataException("Highland original mesh has no shape.");
+            if (shape.Count == 0 || vertexBound != bound)
+                throw new InvalidDataException("Highland original mesh and its source longitudinal bound differ.");
             meshes.Add(mesh.Name, shape.ToArray());
         }
         if (cursor != bank.Length || meshes.Count != 40)
