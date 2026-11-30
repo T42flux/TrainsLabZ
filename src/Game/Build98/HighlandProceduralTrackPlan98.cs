@@ -12,6 +12,13 @@ internal sealed class HighlandProceduralTrackPlan98
     private const string Graph = "da75a5cf02ea2795d8624b99031eb755104ade42e17d076632fd7c4cbe2fde50";
     internal const string MeshReceipt = "1473913e327bdb88f0aaac56475ca5975e3b20e6b48cfcb6bae66e9e6d5394ec";
 
+    // Link 1142's sector-local saved endpoints and unit tangents from TRS22 0x1659470.
+    private static readonly Vector3 PreviousCapOrigin = new Vector3(BitConverter.UInt32BitsToSingle(0x427797d3u), BitConverter.UInt32BitsToSingle(0x4286aeebu), BitConverter.UInt32BitsToSingle(0x3dccccd0u));
+    private static readonly Vector3 PreviousCapTangent = new Vector3(BitConverter.UInt32BitsToSingle(0x3f7f0912u), BitConverter.UInt32BitsToSingle(0x3db19decu), BitConverter.UInt32BitsToSingle(0x00000000u));
+    private static readonly Vector3 NextCapOrigin = new Vector3(BitConverter.UInt32BitsToSingle(0x42bc8925u), BitConverter.UInt32BitsToSingle(0x428d2db7u), BitConverter.UInt32BitsToSingle(0xb2000000u));
+    private static readonly Vector3 NextCapTangent = new Vector3(BitConverter.UInt32BitsToSingle(0x3f7eb850u), BitConverter.UInt32BitsToSingle(0x3dcc72d1u), BitConverter.UInt32BitsToSingle(0xbb497307u));
+    private static readonly float NextCapSpan = BitConverter.UInt32BitsToSingle(0x4089999au);
+
     internal readonly record struct Seat(float First, float Last, float MeshFrom, float MeshTo, float Nominal);
 
     internal sealed record VisualPart(string Owner, string File, HighlandProceduralMeshPart98 Part,
@@ -207,7 +214,7 @@ internal sealed class HighlandProceduralTrackPlan98
                 foreach (var part in _source.Meshes[file]) yield return new(owner.Name, file, part, slice, owner.Offset, owner.HeightMode);
                 continue;
             }
-            Vector3 a = Point(slice.First), b = Point(slice.Last);
+            Vector3 a = Point(slice.First, owner.Name), b = Point(slice.Last, owner.Name);
             byte season = owner.Season.Select(0f, (a.Y + b.Y) * .5f + _originAltitude >= snowLine);
             bool detailed = node.Distance is float far ?
                 history.Choose(owner.Name, node, slice, ExternalSplineLodDraw98.DistanceSquared(a, b, view.Eye) *
@@ -219,12 +226,20 @@ internal sealed class HighlandProceduralTrackPlan98
         }
     }
 
-    private Vector3 Point(float arc)
+    private Vector3 Point(float arc, string? capOwner = null)
     {
         var curve = _curve.Curve;
         float at = Math.Clamp(arc, 0f, curve.Length);
-        Vector3 p = curve.PositionAt(at);
-        if (arc != at) p += curve.PlanarTangentAt(at) * (arc - at);
+        Vector3 p;
+        if (capOwner == "endcap-prev" && at == 0f)
+            p = PreviousCapOrigin + PreviousCapTangent * arc;
+        else if (capOwner == "endcap-next" && at == curve.Length)
+            p = NextCapOrigin + NextCapTangent * (arc == at + NextCapSpan ? NextCapSpan : arc - at);
+        else
+        {
+            p = curve.PositionAt(at);
+            if (arc != at) p += curve.PlanarTangentAt(at) * (arc - at);
+        }
         return new(p.X + (short)_curve.Sector * 720f, p.Z, -(p.Y + (short)(_curve.Sector >> 16) * 720f));
     }
 

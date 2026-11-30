@@ -48,10 +48,11 @@ public static partial class AssetLoader
 
     private static void AppendExternalScenery98(string mapDirectory, string catalogue, JsonElement declaration,
         string route, string sourceObsHash, AuthoredTerrainData terrain, List<MaterialData> materials,
-        List<MeshData> meshes, Dictionary<string, TextureImage> textures, List<SceneryPlacementData> placements)
+        List<MeshData> meshes, Dictionary<string, TextureImage> textures, List<SceneryPlacementData> placements,
+        string assetBank = "external-scenery")
     {
         bool highland = route == HighlandRouteKuid98;
-        string directory = Path.Combine(mapDirectory, "external-scenery");
+        string directory = Path.Combine(mapDirectory, assetBank);
         using var receipt = ReadNorthbaySceneryJson98(directory, "receipt.json", 1024 * 1024,
             declaration.GetProperty("receiptSha256").GetString());
         var index = receipt.RootElement;

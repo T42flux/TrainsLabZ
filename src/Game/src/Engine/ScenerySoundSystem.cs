@@ -117,8 +117,11 @@ public sealed partial class ScenerySoundSystem : IDisposable
             assets.AssetsDir,
 #endif
             "sounds","scenery",NativeRouteContent111.SceneryFile(assets.MapId));
-        using var doc=JsonDocument.Parse(File.ReadAllBytes(path));var root=doc.RootElement;
-        system._catalogSha256=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path))).ToLowerInvariant();
+        byte[] catalogue = assets.HighlandStaticExpansion98 is { } highlandSound
+            ? PreparedLocalVehicleStore98.Read(path, 4 * 1024 * 1024, highlandSound.SoundCatalogueSha256)
+            : File.ReadAllBytes(path);
+        using var doc=JsonDocument.Parse(catalogue);var root=doc.RootElement;
+        system._catalogSha256=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(catalogue)).ToLowerInvariant();
         if(root.GetProperty("schema").GetString()!="original-placed-sound-scripts/1")throw new InvalidDataException("Unknown scenery sound catalogue.");
         var assetDefinitions = root.GetProperty("assets");
         var soundAssets = assetDefinitions.EnumerateObject().Select(asset => (asset.Name, asset.Value));

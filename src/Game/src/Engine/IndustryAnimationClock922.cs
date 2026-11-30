@@ -106,7 +106,7 @@ internal sealed class IndustryRuntime922:IIndustryEffects922
     internal IndustryRuntime922(NativeIndustrySource83.Industry source,string assetsDirectory,Func<string,uint> quantity,
         Func<string,uint> capacity,Action<string,uint> write,Action<Effect> effect,Action replay,Action reenter,bool initialize=true)
     {
-        this.effect=effect;this.replay=replay;this.reenter=reenter;this.quantity=quantity;this.capacity=capacity;Script=new(source.ClassName,IsUsaCoalUnloader98(source));Animations=new(assetsDirectory,source.Kuid);
+        this.effect=effect;this.replay=replay;this.reenter=reenter;this.quantity=quantity;this.capacity=capacity;Script=new(source.ClassName,IsUsaCoalUnloader98(source));Animations=new(assetsDirectory,source.HighlandPresentationKuid98??source.Kuid);
         queueVisuals=source.Config.GetProperty("queues").EnumerateObject().Where(q=>q.Value.TryGetProperty("animated-mesh",out _)).Select(q=>(q.Name,q.Value.GetProperty("animated-mesh").GetString()!)).ToArray();
         JsonElement defaultRecipes=source.Config.GetProperty("processes");
         JsonElement? placedRecipes=IsUsaCoalUnloader98(source)?ReadPlacedCoalProcesses98(source.Properties):null;

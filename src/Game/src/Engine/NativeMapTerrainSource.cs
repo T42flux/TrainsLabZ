@@ -32,8 +32,13 @@ public sealed class NativeMapTerrainSource
             "outback-australia"=>("b2e94f58b1f5edb38c94a303dc7603661d226bb4d193ec91fe8a8947bfb4d6c5","1684d7c40245f4c03ce5564b5fcddbd2456528381f183ccd0c214ede10d04091",3),
             "usa-city-and-country"=>("b48b58eef891e070a5573981e64036a9d4ac5a4957c2b73e00f182fcbbe9831e","89f373ef13261119a3ce4c74324031123f7c52c293b01d3893225eab405a0939",12),
             "black-forest"=>("c9cb6eb1cae011b7fe30b82b916a1c31c5e89ac83a39fe4fbf9340f86ba282a4","ac723a7301cb5fa17f80aaf4bdf19a54e66a3d86d8df00574524278f79a91d6d",9),
+            "northbay-county-ts10"=>("40d36ad56c90dad63f46cbee2e7460b6bec8a739003f9db9f004bae5c2afe456","557dcfd4e957fd5f9bffeb43f5762f5dda9457df9fbce670ba1826d4bfc0029a",30),
+            "highland-valley-industries-trs22"=>("9549b032e0e7b05c91a03535158786cad84e05b8269d0f60df9697d51f26b87f","ccf77a0c2bcb3ee9182ee6501d0b4e2cdc3b099321288d4bd3f1a513e427ed34",4),
             _=>throw new NotSupportedException("Original Map terrain source has not been reviewed: "+mapId)
         };
+        if ((mapId is "northbay-county-ts10" or "highland-valley-industries-trs22") &&
+            originalGround is not null && originalGround != gndPin)
+            throw new InvalidDataException("Imported Map terrain cannot borrow another original ground identity: " + mapId);
         return LoadPinned(mapDirectory,mapId,manifestPin,gndPin,boardCount);
     }
 #if TRAINZLAB_SURVEYOR_90S1
@@ -60,6 +65,8 @@ public sealed class NativeMapTerrainSource
             root.GetProperty("format").GetString()!="RGB8"||root.GetProperty("boardMetres").GetInt32()!=BoardMetres||
             root.GetProperty("textureFilter").GetString()!="linear"||root.GetProperty("textureWrap").GetString()!="repeat")
             throw new InvalidDataException("Original Map terrain source contract mismatch: "+mapId);
+        if (mapId is "northbay-county-ts10" or "highland-valley-industries-trs22")
+            VerifyImportedGround98(mapDirectory, mapId, root);
         var boards=new List<Board>();var identities=new HashSet<(int,int)>();
         foreach(var row in root.GetProperty("boards").EnumerateArray())
         {
@@ -76,6 +83,26 @@ public sealed class NativeMapTerrainSource
         if(boards.Count!=boardCount)throw new InvalidDataException("Original Map terrain board count mismatch: "+mapId);
         return new(){Boards=boards,ManifestSha256=manifestPin,SourceGndSha256=gndPin};
     }
+    private static void VerifyImportedGround98(string directory, string mapId, JsonElement source)
+    {
+        string route = mapId == "northbay-county-ts10" ? "44700:829045:1" : "852338:100184:0";
+        int version = mapId == "northbay-county-ts10" ? 13 : 28;
+        using var manifest = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(directory, "manifest.json")));
+        string? bank = source.GetProperty("sourceGroundBankSha256").GetString();
+        var authority = manifest.RootElement;
+        if (source.GetProperty("routeKuid").GetString() != route || source.GetProperty("sourceGndVersion").GetInt32() != version ||
+            authority.GetProperty("id").GetString() != mapId || authority.GetProperty("sourceRoute").GetProperty("kuid").GetString() != route ||
+            authority.GetProperty("externalGroundCatalogue98").GetProperty("manifestSha256").GetString() != bank ||
+            UserSessionSourceCoordinator93.HashFile(Path.Combine(directory, "external-ground-catalogue", "manifest.json"), 1024 * 1024) != bank)
+            throw new InvalidDataException("Imported Map terrain and its exact route palette differ: " + mapId);
+        foreach (var member in source.GetProperty("sourceHashes").EnumerateObject())
+        {
+            if (Path.GetFileName(member.Name) != member.Name || Path.GetExtension(member.Name) != ".gnd" ||
+                UserSessionSourceCoordinator93.HashFile(Path.Combine(directory, "native-source", "route", member.Name), 8 * 1024 * 1024) != member.Value.GetString())
+                throw new InvalidDataException("Imported Map terrain Classic ground member changed: " + member.Name);
+        }
+    }
+
     /// <summary>build97-fix1: a blank route's own boards (minimap tiles of its GND).</summary>
     internal static NativeMapTerrainSource FromBoards97f1(IReadOnlyList<Board> boards,string gndSha256)=>new(){Boards=boards,ManifestSha256="",SourceGndSha256=gndSha256};
     private static string Hash(byte[] bytes)=>Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();

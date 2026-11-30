@@ -18,6 +18,9 @@ internal sealed partial class NativeIndustrySource83
     {
         internal IReadOnlyList<Track922> Tracks922 {get;init;}=[];
         internal string? NorthbayScriptUnavailable98 {get;init;}
+        internal string? HighlandRuntimeUnavailable98 {get;init;}
+        internal string? HighlandPresentationKuid98 {get;init;}
+        internal string? RuntimeUnavailable98=>HighlandRuntimeUnavailable98??NorthbayScriptUnavailable98;
         internal IEnumerable<Track922> AllTracks922=>Tracks922.Count>0?Tracks922:[new(0,TrackSpec,Handles,Knots)];
         internal Track922 Track(string name)=>AllTracks922.Single(t=>name.Length==0?t.Index==0:t.Name.Equals(name,StringComparison.OrdinalIgnoreCase));
         internal bool HasTrack(string name)=>AllTracks922.Any(t=>t.Name.Equals(name,StringComparison.OrdinalIgnoreCase));
@@ -38,6 +41,8 @@ internal sealed partial class NativeIndustrySource83
             return LoadNorthbay98(mapDirectory, portals);
         byte[] catalogRaw=File.ReadAllBytes(Path.Combine(catalogDirectory,NativeRouteContent111.CommodityFile(Path.GetFileName(Path.TrimEndingDirectorySeparator(mapDirectory)))));
         byte[] attachmentsRaw=File.ReadAllBytes(Path.Combine(catalogDirectory,NativeRouteContent111.IndustryAttachmentFile922(mapId,portals)));
+        if (mapId == HighlandCompoundDriver98.Map)
+            HighlandCompoundDriver98.ValidateIndustryBank(mapDirectory,catalogRaw);
         using var catalog=JsonDocument.Parse(catalogRaw);using var attachments=JsonDocument.Parse(attachmentsRaw);
         if(catalog.RootElement.GetProperty("schema").GetString()!="original-commodity-route-products/1"||
            attachments.RootElement.GetProperty("schema").GetString()!=(portals?"original-portal-attachments83/1":"original-industry-attachments83/1")||
@@ -100,7 +105,12 @@ internal sealed partial class NativeIndustrySource83
             var triggers=config.GetProperty("attached-trigger").EnumerateObject().Select(t=>new Trigger(t.Name,t.Value.GetProperty("att").GetString()!,Number(t.Value.GetProperty("radius")))).ToArray();
             if(triggers.Any(t=>!meshAttachments.ContainsKey(t.Attachment)||!float.IsFinite(t.Radius)||t.Radius<0))throw new InvalidDataException("Industry trigger has no source attachment/radius.");
             var xyz=placed.GetProperty("position");var pose=new NativeSpatialPosition(0,0,xyz[0].GetSingle(),-xyz[2].GetSingle(),xyz[1].GetSingle());
-            var primary=tracks[0];rows.Add(new(id,offset,kuid,cls,row.GetProperty("name").GetString()!,pose,placed.GetProperty("rotationRad").GetDouble(),primary.Name,primary.Handles,primary.Knots,meshAttachments,triggers,row.GetProperty("properties").Clone(),config.Clone()){Tracks922=tracks.AsReadOnly()});
+            var primary=tracks[0];rows.Add(new(id,offset,kuid,cls,row.GetProperty("name").GetString()!,pose,placed.GetProperty("rotationRad").GetDouble(),primary.Name,primary.Handles,primary.Knots,meshAttachments,triggers,row.GetProperty("properties").Clone(),config.Clone())
+            {
+                Tracks922=tracks.AsReadOnly(),
+                HighlandRuntimeUnavailable98=mapId==HighlandCompoundDriver98.Map?row.GetProperty("runtimeUnavailable98").GetString():null,
+                HighlandPresentationKuid98=mapId==HighlandCompoundDriver98.Map?row.GetProperty("presentationKuid98").GetString():null
+            });
         }
         return new(Sha(catalogRaw.Concat(attachmentsRaw).Concat(specialRaw).ToArray()),rows);
     }

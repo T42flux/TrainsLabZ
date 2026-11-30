@@ -71,6 +71,7 @@ public sealed class TurntableRecord
         byte[] source = assets.NativeRemainingPlan93 is not null
             ? NativeEffectiveMetadata93.Read(assets, NativeEffectiveMetadata93.DirectoryFor(assets), "special_records.json")
             : File.ReadAllBytes(path);
+        HighlandCompoundDriver98.ValidateTableBank(assets,source);
         using JsonDocument doc = JsonDocument.Parse(source);
         if (doc.RootElement.ValueKind != JsonValueKind.Array)
             throw new InvalidDataException("special_records.json is not an array");
