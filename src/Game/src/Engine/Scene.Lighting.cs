@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using OpenTK.Mathematics;
+using TrainzLab.Assets;
 
 namespace TrainzLab.Engine;
 
@@ -188,6 +189,22 @@ public sealed class SceneLightingSystem
         {
             if(info.Index<0||info.Index>=states.Count)continue;
             var state=states[info.Index];
+            if (scene.Assets.HighlandSearchlights98 is { } searchlights && info.Kuid is "-12:214" or "-12:24004")
+            {
+                HighlandSearchlight98? light = null;
+                foreach (string id in info.RecordIds)
+                    if (searchlights.TryGetValue(id, out light)) break;
+                if (light is null || light.Kuid != info.Kuid) { UnboundSignalsLastFrame++; continue; }
+                if (!state.Decided || !state.Lit || !scene.LightingPlacementVisible98(light.Placement) ||
+                    !light.Aspects.TryGetValue(state.State, out var aspect) || !FlashVisible(time, aspect.Frequency, aspect.Offset, aspect.Duty)) continue;
+                Matrix4 pose = scene.LightingPlacementTransform(light.Placement);
+                string key = light.CoronaKey;
+                if (!coronas.TryGetValue(key, out var corona)) coronas[key] = corona = NativeLighting.SignalCorona();
+                output.Add(new(Vector3.TransformPosition(aspect.Position, pose), Vector3.One, .15f,
+                    Vector3.Normalize(Vector3.TransformNormal(aspect.Facing, pose)), aspect.Texture, Corona: corona));
+                SignalLightsLastFrame++;
+                continue;
+            }
 #if TRAINZLAB_SURVEYOR_90S1
             if(mode0Lights98 is not null && mode0Lights98.TryGetValue(info.Kuid, out var legacyLights))
             {

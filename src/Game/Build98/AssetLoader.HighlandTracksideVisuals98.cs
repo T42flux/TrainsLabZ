@@ -9,12 +9,13 @@ public static partial class AssetLoader
     private const string HighlandTracksideMeshReceipt98 = "69637368b0a48672bb83b1dccbbe9da7c72760318b14b19796bbcffb95a1fcd2";
     private const string HighlandTracksideAttachmentSha98 = "46118f9e2f5c086d842bbdff9a4e84dfa3059e2bca404bc058374921d274a5f6";
 
-    private static void AppendHighlandTracksideVisuals98(string mapDirectory, string catalogue,
+    private static IReadOnlyDictionary<string, HighlandSearchlight98>? AppendHighlandTracksideVisuals98(
+        string assets, string mapDirectory, string catalogue,
         JsonElement map, AuthoredRouteData? route, List<MaterialData> materials, List<MeshData> meshes,
         Dictionary<string, TextureImage> textures, List<SceneryPlacementData> placements)
     {
         if (!map.TryGetProperty("externalHighlandTracksideVisuals98", out var declaration))
-            return;
+            return null;
         if (!HighlandTrackTargets98.IsMap(mapDirectory) || route?.Sha256 != HighlandProfile4Placement98.TrackSha ||
             !map.GetProperty("routePreparationOnly98").GetBoolean() ||
             map.GetProperty("sourceRoute").GetProperty("kuid").GetString() != HighlandRouteKuid98 ||
@@ -46,6 +47,8 @@ public static partial class AssetLoader
         int meshCount = bank.GetProperty("meshCount").GetInt32();
         var prepared = new List<(int Part, Vector3 Position, float Yaw, string Name)>();
         var modelUses = new Dictionary<string, int>(StringComparer.Ordinal);
+        var aspects = new Dictionary<string, IReadOnlyDictionary<int, HighlandSearchlight98.Aspect>>(StringComparer.Ordinal);
+        var lamps = new Dictionary<string, HighlandSearchlight98>(StringComparer.Ordinal);
         var offsets = new HashSet<int>();
         foreach (var row in source.GetProperty("instances").EnumerateArray())
         {
@@ -66,6 +69,13 @@ public static partial class AssetLoader
                 throw new InvalidDataException("A Highland trackside owner has an invalid cached source pose.");
             string name = row.GetProperty("name").GetString()!;
             modelUses[kuid] = modelUses.GetValueOrDefault(kuid) + 1;
+            if (kuid is "-12:214" or "-12:24004")
+            {
+                if (!aspects.TryGetValue(kuid, out var table))
+                    aspects.Add(kuid, table = HighlandSearchlight98.ReadAspects(assets, model));
+                string actor = "native:route:" + row.GetProperty("recordId").GetUInt32();
+                lamps.Add(actor, new(kuid, placements.Count + prepared.Count, table));
+            }
             foreach (var value in model.GetProperty("parts").EnumerateArray())
             {
                 int part = value.GetInt32();
@@ -86,5 +96,7 @@ public static partial class AssetLoader
                 MeshId = firstMesh + part.Part, Position = part.Position, YawDeg = part.Yaw,
                 Name = part.Name, SourceAttached = true
             });
+        if (lamps.Count != 185) throw new InvalidDataException("The Highland searchlight actor bank is incomplete.");
+        return lamps;
     }
 }
