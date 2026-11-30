@@ -20,7 +20,8 @@ internal static class NorthbayBufferSignals98
             Hash(Path.Combine(mapDirectory, "authored_route.trk")) != OriginalTrack ||
             Hash(Path.Combine(mapDirectory, "native-source", "route", "mapfile.obs")) != OriginalObjects)
             throw new InvalidDataException("Northbay's typed buffer stop authority has a different original route.");
-        return (FileName, ManifestSha256);
+        return (FileName, NorthbayJunctionScene98.IsVerified(mapDirectory)
+            ? NorthbayJunctionScene98.SignalSha256 : ManifestSha256);
     }
 
     internal static IReadOnlyDictionary<string, float> LoadBufferSpeeds(string mapDirectory)

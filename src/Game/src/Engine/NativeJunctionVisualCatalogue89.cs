@@ -21,10 +21,36 @@ public static class NativeJunctionVisualCatalogue89
         var attached=attachments.RootElement.GetProperty("instances").EnumerateArray()
             .Where(r=>r.GetProperty("tag").GetString()=="bOnj").ToDictionary(r=>(Bank(r),r.GetProperty("recordOffset").GetInt32()));
         var result=new Dictionary<int,NativeJunctionVisualDefinition89>();
+        bool northbay = NorthbayJunctionScene98.IsVerified(directory);
         foreach(var record in scenery.RootElement.GetProperty("records").EnumerateArray())
         {
             if(record.GetProperty("tag").GetString()!="bOnj")continue;
             string kuid=record.GetProperty("kuid").GetString()!;
+            if (record.TryGetProperty("sourceModeMeshes98", out var sourceModes))
+            {
+                int sourceOffset = record.GetProperty("recordOffset").GetInt32();
+                if (!northbay || !NorthbayJunctionScene98.SupportsLegacyAsset(kuid) ||
+                    !attached.TryGetValue((Bank(record), sourceOffset), out var sourceAttachment) ||
+                    sourceAttachment.GetProperty("kuid").GetString() != kuid)
+                    throw new InvalidDataException("A multipart Junction lacks its exact original source owner.");
+                int[][] sourceMeshModes = sourceModes.EnumerateArray()
+                    .Select(mode => mode.EnumerateArray().Select(part => part.GetInt32()).ToArray()).ToArray();
+                int[] sourcePlacements = record.GetProperty("placementIndices").EnumerateArray()
+                    .Select(part => part.GetInt32()).ToArray();
+                if (sourceMeshModes.Length != 2 || sourcePlacements.Length != 5 ||
+                    sourceMeshModes.Any(mode => mode.Length != sourcePlacements.Length))
+                    throw new InvalidDataException("Original Northbay Junction mode parts differ.");
+                uint actor = record.GetProperty("recordId").GetUInt32();
+                uint handle = sourceAttachment.GetProperty("resolvedHandle").GetUInt32();
+                float distance = sourceAttachment.GetProperty("resolvedDistance").GetSingle();
+                bool forward = sourceAttachment.GetProperty("resolvedForward").GetBoolean();
+                for (int i = 0; i < sourcePlacements.Length; i++)
+                {
+                    int part = sourcePlacements[i];
+                    result.Add(part, new(actor, part, handle, distance, forward, [sourceMeshModes[0][i], sourceMeshModes[1][i]]));
+                }
+                continue;
+            }
             if (record.TryGetProperty("manualModeMeshes98",out var manualModes))
             {
                 int[] manualMeshes=manualModes.EnumerateArray().Select(item=>item.GetInt32()).ToArray();
