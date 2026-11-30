@@ -128,13 +128,16 @@ internal sealed class HighlandProceduralTrackPlan98
         if (value.TryGetProperty("splits", out var split))
             foreach (var child in split.EnumerateObject())
             {
-                int count = child.Name is "2" ? 2 : child.Name is "4" ? 4 : 0;
-                if (count == 0 || child.Value.GetArrayLength() != count) throw new InvalidDataException("Invalid Highland native subdivision count.");
+                // TRS22 0x1650800 rounds a chord-based count and clamps it
+                // to the configured subdivision limit at 0x16508be.
+                int maximum = child.Name is "2" ? 2 : child.Name is "4" ? 4 : 0;
+                int count = child.Value.GetArrayLength();
+                if (count < 1 || count > maximum) throw new InvalidDataException("Invalid Highland native subdivision count.");
                 var parts = child.Value.EnumerateArray().Select(part => ReadSeat(part, sourceLength, depth + 1)).ToArray();
                 if (parts[0].Seat.First != a[0] || parts[^1].Seat.Last != a[1] ||
                     parts.Zip(parts.Skip(1), (x, y) => x.Seat.Last == y.Seat.First).Any(equal => !equal))
                     throw new InvalidDataException("The Highland native subdivision does not cover its original seat.");
-                splits.Add(count, parts);
+                splits.Add(maximum, parts);
             }
         return new(new(a[0], a[1], a[2], a[3], a[4]), splits);
     }

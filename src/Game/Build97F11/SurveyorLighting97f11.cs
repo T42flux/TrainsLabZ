@@ -7,23 +7,31 @@ internal static class SurveyorLighting97f11
     // World stores at most 32 rows of 0x68 bytes between +0x1f8 and +0xef8.
     internal const int MaxKeys = 32;
     internal const int RowSize = 26;
+    internal const int Trs22RowSize = 28;
     internal static float Phase(double hours) => (float)((EnvironmentClock.Wrap(hours) / 24d + .5d) % 1d);
     internal static float ClockFraction(float phase) => (phase + .5f) % 1f;
     // ang1gs 0x211964 stores the literal at 0x21216c. FXEnvironmental at
     // 0x26cd98 multiplies the frame delta, adds the phase, and calls fmodf.
     internal static float AdvanceDiurnal(float phase, float seconds) => (phase + seconds * .03f) % 1f;
 
-    // Native IColors (ELF 0x7037b0) binds RGB directly to these row offsets.
-    internal static int Channel(int selection) => selection switch { 1 => 14, 2 => 18, 3 => 22, 4 => 5, 5 => 1, _ => -1 };
+    // ANG1 IColors at 0x7037b0 and the TRS22 sampler at 0xf27430 read
+    // the same first two RGB packets and three final RGBA groups.
+    internal static int Channel(int selection, int rowSize) => selection switch
+    {
+        1 => rowSize - 12, 2 => rowSize - 8, 3 => rowSize - 4,
+        4 => 5, 5 => 1, _ => -1,
+    };
 
     internal static bool Valid(float[][] rows)
     {
-        if (rows.Length is < 1 or > MaxKeys) return false;
+        if (rows.Length is < 1 or > MaxKeys || rows[0] is null) return false;
+        int rowSize = rows[0].Length;
+        if (rowSize is not (RowSize or Trs22RowSize)) return false;
         var phases = new HashSet<float>();
         int wraps = 0;
         foreach (var row in rows)
         {
-            if (row is not { Length: RowSize } || row.Any(value => !float.IsFinite(value)) || row[0] < 0f || row[0] >= 1f || !phases.Add(row[0]))
+            if (row is null || row.Length != rowSize || row.Any(value => !float.IsFinite(value)) || row[0] < 0f || row[0] >= 1f || !phases.Add(row[0]))
                 return false;
         }
         for (int i = 0; i < rows.Length; i++)
@@ -36,7 +44,7 @@ internal static class SurveyorLighting97f11
         NativeWorldEnvironment111.Bracket97f11(keys, phase, out var a, out var b, out float t);
         if (phase == a[0]) return (float[])a.Clone();
         if (phase == b[0]) return (float[])b.Clone();
-        var row = new float[RowSize];
+        var row = new float[a.Length];
         row[0] = phase;
         for (int i = 1; i < row.Length; i++) row[i] = a[i] + t * (b[i] - a[i]);
         return row;
@@ -79,7 +87,8 @@ public sealed partial class TrainzLabWindow
         internal float? DiurnalPhase;
         internal float[]? Water = water;
         internal Vector3 WaterColour => Water is { } value ? new(value[0], value[1], value[2]) : originalWater;
-        internal bool DialsEnabled => Swatch == 6 || Selected >= 0 && SurveyorLighting97f11.Channel(Swatch) >= 0;
+        private int ColorChannel => SurveyorLighting97f11.Channel(Swatch, Keys[0].Length);
+        internal bool DialsEnabled => Swatch == 6 || Selected >= 0 && ColorChannel >= 0;
 
         internal void Choose(SvDialog96 dialog, int selection)
         {
@@ -91,7 +100,7 @@ public sealed partial class TrainzLabWindow
 
         internal void SyncDials(SvDialog96 dialog)
         {
-            int channel = SurveyorLighting97f11.Channel(Swatch);
+            int channel = ColorChannel;
             Vector3 colour = Swatch == 6 ? WaterColour : DialsEnabled
                 ? new(Keys[Selected][channel], Keys[Selected][channel + 1], Keys[Selected][channel + 2]) : Vector3.Zero;
             for (int i = 0; i < LightingDials97f11.Length; i++) dialog.Values[LightingDials97f11[i]] = colour[i];
@@ -108,7 +117,7 @@ public sealed partial class TrainzLabWindow
                 return;
             }
             var row = (float[])Keys[Selected].Clone();
-            row[SurveyorLighting97f11.Channel(Swatch) + component] = value;
+            row[ColorChannel + component] = value;
             Keys = SurveyorLighting97f11.Replace(Keys, Selected, row);
             KeysChanged = true;
         }

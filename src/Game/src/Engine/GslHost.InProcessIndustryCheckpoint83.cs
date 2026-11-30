@@ -105,6 +105,7 @@ public sealed partial class GslHost
             var c=pair.Value;
             if(c is null||pair.Key!=c.Driver||!drivers.TryGetValue(pair.Key,out var driver)||c.Kuid is not("-3:10076" or "-3:10077")||
                 !OwnsCargoCommand(driver,c)||!managers.TryGetValue(c.Manager,out var manager)||
+                source.Industries.Any(industry=>industry.RecordOffset==c.Industry&&industry.NorthbayScriptUnavailable98 is not null)||
                 !manager.Any(car=>car.SourceKey==driver.VehicleKey)||!saved.Actors.ContainsKey(c.Industry)||c.Loading!=(c.Kuid=="-3:10076")||
                 c.Phase is <1 or >3||c.Reverser>2||!float.IsFinite(c.Advisory)||c.StartedAfter>router.Sequence||c.Remaining is null||
                 c.Remaining.Any(id=>!manager.Any(car=>car.NativeIdentity==id)))

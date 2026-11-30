@@ -24,6 +24,12 @@ public sealed partial class TrainzLabWindow
         string source="original route QuickDrive constructor defaults";
         bool authored = assets.RouteQuickDrive115 is null&&EnvironmentClock.TryReadSourceSessionPath(assets.SourceSessionPath,
             out hours, out rateIndex, out source);
+        if (!authored && assets.AuthoredSession is null &&
+            NativeWorldEnvironment111.SavedRouteStartHours98(assets.MapId) is double savedHours)
+        {
+            hours = savedHours;
+            source = "original route environment clock";
+        }
         _environment.SetTimeOfDay(hours, source);
         _environment.SetAuthoredRateIndex(authored ? rateIndex : null);
         if (_options.StartTimeOfDay is double forced)
