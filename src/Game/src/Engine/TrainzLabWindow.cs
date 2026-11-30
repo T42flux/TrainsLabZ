@@ -136,6 +136,7 @@ public sealed partial class TrainzLabWindow : GameWindow
             StartGslHost();
             _audio = new AudioEngine(_options.AssetsDir);
             _audio.BindPreparedVehicleAudio98(_scene.Assets.PreparedVehicles98);
+            _audio.BindNorthbayJunctionAudio98(_scene.Assets);
             RefreshTrainHorns();
             if (_gslHost is not null && _options.VmObjects)
                 Console.WriteLine(_gslHost.DescribeObjects());

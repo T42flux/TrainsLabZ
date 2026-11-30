@@ -8,7 +8,7 @@ internal static class NorthbayJunctionScene98
     internal const string SignalSha256 = "b4282e9e21b26944bef151e8e1d31e2ee858ec1fe7cd8bc632c7871dc62691c9";
     internal const string WindowFile = "junction-trigger-ranges-northbay-ts10.json";
     private const string WindowSha256 = "b4f9f39ceecb367668101088d8f93ccdfe0b0fcf6d405579f765242bcdb23c2c";
-    private const string AssetProof = "cadfc61cc343af799d76643e08706436efb92dbd11de86cdd2284c99557a0447";
+    internal const string AssetProof = "cadfc61cc343af799d76643e08706436efb92dbd11de86cdd2284c99557a0447";
     private static readonly (string File, string Sha256)[] Documents =
     [
         ("source_scenery.json", "754c3db3b134aaf439f31937ba76f3ab0a440805e4b64b541069aa311c04ccbc"),

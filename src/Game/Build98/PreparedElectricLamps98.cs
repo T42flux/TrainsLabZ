@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using OpenTK.Mathematics;
+using TrainzLab.Assets;
 
 namespace TrainzLab.Engine;
 
@@ -113,9 +114,15 @@ internal sealed class PreparedElectricLamps98
         };
     }
 
+    internal static bool TryHeadlightBody98(TrainzLab.Assets.PreparedLocalVehicle98 vehicle, out VehicleAnimationCatalogue.Model source)
+    {
+        string prefix = vehicle.HighlandC41Audio98 is null ? "local:" : "highland:";
+        return vehicle.Skeletons.TryGetValue(prefix + vehicle.Template.Kuid + "/body", out source!);
+    }
+
     internal static NativeRailyardVehicleControls78.Emitter? NativeHeadlight(TrainzLab.Assets.PreparedLocalVehicle98 vehicle, int index)
     {
-        if (!vehicle.Skeletons.TryGetValue("local:" + vehicle.Template.Kuid + "/body", out var source)) return null;
+        if (!TryHeadlightBody98(vehicle, out var source)) return null;
         string name = "a.light" + index.ToString(CultureInfo.InvariantCulture);
         var frame = source.Attachments.FirstOrDefault(point => point.Name == name);
         if (frame is null) return null;
@@ -186,7 +193,7 @@ public sealed partial class Scene
         float environmentFactor, List<SignalLampDraw> output)
     {
         if (sim?.NativeWorld is not { } native) return default;
-        _electricLampAssets98 ??= Assets.PreparedVehicles98.Where(vehicle => vehicle.ElectricLamps98 is not null)
+        _electricLampAssets98 ??= Assets.PreparedVehicles98.Where(vehicle => vehicle.ElectricLamps98 is not null || vehicle.HighlandC41Audio98 is not null)
             .ToDictionary(vehicle => vehicle.Template.Kuid, StringComparer.Ordinal);
         if (_electricLampAssets98.Count == 0) return default;
         int white = 0, red = 0;
@@ -197,14 +204,21 @@ public sealed partial class Scene
             {
                 var car = members[index];
                 if (!_electricLampAssets98.TryGetValue(car.Spec.Traincar, out var vehicle)) continue;
-                var lamp = _electricMarkerOwners98.GetValue(car, _ => vehicle.ElectricLamps98!.CreateInstance());
                 bool derailed = sim.DerailState(car).Derailed != 0;
-                lamp.Sample(index == 0, index == members.Count - 1, sim.DirectDriverDirectionRelative83(car), derailed,
-                    sim.FrameTime.Seconds);
+                PreparedElectricLamps98.Instance? lamp = null;
+                if (vehicle.ElectricLamps98 is { } electric)
+                {
+                    lamp = _electricMarkerOwners98.GetValue(car, _ => electric.CreateInstance());
+                    lamp.Sample(index == 0, index == members.Count - 1, sim.DirectDriverDirectionRelative83(car), derailed,
+                        sim.FrameTime.Seconds);
+                }
                 if (!TryVehicleBodyFrame(car.SourceConsistIndex, car.SourceVehicleIndex, out var body)) continue;
-                var counts = lamp.Append(body.Model, output);
-                white += counts.White;
-                red += counts.Red;
+                if (lamp is not null)
+                {
+                    var counts = lamp.Append(body.Model, output);
+                    white += counts.White;
+                    red += counts.Red;
+                }
                 if (!derailed && headlightTexture is not null)
                     white += BuildPreparedHeadlight98(sim, car, vehicle, body.Model, headlightTexture, environmentFactor, output);
             }
@@ -216,7 +230,7 @@ public sealed partial class Scene
         Matrix4 body, string texture, float environment, List<SignalLampDraw> output)
     {
         if (!car.HeadlightPower || car.SourceGeometry is not { } geometry ||
-            !vehicle.Skeletons.TryGetValue("local:" + vehicle.Template.Kuid + "/body", out var source)) return 0;
+            !PreparedElectricLamps98.TryHeadlightBody98(vehicle, out var source)) return 0;
         bool forward = sim.DirectDriverDirectionRelative83(car);
         int end = NativeLighting.ActiveEnd(true, true, sim.EngineControls(car).Fuel,
             (byte)(forward ? 0 : 1), geometry.Motion.Front is not null, geometry.Motion.Rear is not null);
