@@ -19,7 +19,8 @@ public static partial class NativeJunctionContactSources83
         if(assets.NativeCompletion93 is not null)
         {var current=NativeCompletionBindings93.Require(assets);return PrimaryWindowsNative93(current.Snapshot,current.Junctions,graph);}
         string directory=Path.Combine(assets.AssetsDir,"maps",assets.MapId);
-        using var document=JsonDocument.Parse(File.ReadAllBytes(Path.Combine(assets.AssetsDir,"backend","junction-trigger-ranges83.json")));
+        string windowPath = NorthbayJunctionScene98.SelectWindowSource(assets.AssetsDir, directory);
+        using var document=JsonDocument.Parse(File.ReadAllBytes(windowPath));
         if(document.RootElement.GetProperty("schema").GetString()!="original-map-junction-trigger-ranges/1")
             throw new InvalidDataException("Unknown original Junction primary window catalogue.");
         var map=document.RootElement.GetProperty("maps").GetProperty(assets.MapId);
@@ -59,6 +60,8 @@ public static partial class NativeJunctionContactSources83
         using var scenery=JsonDocument.Parse(File.ReadAllBytes(Path.Combine(directory,"source_scenery.json")));
         using var attachments=JsonDocument.Parse(File.ReadAllBytes(Path.Combine(directory,"source_attachments.json")));
         var records=scenery.RootElement.GetProperty("records").EnumerateArray().ToDictionary(r=>r.GetProperty("recordOffset").GetInt32());
+        bool northbay = assets.MapId == NorthbayFreeDrive98.MapId &&
+            NorthbayJunctionScene98.OwnsSourceHashes(names.SourceHashes);
         var aliases=names.Actors.Where(p=>p.Value.Family==NativeMapNameFamily.Junction)
             .GroupBy(p=>p.Value.Identity).ToDictionary(g=>g.Key,g=>g.Select(p=>p.Key).Order(StringComparer.Ordinal).First());
         var result=new List<TracksideObject>();var seen=new HashSet<uint>();
@@ -77,7 +80,8 @@ public static partial class NativeJunctionContactSources83
                 row.TryGetProperty("renderAssetKuid",out var rendered)&&rendered.GetString()=="46415:28155"&&
                 row.TryGetProperty("replacementAuthorization",out var authorization)&&authorization.GetString()=="explicit-user-authorized-existing-port-motor"&&
                 record.GetProperty("renderAssetKuid").GetString()=="46415:28155";
-            if(kuid is not("46415:28155" or "-1:100553")&&!approvedMotor)
+            if(kuid is not("46415:28155" or "-1:100553")&&!approvedMotor&&
+                !(northbay && NorthbayJunctionScene98.SupportsLegacyAsset(kuid)))
                 throw new InvalidDataException("Junction contact asset lacks its original initialized classification: "+kuid);
             var position=row.GetProperty("position");
             result.Add(new(){Id=key[6..],Kind="junction",Class="Junction",AssetKuid=kuid,AssetUsername="",

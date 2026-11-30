@@ -73,6 +73,7 @@ public sealed class NativeAuthoredClassification
 
     private readonly Func<string, IReadOnlyList<string>> assetMeshes;
     private readonly IReadOnlyDictionary<string, float>? bufferSpeeds;
+    private readonly bool northbayJunctions;
 
     /// <param name="assetMeshes">The authored asset table: asset kuid -> mesh file names.
     /// In the game this is <see cref="AuthoredAssetMeshes"/>, read from the map's own
@@ -82,10 +83,11 @@ public sealed class NativeAuthoredClassification
         : this(assetMeshes, null) { }
 
     internal NativeAuthoredClassification(Func<string, IReadOnlyList<string>> assetMeshes,
-        IReadOnlyDictionary<string, float>? bufferSpeeds)
+        IReadOnlyDictionary<string, float>? bufferSpeeds, bool northbayJunctions = false)
     {
         this.assetMeshes = assetMeshes ?? throw new ArgumentNullException(nameof(assetMeshes));
         this.bufferSpeeds = bufferSpeeds;
+        this.northbayJunctions = northbayJunctions;
     }
 
     /// <summary>True when the authored asset carries a rail-end mesh - the buffer stop whose
@@ -129,7 +131,10 @@ public sealed class NativeAuthoredClassification
         if(actor.Kind=="trackmark"&&actor.AssetKuid=="-1:6131")return ProfileTrackMarkWord;
         if(actor.Kind=="trackmark"&&actor.Class=="TrackMark"&&actor.AssetKuid=="-3:10124")return TrackDirectionMarkerWord;
         if(actor.Kind=="trigger"&&actor.AssetKuid=="-1:6132")return ProfileTriggerWord;
-        if(actor.Kind=="junction"&&actor.Class=="Junction"&&(actor.ClassificationAsset922??actor.AssetKuid) is "46415:28155" or "-1:100553")return actor.DetachedJunction?JunctionWord&~0x24000UL:JunctionWord;
+        if (actor.Kind == "junction" && actor.Class == "Junction" &&
+            ((actor.ClassificationAsset922 ?? actor.AssetKuid) is "46415:28155" or "-1:100553" ||
+             (northbayJunctions && NorthbayJunctionScene98.SupportsLegacyAsset(actor.AssetKuid))))
+            return actor.DetachedJunction ? JunctionWord & ~0x24000UL : JunctionWord;
         throw new NotSupportedException(
             "No recovered classification word for map object kind '" + actor.Kind +
             "' (object " + actor.Id + "). The captured word table covers MOSignal objects; " +

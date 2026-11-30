@@ -1157,7 +1157,7 @@ public sealed partial class NativeNormalSession : IDisposable
     {
         var original = AuthoredAssetMeshes.Load(mapDir);
         if (assets.MapId == NorthbayFreeDrive98.MapId)
-            return new(original, NorthbayBufferSignals98.LoadBufferSpeeds(mapDir));
+            return new(original, NorthbayBufferSignals98.LoadBufferSpeeds(mapDir), NorthbayJunctionScene98.IsVerified(mapDir));
 #if TRAINZLAB_SURVEYOR_90S1
         if (assets.NativeRemainingPlan93?.Scenery.InstalledTrackObjectMeshes98 is { Count: > 0 } installed)
             return new(kuid => installed.TryGetValue(kuid, out var files) ? files : original(kuid));

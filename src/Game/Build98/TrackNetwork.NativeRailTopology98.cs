@@ -39,6 +39,8 @@ public sealed partial class TrackNetwork
             }
         }
         if (assigned.Contains(-1)) throw new InvalidDataException("Explicit rail ownership leaves unassigned vertices.");
+        for (int vertex = 0; vertex < assigned.Length; vertex++)
+            if (assigned[vertex] >= 0) canonical[vertex] = knots[(uint)assigned[vertex]];
         return canonical;
 
         void Assign(int vertex, uint knot)
@@ -50,7 +52,9 @@ public sealed partial class TrackNetwork
             if (!knots.TryGetValue(knot, out int root)) knots.Add(knot, root = vertex);
             if (track.Vertex(root) != track.Vertex(vertex))
                 throw new InvalidDataException($"Native knot {knot} has mismatched projected positions.");
-            canonical[vertex] = root;
+            // The fitted export records the lowest vertex for a repeated source endpoint.
+            // Select that same identity regardless of the order of the original span records.
+            if (vertex < root) knots[knot] = vertex;
         }
     }
 }
