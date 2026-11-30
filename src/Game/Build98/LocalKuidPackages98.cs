@@ -51,7 +51,7 @@ public static partial class AssetLoader
                 {
                     try
                     {
-                        AdmitLocalKuidPackage98(package, local, localIndex, legacyIndex, builtIn, textures, ground, startup);
+                        AdmitLocalKuidPackage98(package, local, localIndex, legacyIndex, builtIn, textures, ground, startup, assets);
                         // The inbox owns this staged copy. Leave the picker source alone.
                         File.Delete(package);
                     }
@@ -76,7 +76,7 @@ public static partial class AssetLoader
     }
 
     private static void AdmitLocalKuidPackage98(string package, string local, string localIndex, string legacyIndex,
-        HashSet<SurveyorNativeKuid> builtIn, Dictionary<string, TextureImage> textures, GroundData? ground, bool startup)
+        HashSet<SurveyorNativeKuid> builtIn, Dictionary<string, TextureImage> textures, GroundData? ground, bool startup, string assets)
     {
         UserSessionRegistry93.NoLinks(package);
         using var input = File.OpenRead(package);
@@ -105,6 +105,9 @@ public static partial class AssetLoader
         known.UnionWith(PortableIndexKeys98(index));
         if (File.Exists(legacyIndex)) known.UnionWith(PortableIndexKeys98(ReadPortableIndex98(legacyIndex)));
 
+        var traincar = rows is [{ Kind: "traincar" }] ? rows[0] : null;
+        if (traincar is not null && known.Any(key => key.User == traincar.Key.User && key.Content == traincar.Key.Content))
+            throw new InvalidDataException("The prepared traincar conflicts with an indexed installed KUID.");
         var incoming = rows.Where(row => !known.Contains(row.Key)).ToArray();
         known.UnionWith(incoming.Select(row => row.Key));
         foreach (var row in incoming)
@@ -126,9 +129,16 @@ public static partial class AssetLoader
                 using (var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write))
                     if (ReadPortableMember98(source, output, member.Entry.Length) != member.Sha256)
                         throw new InvalidDataException($"Archive checksum differs for {name}.");
-                if (name.StartsWith("textures/", StringComparison.Ordinal) &&
+                if ((name.StartsWith("textures/", StringComparison.Ordinal) ||
+                     traincar is not null && PortableTraincarTexture98(name, traincar.Original)) &&
                     (decodedTextures += CheckPortablePng98(destination)) > 128 * KuidMiB98)
                     throw new InvalidDataException("Prepared textures exceed 128 MiB decoded.");
+            }
+
+            if (traincar is not null)
+            {
+                PublishPortableTraincar98(scratch, local, assets, traincar, startup);
+                return;
             }
 
             var preview = new LocalKuidAddons98();
@@ -187,14 +197,17 @@ public static partial class AssetLoader
             var key = PortableKey98(row.GetProperty("user").GetInt32(), row.GetProperty("content").GetUInt32(),
                 row.GetProperty("version").GetUInt32());
             if (!seen.Add(key)) throw new InvalidDataException($"Repeated package KUID {key}.");
-            string original = PortableOriginalFolder98(key);
-            string converted = FormattableString.Invariant($"converted/{key.User}-{key.Content}-{key.Version}");
             string kind = row.GetProperty("kind").GetString() ?? "";
+            bool traincar = kind == "traincar";
+            string leaf = FormattableString.Invariant($"{key.User}-{key.Content}-{key.Version}");
+            string original = traincar ? "vehicles/" + leaf : PortableOriginalFolder98(key);
+            string converted = traincar ? original : "converted/" + leaf;
             if (row.GetProperty("folder").GetString() != original || row.GetProperty("converted").GetString() != converted ||
-                kind is not ("scenery" or "track" or "groundtexture"))
+                kind is not ("scenery" or "track" or "groundtexture" or "traincar") || traincar && rows.GetArrayLength() != 1)
                 throw new InvalidDataException($"Invalid package paths or kind for {key}.");
             var references = row.GetProperty("dependencies");
-            if (references.GetArrayLength() > 4096) throw new InvalidDataException($"Too many dependencies for {key}.");
+            if (references.GetArrayLength() > 4096 || traincar && references.GetArrayLength() != 0)
+                throw new InvalidDataException($"Invalid portable dependencies for {key}. Prepared traincars must include their source dependencies.");
             var dependencies = references.EnumerateArray().Select(reference => PortableKey98(reference.GetString())).ToArray();
             string name = row.GetProperty("name").GetString() ?? key.ToString();
             var indexRow = new JsonObject
@@ -228,6 +241,7 @@ public static partial class AssetLoader
     {
         var result = new Dictionary<string, (long, string)>(StringComparer.OrdinalIgnoreCase);
         long total = 0;
+        var traincar = assets is [{ Kind: "traincar" }] ? assets[0] : null;
         var owned = assets.SelectMany(row => new[] { row.Original, row.Converted }).ToHashSet(StringComparer.Ordinal);
         foreach (var row in rows.EnumerateObject())
         {
@@ -241,15 +255,24 @@ public static partial class AssetLoader
                 throw new InvalidDataException($"Invalid archive checksum for {name}.");
             int slash = name.IndexOf('/');
             int folder = slash < 0 ? -1 : name.IndexOf('/', slash + 1);
-            bool allowed = name.StartsWith("textures/", StringComparison.Ordinal)
-                ? name == "textures/" + hash + ".png"
-                : folder >= 0 && owned.Contains(name[..folder]) &&
-                    (!name.StartsWith("converted/", StringComparison.Ordinal) ||
-                     name[(folder + 1)..] is "asset.json" or "meshes.bin");
+            bool allowed;
+            if (traincar is not null)
+                allowed = PortableTraincarMember98(name, traincar.Original, hash);
+            else
+                allowed = name.StartsWith("textures/", StringComparison.Ordinal)
+                    ? name == "textures/" + hash + ".png"
+                    : folder >= 0 && owned.Contains(name[..folder]) &&
+                        (!name.StartsWith("converted/", StringComparison.Ordinal) ||
+                         name[(folder + 1)..] is "asset.json" or "meshes.bin");
             if (!allowed || !result.TryAdd(name, (size, hash)))
                 throw new InvalidDataException($"Unexpected or repeated package member {name}.");
         }
         var exactNames = result.Keys.ToHashSet(StringComparer.Ordinal);
+        if (traincar is not null)
+        {
+            CheckPortableTraincarMembers98(exactNames, traincar.Original);
+            return result;
+        }
         foreach (var asset in assets)
         {
             if (!exactNames.Contains(asset.Converted + "/asset.json") ||

@@ -99,7 +99,7 @@ public static partial class AssetLoader
         foreach (var actor in actors.EnumerateArray())
         {
             string? tag = actor.GetArrayLength() == 11 ? actor[2].GetString() : null;
-            if (!(tag is "sbom" or "JBOm" || highland && tag == "tsom") ||
+            if (tag is not ("sbom" or "JBOm") ||
                 !identities.Add(actor[0].GetUInt32()) || !models.TryGetValue(actor[1].GetString()!, out var binding) ||
                 binding.Actors <= 0)
                 throw new InvalidDataException("Invalid or duplicate Northbay scenery actor.");

@@ -216,10 +216,11 @@ internal static class PreparedLocalVehicleStore98
 public static partial class AssetLoader
 {
     internal static IReadOnlyList<PreparedLocalVehicle98> LoadPreparedVehicles98(string? state, string assets,
-        List<MeshData> meshes, List<MaterialData> materials, Dictionary<string, TextureImage> textures)
+        List<MeshData> meshes, List<MaterialData> materials, Dictionary<string, TextureImage> textures,
+        string? preparedDirectory = null)
     {
         var vehicles = new List<PreparedLocalVehicle98>();
-        var candidates = PreparedLocalVehicleStore98.Directories(state).ToArray();
+        string[] candidates = preparedDirectory is null ? PreparedLocalVehicleStore98.Directories(state).ToArray() : [preparedDirectory];
         if (candidates.Length == 0) return vehicles;
         using var catalogue = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(assets, "catalog", "quickdrive_vehicle_templates.json")));
         var occupied = catalogue.RootElement.GetProperty("templates").EnumerateArray()
@@ -253,6 +254,8 @@ public static partial class AssetLoader
                 var vehicle = BindPreparedVehicle98(directory, row, resource, manifestSha256, key, donor, localMeshes, meshes.Count);
                 var cab = garratt ? LoadGarrattCab98(directory, row, key, meshes.Count + localMeshes.Count,
                     materials.Count + localMaterials.Count, textures, localImages) : null;
+                if (preparedDirectory is not null && Directory.Exists(Path.Combine(directory, "cab-sidecar")) && cab is null)
+                    throw new InvalidDataException("Could not admit the prepared traincar cab sidecar.");
                 var finishes = garratt ? materialRows.EnumerateArray().Select(material =>
                     PreparedGarrattVehicle98.Finish(material, textures, localImages)).ToArray() : null;
                 foreach (var mesh in localMeshes)
@@ -276,6 +279,8 @@ public static partial class AssetLoader
             }
             catch (Exception error) when (PreparedLocalVehicleStore98.DataError(error))
             {
+                if (preparedDirectory is not null)
+                    throw new InvalidDataException("Prepared traincar validation failed: " + error.Message, error);
                 Console.Error.WriteLine($"Prepared vehicle {Path.GetFileName(directory)}: {error.Message}");
             }
         }
