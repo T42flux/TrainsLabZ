@@ -945,7 +945,9 @@ public sealed partial class TrainzLabWindow : GameWindow
             _sim.BindIdentityPool(new NativeObjectIdentityAllocator(checked(selected.IdentityCeiling+1)));
             return;
         }
-        if(_scene.Assets.MapId==NativeRouteContent111.Rosworth&&_scene.Assets.RouteQuickDrive115 is not null)
+        var routeOnly = _scene.Assets.RouteQuickDrive115;
+        if (routeOnly is not null && (_scene.Assets.MapId == NativeRouteContent111.Rosworth ||
+            _scene.Assets.MapId == NorthbayFreeDrive98.MapId && routeOnly.RouteKuid == NorthbayFreeDrive98.MapKuid))
         {
             uint floor=NativeRouteIdentityFloor922.FromSource(_scene.Assets);
             _sim.BindIdentityPool(new NativeObjectIdentityAllocator(checked(floor+1)));
