@@ -263,11 +263,27 @@ public sealed class InProcessRouteRegistry83
             .Select(node => node!.Value).ToList();
         if (junctions.Distinct().Count() != junctions.Count) throw new InvalidDataException("Duplicate junction registration.");
         var objects = new List<RouteObject>();
+        var highlandTargets = current53 is null && HighlandTrackTargets98.IsMap(mapDirectory)
+            ? HighlandTrackTargets98.Targets(mapDirectory).ToDictionary(target => target.Key, StringComparer.Ordinal) : null;
+        if (highlandTargets is not null) HighlandTrackTargets98.CheckScenarioInputs(mapDirectory, hashes["track.bin"], hashes);
         foreach (var row in rows)
         {
             string kind = Text(row, "kind");
-            if (DormantTrackside(row) || !IsRouteKind(kind) || !historicalRouteViews90&&defaultAliases.Contains(Text(row, "id"))) continue;
             var host = Child(row, "host"); var asset = Child(row, "asset"); var script = Child(row, "script");
+            if (highlandTargets is not null && kind is ("trackmark" or "trigger"))
+            {
+                string key = Text(row, "id");
+                if (!highlandTargets.Remove(key, out var target) || kind != target.Kind || Text(row, "class") != target.Class ||
+                    Text(asset, "kuid") != target.Kuid || Text(asset, "username") != target.Username ||
+                    Integer(host, "source_handle") != target.Coordinate.Edge || Integer(host, "facing") != target.Facing ||
+                    host.GetProperty("source_distance").GetSingle() != target.Coordinate.Distance)
+                    throw new InvalidDataException("Highland scenario target differs from its original Trackside record: " + key);
+                graph.ValidateCoordinate(target.FittedEdge, target.FittedT);
+                objects.Add(new(objects.Count, kind, target.Kuid, target.Username, "route:" + key, target.Position,
+                    target.FittedEdge, SourceRound(target.FittedT, 4), null, null));
+                continue;
+            }
+            if (DormantTrackside(row) || !IsRouteKind(kind) || !historicalRouteViews90&&defaultAliases.Contains(Text(row, "id"))) continue;
             var currentCoordinate93=current53?.NativeCompletion93 is not null?current53.RegistryCoordinate93(row,graph):((int Edge,double T,int? Facing,int? Node)?)null;
             int edge = currentCoordinate93?.Edge??Integer(host, "edge") ?? throw new InvalidDataException("Route object lacks a source edge: " + Text(row, "id"));
             double t = currentCoordinate93?.T??Number(host, "t", .5); graph.ValidateCoordinate(edge, t);
@@ -299,6 +315,8 @@ public sealed class InProcessRouteRegistry83
                     Array.AsReadOnly(Position(row.GetProperty("pos_gl"))), edge, SourceRound(t, 4), null, null));
             }
         }
+        if (highlandTargets is { Count: > 0 })
+            throw new InvalidDataException("The Highland scenario registry omitted original target identities.");
         if (mapId == NorthbayFreeDrive98.MapId && current53 is null)
         {
             foreach (var source in NorthbayTrackTargets98.Load(mapDirectory))

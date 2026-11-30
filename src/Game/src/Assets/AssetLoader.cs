@@ -509,9 +509,12 @@ public static partial class AssetLoader
 
         var (authoredRoute, authoredTerrain) = nativeMap is null
             ? ReadNativeMap97f11(mapDir) : nativeMap.Result;
-        List<SceneryPlacementData> placements = scenerySource?.Result ?? ReadMapScenery();
+        bool highlandPlacementBase98 = mapMan.TryGetProperty("externalHighlandPlacementBase98", out var highlandPlacement98);
+        List<SceneryPlacementData> placements = highlandPlacementBase98 ? new() : scenerySource?.Result ?? ReadMapScenery();
         AppendNorthbayScenery98(mapDir, catalogDir, mapMan, authoredTerrain, materials, meshes, textures, placements);
         AppendHighlandScenery98(mapDir, catalogDir, mapMan, authoredTerrain, materials, meshes, textures, placements);
+        if (highlandPlacementBase98)
+            AppendHighlandPlacementBase98(mapDir, catalogDir, mapMan, highlandPlacement98, authoredTerrain, materials, meshes, textures, placements);
         Snapshot(Contract.SceneryPlacements, placements.Count, "contract scenery placements");
 
         var stockBogieRigs = StockBogieAnimation98.Read(catalogDir).Values

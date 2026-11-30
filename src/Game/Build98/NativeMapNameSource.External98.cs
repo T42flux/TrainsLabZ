@@ -40,6 +40,7 @@ public sealed partial class NativeMapNameSource
         if (verifiedMembers.Count == 1)
             verifiedMembers.Add("mapfile.obs", sourceObs!);
         NorthbayJunctionScene98.AddSourceHashes(directory, map.RootElement, verifiedMembers);
+        HighlandTrackTargets98.AddNameSourceHashes(directory, verifiedMembers);
         var result = new NativeMapNameSource { SourceHashes = verifiedMembers };
         var ambiguities = new HashSet<TrackKey>();
 #if TRAINZLAB_SURVEYOR_90S1

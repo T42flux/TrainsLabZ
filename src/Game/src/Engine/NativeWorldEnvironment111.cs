@@ -18,9 +18,29 @@ public readonly record struct NativeWorldEnvironmentSample111(float Phase,
 /// No showroom .9 multiplier or zero-latitude context is used here.</summary>
 public static class NativeWorldEnvironment111
 {
-    private sealed record Route(double Latitude, float[][] Keys);
+    private sealed record Route(double Latitude, float[][] Keys, double? SavedStartHours = null);
+
+    internal static double? SavedRouteStartHours98(string mapId)
+        => Routes.TryGetValue(mapId, out var route) ? route.SavedStartHours : null;
     private static readonly Dictionary<string, Route> Routes = new(StringComparer.Ordinal)
     {
+        // Original Highland TRS22 GND28 keys at 1272, 112 bytes per row.
+        [HighlandProfile4Placement98.Map] = new(38.89000003333334, new uint[][]
+        {
+            new uint[] {0x00000000u, 0x3f000000u, 0x3f000000u, 0x3efae148u, 0x3f800000u, 0x3f333333u, 0x3f30a3d7u, 0x3f266666u, 0x3f800000u, 0x40500000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x3f800000u, 0x3f800000u, 0x3f800000u, 0x3f800000u, 0x3f7d70a4u, 0x3f800000u, 0x3f800000u, 0x3f800000u, 0x3f4ccccdu, 0x3f4f5c29u, 0x3f4ccccdu, 0x3f800000u},
+            new uint[] {0x3e051eb8u, 0x3ec7ae14u, 0x3ed70a3du, 0x3ecccccdu, 0x3f800000u, 0x3f23d70au, 0x3f2147aeu, 0x3f11eb85u, 0x3f800000u, 0x40600000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x3f7d70a4u, 0x3f7d70a4u, 0x3f7d70a4u, 0x3f800000u, 0x3f7ae148u, 0x3f7d70a4u, 0x3f7d70a4u, 0x3f800000u, 0x3f4ccccdu, 0x3f4f5c29u, 0x3f4ccccdu, 0x3f800000u},
+            new uint[] {0x3e6147aeu, 0x3e99999au, 0x3e4ccccdu, 0x3df5c28fu, 0x3f800000u, 0x3f266666u, 0x3f028f5cu, 0x3ecccccdu, 0x3f800000u, 0x40a75c29u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x3d4ccccdu, 0x00000000u, 0x3f547ae1u, 0x3f547ae1u, 0x3f51eb85u, 0x3f800000u, 0x3f547ae1u, 0x3f547ae1u, 0x3f51eb85u, 0x3f800000u, 0x3f4ccccdu, 0x3f4ccccdu, 0x3f451eb8u, 0x3f800000u},
+            new uint[] {0x3e75c28fu, 0x3e8f5c29u, 0x3e428f5cu, 0x3e0f5c29u, 0x3f800000u, 0x3e800000u, 0x3e2e147bu, 0x3df5c28fu, 0x3f800000u, 0x40cae148u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x3d75c28fu, 0x00000000u, 0x3f4a3d71u, 0x3f4a3d71u, 0x3f451eb8u, 0x3f800000u, 0x3f4a3d71u, 0x3f47ae14u, 0x3f451eb8u, 0x3f800000u, 0x3f4ccccdu, 0x3f4a3d71u, 0x3f451eb8u, 0x3f800000u},
+            new uint[] {0x3e8f5c29u, 0x3d8f5c29u, 0x3d4ccccdu, 0x3c23d70au, 0x3f800000u, 0x3e23d70au, 0x3e2e147bu, 0x3e3851ecu, 0x3f800000u, 0x40133333u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x3e4ccccdu, 0x00000000u, 0x3dcccccdu, 0x3e051eb8u, 0x3df5c28fu, 0x3f800000u, 0x3e3851ecu, 0x3e19999au, 0x3d4ccccdu, 0x3f800000u, 0x3df5c28fu, 0x3e051eb8u, 0x3e0f5c29u, 0x3f800000u},
+            new uint[] {0x3eb33333u, 0x3c23d70au, 0x00000000u, 0x00000000u, 0x3f800000u, 0x3e570a3du, 0x3e3851ecu, 0x3e2e147bu, 0x3f800000u, 0x3f68f5c3u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x3ec28f5cu, 0x00000000u, 0x3cf5c28fu, 0x3d23d70au, 0x3ca3d70au, 0x3f800000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x3f800000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x3f800000u},
+            new uint[] {0x3f000000u, 0x3ca3d70au, 0x3ca3d70au, 0x3c23d70au, 0x3f800000u, 0x3e3851ecu, 0x3e3851ecu, 0x3e3851ecu, 0x3f800000u, 0x3f800000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x3ef0a3d7u, 0x00000000u, 0x3cf5c28fu, 0x3d23d70au, 0x3ca3d70au, 0x3f800000u, 0x3ca3d70au, 0x3ca3d70au, 0x3c23d70au, 0x3f800000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x3f800000u},
+            new uint[] {0x3f2147aeu, 0x3cf5c28fu, 0x3cf5c28fu, 0x3ca3d70au, 0x3f800000u, 0x3e428f5cu, 0x3e3851ecu, 0x3e3851ecu, 0x3f800000u, 0x3f800000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x3ef0a3d7u, 0x00000000u, 0x3d23d70au, 0x3d4ccccdu, 0x3cf5c28fu, 0x3f800000u, 0x3d23d70au, 0x3cf5c28fu, 0x3d23d70au, 0x3f800000u, 0x3c23d70au, 0x3c23d70au, 0x3c23d70au, 0x3f800000u},
+            new uint[] {0x3f2b851fu, 0x3db851ecu, 0x3d75c28fu, 0x00000000u, 0x3f800000u, 0x3e570a3du, 0x3e570a3du, 0x3e570a3du, 0x3f800000u, 0x3f800000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x3ee147aeu, 0x00000000u, 0x3e0f5c29u, 0x3db851ecu, 0x3cf5c28fu, 0x3f800000u, 0x3e051eb8u, 0x3e051eb8u, 0x3da3d70au, 0x3f800000u, 0x3d8f5c29u, 0x3d75c28fu, 0x3d4ccccdu, 0x3f800000u},
+            new uint[] {0x3f333333u, 0x3e2e147bu, 0x3e051eb8u, 0x3d8f5c29u, 0x3f800000u, 0x3f19999au, 0x3f19999au, 0x3f19999au, 0x3f800000u, 0x3faf5c29u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x3ee147aeu, 0x00000000u, 0x3f666666u, 0x3f428f5cu, 0x3f07ae14u, 0x3f800000u, 0x3f0f5c29u, 0x3f07ae14u, 0x3efae148u, 0x3f800000u, 0x3ef5c28fu, 0x3ee147aeu, 0x3ec28f5cu, 0x3f800000u},
+            new uint[] {0x3f3ae148u, 0x3df5c28fu, 0x3da3d70au, 0x3c23d70au, 0x3f800000u, 0x3e800000u, 0x3e6b851fu, 0x3e23d70au, 0x3f800000u, 0x409d70a4u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x3e23d70au, 0x00000000u, 0x3f6147aeu, 0x3f4ccccdu, 0x3f28f5c3u, 0x3f800000u, 0x3f6e147bu, 0x3f4f5c29u, 0x3f3851ecu, 0x3f800000u, 0x3f51eb85u, 0x3f4ccccdu, 0x3f547ae1u, 0x3f800000u},
+            new uint[] {0x3f4ccccdu, 0x3ef0a3d7u, 0x3eae147bu, 0x3e75c28fu, 0x3f800000u, 0x3f2147aeu, 0x3f0f5c29u, 0x3f051eb8u, 0x3f800000u, 0x409c28f6u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x3f7d70a4u, 0x3f7d70a4u, 0x3f7d70a4u, 0x3f800000u, 0x3f7ae148u, 0x3f7d70a4u, 0x3f7d70a4u, 0x3f800000u, 0x3f4ccccdu, 0x3f4f5c29u, 0x3f4ccccdu, 0x3f800000u},
+        }.Select(row => row.Select(BitConverter.UInt32BitsToSingle).ToArray()).ToArray(),
+            10.000000476837158),
         // Original Northbay TS10 GND13, 728 exact diurnal bytes at 628.
         [NorthbayFreeDrive98.MapId] = new(38.89000003333334, new uint[][]
         {
@@ -138,14 +158,17 @@ public static class NativeWorldEnvironment111
         Bracket97f11(lightingKeys ?? route.Keys, phase, out var a, out var b, out float t);
         float Channel(int index) => a[index] + t * (b[index] - a[index]);
         Vector3 Color(int index) => new(Channel(index), Channel(index + 1), Channel(index + 2));
-        Vector3 sampledFog = Color(22) * (1f - night);
+        Vector3 sampledFog = Color(SurveyorLighting97f11.Channel(3, a.Length)) * (1f - night);
         Vector3 rainFog = sampledFog + (new Vector3(.4f, .5f, .6f) - sampledFog) * rain;
         Vector3 weatherFog = rainFog + (new Vector3(.95f) - rainFog) * snow;
         Vector3 fog = weatherFog * (1f - night);
         float minimumFog = MathF.Max(goodFog, .6f) * .002f;
         float density = minimumFog + (.01f - minimumFog) * badFog * MathF.Max(rain, snow);
         return new(phase, Color(1), Color(5), Direction(phase, route.Latitude), fog, density, night)
-        { CloudColor113 = Color(14), SkyColor113 = Color(18) };
+        {
+            CloudColor113 = Color(SurveyorLighting97f11.Channel(1, a.Length)),
+            SkyColor113 = Color(SurveyorLighting97f11.Channel(2, a.Length)),
+        };
     }
 
     internal static void Bracket97f11(float[][] keys, float phase, out float[] a, out float[] b, out float t)

@@ -19,6 +19,7 @@ public static partial class NativeJunctionContactSources83
         if(assets.NativeCompletion93 is not null)
         {var current=NativeCompletionBindings93.Require(assets);return PrimaryWindowsNative93(current.Snapshot,current.Junctions,graph);}
         string directory=Path.Combine(assets.AssetsDir,"maps",assets.MapId);
+        if (HighlandTrackTargets98.IsMap(directory)) return HighlandTrackTargets98.JunctionWindows(directory, graph);
         string windowPath = NorthbayJunctionScene98.SelectWindowSource(assets.AssetsDir, directory);
         using var document=JsonDocument.Parse(File.ReadAllBytes(windowPath));
         if(document.RootElement.GetProperty("schema").GetString()!="original-map-junction-trigger-ranges/1")

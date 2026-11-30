@@ -34,8 +34,8 @@ public sealed partial class GslHost
             (car,product)=>InProcessVehicleAcceptsProduct83(car.SourceKey,product),ApplyDirectIndustryVehicleEffect83,
             (src,dst,major,minor)=>PostDirectIndustry83(src,dst,major,minor));
         bool rosworth=Path.GetFileName(Path.TrimEndingDirectorySeparator(compiledSignalMapDir83))==NativeRouteContent111.Rosworth;
-        foreach(var owner in source.Industries.Where(i=>loadingRuntimeClass922(i.ClassName)||
-            rosworth&&i.ClassName=="PowerStation"||IndustryRuntime922.IsUsaCoalUnloader98(i)))
+        foreach(var owner in source.Industries.Where(i=>i.NorthbayScriptUnavailable98 is null &&
+            (loadingRuntimeClass922(i.ClassName)||rosworth&&i.ClassName=="PowerStation"||IndustryRuntime922.IsUsaCoalUnloader98(i))))
         {
             int offset=owner.RecordOffset;
             loading.BindRuntime922(offset,Path.GetFullPath(Path.Combine(compiledSignalMapDir83,"..","..")),
@@ -255,6 +255,8 @@ public sealed partial class GslHost
                 WindowInProcess83("driver-notify83",ArgumentsInProcess83(new{driver=driver.IdentityKey,text=CommandStringInProcess83(command.Kuid,"msg_error_industry_not_found")}));
                 return new(InProcessDriverEffectState83.Failed,"Original industry was not found.");
             }
+            if (owner.NorthbayScriptUnavailable98 is { } reason)
+                return new(InProcessDriverEffectState83.Failed, reason);
             var props=command.Properties.ValueKind==JsonValueKind.Object?command.Properties.EnumerateObject().ToDictionary(p=>p.Name,p=>p.Value.Clone()):new Dictionary<string,JsonElement>();
             props["industryName"]=JsonSerializer.SerializeToElement(owner.Name);command.Properties=JsonSerializer.SerializeToElement(props);
             var active=new DirectIndustryCommand83{Driver=driver.IdentityKey,Kuid=command.Kuid,Manager=id,Industry=owner.RecordOffset,

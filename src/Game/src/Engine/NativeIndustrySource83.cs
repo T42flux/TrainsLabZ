@@ -17,6 +17,7 @@ internal sealed partial class NativeIndustrySource83
         IReadOnlyDictionary<string,Attachment> Attachments,Trigger[] Triggers,JsonElement Properties,JsonElement Config)
     {
         internal IReadOnlyList<Track922> Tracks922 {get;init;}=[];
+        internal string? NorthbayScriptUnavailable98 {get;init;}
         internal IEnumerable<Track922> AllTracks922=>Tracks922.Count>0?Tracks922:[new(0,TrackSpec,Handles,Knots)];
         internal Track922 Track(string name)=>AllTracks922.Single(t=>name.Length==0?t.Index==0:t.Name.Equals(name,StringComparison.OrdinalIgnoreCase));
         internal bool HasTrack(string name)=>AllTracks922.Any(t=>t.Name.Equals(name,StringComparison.OrdinalIgnoreCase));
@@ -33,6 +34,8 @@ internal sealed partial class NativeIndustrySource83
     {
         string catalogDirectory=Path.GetFullPath(Path.Combine(mapDirectory,"..","..","catalog"));
         string mapId=Path.GetFileName(Path.TrimEndingDirectorySeparator(mapDirectory));
+        if (mapId == NorthbayFreeDrive98.MapId)
+            return LoadNorthbay98(mapDirectory, portals);
         byte[] catalogRaw=File.ReadAllBytes(Path.Combine(catalogDirectory,NativeRouteContent111.CommodityFile(Path.GetFileName(Path.TrimEndingDirectorySeparator(mapDirectory)))));
         byte[] attachmentsRaw=File.ReadAllBytes(Path.Combine(catalogDirectory,NativeRouteContent111.IndustryAttachmentFile922(mapId,portals)));
         using var catalog=JsonDocument.Parse(catalogRaw);using var attachments=JsonDocument.Parse(attachmentsRaw);
