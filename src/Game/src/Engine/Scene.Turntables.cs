@@ -27,6 +27,16 @@ public sealed partial class Scene
             return;
         }
 #endif
+        if (assets.HighlandTurntableVisuals98 is { } highland)
+        {
+            if (!highland.SpinnerOwnerByPlacement.TryGetValue(placement, out int offset))
+                return;
+            var table = Turntables.Tables.Single(candidate => candidate.Record.RecordOffset == offset);
+            if (table.Record.Kuid != "-1:100506" || p.MeshId != 980 || p.Position != table.Record.Pivot)
+                throw new InvalidDataException("Highland spinner differs from its original turntable owner or pivot.");
+            AddVisual(table);
+            return;
+        }
         if(_turntablesByMesh97f11 is null)
         {
             if (assemblyAssets.ValueKind != JsonValueKind.Object)

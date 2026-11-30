@@ -1455,10 +1455,12 @@ public static partial class SplineBuilder
                         // The German 3 m panel has an authored 2.9 m cadence.
                         // Project the panel across the bend and keep its overlap.
                         fittedFencePath ??= chainPts.ToList();
-                        float finalScale = MathF.Min(1f, (chainLen - nextAt) / period);
+                        float remaining = chainLen - nextAt;
                         foreach (var panel in emit.Where(mesh => mesh.LengthM >= .5f))
                         {
-                            BendModule(assets, stats, fittedFencePath, chainLen, panel, nextAt, 0f, 0f, lift, finalScale);
+                            float scaleAlongFence = remaining <= period
+                                ? remaining / assets.Meshes[panel.MeshId].AabbMax.Z : 1f;
+                            BendModule(assets, stats, fittedFencePath, chainLen, panel, nextAt, 0f, 0f, lift, scaleAlongFence);
                             stats.FencePieces++;
                         }
                         emit.RemoveAll(mesh => mesh.LengthM >= .5f);
