@@ -84,6 +84,8 @@ public static class NativeRouteContent111
         // Reuse the strict original builtin context classifier, including its
         // raw-native and inner-descriptor pins. Never infer from a folder prefix.
         var source=SignalSource(map,mapDirectory);
+        if (map == NorthbayFreeDrive98.MapId)
+            return (NorthbayTrackNavigation98.FileName, NorthbayTrackNavigation98.ManifestSha256);
         return source.File=="default-signal-admission83-british-builtin.json"
             ?("track-direction-assets-british-builtin.json","316ab3e70d5bb0345ed5a9ac4e1a499271861077e0f086b1eb738ee109092a65"):(DirectionFile(map),DirectionHash(map));
     }

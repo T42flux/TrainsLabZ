@@ -25,11 +25,17 @@ public sealed class NativeTrackNavigationInputs
         using var catalogue=JsonDocument.Parse(metadata);var root=catalogue.RootElement;
         if(root.GetProperty("schema").GetString()!="original-track-direction-assets/1")throw new InvalidDataException("Invalid original direction policy schema.");
         byte[] attachmentBytes=File.ReadAllBytes(Path.Combine(mapDirectory,"source_attachments.json"));
-        string expected=root.GetProperty("maps").GetProperty(assets.MapId).GetProperty("attachmentSha256").GetString()!;
+        var map = root.GetProperty("maps").GetProperty(assets.MapId);
+        string expected=map.GetProperty("attachmentSha256").GetString()!;
         if(!string.Equals(Convert.ToHexString(SHA256.HashData(attachmentBytes)),expected,StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("Direction policy requires the exact original attachment source.");
-        using var source=JsonDocument.Parse(attachmentBytes);var rows=new List<(string Kuid,uint Handle,float Distance,bool Forward,bool Limit)>();
         var route=assets.AuthoredRoute??throw new InvalidDataException("Direction policy requires original authored geometry.");
+        if (assets.MapId == NorthbayFreeDrive98.MapId)
+        {
+            var northbay = NorthbayTrackNavigation98.Read(assets, route, root, map);
+            return new(northbay.Markers, northbay.Placements);
+        }
+        using var source=JsonDocument.Parse(attachmentBytes);var rows=new List<(string Kuid,uint Handle,float Distance,bool Forward,bool Limit)>();
         var edited=assets.NativeRemainingPlan93;
         var originals=edited?.Source.Obs.OriginalActors;
         foreach(var row in source.RootElement.GetProperty("instances").EnumerateArray())
