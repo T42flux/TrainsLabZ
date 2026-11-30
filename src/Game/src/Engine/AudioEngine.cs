@@ -937,9 +937,16 @@ public sealed partial class AudioEngine : IDisposable
     /// car's own traincar kuid through horn_mapping's <c>traincar_horn</c> table. Null means
     /// no hornsound is mapped for that kuid (the seam reports it by name; no generic horn
     /// is substituted).</summary>
-    public string? ResolveHornForTraincar(string traincar) =>
-        !string.IsNullOrEmpty(traincar) && _traincarHorn.TryGetValue(traincar,out string? id) &&
-        _files.ContainsKey(id) ? id : null;
+    public string? ResolveHornForTraincar(string traincar)
+    {
+        if (string.IsNullOrEmpty(traincar) || !_traincarHorn.TryGetValue(traincar, out string? id)) return null;
+        if (_files.ContainsKey(id)) return id;
+        // Prepared horns use a logical ID for the verified clip sequence.
+        return _horns.TryGetValue(id, out var horn) && horn.Start is { } start &&
+            _preparedWaves98.ContainsKey(start) &&
+            (horn.Loop is null || _preparedWaves98.ContainsKey(horn.Loop)) &&
+            (horn.End is null || _preparedWaves98.ContainsKey(horn.End)) ? id : null;
+    }
 
     private static string StripVehicleIndex(string name)
     {
