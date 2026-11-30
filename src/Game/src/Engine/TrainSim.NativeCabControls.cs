@@ -23,7 +23,8 @@ public sealed partial class TrainSim
     {
         string catalog=Path.Combine(assets.AssetsDir,"catalog");
         cabControlSource=CabControlSources.Load(catalog);
-        cabControlAttachments=VehicleRenderAttachments.Load(Path.Combine(catalog,"vehicle_render_attachments.json"));
+        cabControlAttachments = assets.Cabs?.RenderAttachments ??
+            VehicleRenderAttachments.Load(Path.Combine(catalog, "vehicle_render_attachments.json"));
         garrattCabSource98=assets.PreparedVehicles98.Select(vehicle => vehicle.GarrattCabSource98).OfType<CabControlSources.Interior>().SingleOrDefault();
     }
     public CabControlRuntime? CabControlsFor(TrainVehicle car)
@@ -51,7 +52,8 @@ public sealed partial class TrainSim
         if(saved is null||saved.Count==0)return;
         string catalog=Path.Combine(assets.AssetsDir,"catalog");
         var source=CabControlSources.Load(catalog);
-        var attachments=VehicleRenderAttachments.Load(Path.Combine(catalog,"vehicle_render_attachments.json"));
+        var attachments = assets.Cabs?.RenderAttachments ??
+            VehicleRenderAttachments.Load(Path.Combine(catalog, "vehicle_render_attachments.json"));
         var cars=world.Trains.SelectMany(t=>t.Vehicles).Concat(world.ActiveCloneManagers.SelectMany(c=>c.Members))
             .Distinct().ToDictionary(c=>c.SourceKey,StringComparer.Ordinal);
         var ids=new HashSet<string>(StringComparer.Ordinal);
