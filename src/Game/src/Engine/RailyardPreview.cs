@@ -191,8 +191,12 @@ public sealed class RailyardPreview : IDisposable
         Audio??=new AudioEngine(Catalog.AssetsDir);
         Audio.BindPreparedVehicleAudio98(Catalog.PreparedVehicles98);
         Audio.SetMasterVolume(SoundVolume);Audio.SetSpatialSound(SpatialSound);
-        if(Audio.ResolveHornForTraincar(Controls.Kuid)!=id)
-            throw new InvalidDataException("Railyard horn differs from its original traincar resource.");
+        if (Audio.ResolveHornForTraincar(Controls.Kuid) != id)
+        {
+            DebugLog.Add(DebugSeverity.Error, "Railyard horn",
+                $"{Selected?.Name ?? Controls.Kuid}: horn {id} could not be resolved from the traincar resource.");
+            return;
+        }
         Audio.SetListener(Camera.Position,Camera.Forward,Vector3.UnitY);
         Audio.StartHorn(id,Vector3.Zero,1,HornVoice,Selected!.Name);
         HornRemaining=1;HornRequests++;
