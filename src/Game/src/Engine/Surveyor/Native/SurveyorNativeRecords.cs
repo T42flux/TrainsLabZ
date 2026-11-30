@@ -20,7 +20,7 @@ public sealed record SurveyorNativeActor(uint Id,uint Tag,SurveyorNativeKuid Ass
 }
 
 /// <summary>Original version5 container envelopes. Caller supplies only a known
-/// format prefix (OBS9/TRK2/RLR14 or no prefix for TRC). Unknown record payloads
+/// format prefix (OBS9 family/TRK2/RLR14 or no prefix for TRC). Unknown record payloads
 /// and nonempty tail containers remain byte-exact. Never scan for magic bytes.</summary>
 public sealed class SurveyorNativeRecords
 {
@@ -34,7 +34,13 @@ public sealed class SurveyorNativeRecords
     public SurveyorNativeRecords(byte[] bytes,int offset=0,uint? prefix=null)
     {
         _bytes=(byte[])bytes.Clone();int p=offset;
-        if(prefix is {} expected){if(NativeBytes.U32(_bytes,p)!=expected)throw new InvalidDataException("Original container prefix mismatch.");p+=4;}
+        bool legacyObjects = offset == 0 && prefix == 9 && HasLegacyObjectHeader98(_bytes);
+        if (prefix is { } expected)
+        {
+            if (NativeBytes.U32(_bytes, p) != expected && !legacyObjects)
+                throw new InvalidDataException("Original container prefix mismatch.");
+            p += 4;
+        }
         ContainerOffset=p;
         if(NativeBytes.U32(_bytes,p)!=5)throw new NotSupportedException("Unknown original record-container version; preserve opaque.");
         ContainerMember=NativeBytes.U32(_bytes,p+4);p+=8;
@@ -52,7 +58,21 @@ public sealed class SurveyorNativeRecords
         p+=4;int tail=NativeBytes.Size(NativeBytes.U32(_bytes,p));p+=4;NativeBytes.Bounds(_bytes,p,tail);
         if(tail<4||NativeBytes.U32(_bytes,p)!=0xfeedceeb)throw new InvalidDataException("Original tail-container marker missing.");
         EndOffset=p+tail;
+        if (legacyObjects && (tail != 16 || EndOffset != _bytes.Length ||
+            NativeBytes.U32(_bytes, p + 4) != 5 || NativeBytes.U32(_bytes, p + 8) != 8 ||
+            NativeBytes.U32(_bytes, p + 12) != uint.MaxValue))
+            throw new InvalidDataException("Invalid legacy OBS8 tail container.");
     }
+
+    internal static bool HasLegacyObjectHeader98(byte[] bytes) => bytes.Length >= 12 &&
+        NativeBytes.U32(bytes, 0) == 8 && NativeBytes.U32(bytes, 4) == 5 && NativeBytes.U32(bytes, 8) == 8;
+
+    // OBS8 calls the Actor reader but omits the later resolved-spec suffix.
+    // The on-disk Actor1 layer is retained, including a promoted Actor0 default.
+    internal static bool IsLegacyCompactActor98(byte[] bytes, int start, int length) =>
+        start >= 32 && length == 30 && start <= bytes.Length - length &&
+        bytes[start] == 1 && HasLegacyObjectHeader98(bytes);
+
     public byte[] Encode()=>(byte[])_bytes.Clone();
     public byte[] Payload(uint id){var r=Record(id);return NativeBytes.Slice(_bytes,r.PayloadOffset,r.PayloadLength);}
     internal SurveyorNativeRecord Record(uint id) => _byId.TryGetValue(id, out var row) ? row :
@@ -62,19 +82,21 @@ public sealed class SurveyorNativeRecords
     internal static SurveyorNativeActor ReadActorFrame98(byte[] bytes, SurveyorNativeRecord r)
     {
         var b=NativeBytes.Slice(bytes,r.PayloadOffset,r.PayloadLength);
-        int p=ActorCommonOffset(r,b);
+        int p=ActorCommonOffset(r,bytes,r.PayloadOffset);
         var specific=b.AsSpan(0,p).ToArray().Concat(b.AsSpan(p+30).ToArray()).ToArray();
         return new(r.Id,r.Tag,r.Asset,SurveyorNativeCoordinate.Read(b,p+1),NativeBytes.U32(b,p+17),NativeBytes.U32(b,p+21),NativeBytes.U32(b,p+25),b[p+29],specific);
     }
-    private static int ActorCommonOffset(SurveyorNativeRecord r, byte[] b)
-        => TryCommonPoseOffset97f11(r.Tag, b, 0, b.Length, out int actor) ? actor :
+    private static int ActorCommonOffset(SurveyorNativeRecord r, byte[] b, int start = 0)
+        => TryCommonPoseOffset97f11(r.Tag, b, start, r.PayloadLength, out int actor) ? actor :
             throw new NotSupportedException("Actor subclass/script/payload version remains opaque; common pose offset is not guessed.");
 
     internal static bool TryCommonPoseOffset97f11(uint tag, byte[] b, int start, int length, out int offset)
     {
         offset = 0;
         if (start < 0 || length < 0 || (long)start + length > b.Length) return false;
-        if (tag == 0x6d6f6273) return length == 41 && b[start] == 1 && b[start + 30] == 1;
+        if (tag == 0x6d6f6273)
+            return HasLegacyObjectHeader98(b) ? IsLegacyCompactActor98(b, start, length) :
+                length == 41 && b[start] == 1 && b[start + 30] == 1;
         // Original live225-byte OBS predictor additionally proves MapObject v4
         // with empty script root: version/color/script-byte + actor-common + name.
         bool admitted = tag == 0x6d4f424a;
@@ -115,7 +137,7 @@ public sealed class SurveyorNativeRecords
         _=ReadActor(id);NativeBytes.Finite(position.X);NativeBytes.Finite(position.Y);NativeBytes.Finite(position.Z);
         if(yawBits is {} yaw)NativeBytes.Finite(BitConverter.UInt32BitsToSingle(yaw));
         if(layer is {} slot&&slot is >=64 and <128 or >=192)throw new ArgumentException("Layer slot outside original route/session banks.");
-        var r=Record(id);int p=r.PayloadOffset+ActorCommonOffset(r,Payload(id));position.Bytes().CopyTo(_bytes,p+1);
+        var r=Record(id);int p=r.PayloadOffset+ActorCommonOffset(r,_bytes,r.PayloadOffset);position.Bytes().CopyTo(_bytes,p+1);
         if(yawBits is {} rotation)NativeBytes.U32(_bytes,p+17,rotation);
         if(layer is {} target)_bytes[p+29]=target;
     }

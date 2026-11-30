@@ -26,9 +26,19 @@ public static class SurveyorObsLayerAuthority25
         if(start!=row.Offset+20||NativeBytes.U32(bytes,row.Offset)!=row.Id||NativeBytes.U32(bytes,row.Offset+4)!=row.Tag||NativeBytes.U32(bytes,row.Offset+8)!=row.Asset.Content||NativeBytes.U32(bytes,row.Offset+12)!=row.Asset.PackedUser||NativeBytes.U32(bytes,row.Offset+16)!=row.PayloadLength)
             throw new InvalidDataException("Foreign/stale OBS envelope reference.");
         Bound(start,row.PayloadLength);int actor=start;
-        if(row.Tag==0x6d6f6273) // sbom: existing speedboard Actor1 + legacy suffix
+        if (row.Tag == 0x6d6f6273)
         {
-            Bound(start,41);if(row.PayloadLength!=41||bytes[start+30]!=1)throw new NotSupportedException("Unknown sbom subclass layout.");
+            if (SurveyorNativeRecords.HasLegacyObjectHeader98(bytes))
+            {
+                if (!SurveyorNativeRecords.IsLegacyCompactActor98(bytes, start, row.PayloadLength))
+                    throw new NotSupportedException("Unknown legacy OBS8 compact actor layout.");
+            }
+            else
+            {
+                Bound(start, 41);
+                if (row.PayloadLength != 41 || bytes[start + 30] != 1)
+                    throw new NotSupportedException("Unknown sbom subclass layout.");
+            }
         }
         else
         {
