@@ -191,7 +191,7 @@ internal sealed class NativeIndustryLoading83
             var car=vehicle(r.Vehicle);
             if(r.Id==0||r.Id>saved.Next||r.Stage is <1 or >4||!float.IsFinite(r.Due)||r.EarliestFrame<0||r.Transferred>r.Requested||!Enum.IsDefined(r.Side)||
                 car is null||car.NativeIdentity!=r.Vehicle||!profiles.TryGetValue(car.Spec.Traincar,out var profile)||profile!=r.Profile||
-                source.Industries.Any(industry=>industry.RecordOffset==r.Industry&&industry.NorthbayScriptUnavailable98 is not null)||
+                source.Industries.Any(industry=>industry.RecordOffset==r.Industry&&industry.RuntimeUnavailable98 is not null)||
                 !candidate.ContainsKey((r.Industry,r.QueueName)))
                 throw new InvalidDataException("Saved loading report has a foreign vehicle/source continuation.");
         }

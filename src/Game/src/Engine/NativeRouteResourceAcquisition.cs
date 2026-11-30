@@ -81,14 +81,16 @@ public static class NativeRouteResourceAcquisition
     private static IReadOnlyList<SceneOwner> ReadSceneOwnersCold925(SceneAssets assets)
     {
         string dir = Path.Combine(assets.AssetsDir, "maps", assets.MapId);
-        using var scenery = JsonDocument.Parse(NativeEffectiveMetadata93.Read(assets,dir,"source_scenery.json"));
+        byte[] sceneryBytes=NativeEffectiveMetadata93.Read(assets,dir,"source_scenery.json");
+        using var scenery = JsonDocument.Parse(sceneryBytes);
         using var attachments = JsonDocument.Parse(NativeEffectiveMetadata93.Read(assets,dir,"source_attachments.json"));
         using var crossings = JsonDocument.Parse(NativeEffectiveMetadata93.Read(assets,dir,"crossing_data.json"));
         string Bank(JsonElement row) => row.TryGetProperty("bank", out var bank) && bank.GetString() == "session" ||
             row.TryGetProperty("native_source_member", out var member) && member.GetString() == "session/profile.obs"
                 ? "session" : "route";
         var records = scenery.RootElement.GetProperty("records").EnumerateArray()
-            .Where(r => r.GetProperty("tag").GetString() is "rCbo" or "bOtt")
+            .Where(r => (r.GetProperty("tag").GetString() is "rCbo" or "bOtt") &&
+                !HighlandCompoundDriver98.IsDormantTable(assets,r,sceneryBytes))
             .ToDictionary(r => (Bank(r), r.GetProperty("tag").GetString()!, r.GetProperty("recordOffset").GetInt32()));
         var result = new List<SceneOwner>();
         var sourceCrossings = attachments.RootElement.GetProperty("instances").EnumerateArray()

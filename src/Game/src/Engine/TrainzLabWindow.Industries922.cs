@@ -36,7 +36,7 @@ public sealed partial class TrainzLabWindow
         // The original USA unloader has no soundscript or animation sound events.
         if (op == "sound-initialize" && IndustryRuntime922.IsUsaCoalUnloader98(source) &&
             !soundCatalogue.TryGetProperty(source.Kuid,out _)) return new{played=0,sourceKuid=source.Kuid};
-        var bindings=soundCatalogue.GetProperty(source.Kuid).GetProperty("bindings");
+        var bindings=soundCatalogue.GetProperty(source.HighlandPresentationKuid98??source.Kuid).GetProperty("bindings");
         bool stop=payload.StartsWith('/');string trigger=stop?payload[1..]:payload;int played=0;
         foreach(var binding in bindings.EnumerateArray())
         {
