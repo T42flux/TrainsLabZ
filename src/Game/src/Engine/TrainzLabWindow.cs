@@ -1750,6 +1750,7 @@ public sealed partial class TrainzLabWindow : GameWindow
             ShellTick(args);
             AdvanceRosworthFreeDrive922();
             AdvanceNorthbayFreeDrive98();
+            AdvanceHighlandC41FreeDrive98();
             // Native/source registration and new-fleet factories parse large
             // temporary catalogues after graphics draining has finished. Only
             // after ShellTick returns are their stack/JSON owners gone. Reclaim
