@@ -206,7 +206,7 @@ public sealed class InProcessRouteRegistry83
                 if (DormantTrackside(row)) inactive++;
                 else group.Add(row);
             }
-            if (group.Count + inactive == 0 || group.Count + inactive != source.GetProperty("placementIndices").GetArrayLength())
+            if (group.Count + inactive == 0 || group.Count + inactive != HighlandSignalRegistry98.AliasCount(mapId, source))
                 throw new InvalidDataException("Default signal physical alias population differs.");
             if (group.Count > 0) groups.Add(group);
 
@@ -250,8 +250,12 @@ public sealed class InProcessRouteRegistry83
         {
             var row = group[0]; var host = row.GetProperty("host"); var asset = row.GetProperty("asset");
             var currentCoordinate93=current53?.NativeCompletion93 is not null?current53.RegistryCoordinate93(row,graph):((int Edge,double T,int? Facing,int? Node)?)null;
-            int edge = currentCoordinate93?.Edge??Integer(host, "edge") ?? throw new InvalidDataException("Signal lacks a source edge.");
-            double t = currentCoordinate93?.T??Number(host, "t", .5); graph.ValidateCoordinate(edge, t);
+            (int Edge, double T)? highlandCoordinate = currentCoordinate93 is null && mapId == HighlandCompoundDriver98.Map
+                ? HighlandSignalRegistry98.FittedCoordinate(admission.RootElement, Text(row, "id"), hashes["track.bin"]) : null;
+            int edge = currentCoordinate93?.Edge ?? highlandCoordinate?.Edge ?? Integer(host, "edge") ??
+                throw new InvalidDataException("Signal lacks a source edge.");
+            double t = currentCoordinate93?.T ?? highlandCoordinate?.T ?? Number(host, "t", .5);
+            graph.ValidateCoordinate(edge, t);
             int facing = currentCoordinate93?.Facing??Integer(host, "facing") ?? graph.Facing(edge, t, Child(host, "junction_ahead"));
             if (facing is not (1 or -1)) throw new InvalidDataException("Signal source facing is invalid.");
             signals.Add(new(signals.Count, Text(asset, "kuid"), Text(asset, "username"), Text(row, "id"),

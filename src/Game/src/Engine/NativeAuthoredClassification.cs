@@ -168,8 +168,13 @@ public static class AuthoredAssetMeshes
         string path = Path.Combine(mapDirectory, "scenery_assembly.json");
         if (!File.Exists(path))
             throw new FileNotFoundException("Map ships no scenery_assembly.json.", path);
+        return LoadVerified98(File.ReadAllBytes(path));
+    }
+
+    internal static Func<string, IReadOnlyList<string>> LoadVerified98(byte[] bytes)
+    {
         var table = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
-        using var doc = JsonDocument.Parse(File.ReadAllBytes(path));
+        using var doc = JsonDocument.Parse(bytes);
         foreach (JsonProperty asset in doc.RootElement.GetProperty("assets").EnumerateObject())
         {
             var meshes = new List<string>();

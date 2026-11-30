@@ -30,6 +30,11 @@ public sealed class NativeTrackNavigationInputs
         if(!string.Equals(Convert.ToHexString(SHA256.HashData(attachmentBytes)),expected,StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("Direction policy requires the exact original attachment source.");
         var route=assets.AuthoredRoute??throw new InvalidDataException("Direction policy requires original authored geometry.");
+        if (assets.MapId == HighlandProfile4Placement98.Map)
+        {
+            var highland = HighlandTrackNavigation98.Read(mapDirectory, route, root, map);
+            return new(highland.Markers, highland.Placements);
+        }
         if (assets.MapId == NorthbayFreeDrive98.MapId)
         {
             var northbay = NorthbayTrackNavigation98.Read(assets, route, root, map);

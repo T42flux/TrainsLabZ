@@ -763,7 +763,7 @@ public sealed partial class NativeNormalSession : IDisposable
             id => CurrentCar(id)?.NativeIdentity??0u,
             extraClassifications,
             id=>CurrentCar(id)is {} car?(NativeAuthoredClassification.VehicleWord,car.NativeIdentity):null);
-        if (assets.MapId == NorthbayFreeDrive98.MapId)
+        if (assets.MapId is NorthbayFreeDrive98.MapId or HighlandCompoundDriver98.Map)
             assembled.Services.BufferSpeed98 = id =>
                 placed.TryGetValue(id, out var actor) ? classification.BufferSpeed98(actor.AssetKuid) : null;
         using (new LoadTiming("native source junction owners"))
@@ -1152,6 +1152,8 @@ public sealed partial class NativeNormalSession : IDisposable
 
     private static NativeAuthoredClassification LoadAuthoredClassification98(SceneAssets assets, string mapDir)
     {
+        if (assets.MapId == HighlandCompoundDriver98.Map)
+            return HighlandTracksideClassification98.Load(assets, mapDir);
         var original = AuthoredAssetMeshes.Load(mapDir);
         if (assets.MapId == NorthbayFreeDrive98.MapId)
             return new(original, NorthbayBufferSignals98.LoadBufferSpeeds(mapDir), NorthbayJunctionScene98.IsVerified(mapDir));

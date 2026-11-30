@@ -7,8 +7,8 @@ public static class NativeRouteContent111
 {
     public const string BlackForest="black-forest";
     public const string Rosworth="rosworth-vale-sp2";
-    public static string SignalFile(string map)=>map==NorthbayFreeDrive98.MapId?NorthbayBufferSignals98.FileName:map==NewRoute97f1?"default-signal-admission83-new-route.json":map==Rosworth?"default-signal-admission83-rosworth.json":map==BlackForest?"default-signal-admission83-black-forest.json":"default-signal-admission83-v2.json";
-    public static string SignalHash(string map)=>map==NorthbayFreeDrive98.MapId?NorthbayBufferSignals98.ManifestSha256:map==NewRoute97f1?"c2f1cb6a367a36d9ffd9bc1d09e789ab81de149c4a984535803a075ab7810367":map==Rosworth?"5a4ccd3ca8f1678617fc22d753de833c2b017c4eb2966b3f049ef96db64146ba":map==BlackForest?"06b17ba00f72515f05b29c013c83833e4021df15941a1741eba23db98a15c325":NativeDefaultSignalBindings83.ManifestSha256;
+    public static string SignalFile(string map)=>map==HighlandCompoundDriver98.Map?HighlandSignalRegistry98.File:map==NorthbayFreeDrive98.MapId?NorthbayBufferSignals98.FileName:map==NewRoute97f1?"default-signal-admission83-new-route.json":map==Rosworth?"default-signal-admission83-rosworth.json":map==BlackForest?"default-signal-admission83-black-forest.json":"default-signal-admission83-v2.json";
+    public static string SignalHash(string map)=>map==HighlandCompoundDriver98.Map?HighlandSignalRegistry98.Sha:map==NorthbayFreeDrive98.MapId?NorthbayBufferSignals98.ManifestSha256:map==NewRoute97f1?"c2f1cb6a367a36d9ffd9bc1d09e789ab81de149c4a984535803a075ab7810367":map==Rosworth?"5a4ccd3ca8f1678617fc22d753de833c2b017c4eb2966b3f049ef96db64146ba":map==BlackForest?"06b17ba00f72515f05b29c013c83833e4021df15941a1741eba23db98a15c325":NativeDefaultSignalBindings83.ManifestSha256;
     public static string DirectionFile(string map)=>map==NewRoute97f1?"track-direction-assets-new-route.json":map==Rosworth?"track-direction-assets-rosworth.json":map==BlackForest?"track-direction-assets-black-forest.json":"track-direction-assets-v1.json";
     public static string DirectionHash(string map)=>map==NewRoute97f1?"5078aedfbef857db90258b2fb34711793d5dd1346795d640b6a6a6d9ae14c248":map==Rosworth?"c5e65337000f43d50c399b767cfd26be2b7a204c7a9e76965c44bc2becd2d514":map==BlackForest?"329b2ea85c961c4f355d96efb58e501c189af3879c2938b0181afd3f406cfdd8":NativeTrackNavigationInputs.CatalogueSha256;
     public const string NewRoute97f1="new-route";
@@ -60,6 +60,7 @@ public static class NativeRouteContent111
     // the normal local-clone and all other route hashes remain unchanged.
     public static (string File,string Sha256) SignalSource(string map,string mapDirectory)
     {
+        if (map == HighlandCompoundDriver98.Map) return HighlandSignalRegistry98.Source(mapDirectory);
         if (map == NorthbayFreeDrive98.MapId) return NorthbayBufferSignals98.Source(mapDirectory);
         if(map=="british-midlands"&&System.IO.Path.GetFileName(System.IO.Path.TrimEndingDirectorySeparator(mapDirectory))==map&&
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.IO.File.ReadAllBytes(System.IO.Path.Combine(mapDirectory,"source_scenery.json")))).Equals(
@@ -82,6 +83,8 @@ public static class NativeRouteContent111
 
     public static (string File,string Sha256) DirectionSource(string map,string mapDirectory)
     {
+        if (map == HighlandProfile4Placement98.Map)
+            return (HighlandTrackNavigation98.File, HighlandTrackNavigation98.Sha256);
         // Reuse the strict original builtin context classifier, including its
         // raw-native and inner-descriptor pins. Never infer from a folder prefix.
         var source=SignalSource(map,mapDirectory);

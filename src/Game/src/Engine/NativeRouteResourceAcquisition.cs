@@ -134,8 +134,10 @@ public static class NativeRouteResourceAcquisition
                 throw new InvalidDataException("Scenery-track owner source identity differs.");
             if (handles.Length == 0 || handles.Distinct().Count() != handles.Length)
                 throw new InvalidDataException("Scenery-track owner has empty/duplicate source membership.");
-            result.Add(new(tag, offset, kuid, handles,
-                record.GetProperty("placementIndices").EnumerateArray().Select(r => r.GetInt32()).ToArray()) { Bank98 = bank });
+            int[] placements = tag == "bOtt" && bank == "route" &&
+                assets.HighlandTurntableVisuals98?.PlacementsByOwner.TryGetValue(offset, out var admitted) == true
+                ? admitted : record.GetProperty("placementIndices").EnumerateArray().Select(r => r.GetInt32()).ToArray();
+            result.Add(new(tag, offset, kuid, handles, placements) { Bank98 = bank });
         }
     }
 
