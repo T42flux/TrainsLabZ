@@ -140,6 +140,9 @@ public sealed class NativeSessionTriggers
         SceneAssets assets, Dictionary<string, string>? verifiedInputs = null)
     {
         string directory=Path.Combine(assets.AssetsDir,"maps",assets.MapId);
+        if (assets.MapId == NorthbayFreeDrive98.MapId && assets.NativeRemainingPlan93 is null &&
+            assets.NativeCompletion93 is null)
+            return NorthbayTrackTargets98.RangeRows(assets, directory);
         using var document=JsonDocument.Parse(File.ReadAllBytes(Path.Combine(assets.AssetsDir,"backend","track-trigger-ranges83.json")));
         if(document.RootElement.GetProperty("schema").GetString()!="original-map-track-trigger-ranges/1")
             throw new InvalidDataException("Unknown original map trigger-range catalogue.");

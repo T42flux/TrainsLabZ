@@ -299,6 +299,20 @@ public sealed class InProcessRouteRegistry83
                     Array.AsReadOnly(Position(row.GetProperty("pos_gl"))), edge, SourceRound(t, 4), null, null));
             }
         }
+        if (mapId == NorthbayFreeDrive98.MapId && current53 is null)
+        {
+            foreach (var source in NorthbayTrackTargets98.Load(mapDirectory))
+            {
+                var actor = source.Object;
+                string key = "route:" + actor.Id;
+                if (objects.Any(item => item.VmKey == key))
+                    throw new InvalidDataException("Northbay Trackside script registry has two providers for " + key);
+                graph.ValidateCoordinate(source.FittedEdge, source.FittedT);
+                objects.Add(new(objects.Count, actor.Kind, actor.AssetKuid, actor.AssetUsername, key,
+                    source.SavedPosition, source.FittedEdge, SourceRound(source.FittedT, 4), null, null));
+            }
+            hashes["../../backend/" + NorthbayTrackTargets98.FileName] = NorthbayTrackTargets98.ManifestSha256;
+        }
         using var special = JsonDocument.Parse(Read("special_records.json"));
         foreach (var row in special.RootElement.EnumerateArray())
         {

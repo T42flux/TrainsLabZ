@@ -1079,16 +1079,13 @@ public sealed partial class NativeNormalSession : IDisposable
         }
         catch(Exception preparationFailure)
         {
-            if(request.DetachedPublication86)
+            // Dispose the partially installed world and its callbacks on either entry path.
+            // The failed TrainSim keeps its retired geometry and cannot be reused for composition.
+            try { session.Dispose(); }
+            catch (Exception cleanupFailure)
             {
-                try{session.Dispose();}
-                catch(Exception cleanupFailure){throw new AggregateException("Detached native preparation and cleanup failed.",preparationFailure,cleanupFailure);}
-                throw;
+                throw new AggregateException("Native session preparation and cleanup failed.", preparationFailure, cleanupFailure);
             }
-            //Only this new owner is released; a failed candidate cannot keep
-            //the host's permission callback or its retained render policy.
-            session._releaseSignalPermission83?.Invoke();session._releaseSignalPermission83=null;
-            world.ClearLegacySignalLighting83();
             throw;
         }
     }

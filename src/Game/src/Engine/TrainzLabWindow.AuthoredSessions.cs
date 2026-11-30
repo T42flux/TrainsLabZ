@@ -33,6 +33,7 @@ public sealed partial class TrainzLabWindow
     private void RegisterSelectedAuthoredProfile()
     {
         _northbayStarterWorld98 = null;
+        _highlandStarterWorld98 = null;
         if(_scene?.Assets.RouteQuickDrive115 is not null)
         {
             if(_sim is null||_gslHost is not{Available:true,IsInProcess83:true} routeHost)
@@ -41,6 +42,8 @@ public sealed partial class TrainzLabWindow
             routeHost.RegisterRouteQuickDrive115(_scene.Assets,_sim,_clock,_browserPendingRestore is not null);
             if (_browserPendingRestore is null && _scene.Assets.MapId == NorthbayFreeDrive98.MapId)
                 _northbayStarterWorld98 = _sim;
+            if (_browserPendingRestore is null && HighlandC41FreeDrive98.HasBootstrap(_scene.Assets))
+                _highlandStarterWorld98 = _sim;
             if(_browserPendingRestore is null&&_shellLoad?.Session?.Id==RosworthFreeDrive922.SessionId)_seedRosworthPending922=true;
             if(_scene.Assets.MapId==NativeRouteContent111.Rosworth)_collectColdSourceWorld922=true;
             return;

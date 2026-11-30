@@ -156,6 +156,16 @@ public static class TracksideObjectSource
                 EntryPoints=Entries(row),
             });
         }
+        if (NorthbayTrackTargets98.IsNorthbay(mapDirectory))
+        {
+            foreach (var source in NorthbayTrackTargets98.Load(mapDirectory, route, names))
+            {
+                if (loaded.Any(actor => actor.Id == source.Object.Id))
+                    throw new InvalidDataException("Northbay Trackside has two providers for " + source.Object.Id);
+                loaded.Add(source.Object);
+                total++;
+            }
+        }
         if(includeMissingTriggers118)loaded.AddRange(NativeMissingMapTriggers118.Load(mapDirectory,route).Select(row=>row.Object));
         return new(loaded,total,withoutHandle,foreign);
     }
