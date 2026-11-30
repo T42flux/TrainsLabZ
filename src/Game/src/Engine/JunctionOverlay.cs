@@ -539,7 +539,8 @@ public sealed partial class JunctionOverlay : IDisposable
                         continue;
                     lever.MappedVertex = vertex;
                     lever.MappedDistance = (network.Vertex(vertex) - lever.Position).Length;
-                    _labelAtVertex.Add(vertex, lever);
+                    if (!_labelAtVertex.TryAdd(vertex, lever) && !ReferenceEquals(_labelAtVertex[vertex], lever))
+                        throw new InvalidDataException("Multiple Highland lever actors own one fitted vertex.");
                 }
                 return;
             }
