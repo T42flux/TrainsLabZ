@@ -9,21 +9,31 @@ public static partial class SplineBuilder
 
     private static bool UsesNorthbayFittedRail98(SceneAssets assets, SplineAssetInfo asset)
         => assets.MapId == NorthbayFreeDrive98.MapId && assets.SourceRailTopology98 &&
-            asset.Kuid == NorthbayFittedRailWire98;
+            asset.Kuid is NorthbayFittedRailWire98 or "33632005:38180" or "67186437:38232";
 
     private static void BuildNorthbayFittedRail98(SceneAssets assets, SplineBuildStats stats,
         SplineAssetInfo asset, NativePortCurveState state, NativeAuthoredTrackRoute route, uint handle)
     {
-        // This stitched asset declares 4 m cells with a nominal 2.44 m body.
-        // Fit the original, shared mesh group inside every authored cell.
+        // The short stitched body must fill its entire cell. The two trestles
+        // have exact rail heads at the authored period and longer timber parts.
         var body = asset.Roles["body"];
         var (firstZ, lastZ) = GroupZSpan(assets, body);
-        float bodyLength = lastZ - firstZ;
+        bool shortBody = asset.Kuid == NorthbayFittedRailWire98;
+        float authoredPeriod = asset.Kuid switch
+        {
+            NorthbayFittedRailWire98 => 4f,
+            "33632005:38180" => 5.4864f,
+            "67186437:38232" => 4.88f,
+            _ => throw new InvalidDataException("Unknown fitted Northbay rail style."),
+        };
         var curve = state.Curve ?? throw new InvalidDataException("Northbay rail has no native curve.");
-        if (asset.SegmentLengthM != 4f || body.Count != 3 || MathF.Abs(bodyLength - 2.44f) > .001f ||
+        if (MathF.Abs(asset.SegmentLengthM - authoredPeriod) > .00001f || body.Count != 3 ||
+            shortBody && MathF.Abs(lastZ - firstZ - 2.44f) > .001f ||
             !(state.TraversalLength > 0f) || !(curve.Length > 0f))
             throw new InvalidDataException("Northbay's stitched rail source or curve differs from the verified asset.");
 
+        float localOrigin = shortBody ? firstZ : 0f;
+        float localLength = shortBody ? lastZ - firstZ : asset.SegmentLengthM;
         int sections = Math.Max(1, checked((int)(state.TraversalLength / asset.SegmentLengthM + .5f)));
         float pitch = curve.Length / sections;
         int span = checked((int)handle);
@@ -50,10 +60,12 @@ public static partial class SplineBuilder
                     float localZ = input[i + 2];
                     if (!frames.TryGetValue(localZ, out var frame))
                     {
-                        float arc = localZ <= firstZ ? start : localZ >= lastZ ? end :
-                            start + ((localZ - firstZ) / bodyLength) * (end - start);
-                        Vector3 direction = NativeVehicleRenderPlacement.ToRender(curve.PlanarTangentAt(arc));
-                        frame = (Point(arc) + new Vector3(0f, TrackLift, 0f), Orient(direction));
+                        float fraction = (localZ - localOrigin) / localLength;
+                        float arc = fraction == 0f ? start : fraction == 1f ? end : start + fraction * (end - start);
+                        float sample = Math.Clamp(arc, 0f, curve.Length);
+                        Vector3 direction = NativeVehicleRenderPlacement.ToRender(curve.PlanarTangentAt(sample));
+                        Vector3 centerlinePoint = Point(sample) + direction.Normalized() * (arc - sample);
+                        frame = (centerlinePoint + new Vector3(0f, TrackLift, 0f), Orient(direction));
                         frames.Add(localZ, frame);
                     }
                     var point = frame.Point + Vector3.TransformVector(new Vector3(input[i], input[i + 1], 0f), frame.Basis);

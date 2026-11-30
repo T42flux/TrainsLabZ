@@ -111,10 +111,14 @@ public sealed partial class TrainzLabWindow
         // InitMainBrowser consumes first-show even when populated, preplanned,
         // or suppressed. Closing/reopening this rule does not re-arm it.
         _quickDriveTipAutoShown=true;
-        // This explicit port-created session seeds its source fleet immediately
-        // after the normal editable-route constructor. Its transient empty
-        // constructor frame is not an empty user route needing placement help.
-        if(_shellLoad?.Session?.Id==RosworthFreeDrive922.SessionId&&_browserPendingRestore is null)return;
+        // These starts fill the world after the editable-route constructor.
+        // Evaluate the empty-world guide after accounting for their starting fleet.
+        if (_browserPendingRestore is null &&
+            (_shellLoad?.Session?.Id == RosworthFreeDrive922.SessionId ||
+             _scene?.Assets is { MapId: NorthbayFreeDrive98.MapId,
+                 RouteQuickDrive115: { RouteKuid: NorthbayFreeDrive98.MapKuid } } ||
+             _scene?.Assets is { RouteQuickDrive115: not null } assets && HighlandC41FreeDrive98.HasBootstrap(assets)))
+            return;
         if(_sim is not{}world||world.Trains.Any(train=>!train.Consumed)||
             world.ActiveCloneManagers.Any(world.IsSplitCloneActive))return;
         // Original FIRSTPAGE selects NEWTRAINPAGE for an editable empty world.
