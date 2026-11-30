@@ -1,0 +1,278 @@
+#if TRAINZLAB_SURVEYOR_90S1
+using System.Globalization;
+using OpenTK.Mathematics;
+using TrainzLab.Assets;
+using TrainzLab.Engine.Surveyor.Backend20;
+using TrainzLab.Engine.Surveyor.ManagedS1;
+using TrainzLab.Engine.Surveyor.Native;
+
+namespace TrainzLab.Engine.Surveyor.Backend20
+{
+    public sealed partial class SurveyorTrackGraph20
+    {
+        internal void MoveCompositeTracks98(SurveyorCompositeTrackPlan98 plan, IReadOnlyList<uint> spans, byte layer,
+            bool installed)
+        {
+            if(spans.Count!=plan.Spans.Count)throw new InvalidDataException("The attached object has a different native track layout.");
+            foreach (var point in plan.Knots) Position(point);
+            Change((model, _, _) =>
+            {
+                var knots=ReadCompositeKnots04(model,plan,spans,layer,installed);
+                foreach(var (slot,knot) in knots)
+                {
+                    MutablePoint(model,knot);
+                    plan.Knots[slot].Bytes().CopyTo(Point(model,knot),24);
+                }
+                foreach(uint id in knots.Values)RefitMovedBridgeOwners98(model,id,null);
+            }, movesExistingKnots:true);
+        }
+
+        internal (uint Knot,byte? Side)[] ReadCompositeKnots04(SurveyorCompositeTrackPlan98 plan,IReadOnlyList<uint> spans,byte layer,bool installed)
+        {
+            Owner();
+            var model=ReadCurrentModel98();
+            var knots=ReadCompositeKnots04(model,plan,spans,layer,installed);
+            return Enumerable.Range(0,plan.Knots.Count).Select(slot=>
+            {
+                uint knot=knots[slot];
+                var owned=Ports(Point(model,knot)).Where(port=>spans.Contains(port.Handle)).ToArray();
+                return (knot,owned.Length==1?(byte?)owned[0].Group:null);
+            }).ToArray();
+        }
+
+        private static Dictionary<int,uint> ReadCompositeKnots04(Model model,SurveyorCompositeTrackPlan98 plan,
+            IReadOnlyList<uint> spans,byte layer,bool installed)
+        {
+            if(spans.Count!=plan.Spans.Count)throw new InvalidDataException("The attached object has a different native track layout.");
+            var knots=new Dictionary<int,uint>();
+            for(int index=0;index<spans.Count;index++)
+            {
+                byte[] row=Link(model,spans[index]);
+                var span=plan.Spans[index];
+                uint flags=NativeBytes.U32(row,40);
+                bool validOwner=installed
+                    ? (flags&4)!=0&&NativeBytes.U32(row,8)==NativeBytes.U32(row,32)&&NativeBytes.U32(row,12)==NativeBytes.U32(row,36)
+                    : flags==span.Flags&&NativeBytes.U32(row,8)==span.Resource.Content&&NativeBytes.U32(row,12)==span.Resource.PackedUser;
+                if(!SurveyorTrackWire98.PlainWithEmptyLabel(row)||row[44]!=layer||!validOwner)
+                    throw new InvalidDataException("The object has a foreign attached track.");
+                Bind(span.Start.Knot,NativeBytes.U32(row,24));
+                Bind(span.End.Knot,NativeBytes.U32(row,28));
+            }
+            if(knots.Count!=plan.Knots.Count||knots.Values.Distinct().Count()!=knots.Count)
+                throw new InvalidDataException("An attached object lost its exact node mapping.");
+            return knots;
+
+            void Bind(int slot,uint id)
+            {
+                if(knots.TryGetValue(slot,out uint same)&&id!=same)
+                    throw new InvalidDataException("An attached node was split outside its object.");
+                knots[slot]=id;
+            }
+        }
+    }
+}
+
+namespace TrainzLab.Engine.Surveyor.ManagedS1
+{
+    internal static class InstalledSurveyorCompounds98
+    {
+        internal static IReadOnlyDictionary<string, SurveyorCompositeShape98> Shapes(string assetsDir)
+        {
+            var (catalogue, _) = InstalledTrackObjects98.CatalogueContext(assetsDir);
+            var result = new Dictionary<string, SurveyorCompositeShape98>(StringComparer.Ordinal);
+            foreach (string name in new[] { "surveyor-composite-shapes98.json.gz", "surveyor-industry-shapes98.json.gz" })
+            {
+                string path = Path.Combine(catalogue, name);
+                if (!File.Exists(path)) continue;
+                using var file = File.OpenRead(path);
+                foreach (var item in SurveyorCompositeShapes98.Load(file)) result.Add(item.Key, item.Value);
+            }
+            return result;
+        }
+
+        internal static IReadOnlyList<SurveyorS1Resource> Palette(SceneAssets assets)
+        {
+            var models = DriverCompoundModels98.Read(assets);
+            var result = new List<SurveyorS1Resource>();
+            foreach (var item in Shapes(assets.AssetsDir))
+            {
+                if (!models.TryGetValue(item.Key, out var model)) continue;
+                byte[] original = item.Value.OriginalObs.ToArray();
+                var key = new SurveyorNativeKuid(NativeBytes.U32(original, 8), NativeBytes.U32(original, 12));
+                if (key.ToString() != item.Key || model.Kind != item.Value.Kind)
+                    throw new InvalidDataException("Compound catalogue model and OBS resource differ.");
+                var parts = model.Parts.Select(part => (part.MeshId, assets.Meshes[part.MeshId],
+                    part.BindPose is { } pose ? Scene.CrossingFrame(pose.ToArray()) : Matrix4.Identity)).ToArray();
+                // These original configs have no rotation-step override.
+                result.Add(SurveyorS1Resource.FromScenePrototype97(key, model.Name, 0x3c8efa35, parts));
+            }
+            return result;
+        }
+    }
+
+    public sealed partial class SurveyorS1Source
+    {
+        internal uint CreateCompound98(SurveyorNativeKuid key, SurveyorCompositeShape98 shape,
+            SurveyorNativeCoordinate position, uint yaw, byte layer, SurveyorCompositeTrackPlacement98 track, string? name)
+        {
+            Ready();
+            Position(position);
+            Layer(layer);
+            _catalog.Resolve(key).ValidateResolved();
+            byte[] frame = SurveyorCompositeObs98.Stamp(shape.OriginalObs.ToArray(), key, 0, position, yaw, layer, track, name);
+            _ = SurveyorCompositeObs98.OwnedSpans(frame, key);
+            _ = RequireMembershipEnvelope98(_bytes, Parse(_bytes));
+            uint id = _ids.Allocate(layer);
+            try
+            {
+                NativeBytes.U32(frame, 0, id);
+                Apply(WithMembership(_bytes, id, frame), [id], "Create original attached object");
+                _createdIds.Add(id);
+                return id;
+            }
+            catch
+            {
+                _ids.Remove(id);
+                throw;
+            }
+        }
+
+        internal uint[] CompoundSpans98(uint id)
+        {
+            Ready();
+            var row = Parse(_bytes).Record(id);
+            return SurveyorCompositeObs98.OwnedSpans(_bytes.AsSpan(row.Offset, 20 + row.PayloadLength).ToArray(), row.Asset);
+        }
+
+        internal void DeleteCompound98(uint id)
+        {
+            Ready();
+            _ = CompoundSpans98(id);
+            Apply(WithMembership(_bytes, id, null), [id], "Delete original attached object");
+            _ids.Remove(id);
+        }
+
+        internal void SetCompoundPose98(uint id, SurveyorNativeCoordinate position, uint yaw)
+        {
+            Ready();
+            Position(position);
+            _ = CompoundMoveOwners98(id);
+            var doc = Parse(_bytes);
+            doc.SetActorPose(id, position, yaw);
+            Apply(doc.Encode(), [id], "Move original attached object");
+        }
+    }
+}
+
+namespace TrainzLab.Engine.Surveyor.EditorIntegration
+{
+    public sealed partial class SurveyorEditorSession
+    {
+        private IReadOnlyDictionary<string, SurveyorCompositeShape98>? _compoundShapes98;
+
+        private SurveyorCompositeShape98? CompoundShape98(SurveyorNativeKuid key)
+        {
+            _compoundShapes98 ??= InstalledSurveyorCompounds98.Shapes(_actualScene18.Assets.AssetsDir);
+            return _compoundShapes98.GetValueOrDefault(key.ToString());
+        }
+
+        private SurveyorEditorActor CreateCompound98(bool session, SurveyorNativeKuid key,
+            SurveyorS1Resource resource, SurveyorCompositeShape98 shape, SurveyorNativeCoordinate position,
+            uint requestedYaw, byte layer)
+        {
+            uint yaw = resource.SnapYaw(requestedYaw);
+            var plan = shape.Place(shape.PlacementArchive, position, yaw);
+            string? name = shape.Kind == "industry" ? NextIndustryName98(shape) : null;
+            SurveyorEditorActor created = default;
+            AuthorJunctionTrack27("Create original attached object", () =>
+            {
+                var track = _routeTrack18.CreateCompositeTracks98(plan, layer);
+                created = new(session, Source(session).CreateCompound98(key, shape, position, yaw, layer, track, name));
+                _routeTrack18.RefreshCompoundCurveOwners98();
+                Selection = created;
+            });
+            return created;
+        }
+
+        private string NextIndustryName98(SurveyorCompositeShape98 shape)
+        {
+            string first = SurveyorCompositeObs98.Name(shape.OriginalObs.ToArray());
+            if (!first.EndsWith(" 1", StringComparison.Ordinal))
+                throw new InvalidDataException("The original industry template lacks its initial numbered name.");
+            string prefix = first[..^1];
+            uint highest = 0;
+            void Inspect(string member, SurveyorS1Source source)
+            {
+                foreach (var actor in NativeObsPopulation93.ReadBank93(member, source.CaptureBytes98()))
+                    if (actor.Name.StartsWith(prefix, StringComparison.Ordinal) &&
+                        uint.TryParse(actor.Name.AsSpan(prefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out uint suffix))
+                        highest = Math.Max(highest, suffix);
+            }
+
+            Inspect("route/mapfile.obs", _route);
+            Inspect("session/profile.obs", _session);
+            return prefix + checked(highest + 1).ToString(CultureInfo.InvariantCulture);
+        }
+
+        internal (uint[] Spans,(uint Knot,byte? Side)[]? Knots) ClipboardCompoundProof04(SurveyorEditorActor actor,SurveyorNativeActor record)
+        {
+            if(!SurveyorCompositeObs98.IsSupportedTag(record.Tag)||CompoundShape98(record.Asset) is not { } shape)
+                return ([],null);
+            var (spans,installed)=Source(actor.Session).CompoundMoveOwners98(actor.Id);
+            try
+            {
+                var plan=shape.Place(shape.PlacementArchive,record.Position,record.YawBits);
+                return (spans,_routeTrack18.ReadCompositeKnots04(plan,spans,record.Layer,installed));
+            }
+            catch(Exception error) when(error is InvalidDataException or NotSupportedException or KeyNotFoundException or ArgumentException)
+            {
+                return (spans,null);
+            }
+        }
+
+        internal bool CanReuseCompoundSocket04(uint point,SurveyorNativeKuid resource,byte externalSide)
+        {
+            try
+            {
+                var ports=_routeTrack18.PointPorts20(point);
+                if(ports.Count!=1||ports[0].Side==externalSide||!CanAttachSpline97f11(point,resource))return false;
+                RequireUnoccupiedSplinePoint98(point);
+                PointEditable20(point);
+                return true;
+            }
+            catch(Exception error) when(error is InvalidOperationException or InvalidDataException or NotSupportedException or KeyNotFoundException or ArgumentException)
+            {
+                return false;
+            }
+        }
+
+        private void DeleteCompound98(SurveyorEditorActor actor, byte layer)
+        {
+            uint[] spans = Source(actor.Session).CompoundSpans98(actor.Id);
+            foreach (uint handle in spans) RequireUnoccupiedSplineStretch98(handle);
+            AuthorJunctionTrack27("Delete original attached object", () =>
+            {
+                _routeTrack18.DeleteCompositeTracks98(spans, layer);
+                Source(actor.Session).DeleteCompound98(actor.Id);
+                if (Selection == actor) Selection = null;
+            });
+        }
+
+        private void MoveCompound98(SurveyorEditorActor actor, SurveyorNativeActor current,
+            SurveyorNativeCoordinate position, uint? requestedYaw)
+        {
+            var shape = CompoundShape98(current.Asset) ?? throw new NotSupportedException("No original attached object layout.");
+            uint yaw = requestedYaw is uint angle ? _resources.Resolve(current.Asset).SnapYaw(angle) : current.YawBits;
+            if (position == current.Position && yaw == current.YawBits) return;
+            var (spans, installed) = Source(actor.Session).CompoundMoveOwners98(actor.Id);
+            foreach (uint handle in spans) RequireUnoccupiedSplineStretch98(handle);
+            var plan = shape.Place(shape.PlacementArchive, position, yaw);
+            AuthorJunctionTrack27("Move original attached object", () =>
+            {
+                _routeTrack18.MoveCompositeTracks98(plan, spans, current.Layer, installed);
+                Source(actor.Session).SetCompoundPose98(actor.Id, position, yaw);
+            });
+        }
+    }
+}
+#endif

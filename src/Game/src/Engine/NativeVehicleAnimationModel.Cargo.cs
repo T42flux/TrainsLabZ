@@ -1,0 +1,89 @@
+namespace TrainzLab.Engine;
+
+public sealed partial class NativeVehicleAnimationModel
+{
+    private sealed class CargoQueueBinding(string name,MeshSlot slot)
+    {
+        internal readonly string Name=name;
+        internal readonly MeshSlot Slot=slot;
+        internal NativeProductInventory.Queue? Queue;
+        internal Action<NativeProductInventory.Queue>? Listener;
+        internal bool Initialized;
+    }
+    private readonly List<CargoQueueBinding> _cargoQueues=[];
+    private NativeProductInventory? _products;
+    private void ConfigureCargoQueues()
+    {
+        foreach(var slot in _meshSlots.Values)
+            foreach(string queue in slot.Definition.Queues)
+            {
+                if(_cargoQueues.Any(q=>q.Name==queue))
+                    throw new InvalidDataException("Original animated queue has multiple slot owners: "+queue);
+                _cargoQueues.Add(new(queue,slot));
+            }
+    }
+    /// <summary>Bind real physical inventories, never a per-render quantity
+    /// copy. Neither restoration nor rebinding itself emits a mutation.</summary>
+    public void BindProducts(NativeProductInventory? products)
+    {
+        if(ReferenceEquals(_products,products))return;
+        foreach(var row in _cargoQueues)
+        {
+            if(row.Queue is {} old&&row.Listener is {} listener)old.QuantityChanged-=listener;
+            row.Queue=null;row.Listener=null;
+        }
+        _products=products;if(products is null)return;
+        foreach(var row in _cargoQueues)
+        {
+            row.Queue=products.Queues.SingleOrDefault(q=>q.Name==row.Name)
+                ??throw new InvalidDataException("Original animated physical queue is absent: "+Definition.Kuid+"/"+row.Name);
+            row.Listener=_=>{if(row.Initialized)RefreshCargoQueue(row);};
+            row.Queue.QuantityChanged+=row.Listener;
+        }
+        if(Ready)AdmitCargoQueues();
+    }
+    private void RefreshCargoQueue(CargoQueueBinding row)
+    {
+        if(row.Queue is not {} queue||row.Slot.Holder.SpecificationFrameCount==0)return;
+        //30EC6C, after307F50's source queue admission. This height consumer
+        // does not implement the distinct item-mesh or product-texture paths.
+        row.Slot.Holder.SetFrame(NativeProductMeshAnimation.Target(queue.Quantity,queue.Capacity,
+            row.Slot.Holder.SpecificationFrameCount),NativeProductMeshAnimation.TransitionSeconds);
+    }
+    private void AdmitCargoQueues()
+    {
+        if(_products is null)return;
+        //4DE864: model-base admission precedes per-queue307F50 then virtual10
+        // refresh. Iterate physical queue order, not mesh-table order.
+        foreach(var queue in _products.Queues)
+            foreach(var row in _cargoQueues)
+                if(ReferenceEquals(row.Queue,queue)&&!row.Initialized)
+                {row.Initialized=true;RefreshCargoQueue(row);}
+    }
+    public sealed class CargoQueueSnapshot
+    {
+        public string Name {get;set;}="";
+        public string Slot {get;set;}="";
+        /// <summary>Logical source queue admission, not saved GPU readiness.</summary>
+        public bool Initialized {get;set;}
+    }
+    private List<CargoQueueSnapshot> CaptureCargoQueues()=>_cargoQueues.Select(q=>new CargoQueueSnapshot
+        {Name=q.Name,Slot=q.Slot.Definition.Name,Initialized=q.Initialized}).ToList();
+    private void ValidateCargoQueues(Snapshot saved)
+    {
+        if(saved.CargoQueues is null)return; // additive legacy continuation
+        if(saved.CargoQueues.Count!=_cargoQueues.Count||saved.CargoQueues.Any(q=>q is null)||
+            saved.CargoQueues.Select(q=>q.Name).Distinct(StringComparer.Ordinal).Count()!=saved.CargoQueues.Count||
+            saved.CargoQueues.Any(q=>!_cargoQueues.Any(r=>r.Name==q.Name&&r.Slot.Definition.Name==q.Slot)))
+            throw new InvalidDataException("Saved animated cargo queue differs from its original slot.");
+    }
+    private void RestoreCargoQueues(Snapshot saved)
+    {
+        if(saved.CargoQueues is null)return;
+        foreach(var row in saved.CargoQueues)
+            _cargoQueues.Single(q=>q.Name==row.Name).Initialized=row.Initialized;
+        // Actual PC continuation retains the saved logical queue and timed
+        // holder. Reacquiring GPU resources must not restart its one-second
+        // transition. Ordinary source acquisition is the fresh path above.
+    }
+}

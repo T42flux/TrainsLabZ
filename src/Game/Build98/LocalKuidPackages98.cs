@@ -1,0 +1,423 @@
+using System.Buffers.Binary;
+using System.Globalization;
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using TrainzLab.Engine;
+using TrainzLab.Engine.Surveyor.Native;
+
+namespace TrainzLab.Assets;
+
+public static class LocalKuidPackage98
+{
+    public const string Extension = ".tlkuid";
+    public const long MaximumArchiveBytes = 256L * 1024 * 1024;
+}
+
+public static partial class AssetLoader
+{
+    private const int KuidMiB98 = 1024 * 1024;
+    private const string KuidStoreSchema98 = "trainzlab-local-addons/1";
+    private static readonly object KuidInboxGate98 = new();
+
+    private sealed record PortableKuid98(SurveyorNativeKuid Key, string Original, string Converted,
+        string Kind, JsonObject IndexRow, SurveyorNativeKuid[] Dependencies);
+    private sealed record PortableMember98(ZipArchiveEntry Entry, string Sha256);
+
+    private static void AdmitLocalKuidInbox98(string assets, string userData, string legacyIndex, string localIndex,
+        LocalKuidAddons98 loaded, Dictionary<string, TextureImage> textures, GroundData? ground, bool startup = false)
+    {
+        string inbox = Path.Combine(userData, "editing", "kuid-inbox");
+        if (!Directory.Exists(inbox)) return;
+
+        lock (KuidInboxGate98)
+        {
+            try
+            {
+                UserSessionRegistry93.NoLinks(inbox);
+                var packages = Directory.EnumerateFiles(inbox).Where(path =>
+                    Path.GetExtension(path).Equals(LocalKuidPackage98.Extension, StringComparison.OrdinalIgnoreCase))
+                    .OrderBy(path => path, StringComparer.Ordinal).ToArray();
+                if (packages.Length == 0) return;
+                string local = Path.Combine(userData, "local");
+                UserSessionRegistry93.NoLinks(local);
+                Directory.CreateDirectory(local);
+                string lockPath = Path.Combine(local, "import.lock");
+                UserSessionRegistry93.NoLinks(lockPath);
+                using var importLock = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+                var builtIn = PortableBuiltIns98(assets);
+                foreach (string package in packages)
+                {
+                    try
+                    {
+                        AdmitLocalKuidPackage98(package, local, localIndex, legacyIndex, builtIn, textures, ground, startup);
+                        // The inbox owns this staged copy. Leave the picker source alone.
+                        File.Delete(package);
+                    }
+                    catch (Exception error) when (LocalAddonDataError98(error))
+                    {
+                        AddPackageFailure98(loaded, Path.GetFileName(package), error);
+                    }
+                }
+            }
+            catch (Exception error) when (LocalAddonDataError98(error))
+            {
+                AddPackageFailure98(loaded, "kuid-inbox", error);
+            }
+        }
+    }
+
+    private static void AddPackageFailure98(LocalKuidAddons98 loaded, string source, Exception error)
+    {
+        string message = $"Local KUID package {source}: {error.Message}";
+        loaded.Failures.Add((source, message, error.ToString()));
+        Console.Error.WriteLine(message);
+    }
+
+    private static void AdmitLocalKuidPackage98(string package, string local, string localIndex, string legacyIndex,
+        HashSet<SurveyorNativeKuid> builtIn, Dictionary<string, TextureImage> textures, GroundData? ground, bool startup)
+    {
+        UserSessionRegistry93.NoLinks(package);
+        using var input = File.OpenRead(package);
+        if (input.Length > LocalKuidPackage98.MaximumArchiveBytes) throw new InvalidDataException("Archive exceeds 256 MiB.");
+        using var archive = new ZipArchive(input, ZipArchiveMode.Read);
+        if (archive.Entries.Count > 8193) throw new InvalidDataException("Archive has too many members.");
+        var entries = new Dictionary<string, ZipArchiveEntry>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in archive.Entries)
+            if (!PortableMemberPath98(entry.FullName) || !entries.TryAdd(entry.FullName, entry))
+                throw new InvalidDataException("Invalid or duplicate archive member name.");
+        if (!entries.Remove("package.json", out var manifest) || manifest.FullName != "package.json" ||
+            manifest.Length > 4 * KuidMiB98)
+            throw new InvalidDataException("Missing or oversized package.json.");
+
+        using var manifestStream = manifest.Open();
+        using var manifestBytes = new MemoryStream();
+        ReadPortableMember98(manifestStream, manifestBytes, manifest.Length);
+        using var document = JsonDocument.Parse(manifestBytes.ToArray());
+        var root = document.RootElement;
+        if (root.GetProperty("schema").GetString() != "trainzlab-prepared-kuid/1")
+            throw new InvalidDataException("Unsupported prepared package format.");
+        var rows = ReadPortableKuids98(root.GetProperty("assets"));
+        var members = ReadPortableMembers98(root.GetProperty("members"), entries, rows);
+        var index = ReadPortableIndex98(localIndex);
+        var known = new HashSet<SurveyorNativeKuid>(builtIn);
+        known.UnionWith(PortableIndexKeys98(index));
+        if (File.Exists(legacyIndex)) known.UnionWith(PortableIndexKeys98(ReadPortableIndex98(legacyIndex)));
+
+        var incoming = rows.Where(row => !known.Contains(row.Key)).ToArray();
+        known.UnionWith(incoming.Select(row => row.Key));
+        foreach (var row in incoming)
+            foreach (var dependency in row.Dependencies)
+                if (!known.Contains(dependency))
+                    throw new InvalidDataException($"{row.Key} requires {dependency}. Import that exact KUID first or in the same package.");
+
+        // Stage, hash and decode paths under the inbox before touching the local store.
+        string scratch = Path.Combine(Path.GetDirectoryName(package)!, ".admit-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(scratch);
+        try
+        {
+            long decodedTextures = 0;
+            foreach (var (name, member) in members)
+            {
+                string destination = PortablePath98(scratch, name);
+                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+                using var source = member.Entry.Open();
+                using (var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write))
+                    if (ReadPortableMember98(source, output, member.Entry.Length) != member.Sha256)
+                        throw new InvalidDataException($"Archive checksum differs for {name}.");
+                if (name.StartsWith("textures/", StringComparison.Ordinal) &&
+                    (decodedTextures += CheckPortablePng98(destination)) > 128 * KuidMiB98)
+                    throw new InvalidDataException("Prepared textures exceed 128 MiB decoded.");
+            }
+
+            var preview = new LocalKuidAddons98();
+            var previewMaterials = new List<MaterialData>();
+            var previewMeshes = new List<MeshData>();
+            var previewTextures = new Dictionary<string, TextureImage>(StringComparer.Ordinal);
+            var previewSplines = new Dictionary<string, SplineAssetInfo>(StringComparer.Ordinal);
+            if (ground?.Palette.Count > 0 && textures.TryGetValue(ground.Palette[0], out var first))
+                previewTextures.Add(ground.Palette[0], first);
+            foreach (var row in incoming)
+            {
+                string converted = PortablePath98(scratch, row.Converted);
+                var payload = Path.Combine(converted, "asset.json");
+                using (var description = JsonDocument.Parse(File.ReadAllBytes(payload)))
+                    if (description.RootElement.GetProperty("kind").GetString() != row.Kind)
+                        throw new InvalidDataException($"Converted kind differs for {row.Key}.");
+                LoadLocalAddon98(scratch, converted, row.Key, previewMaterials, previewMeshes, previewTextures,
+                    previewSplines, ground, preview, startup);
+            }
+            if (incoming.Length == 0) return;
+
+            // Validate every destination before the first move. Any orphan from an interrupted publication
+            // is reused only if every path and byte agrees with this exact package.
+            var paths = incoming.SelectMany(row => new[] { row.Original, row.Converted })
+                .Concat(members.Keys.Where(name => name.StartsWith("textures/", StringComparison.Ordinal))).ToArray();
+            foreach (string name in paths) CheckPortableDestination98(scratch, local, name);
+            foreach (string name in paths) PublishPortableMember98(scratch, local, name);
+
+            var indexRows = index["assets"]!.AsArray();
+            foreach (var row in incoming) indexRows.Add(row.IndexRow);
+            string nextIndex = Path.Combine(scratch, "assets-index.json");
+            File.WriteAllText(nextIndex, index.ToJsonString());
+            if (File.Exists(localIndex))
+            {
+                string backup = Path.Combine(Path.GetDirectoryName(localIndex)!, "assets-index.bku");
+                UserSessionRegistry93.NoLinks(backup);
+                string nextBackup = Path.Combine(scratch, "assets-index.bku");
+                File.Copy(localIndex, nextBackup);
+                File.Move(nextBackup, backup, overwrite: true);
+            }
+            File.Move(nextIndex, localIndex, overwrite: true);
+        }
+        finally
+        {
+            Directory.Delete(scratch, recursive: true);
+        }
+    }
+
+    private static PortableKuid98[] ReadPortableKuids98(JsonElement rows)
+    {
+        if (rows.GetArrayLength() is < 1 or > 256) throw new InvalidDataException("Package KUID count is outside 1–256.");
+        var result = new List<PortableKuid98>();
+        var seen = new HashSet<SurveyorNativeKuid>();
+        foreach (var row in rows.EnumerateArray())
+        {
+            var key = PortableKey98(row.GetProperty("user").GetInt32(), row.GetProperty("content").GetUInt32(),
+                row.GetProperty("version").GetUInt32());
+            if (!seen.Add(key)) throw new InvalidDataException($"Repeated package KUID {key}.");
+            string original = PortableOriginalFolder98(key);
+            string converted = FormattableString.Invariant($"converted/{key.User}-{key.Content}-{key.Version}");
+            string kind = row.GetProperty("kind").GetString() ?? "";
+            if (row.GetProperty("folder").GetString() != original || row.GetProperty("converted").GetString() != converted ||
+                kind is not ("scenery" or "track" or "groundtexture"))
+                throw new InvalidDataException($"Invalid package paths or kind for {key}.");
+            var references = row.GetProperty("dependencies");
+            if (references.GetArrayLength() > 4096) throw new InvalidDataException($"Too many dependencies for {key}.");
+            var dependencies = references.EnumerateArray().Select(reference => PortableKey98(reference.GetString())).ToArray();
+            string name = row.GetProperty("name").GetString() ?? key.ToString();
+            var indexRow = new JsonObject
+            {
+                ["user"] = key.User, ["content"] = key.Content, ["version"] = key.Version,
+                ["name"] = name, ["kind"] = kind, ["folder"] = original, ["converted"] = converted,
+                ["dependencies"] = JsonNode.Parse(references.GetRawText())
+            };
+            result.Add(new(key, original, converted, kind, indexRow, dependencies));
+        }
+        return result.ToArray();
+    }
+
+    private static Dictionary<string, PortableMember98> ReadPortableMembers98(JsonElement rows,
+        Dictionary<string, ZipArchiveEntry> entries, PortableKuid98[] assets)
+    {
+        var declared = ReadPortableMemberDeclarations98(rows, assets);
+        if (declared.Count != entries.Count) throw new InvalidDataException("Archive contains undeclared members.");
+        var result = new Dictionary<string, PortableMember98>(StringComparer.Ordinal);
+        foreach (var (name, member) in declared)
+        {
+            if (!entries.TryGetValue(name, out var entry) || entry.FullName != name || entry.Length != member.Size)
+                throw new InvalidDataException($"Invalid archive extent for {name}.");
+            result.Add(name, new(entry, member.Sha256));
+        }
+        return result;
+    }
+
+    private static Dictionary<string, (long Size, string Sha256)> ReadPortableMemberDeclarations98(
+        JsonElement rows, PortableKuid98[] assets)
+    {
+        var result = new Dictionary<string, (long, string)>(StringComparer.OrdinalIgnoreCase);
+        long total = 0;
+        var owned = assets.SelectMany(row => new[] { row.Original, row.Converted }).ToHashSet(StringComparer.Ordinal);
+        foreach (var row in rows.EnumerateObject())
+        {
+            string name = row.Name;
+            long size = row.Value.GetProperty("size").GetInt64();
+            if (result.Count >= 8192 || !PortableMemberPath98(name) ||
+                size is < 0 or > 64 * KuidMiB98 || (total += size) > 256 * KuidMiB98)
+                throw new InvalidDataException($"Invalid package member extent or name for {name}.");
+            string hash = row.Value.GetProperty("sha256").GetString() ?? "";
+            if (hash.Length != 64 || hash.AsSpan().IndexOfAnyExcept("0123456789abcdef".AsSpan()) >= 0)
+                throw new InvalidDataException($"Invalid archive checksum for {name}.");
+            int slash = name.IndexOf('/');
+            int folder = slash < 0 ? -1 : name.IndexOf('/', slash + 1);
+            bool allowed = name.StartsWith("textures/", StringComparison.Ordinal)
+                ? name == "textures/" + hash + ".png"
+                : folder >= 0 && owned.Contains(name[..folder]) &&
+                    (!name.StartsWith("converted/", StringComparison.Ordinal) ||
+                     name[(folder + 1)..] is "asset.json" or "meshes.bin");
+            if (!allowed || !result.TryAdd(name, (size, hash)))
+                throw new InvalidDataException($"Unexpected or repeated package member {name}.");
+        }
+        var exactNames = result.Keys.ToHashSet(StringComparer.Ordinal);
+        foreach (var asset in assets)
+        {
+            if (!exactNames.Contains(asset.Converted + "/asset.json") ||
+                asset.Kind != "groundtexture" && !exactNames.Contains(asset.Converted + "/meshes.bin") ||
+                !result.Keys.Any(name => name.StartsWith(asset.Original + "/", StringComparison.Ordinal) &&
+                    name[(asset.Original.Length + 1)..].ToLowerInvariant() is "config.txt" or "config.chump"))
+                throw new InvalidDataException($"Missing original config or converted payload for {asset.Key}.");
+        }
+        return result;
+    }
+
+    private static SurveyorNativeKuid PortableKey98(int user, uint content, uint version)
+    {
+        var key = new SurveyorNativeKuid(content, (unchecked((uint)user) & 0x1ffffffu) | (version << 25));
+        if (user is < -16777216 or > 16777215 || version > 127 || key.IsNullResource97f11)
+            throw new InvalidDataException("KUID is outside native bounds.");
+        return key;
+    }
+
+    private static SurveyorNativeKuid PortableKey98(string? text)
+    {
+        string[]? parts = text?.Split(':');
+        if (parts?.Length != 3 || !int.TryParse(parts[0], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int user) ||
+            !uint.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out uint content) ||
+            !uint.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out uint version))
+            throw new InvalidDataException("Invalid dependency KUID.");
+        return PortableKey98(user, content, version);
+    }
+
+    private static string PortableOriginalFolder98(SurveyorNativeKuid key)
+    {
+        uint identity = unchecked((uint)key.User) ^ key.Content;
+        identity ^= identity >> 16;
+        uint bucket = (identity ^ (identity >> 8)) & 0xff;
+        return key.Version == 0 || key.User < 0 && key.Version == 127
+            ? FormattableString.Invariant($"hash-{bucket:X2}/kuid {key.User} {key.Content}")
+            : FormattableString.Invariant($"hash-{bucket:X2}/kuid2 {key.User} {key.Content} {key.Version}");
+    }
+
+    private static JsonObject ReadPortableIndex98(string path)
+    {
+        UserSessionRegistry93.NoLinks(path);
+        if (!File.Exists(path)) return new JsonObject { ["schema"] = KuidStoreSchema98, ["assets"] = new JsonArray() };
+        if (new FileInfo(path).Length > 16 * KuidMiB98) throw new InvalidDataException("Local asset index exceeds 16 MiB.");
+        var index = JsonNode.Parse(File.ReadAllBytes(path))?.AsObject();
+        return index?["schema"]?.GetValue<string>() == KuidStoreSchema98 && index["assets"] is JsonArray
+            ? index : throw new InvalidDataException("Invalid local add-on index. Its contents were kept.");
+    }
+
+    private static IEnumerable<SurveyorNativeKuid> PortableIndexKeys98(JsonObject index)
+    {
+        foreach (var row in index["assets"]!.AsArray())
+            if (row is JsonObject item && item["user"] is JsonValue user && user.TryGetValue<int>(out int author) &&
+                item["content"] is JsonValue content && content.TryGetValue<uint>(out uint id) &&
+                item["version"] is JsonValue version && version.TryGetValue<uint>(out uint revision))
+                yield return PortableKey98(author, id, revision);
+    }
+
+    private static HashSet<SurveyorNativeKuid> PortableBuiltIns98(string assets)
+    {
+        if (Directory.GetParent(Path.TrimEndingDirectorySeparator(assets)) is
+            { Name: "surveyor-contexts", Parent: { } installation })
+            assets = installation.FullName;
+        string path = Path.Combine(assets, "prebuilt", "assets-index.json");
+        UserSessionRegistry93.NoLinks(path);
+        if (new FileInfo(path).Length > 16 * KuidMiB98) throw new InvalidDataException("Installed KUID index exceeds 16 MiB.");
+        using var index = JsonDocument.Parse(File.ReadAllBytes(path));
+        if (index.RootElement.GetProperty("schema").GetString() != "trainzlab-prebuilt-kuid-index/1")
+            throw new InvalidDataException("Unsupported installed KUID index.");
+        var known = new HashSet<SurveyorNativeKuid>();
+        foreach (var row in index.RootElement.GetProperty("assets").EnumerateArray())
+            known.Add(PortableKey98(row[0].GetInt32(), row[1].GetUInt32(), row[2].GetUInt32()));
+        return known;
+    }
+
+    private static bool PortableMemberPath98(string name)
+    {
+        if (name.Length is < 1 or > 450) return false;
+        foreach (string part in name.Split('/'))
+        {
+            if (part.Length is < 1 or > 255 || part.EndsWith('.') || part.EndsWith(' ') ||
+                part.Any(c => char.IsControl(c) || "\\:<>|?*\"".Contains(c)) ||
+                part.EndsWith(".tzarc", StringComparison.OrdinalIgnoreCase)) return false;
+            string stem = part.Split('.')[0].TrimEnd().ToUpperInvariant();
+            if (stem is "CON" or "PRN" or "AUX" or "NUL" || stem.Length == 4 &&
+                (stem.StartsWith("COM", StringComparison.Ordinal) || stem.StartsWith("LPT", StringComparison.Ordinal)) &&
+                "123456789¹²³".Contains(stem[3])) return false;
+        }
+        return true;
+    }
+
+    private static string PortablePath98(string root, string relative) =>
+        Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar));
+
+    private static string ReadPortableMember98(Stream source, Stream output, long expected,
+        CancellationToken cancellation = default)
+    {
+        using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        byte[] bytes = new byte[64 * 1024];
+        long remaining = expected;
+        while (remaining > 0)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            int count = source.Read(bytes, 0, (int)Math.Min(remaining, bytes.Length));
+            if (count == 0) throw new InvalidDataException("Truncated archive member.");
+            output.Write(bytes, 0, count);
+            digest.AppendData(bytes.AsSpan(0, count));
+            remaining -= count;
+        }
+        if (source.ReadByte() != -1) throw new InvalidDataException("Archive member exceeded its declared extent.");
+        return Convert.ToHexString(digest.GetHashAndReset()).ToLowerInvariant();
+    }
+
+    private static long CheckPortablePng98(string path)
+    {
+        using var stream = File.OpenRead(path);
+        Span<byte> header = stackalloc byte[24];
+        stream.ReadExactly(header);
+        uint width = BinaryPrimitives.ReadUInt32BigEndian(header[16..20]);
+        uint height = BinaryPrimitives.ReadUInt32BigEndian(header[20..24]);
+        if (!header[..8].SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }) ||
+            !header[12..16].SequenceEqual("IHDR"u8) ||
+            width is < 1 or > 4096 || height is < 1 or > 4096)
+            throw new InvalidDataException("Prepared PNG is outside the supported dimensions.");
+        return (long)width * height * 4;
+    }
+
+    private static void CheckPortableDestination98(string stage, string local, string name)
+    {
+        string target = PortablePath98(local, name);
+        UserSessionRegistry93.NoLinks(target);
+        string source = PortablePath98(stage, name);
+        if (File.Exists(target) && File.Exists(source) && EqualPortableFiles98(target, source)) return;
+        if (Directory.Exists(target) && Directory.Exists(source))
+        {
+            var sourceMembers = Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories)
+                .Select(file => Path.GetRelativePath(source, file)).ToHashSet(StringComparer.Ordinal);
+            var targetMembers = new Stack<string>();
+            targetMembers.Push(target);
+            while (targetMembers.TryPop(out string? folder))
+                foreach (string child in Directory.EnumerateFileSystemEntries(folder))
+                {
+                    UserSessionRegistry93.NoLinks(child);
+                    if (Directory.Exists(child)) targetMembers.Push(child);
+                    else if (!sourceMembers.Remove(Path.GetRelativePath(target, child)) ||
+                             !EqualPortableFiles98(child, Path.Combine(source, Path.GetRelativePath(target, child))))
+                        throw new InvalidDataException($"Existing local member differs for {name}.");
+                }
+            if (sourceMembers.Count == 0) return;
+        }
+        if (File.Exists(target) || Directory.Exists(target))
+            throw new InvalidDataException($"Existing local path differs for {name}.");
+    }
+
+    private static bool EqualPortableFiles98(string a, string b)
+    {
+        using var left = File.OpenRead(a);
+        using var right = File.OpenRead(b);
+        return left.Length == right.Length && SHA256.HashData(left).AsSpan().SequenceEqual(SHA256.HashData(right));
+    }
+
+    private static void PublishPortableMember98(string stage, string local, string name)
+    {
+        string target = PortablePath98(local, name);
+        if (File.Exists(target) || Directory.Exists(target)) return;
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        string source = PortablePath98(stage, name);
+        if (Directory.Exists(source)) Directory.Move(source, target);
+        else File.Move(source, target);
+    }
+}

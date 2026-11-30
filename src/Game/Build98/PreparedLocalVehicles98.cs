@@ -1,0 +1,562 @@
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using OpenTK.Mathematics;
+using TrainzLab.Engine;
+using TrainzLab.Engine.Surveyor.Native;
+using TrainzLab.Engine.Surveyor.TrainAuthoring;
+
+namespace TrainzLab.Assets;
+
+internal sealed record PreparedVehicleLod98(float Threshold, int[] Meshes);
+
+internal sealed record PreparedLocalVehicle98(
+    SurveyorNativeKuid Resource, string ManifestSha256, QuickDriveVehicleTemplate Template, NativeTrainStockSource93? Donor,
+    VehicleAnimationCatalogue.Vehicle Animation, IReadOnlyDictionary<string, VehicleAnimationCatalogue.Model> Skeletons,
+    IReadOnlyDictionary<string, NativeKinAnimation> Clips, PreparedVehicleLod98[] Lod,
+    IReadOnlyDictionary<int, RailyardMaterialTerms> Lighting, NativeTrainCarShapeSpecification.Profile Shape,
+    IReadOnlyDictionary<string, Vector3[]> GroundAttachments,
+    string Origin, string Company, string Description)
+{
+    internal VehicleMeshSlotCatalogue.Slot[] MeshSlots { get; init; } = [];
+    internal PreparedVehicleBumpPart98[] BumpParts98 { get; init; } = [];
+    internal CabCatalogue? Interior { get; init; }
+    internal VehicleRenderAttachments.Vehicle? RenderAttachment { get; init; }
+    internal PreparedElectricAudio98? ElectricAudio { get; init; }
+    internal PreparedGarrattAudio98? GarrattAudio { get; init; }
+    internal PreparedHighlandC41Audio98? HighlandC41Audio98 { get; init; }
+    internal NativeProductInventory.Snapshot? PreparedProducts98 { get; init; }
+    internal CabControlSources.Interior? GarrattCabSource98 { get; init; }
+    internal GarrattCabNamedSound98? GarrattCabSounds98 { get; init; }
+    internal PreparedElectricLamps98? ElectricLamps98 { get; init; }
+}
+
+public sealed partial class SceneAssets
+{
+    internal IReadOnlyList<PreparedLocalVehicle98> PreparedVehicles98 { get; init; } = Array.Empty<PreparedLocalVehicle98>();
+
+    internal bool MatchesPreparedVehicle98(QuickDriveSavedVehicle descriptor) =>
+        PreparedVehicles98.Any(vehicle => vehicle.Template.Kuid == descriptor.Kuid &&
+            vehicle.ManifestSha256 == descriptor.LocalModelSha256);
+}
+
+internal static class PreparedLocalVehicleStore98
+{
+    private const string Store = "UserData/local/vehicles";
+
+    internal static IEnumerable<string> Directories(string? state)
+    {
+        if (state is null) yield break;
+        string root = PlayerDataLayout98.StatePath(state, Store);
+        if (!Directory.Exists(root)) yield break;
+        UserSessionRegistry93.NoLinks(root);
+        foreach (string directory in Directory.EnumerateDirectories(root).Order(StringComparer.Ordinal))
+            if (!Path.GetFileName(directory).StartsWith('.') && File.Exists(Path.Combine(directory, "vehicle.json")))
+                yield return directory;
+    }
+
+    internal static List<NativeTrainStockSource93> Donors(string? state)
+    {
+        var result = new List<NativeTrainStockSource93>();
+        foreach (string directory in Directories(state))
+        {
+            try
+            {
+                using var document = Open(directory, out var resource, out _);
+                if (Text(document.RootElement, "schema") != PreparedGarrattVehicle98.Schema)
+                    result.Add(ReadDonor(directory, document.RootElement, resource));
+            }
+            catch (Exception error) when (DataError(error))
+            {
+                Console.Error.WriteLine($"Prepared stock {Path.GetFileName(directory)}: {error.Message}");
+            }
+        }
+        return result;
+    }
+
+    internal static bool Authenticates(string? state, NativeTrainStockSource93 candidate) =>
+        candidate.InstalledMember.StartsWith(Store + "/", StringComparison.Ordinal) &&
+        Donors(state).Any(current => current.InstalledMember == candidate.InstalledMember &&
+            current.LocalSelection98 == candidate.LocalSelection98 &&
+            current.NativeBytes.AsSpan().SequenceEqual(candidate.NativeBytes));
+
+    internal static JsonDocument Open(string directory, out SurveyorNativeKuid resource, out string manifestSha256)
+    {
+        byte[] bytes = Read(Path.Combine(directory, "vehicle.json"), 1024 * 1024);
+        manifestSha256 = Hash(bytes);
+        var document = JsonDocument.Parse(bytes);
+        try
+        {
+            var row = document.RootElement;
+            string schema = Text(row, "schema");
+            if (schema is not ("trainzlab-local-vehicle-preparation/2" or PreparedElectricVehicle98.Schema or PreparedGarrattVehicle98.Schema))
+                throw new InvalidDataException("Unknown prepared vehicle format.");
+            resource = Kuid(row.GetProperty("kuid"));
+            if (Path.GetFileName(directory) != FormattableString.Invariant($"{resource.User}-{resource.Content}-{resource.Version}"))
+                throw new InvalidDataException("Prepared vehicle directory differs from its exact resource KUID.");
+            if (schema == PreparedGarrattVehicle98.Schema)
+                PreparedGarrattVehicle98.Validate(row, resource, manifestSha256);
+            return document;
+        }
+        catch { document.Dispose(); throw; }
+    }
+
+    internal static NativeTrainStockSource93 ReadDonor(string directory, JsonElement row, SurveyorNativeKuid resource)
+    {
+        NativeTrainStockSource93 source;
+        if (Text(row, "schema") == PreparedElectricVehicle98.Schema)
+        {
+            if (row.TryGetProperty("donor", out _) || Text(row, "nativePlacement") != PreparedElectricNativeStock98.Placement)
+                throw new InvalidDataException("Invalid prepared electric train placement source.");
+            source = PreparedElectricNativeStock98.Create(directory, row, resource, Store);
+        }
+        else
+        {
+            var proof = row.GetProperty("donor");
+            byte[] bank = Read(Path.Combine(directory, "donor.trc"), 8 * 1024 * 1024, Text(proof, "bankSha256"));
+            source = new NativeTrainStockSource93(Store + "/" + Path.GetFileName(directory) + "/donor.trc", false, bank)
+            {
+                LocalSelection98 = (proof.GetProperty("train").GetUInt32(), proof.GetProperty("ordinal").GetInt32(), resource)
+            };
+        }
+        var broker = new NativeTrainStockBroker93();
+        broker.Admit(source);
+        var frame = broker.Require(broker.Stock.Single().Key);
+        if (!NativeTrainStockBroker93.HasEmptyProductPass98(frame.State))
+            throw new InvalidDataException("The imported traincar requires a native donor without product queues.");
+        return source;
+    }
+
+    internal static byte[] Read(string path, int maximum, string? expected = null)
+    {
+        UserSessionRegistry93.NoLinks(path);
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        if (stream.Length <= 0 || stream.Length > maximum)
+            throw new InvalidDataException("Prepared vehicle member has an invalid extent.");
+        byte[] bytes = new byte[(int)stream.Length];
+        stream.ReadExactly(bytes);
+        if (expected is not null && Hash(bytes) != expected)
+            throw new InvalidDataException("Prepared vehicle member differs from its digest.");
+        return bytes;
+    }
+
+    internal static string Hash(ReadOnlySpan<byte> bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+    internal static string Text(JsonElement row, string field) => row.GetProperty(field).GetString() ??
+        throw new InvalidDataException("Missing prepared vehicle field: " + field);
+    internal static float Number(JsonElement row) => row.GetSingle() is float value && float.IsFinite(value) ? value :
+        throw new InvalidDataException("Nonfinite prepared vehicle value.");
+    internal static SurveyorNativeKuid Kuid(JsonElement row)
+    {
+        int user = row[0].GetInt32();
+        uint version = row[2].GetUInt32();
+        if (row.GetArrayLength() != 3 || user is < -16777216 or > 16777215 || version > 127)
+            throw new InvalidDataException("Invalid prepared vehicle KUID.");
+        return new(row[1].GetUInt32(), (unchecked((uint)user) & 0x1ffffff) | (version << 25));
+    }
+    internal static Vector3 Vector(JsonElement row) => row.GetArrayLength() == 3 ? new(Number(row[0]), Number(row[1]), Number(row[2])) :
+        throw new InvalidDataException("Prepared vehicle vector must have three components.");
+    internal static bool DataError(Exception error) => error is IOException or UnauthorizedAccessException or
+        InvalidDataException or JsonException or InvalidOperationException or ArgumentException or
+        NotSupportedException or KeyNotFoundException or OverflowException or FormatException or IndexOutOfRangeException;
+
+    internal static VehicleAnimationCatalogue.Attachment[] ReadCouplerFrames(string directory, string member, string sha) =>
+        ReadAttachmentFrames(directory, member, sha, "a.limfront", "a.limback");
+
+    internal static VehicleAnimationCatalogue.Attachment[] ReadAttachmentFrames(string directory, string member, string sha,
+        params string[] names)
+    {
+        string root = Path.GetFullPath(Path.Combine(directory, "original", "body")) + Path.DirectorySeparatorChar;
+        string path = Path.GetFullPath(Path.Combine(root, member));
+        if (!path.StartsWith(root, StringComparison.Ordinal))
+            throw new InvalidDataException("The prepared source body leaves its original members folder.");
+        byte[] bytes = Read(path, 64 * 1024 * 1024, sha);
+        using var stream = new MemoryStream(bytes, writable: false);
+        using var reader = new BinaryReader(stream);
+        if (!reader.ReadBytes(4).AsSpan().SequenceEqual("JIRF"u8) || reader.ReadUInt32() != bytes.Length - 8)
+            throw new InvalidDataException("Invalid original coupler model extent.");
+        if (!reader.ReadBytes(4).AsSpan().SequenceEqual("IDXM"u8)) stream.Position = 8;
+        while (stream.Position + 8 <= stream.Length)
+        {
+            bool attachment = reader.ReadBytes(4).AsSpan().SequenceEqual("ATCH"u8);
+            long end = reader.ReadUInt32() + stream.Position;
+            if (end > stream.Length) throw new InvalidDataException("Truncated original model chunk.");
+            if (!attachment) { stream.Position = end; continue; }
+            _ = reader.ReadUInt32(); // ATCH version.
+            uint count = reader.ReadUInt32();
+            if (count > (end - stream.Position) / 52)
+                throw new InvalidDataException("The original attachment count exceeds its chunk.");
+            var result = new List<VehicleAnimationCatalogue.Attachment>(2);
+            for (uint index = 0; index < count; index++)
+            {
+                uint length = reader.ReadUInt32();
+                bool wide = (length & 0x40000000) != 0;
+                int extent = (int)(length & 0x3fffffff);
+                if (extent + 48L > end - stream.Position)
+                    throw new InvalidDataException("Truncated original attachment record.");
+                string name = (wide ? Encoding.Unicode : Encoding.Latin1).GetString(reader.ReadBytes(extent)).Split('\0')[0];
+                if (names.Length > 0 && !names.Contains(name, StringComparer.Ordinal)) { stream.Position += 48; continue; }
+                var orientation = new float[9];
+                for (int axis = 0; axis < orientation.Length; axis++) orientation[axis] = reader.ReadSingle();
+                Vector3 position = new(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
+                if (!float.IsFinite(position.X) || !float.IsFinite(position.Y) || !float.IsFinite(position.Z) ||
+                    orientation.Any(value => !float.IsFinite(value)) || result.Any(frame => frame.Name == name))
+                    throw new InvalidDataException("Invalid original coupler attachment.");
+                result.Add(new(name, position, orientation));
+            }
+            if (names.Length == 0 || result.Count == names.Length) return result.ToArray();
+            break;
+        }
+        throw new InvalidDataException("The original body lacks its complete requested attachment frames.");
+    }
+}
+
+public static partial class AssetLoader
+{
+    internal static IReadOnlyList<PreparedLocalVehicle98> LoadPreparedVehicles98(string? state, string assets,
+        List<MeshData> meshes, List<MaterialData> materials, Dictionary<string, TextureImage> textures)
+    {
+        var vehicles = new List<PreparedLocalVehicle98>();
+        var candidates = PreparedLocalVehicleStore98.Directories(state).ToArray();
+        if (candidates.Length == 0) return vehicles;
+        using var catalogue = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(assets, "catalog", "quickdrive_vehicle_templates.json")));
+        var occupied = catalogue.RootElement.GetProperty("templates").EnumerateArray()
+            .Select(row => row.GetProperty("kuid").GetString()!).ToHashSet(StringComparer.Ordinal);
+        foreach (string directory in candidates)
+        {
+            try
+            {
+                using var document = PreparedLocalVehicleStore98.Open(directory, out var resource, out var manifestSha256);
+                string key = FormattableString.Invariant($"{resource.User}:{resource.Content}");
+                if (occupied.Contains(key)) throw new InvalidDataException("Prepared vehicle duplicates an installed model.");
+                var row = document.RootElement;
+                bool garratt = PreparedLocalVehicleStore98.Text(row, "schema") == PreparedGarrattVehicle98.Schema;
+                var donor = garratt ? null : PreparedLocalVehicleStore98.ReadDonor(directory, row, resource);
+                _ = PreparedLocalVehicleStore98.Read(Path.Combine(directory, "meshes.bin"), 64 * 1024 * 1024,
+                    PreparedLocalVehicleStore98.Text(row, "meshesSha256"));
+                var (localMeshes, _) = LoadCatalogMeshes(directory, "meshes.bin");
+                var materialRows = row.GetProperty("materials");
+                var localMaterials = ParseMaterials(materialRows);
+                var textureOwners = garratt ? localMaterials.Concat(PreparedGarrattVehicle98.ReflectionMaps(row)).ToList() : localMaterials;
+                if (localMeshes.Any(mesh => (uint)mesh.MaterialId >= (uint)localMaterials.Count || mesh.Vertices.Any(v => !float.IsFinite(v))) ||
+                    textureOwners.Any(material => !LocalTexturePath98(material.Texture)))
+                    throw new InvalidDataException("Invalid prepared vehicle mesh or material binding.");
+                var localImages = LoadTextures(directory, textureOwners.Where(material => !textures.ContainsKey(material.Texture!)).ToList(), "addons/");
+                foreach (var (path, image) in localImages)
+                    if (image.SourcePngSha256922 != Path.GetFileNameWithoutExtension(path))
+                        throw new InvalidDataException("Prepared vehicle texture digest differs.");
+                if (textureOwners.Any(material => !textures.ContainsKey(material.Texture!) && !localImages.ContainsKey(material.Texture!)))
+                    throw new InvalidDataException("A prepared vehicle texture is missing.");
+
+                var vehicle = BindPreparedVehicle98(directory, row, resource, manifestSha256, key, donor, localMeshes, meshes.Count);
+                var cab = garratt ? LoadGarrattCab98(directory, row, key, meshes.Count + localMeshes.Count,
+                    materials.Count + localMaterials.Count, textures, localImages) : null;
+                var finishes = garratt ? materialRows.EnumerateArray().Select(material =>
+                    PreparedGarrattVehicle98.Finish(material, textures, localImages)).ToArray() : null;
+                foreach (var mesh in localMeshes)
+                    meshes.Add(new MeshData { Name = mesh.Name, MaterialId = materials.Count + mesh.MaterialId,
+                        Vertices = mesh.Vertices, Indices = mesh.Indices, AabbMin = mesh.AabbMin, AabbMax = mesh.AabbMax });
+                foreach (var material in localMaterials)
+                    materials.Add(new MaterialData { Id = materials.Count, Name = material.Name, Texture = material.Texture,
+                        BaseColor = material.BaseColor, DoubleSided = material.DoubleSided,
+                        InstalledSceneryFinish98 = finishes?[material.Id] });
+                foreach (var (path, image) in localImages) textures.Add(path, image);
+                if (cab is not null)
+                {
+                    meshes.AddRange(cab.Meshes);
+                    materials.AddRange(cab.Materials);
+                    foreach (var (path, image) in cab.NewTextures) textures.Add(path, image);
+                    vehicle = vehicle with { Interior = cab.Interior, RenderAttachment = cab.Attachments,
+                        GarrattCabSource98 = cab.Controls, GarrattCabSounds98 = cab.Sound };
+                }
+                occupied.Add(key);
+                vehicles.Add(vehicle);
+            }
+            catch (Exception error) when (PreparedLocalVehicleStore98.DataError(error))
+            {
+                Console.Error.WriteLine($"Prepared vehicle {Path.GetFileName(directory)}: {error.Message}");
+            }
+        }
+        return vehicles;
+    }
+
+    private static PreparedLocalVehicle98 BindPreparedVehicle98(string directory, JsonElement row,
+        SurveyorNativeKuid resource, string manifestSha256, string key, NativeTrainStockSource93? donor,
+        List<MeshData> meshes, int meshBase)
+    {
+        var configPin = row.GetProperty("sources").GetProperty("body").GetProperty("members").GetProperty("config.chump");
+        var config = new SurveyorNativeConfig(PreparedLocalVehicleStore98.Read(
+            Path.Combine(directory, "original", "body", "config.chump"), 1024 * 1024,
+            PreparedLocalVehicleStore98.Text(configPin, "sha256")));
+        var fields = config.Fields;
+        string schema = PreparedLocalVehicleStore98.Text(row, "schema");
+        bool electric = schema == PreparedElectricVehicle98.Schema;
+        bool garratt = schema == PreparedGarrattVehicle98.Schema;
+        if (config.ReadText("kind") != "traincar" || config.ReadKuid("kuid") != resource)
+            throw new InvalidDataException("Prepared traincar differs from its exact original identity.");
+        if (electric || garratt)
+        {
+            if (PreparedElectricVehicle98.Number(config, "engine") != 1 || !row.GetProperty("powered").GetBoolean())
+                throw new InvalidDataException("The prepared locomotive must be powered by its original configuration.");
+        }
+        else if (fields.Any(field => field.Name is "enginesound" or "hornsound" or "script" or "class" or "interior" ||
+                field.Name == "engine" && (field.Kind != 1 || field.Value.Length != 4 || field.Value.Any(value => value != 0))))
+            throw new InvalidDataException("The prepared passive wagon has an unsupported driver or audio dependency.");
+        string name = PreparedLocalVehicleStore98.Text(row, "name");
+        var engineResource = PreparedLocalVehicleStore98.Kuid(row.GetProperty("enginespec"));
+        if (config.ReadKuid("enginespec") != engineResource)
+            throw new InvalidDataException("The prepared enginespec differs from the original wagon configuration.");
+        string engineKey = FormattableString.Invariant($"{engineResource.User}:{engineResource.Content}");
+        var steam = garratt ? PreparedGarrattVehicle98.Steam(directory, row) : null;
+        var engine = steam?.Engine ?? (electric ? PreparedElectricVehicle98.Engine(directory, row, engineResource) :
+            TrainPhysicsCatalog.Engine(engineKey));
+        float mass = PreparedLocalVehicleStore98.Number(row.GetProperty("massKg"));
+        if (engine is null || engine.Sha256 != PreparedLocalVehicleStore98.Text(row, "engineConfigSha256") ||
+            mass <= 0 || (electric || garratt) && mass != PreparedElectricVehicle98.Number(config, "mass"))
+            throw new InvalidDataException("Prepared vehicle requires its exact authored enginespec and mass.");
+        var spec = new VehiclePhysicsSpec { Name = name, Traincar = key, EngineKuid = engineKey,
+            Engine = engine, PreparedSteam98 = steam, MassKg = mass, Powered = electric || garratt, Source = "prepared-local-vehicle",
+            OriginalDccDisabledByte = garratt
+                ? NativeDccVehicleSpecification.DisabledFromEngineTag(checked((int)PreparedElectricVehicle98.Number(config, "engine")))
+                : null,
+            OriginalRealEngineByte = electric || garratt ? (byte)(PreparedElectricVehicle98.Number(config, "real-engine", 1) != 0 ? 1 : 0) : null,
+            TunnelCameraOffset98 = NativeDriverTunnelCamera98.ReadOffset(fields.FirstOrDefault(f => f.Name == "tunnelcamoffset")) };
+        var parts = new List<ConsistPartData>();
+        var occurrences = new List<VehicleAnimationCatalogue.Part>();
+        var bogies = new List<VehicleAnimationCatalogue.Bogie>();
+        var skeletons = new Dictionary<string, VehicleAnimationCatalogue.Model>(StringComparer.Ordinal);
+        var clips = new Dictionary<string, NativeKinAnimation>(StringComparer.Ordinal);
+        var lighting = new Dictionary<int, RailyardMaterialTerms>();
+        var groundAttachments = new Dictionary<string, Vector3[]>(StringComparer.Ordinal);
+        var bodyLevels = row.GetProperty("bodyLevels").EnumerateArray().ToArray();
+        var bogeyRows = row.GetProperty("bogeys").EnumerateArray().ToArray();
+        if (bodyLevels.Length == 0 || bogeyRows.Length != (garratt ? 3 : 2))
+            throw new InvalidDataException("Incomplete prepared vehicle geometry.");
+        int MeshId(JsonElement part)
+        {
+            int index = part.GetProperty("meshId").GetInt32();
+            if ((uint)index >= (uint)meshes.Count || meshes[index].Name != PreparedLocalVehicleStore98.Text(part, "mesh"))
+                throw new InvalidDataException("Prepared vehicle mesh ordinal differs from its name.");
+            return index;
+        }
+        var lod = bodyLevels.Length == 1 ? Array.Empty<PreparedVehicleLod98>() : bodyLevels.Select(level =>
+            new PreparedVehicleLod98(PreparedLocalVehicleStore98.Number(level.GetProperty("threshold")),
+                level.GetProperty("parts").EnumerateArray().Select(part => meshBase + MeshId(part)).ToArray())).ToArray();
+        if (lod.Any(level => level.Threshold < 0 || level.Meshes.Length == 0) ||
+            !lod.Select(level => level.Threshold).SequenceEqual(lod.Select(level => level.Threshold).Distinct().Order()))
+            throw new InvalidDataException("Prepared vehicle LOD schedule is invalid.");
+        Vector3 frontContact = PreparedLocalVehicleStore98.Vector(bogeyRows[0].GetProperty("attachmentGl"));
+        Vector3 rearContact = PreparedLocalVehicleStore98.Vector(bogeyRows[1].GetProperty("attachmentGl"));
+        float front = PreparedLocalVehicleStore98.Number(row.GetProperty("frontCouplerM"));
+        float rear = PreparedLocalVehicleStore98.Number(row.GetProperty("rearCouplerM"));
+        if (front <= 0 || rear <= 0) throw new InvalidDataException("Invalid prepared coupler offsets.");
+        string bodyKey = "local:" + key + "/body";
+        var high = bodyLevels[^1];
+        string bodySha = PreparedLocalVehicleStore98.Text(high, "sourceMeshSha256");
+        string sourceBody = PreparedLocalVehicleStore98.Text(high, "source");
+        if (electric) sourceBody = sourceBody.Replace('\\', '/').ToLowerInvariant();
+        var couplers = PreparedLocalVehicleStore98.ReadCouplerFrames(directory, sourceBody, bodySha);
+        if (front != -couplers.Single(frame => frame.Name == "a.limfront").Position.Y ||
+            rear != couplers.Single(frame => frame.Name == "a.limback").Position.Y)
+            throw new InvalidDataException("The prepared coupler offsets differ from the original attachment frames.");
+        var bodyFrames = electric || garratt ? PreparedLocalVehicleStore98.ReadAttachmentFrames(directory, sourceBody, bodySha) : couplers;
+        if (garratt)
+            spec.PreparedBodyAttachments98 = bodyFrames.ToDictionary(frame => frame.Name,
+                frame => NativeVehicleRenderPlacement.ToRender(frame.Position), StringComparer.Ordinal);
+        skeletons.Add(bodyKey, new(sourceBody, bodySha, Array.Empty<VehicleAnimationCatalogue.Bone>(), bodyFrames));
+        foreach (var part in high.GetProperty("parts").EnumerateArray())
+        {
+            int id = MeshId(part);
+            var item = new ConsistPartData { MeshId = meshBase + id, Name = "body",
+                OriginalContact0 = frontContact, OriginalContact1 = rearContact,
+                OriginalCouplerFront = front, OriginalCouplerRear = rear };
+            AddPart(item, part, id, -1, bodyKey);
+        }
+        for (int i = 0; i < bogeyRows.Length; i++)
+        {
+            var bogey = bogeyRows[i];
+            string modelKey = "local:" + key + "/bogey/" + i;
+            string meshName = PreparedLocalVehicleStore98.Text(bogey, "sourceMesh");
+            string sha = PreparedLocalVehicleStore98.Text(bogey, "sourceMeshSha256");
+            string clipName = PreparedLocalVehicleStore98.Text(bogey, "animation");
+            if (!string.Equals(clipName, "anim.kin", StringComparison.Ordinal))
+                throw new InvalidDataException("Invalid prepared bogey KIN path.");
+            string clipSha = PreparedLocalVehicleStore98.Text(bogey, "animationSha256");
+            string sourceDirectory = electric || garratt ? PreparedLocalVehicleStore98.Text(bogey, "sourceDirectory") : "bogey-" + i;
+            if (garratt ? sourceDirectory != "bogey-" + i : sourceDirectory is not ("bogey-0" or "bogey-1"))
+                throw new InvalidDataException("Invalid prepared bogey source folder.");
+            var clip = NativeKinAnimation.Read(PreparedLocalVehicleStore98.Read(
+                Path.Combine(directory, "original", sourceDirectory, clipName), 16 * 1024 * 1024, clipSha), clipSha);
+            float cycle = PreparedLocalVehicleStore98.Number(bogey.GetProperty("animationDistanceM"));
+            if (clip.FrameCount != bogey.GetProperty("animationFrames").GetInt32() || cycle <= 0 ||
+                garratt && clip.FramesPerSecond != PreparedLocalVehicleStore98.Number(bogey.GetProperty("animationFps")))
+                throw new InvalidDataException("Prepared bogey animation extent differs.");
+            clips.Add(modelKey, clip);
+            var bones = new List<VehicleAnimationCatalogue.Bone>();
+            foreach (var entry in bogey.GetProperty("bones").EnumerateArray())
+            {
+                string bone = PreparedLocalVehicleStore98.Text(entry, "name");
+                int parent = entry.GetProperty("parent").GetInt32();
+                float[] q = entry.GetProperty("quaternion").EnumerateArray().Select(PreparedLocalVehicleStore98.Number).ToArray();
+                if (q.Length != 4 || !q.Any(value => value != 0) || parent < -1 || parent >= bones.Count ||
+                    bones.Any(b => b.Name == bone))
+                    throw new InvalidDataException("Prepared bogey bone hierarchy is invalid.");
+                bones.Add(new(bone, parent, PreparedLocalVehicleStore98.Vector(entry.GetProperty("translation")), new(q[0], q[1], q[2], q[3])));
+            }
+            skeletons.Add(modelKey, new(meshName, sha, bones, Array.Empty<VehicleAnimationCatalogue.Attachment>()));
+            var rotation = bogey.GetProperty("orientationTrainz").EnumerateArray().Select(PreparedLocalVehicleStore98.Number).ToArray();
+            var local = VehicleBoneCatalogue.ToRenderMatrix(Vector3.Zero, rotation);
+            if (!garratt && (local.M12 != 0 || local.M21 != 0 || local.M23 != 0 || local.M32 != 0 || local.M22 != 1))
+                throw new NotSupportedException("This wagon's bogey has a non-yaw attachment.");
+            // The track owner uses the authored reversal token. The parked
+            // Railyard uses the full original static attachment frame.
+            float yaw = garratt ? bogey.GetProperty("reversed").GetByte() * 180f :
+                MathHelper.RadiansToDegrees(MathF.Atan2(local.M31, local.M33));
+            Matrix4? previewMount = garratt ? PreparedGarrattVehicle98.BogieMount(bogey, i,
+                bodyFrames.Single(frame => frame.Name == PreparedGarrattVehicle98.BogieAttachments[i]), directory, row) : null;
+            var attachment = PreparedLocalVehicleStore98.Vector(bogey.GetProperty("attachmentGl"));
+            var indices = new List<int>();
+            var ground = bogey.GetProperty("groundTrainz").EnumerateArray()
+                .Select(PreparedLocalVehicleStore98.Vector).ToArray();
+            foreach (var part in bogey.GetProperty("parts").EnumerateArray())
+            {
+                int id = MeshId(part);
+                string? parent = part.GetProperty("parent").GetString();
+                VehicleBoneBinding? binding = null;
+                if (parent is not null)
+                {
+                    if (!bones.Any(b => b.Name == parent) || !clip.Bones.Any(b => b.Name == parent))
+                        throw new InvalidDataException("Prepared bogey mesh references an unknown bone.");
+                    var rest = part.GetProperty("restTrainz");
+                    var t = PreparedLocalVehicleStore98.Vector(rest.GetProperty("position"));
+                    var r = rest.GetProperty("rotation").EnumerateArray().SelectMany(v => v.EnumerateArray())
+                        .Select(PreparedLocalVehicleStore98.Number).ToArray();
+                    binding = new(parent, meshName, sha, modelKey, t, r, VehicleBoneCatalogue.ToRenderMatrix(t, r));
+                }
+                var item = new ConsistPartData { MeshId = meshBase + id, Name = $"bogey{i}_{indices.Count}", IsBogey = true,
+                    Offset = garratt ? attachment : i == 0 ? frontContact : rearContact,
+                    YawDeg = yaw, PreviewMount98 = previewMount,
+                    BoneBinding = binding, BoneMatrix = binding?.RenderRestMatrix ?? Matrix4.Identity };
+                indices.Add(parts.Count);
+                AddPart(item, part, id, i, modelKey);
+                if (!groundAttachments.TryAdd(meshes[id].Name, ground) &&
+                    !groundAttachments[meshes[id].Name].SequenceEqual(ground))
+                    throw new InvalidDataException("Shared prepared bogey has different wheel reference positions.");
+            }
+            bogies.Add(new(i, PreparedLocalVehicleStore98.Kuid(bogey.GetProperty("source")).ToString(),
+                modelKey, bogey.GetProperty("directDrive").GetByte(), cycle, indices));
+        }
+        var slots = new List<VehicleMeshSlotCatalogue.Slot>();
+        if (electric || garratt)
+        {
+            var panto = row.GetProperty("pantograph");
+            var pantoConfig = PreparedElectricVehicle98.ReadConfig(directory, row, "pantograph");
+            if (config.ReadKuid("pantograph") != PreparedLocalVehicleStore98.Kuid(panto.GetProperty("kuid")) ||
+                config.ReadKuid("pantograph") != pantoConfig.ReadKuid("kuid") || pantoConfig.ReadText("kind") != "pantograph")
+                throw new InvalidDataException("Prepared pantograph identity differs from the source traincar.");
+            string mesh = PreparedLocalVehicleStore98.Text(panto, "sourceMesh");
+            string meshSha = PreparedLocalVehicleStore98.Text(panto, "sourceMeshSha256");
+            if (PreparedLocalVehicleStore98.Hash(PreparedElectricVehicle98.ReadMember(directory, row,
+                "pantograph", mesh, 64 * 1024 * 1024)) != meshSha)
+                throw new InvalidDataException("Prepared pantograph source model differs.");
+            string animation = PreparedLocalVehicleStore98.Text(panto, "animation");
+            string clipSha = PreparedLocalVehicleStore98.Text(panto, "animationSha256");
+            var clip = NativeKinAnimation.Read(PreparedElectricVehicle98.ReadMember(directory, row, "pantograph", animation,
+                16 * 1024 * 1024), clipSha);
+            if (clip.FrameCount != panto.GetProperty("animationFrames").GetInt32() ||
+                clip.FramesPerSecond != PreparedLocalVehicleStore98.Number(panto.GetProperty("animationFps")))
+                throw new InvalidDataException("Prepared pantograph animation extent differs.");
+            string model = "local:" + key + "/pantograph";
+            var bones = PreparedElectricVehicle98.Bones(panto.GetProperty("bones"), clip);
+            clips.Add(model, clip);
+            skeletons.Add(model, new(mesh, meshSha, bones, []));
+            var indices = new List<int>();
+            foreach (var part in panto.GetProperty("parts").EnumerateArray())
+            {
+                int id = MeshId(part);
+                string? parent = part.GetProperty("parent").GetString();
+                VehicleBoneBinding? binding = null;
+                if (parent is not null)
+                {
+                    if (!bones.Any(bone => bone.Name == parent))
+                        throw new InvalidDataException("A pantograph part has no authored parent bone.");
+                    var rest = part.GetProperty("restTrainz");
+                    var position = PreparedLocalVehicleStore98.Vector(rest.GetProperty("position"));
+                    var orientation = rest.GetProperty("rotation").EnumerateArray().SelectMany(axis => axis.EnumerateArray())
+                        .Select(PreparedLocalVehicleStore98.Number).ToArray();
+                    binding = new(parent, mesh, meshSha, model, position, orientation,
+                        VehicleBoneCatalogue.ToRenderMatrix(position, orientation));
+                }
+                var item = new ConsistPartData { MeshId = meshBase + id, Name = "pantograph_" + indices.Count,
+                    BoneBinding = binding, BoneMatrix = binding?.RenderRestMatrix ?? Matrix4.Identity };
+                indices.Add(parts.Count);
+                AddPart(item, part, id, -1, model);
+            }
+            if (indices.Count == 0) throw new InvalidDataException("Prepared pantograph has no drawable parts.");
+            var mounts = PreparedLocalVehicleStore98.ReadAttachmentFrames(directory, sourceBody, bodySha, "a.pant0", "a.pant1");
+            foreach (var mount in mounts)
+                slots.Add(new("pantograph:" + mount.Name, model, model, indices, true, 0,
+                    VehicleBoneCatalogue.ToRenderMatrix(mount.Position, mount.Orientation), []));
+        }
+        var spanOwner = new TrainVehicle { Name = name, SourceParts = parts, Spec = spec, Length = 0, Reversed = false };
+        var spans = NativeProductionVehicleInputs.Spans(spanOwner);
+        var shape = Bounds();
+        var template = new QuickDriveVehicleTemplate(key, name, spec, parts, spans) { PreparedResource98 = resource };
+        return new(resource, manifestSha256, template, donor, new(key, occurrences, bogies),
+            skeletons, clips, lod, lighting, shape, groundAttachments, PreparedLocalVehicleStore98.Text(row, "origin"),
+            PreparedLocalVehicleStore98.Text(row, "company"), PreparedLocalVehicleStore98.Text(row, "description"))
+        {
+            MeshSlots = slots.ToArray(),
+            Interior = electric ? PreparedElectricVehicle98.Cab(directory, row, config, meshBase, meshes) : null,
+            RenderAttachment = electric ? PreparedElectricVehicle98.CabMounts(directory, config, key, sourceBody, bodySha) : null,
+            ElectricAudio = electric ? PreparedElectricAudio98.Read(directory, row, config) : null,
+            GarrattAudio = garratt ? PreparedGarrattAudio98.Read(directory, row, config) : null,
+            ElectricLamps98 = electric ? PreparedElectricLamps98.Load(directory, row.GetProperty("lamps")) : null,
+        };
+
+        void AddPart(ConsistPartData item, JsonElement part, int id, int bogey, string model)
+        {
+            var terms = part.GetProperty("railyard");
+            var materialTerms = new RailyardMaterialTerms(
+                PreparedLocalVehicleStore98.Vector(terms.GetProperty("ambient")),
+                PreparedLocalVehicleStore98.Vector(terms.GetProperty("diffuse")),
+                PreparedLocalVehicleStore98.Vector(terms.GetProperty("emissive")),
+                PreparedLocalVehicleStore98.Vector(terms.GetProperty("specular")),
+                PreparedLocalVehicleStore98.Number(terms.GetProperty("shininess")),
+                PreparedLocalVehicleStore98.Number(terms.GetProperty("opacity")));
+            if (!lighting.TryAdd(item.MeshId, materialTerms) && lighting[item.MeshId] != materialTerms)
+                throw new InvalidDataException("A shared prepared mesh has conflicting material terms.");
+            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            hash.AppendData(MemoryMarshal.AsBytes(meshes[id].Vertices.AsSpan()));
+            hash.AppendData(MemoryMarshal.AsBytes(meshes[id].Indices.AsSpan()));
+            occurrences.Add(new(parts.Count, item.MeshId, item.Name, item.IsBogey, bogey,
+                model, item.BoneBinding?.Parent, Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant()));
+            parts.Add(item);
+        }
+
+        NativeTrainCarShapeSpecification.Profile Bounds()
+        {
+            // Catalogue-derived rest envelope for the imported vehicle. Stock
+            // continues to use its separate original generated bounds cache.
+            var minimum = new System.Numerics.Vector3(float.PositiveInfinity);
+            var maximum = new System.Numerics.Vector3(float.NegativeInfinity);
+            foreach (var part in parts.Take(parts.Count - (slots.Count == 0 ? 0 : slots[0].Parts.Count)))
+            {
+                var mount = part.PreviewMount98 ?? (Matrix4.CreateRotationY(MathHelper.DegreesToRadians(part.YawDeg)) *
+                    Matrix4.CreateTranslation(part.Offset));
+                var world = part.BoneMatrix * mount;
+                var vertices = meshes[part.MeshId - meshBase].Vertices;
+                for (int i = 0; i < vertices.Length; i += MeshData.VertexStrideFloats)
+                {
+                    var point = Vector3.TransformPosition(new(vertices[i], vertices[i + 1], vertices[i + 2]), world);
+                    var source = new System.Numerics.Vector3(point.X, -point.Z, point.Y);
+                    minimum = System.Numerics.Vector3.Min(minimum, source);
+                    maximum = System.Numerics.Vector3.Max(maximum, source);
+                }
+            }
+            if (!(minimum.X < maximum.X && minimum.Y < maximum.Y && minimum.Z < maximum.Z))
+                throw new InvalidDataException("The prepared vehicle has a degenerate rest envelope.");
+            return new(key, minimum, maximum, (minimum + maximum) * .5f) { Provenance = "prepared-original-model-envelope" };
+        }
+    }
+}

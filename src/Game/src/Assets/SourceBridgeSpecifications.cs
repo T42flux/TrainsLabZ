@@ -1,0 +1,92 @@
+using System.Collections.Frozen;
+using System.Text.Json;
+using TrainzLab.Engine;
+
+namespace TrainzLab.Assets;
+
+/// <summary>Owned decoded source specifications, not borrowed native addresses.
+/// Shape resource acquisition and later asynchronous readiness are separate.</summary>
+public sealed class SourceBridgeSpecifications
+{
+    public sealed record Specification(float Height,string Kind,string ConfigSha256);
+    private readonly IReadOnlyDictionary<string,string> routes;
+    public IReadOnlyDictionary<string,Specification> Specifications { get; }
+    private SourceBridgeSpecifications(Dictionary<string,string> routes,Dictionary<string,Specification> specs)
+    {this.routes=routes.ToFrozenDictionary();Specifications=specs.ToFrozenDictionary();}
+
+    public static SourceBridgeSpecifications Load(string path)
+    {
+        using var doc=JsonDocument.Parse(File.ReadAllBytes(path));var root=doc.RootElement;
+        if(root.GetProperty("schema").GetString()!="source-bridge-specs/1")throw new InvalidDataException("Unsupported source specification registry.");
+        var routes=root.GetProperty("routes").EnumerateObject().ToDictionary(p=>p.Name,p=>p.Value.GetString()!);
+        var specs=root.GetProperty("specs").EnumerateObject().ToDictionary(p=>p.Name,p=>
+        {
+            float height=BitConverter.UInt32BitsToSingle(p.Value.GetProperty("heightBits").GetUInt32());
+            string hash=p.Value.GetProperty("sourceSha256").GetString()!,kind=p.Value.GetProperty("kind").GetString()!;
+            if(!float.IsFinite(height)||hash.Length!=64||hash.Any(c=>!Uri.IsHexDigit(c)))throw new InvalidDataException("Invalid source specification input.");
+            return new Specification(height,kind,hash);
+        });
+        return new(routes,specs);
+    }
+
+    internal static SourceBridgeSpecifications LoadExternal98(string mapDir, string map,
+        AuthoredRouteData? source, JsonElement declaration)
+    {
+        if (source is null) throw new InvalidDataException("External bridge policy requires an authored route.");
+        string file = Path.Combine(mapDir, "source_bridge_specs.json");
+        if (UserSessionSourceCoordinator93.HashFile(file, 2 * 1024 * 1024) != declaration.GetProperty("manifestSha256").GetString())
+            throw new InvalidDataException("External bridge specifications differ from the package identity.");
+        var specs = Load(file);
+        if (specs.routes.Count != 1 || !specs.routes.TryGetValue(map, out var hash) || hash != source.Sha256)
+            throw new InvalidDataException("External bridge policy is bound to another source route.");
+        _ = specs.Bind(map, source);
+        return specs;
+    }
+
+    public static SourceBridgeSpecifications? LoadOptional(string assetsDir,string map,AuthoredRouteData? source)
+    {
+        string path=Path.Combine(assetsDir,"catalog","source_bridge_specs.json");
+        if(source is null||!File.Exists(path))return null;
+        var specifications=Load(path);
+        if (AssetLoader.OriginalSplineSupplementDirectory98(Path.Combine(assetsDir, "catalog")) is { } directory)
+        {
+            var combined = specifications.Specifications.ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
+            foreach (var (key, added) in Load(Path.Combine(directory, "source_bridge_specs.json")).Specifications)
+                if (!combined.TryAdd(key, added) &&
+                    (combined[key].Height != added.Height || combined[key].Kind != added.Kind))
+                    throw new InvalidDataException("Supplement changes original bridge specification " + key);
+            specifications = new(specifications.routes.ToDictionary(p => p.Key, p => p.Value), combined);
+        }
+        string catalog = Path.Combine(assetsDir, "catalog");
+        string ros = Path.Combine(catalog, "surveyor-rosworth-scenery98", "source_bridge_specs.json");
+        if (!File.Exists(ros) && Directory.GetParent(Path.TrimEndingDirectorySeparator(assetsDir)) is
+            { Name: "surveyor-contexts", Parent: { } installation })
+            ros = Path.Combine(installation.FullName, "catalog", "surveyor-rosworth-scenery98", "source_bridge_specs.json");
+        if (File.Exists(ros))
+        {
+            var combined = specifications.Specifications.ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
+            foreach (var (key, entry) in Load(ros).Specifications)
+                if (!combined.TryAdd(key, entry) && (combined[key].Height != entry.Height || combined[key].Kind != entry.Kind))
+                    throw new InvalidDataException("Rosworth supplement changes original bridge specification " + key);
+            specifications = new(specifications.routes.ToDictionary(p => p.Key, p => p.Value), combined);
+        }
+        _=specifications.Bind(map,source); // Validate current route identity and full bridge coverage.
+        return specifications;
+    }
+
+    /// <summary>build96: Surveyor-edited track of a registered map (each bridge still needs its KUID specification).</summary>
+    public static bool AllowEditedRoutes96 {get;set;}=true;
+    public IReadOnlyDictionary<uint,NativeSourceBridgeProjection> Bind(string map,AuthoredRouteData source)
+        =>Bind(map,source,null);
+    public IReadOnlyDictionary<uint,NativeSourceBridgeProjection> Bind(string map,AuthoredRouteData source,UserTrackSourceInput93? userTrack)
+    {
+        var originalPolicySource=userTrack?.OriginalForBridgePolicy(map,source)??source;
+        if(!routes.TryGetValue(map,out var hash)&&map!=TrainzLab.Engine.NativeRouteContent111.NewRoute97f1||hash!=originalPolicySource.Sha256&&!AllowEditedRoutes96)/* build97-fix1: the blank template has no original bridges */throw new InvalidDataException("Source specification registry is not bound to this route.");
+        return source.Links.Values.Where(l=>l.Kind=="rBkt").ToDictionary(l=>l.Id,l=>
+        {
+            if(!Specifications.TryGetValue(l.Kuid,out var spec)||spec.Kind!="bridge")
+                throw new InvalidDataException("Missing or unsupported actual BridgeSpec metadata: "+l.Kuid);
+            return new NativeSourceBridgeProjection(spec.Height,true);
+        });
+    }
+}

@@ -1,0 +1,181 @@
+using System.Text.Json;
+namespace TrainzLab.Engine;
+public sealed class ShellRoute
+{
+    public string Id = "", Name = "", RegisteredPath = "", State = "preview", Thumb = "";
+    public string? Reason, SourceIdentity;
+    internal BrowserAssetOrigin98 BrowserOrigin98;
+    public int SessionCount;
+    public bool Hidden97f1;            // build97-fix1: the blank New Route template (not listed)
+    public string? UserRouteName97f1;  // build97-fix1: a player's own route published on the template
+    public string? Region97f1;
+    internal string? EditedDescription97f11;
+    internal string? EditedScale97f11;
+    internal string? EditedUnits97f11;
+    internal string? EditedThumbnail97f11;
+}
+public sealed class ShellSession
+{
+    public string Id = "", RouteId = "", Name = "", SourceIdentity = "", State = "unavailable", Description = "", Kind = "";
+    public string? Reason, RulesDetail;
+    internal BrowserAssetOrigin98 BrowserOrigin98;
+    public int TrainCount, VehicleCount, RuleCount, UnresolvedRules;
+    public string? AuthoredProfileId;
+    public bool RouteQuickDrive115;
+    public bool IsTutorial121;
+}
+/// <summary>Reads registered manifests and exported sessions. Driving a
+/// sandbox does not imply that its authored scenario rules are running.</summary>
+public sealed class ShellMenuModel
+{
+    public List<ShellRoute> Routes { get; } = new();
+    private readonly Dictionary<string, List<ShellSession>> _sessions = new();
+    private readonly Dictionary<string,List<ShellSession>> _legacySessions=new();
+    private readonly Dictionary<string,(string Placement,string PlacementSha,string Inputs,string InputsSha)> _profileFiles=new();
+    private static string Text(JsonElement e, string key, string fallback = "")
+        => e.TryGetProperty(key, out var p) && p.ValueKind == JsonValueKind.String ? p.GetString() ?? fallback : fallback;
+    public ShellMenuModel(string assetsDir)
+    {
+        string root = Path.GetFullPath(assetsDir);
+        var origins = new BrowserAssetOrigins98(root);
+        using var manifest = JsonDocument.Parse(File.ReadAllText(Path.Combine(root,"manifest.json")));
+        foreach (var entry in manifest.RootElement.GetProperty("maps").EnumerateArray())
+        {
+            var route = new ShellRoute { Id=Text(entry,"id"), RegisteredPath=Text(entry,"path") };
+            Routes.Add(route);
+            var sessions = new List<ShellSession>(); _sessions[route.Id]=sessions;
+            string path=Path.GetFullPath(Path.Combine(root,route.RegisteredPath));
+            if (!path.StartsWith(root+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("Registered map escapes assets directory");
+            if (!File.Exists(path)) { route.Name=route.Id; route.State="unavailable"; route.Reason="Map files are missing."; continue; }
+            using var map=JsonDocument.Parse(File.ReadAllText(path));
+            route.Name=Text(map.RootElement,"name",route.Id);
+            route.Hidden97f1=map.RootElement.TryGetProperty("template97f1",out var template97f1)&&template97f1.ValueKind==JsonValueKind.True;
+            route.SourceIdentity=map.RootElement.TryGetProperty("sourceRoute",out var routeSource) && routeSource.ValueKind==JsonValueKind.Object ? Text(routeSource,"kuid") : Text(map.RootElement,"sourceRoute");
+            route.BrowserOrigin98 = origins.InstalledRoute(route.Id, route.SourceIdentity);
+            string dir=Path.GetDirectoryName(path)!;
+            string source=Path.Combine(dir,"source_session.json");
+            if (File.Exists(source))
+            {
+                using var profile=JsonDocument.Parse(File.ReadAllText(source));
+                var p=profile.RootElement;
+                var session=new ShellSession { Id=route.Id+"-sandbox",RouteId=route.Id, Name="Free drive",
+                    SourceIdentity=Text(map.RootElement,"sourceSession","Exported session"), State="playable",Kind="local-sandbox",
+                    Description="Drive the exported trains. Authored objectives are not running." };
+                if (p.TryGetProperty("trains",out var trains))
+                { session.TrainCount=trains.GetArrayLength(); foreach (var train in trains.EnumerateArray()) if(train.TryGetProperty("vehicles",out var vehicles)) session.VehicleCount+=vehicles.GetArrayLength(); }
+                if(p.TryGetProperty("semantics",out var sem)&&sem.TryGetProperty("rules",out var rules))
+                {
+                    session.RuleCount=rules.GetArrayLength();
+                    session.UnresolvedRules=rules.EnumerateArray().Count(r=>!r.TryGetProperty("resolved",out var resolved)||resolved.ValueKind!=JsonValueKind.Object);
+                    session.RulesDetail=$"{session.RuleCount} authored rules; {session.UnresolvedRules} unresolved assets. Scenario execution unavailable.";
+                }
+                string metadata=Path.Combine(dir,"session_catalog.json");
+                if(File.Exists(metadata))
+                {
+                    using var catalog=JsonDocument.Parse(File.ReadAllText(metadata));
+                    if(Text(catalog.RootElement,"schema")!="route-session-catalog/1") throw new InvalidDataException("Unsupported session catalog");
+                    session.Name=Text(catalog.RootElement,"primaryName","Free drive")+" (free driving)";
+                    session.SourceIdentity=Text(catalog.RootElement,"primaryKuid",session.SourceIdentity);
+                }
+                sessions.Add(session); route.State="playable-sandbox";
+            }
+            else sessions.Add(new ShellSession {Id=route.Id+"-preview",RouteId=route.Id, Name="Explore route",SourceIdentity="Viewer placement export",State="preview",Kind="local-preview", Description="Explore the route and drive its available trains. No authored objectives."});
+            route.SessionCount=sessions.Count;
+            string coverage=Path.Combine(dir,"import_coverage.json");
+            if(File.Exists(coverage))
+            {
+                using var audit=JsonDocument.Parse(File.ReadAllText(coverage));
+                if(Text(audit.RootElement,"status")=="preview-incomplete")
+                    route.Reason="Available for free driving; some imported features are incomplete.";
+            }
+        }
+        foreach (var pair in _sessions)
+        {
+            foreach (var session in pair.Value)
+                session.BrowserOrigin98 = origins.Installed(session.SourceIdentity);
+            _legacySessions[pair.Key] = new(pair.Value);
+        }
+        LoadAuthoredSessions(root, origins);
+        var rosworth=Routes.SingleOrDefault(r=>r.Id==NativeRouteContent111.Rosworth);
+        if(rosworth is not null)
+        {
+            _sessions[rosworth.Id]=[new(){Id=RosworthFreeDrive922.SessionId,RouteId=rosworth.Id,
+                Name="Free Drive",SourceIdentity=rosworth.SourceIdentity??"",State="playable",
+                Kind="port-free-drive",RouteQuickDrive115=true,TrainCount=3,VehicleCount=3,RuleCount=5,
+                BrowserOrigin98 = BrowserAssetOrigin98.BuiltInOrPayware,
+                Description="Explore Rosworth Vale with the BR Deltic and both BR Class 47 liveries. Port-created fleet on the original route; no authored objectives."}];
+            rosworth.State="playable";rosworth.SessionCount=1;
+        }
+    }
+    /// <summary>Total authored session inventory rows including tutorial rows that the
+    /// Sessions(route) menu admits through actual population/runtime availability.</summary>
+    public int AuthoredSessionInventoryCount { get; private set; }
+    private void LoadAuthoredSessions(string root, BrowserAssetOrigins98 origins)
+    {
+        string path=Path.Combine(root,"catalog","authored_sessions.json"),placementsPath=Path.Combine(root,"catalog","authored_session_placements.json");
+        if(!File.Exists(path)||!File.Exists(placementsPath))return;
+        using var source=JsonDocument.Parse(File.ReadAllBytes(path));using var placements=JsonDocument.Parse(File.ReadAllBytes(placementsPath));
+        if(Text(source.RootElement,"schema")!="original-authored-sessions/1"||Text(placements.RootElement,"schema")!="original-authored-session-placements/1")
+            throw new InvalidDataException("Unknown original session inventory.");
+        // The normal in-process host admits direct authored programs without
+        // the legacy diagnostic opt-in. Bind menu admission to the installed
+        // compiled profile identity, not stale runtimeSupport metadata.
+        string compiledPath=Path.Combine(root,"catalog","m5","compiled-sessions.json");
+        var compiled=File.Exists(compiledPath)?CompiledSessionCatalog83.Load(compiledPath):null;
+        foreach(var route in Routes)
+        {
+            if(!source.RootElement.GetProperty("routes").TryGetProperty(route.Id,out var entries))continue;
+            var available=placements.RootElement.GetProperty("profiles").EnumerateArray().Where(p=>Text(p,"mapId")==route.Id).Select(p=>Text(p,"id")).ToHashSet(StringComparer.Ordinal);
+            foreach(var profile in placements.RootElement.GetProperty("profiles").EnumerateArray().Where(p=>Text(p,"mapId")==route.Id))
+            {
+                string Relative(string key)=>Path.GetRelativePath(Path.Combine(root,"maps",route.Id),Path.Combine(root,Text(profile,key))).Replace('\\','/');
+                _profileFiles[route.Id+"/"+Text(profile,"id")]=(Relative("placementPath"),Text(profile,"placementSha256"),Relative("inputsPath"),Text(profile,"inputsSha256"));
+            }
+            string defaultId=Text(entries,"defaultSession");var sessions=new List<ShellSession>();
+            foreach(var row in entries.GetProperty("sessions").EnumerateArray().OrderBy(r=>Text(r,"id")==defaultId?0:1))
+            {
+                AuthoredSessionInventoryCount++;
+                // Tutorial sessions use the same actual population/runtime admission as every authored profile.
+                string id=Text(row,"id"),name=Text(row,"name");bool free=name=="Free Drive";
+                // A decoded objective tree is not proof that its gameplay services
+                // execute. The same inventory can enable a profile after acceptance.
+                bool compiledSessionsRequested = CompiledSessionRuntime83.Requested;
+                // Tutorials now share the exact installed-profile admission gate.
+                // Missing population, foreign KUID/route and unsupported rows still refuse.
+                bool directProfile=compiled is not null&&
+                    compiled.SessionMap.TryGetValue(id,out var program)&&program.Kuid==Text(row,"kuid")&&program.Route==route.Id;
+                bool active=free||Text(row,"runtimeSupport")=="implemented"||compiledSessionsRequested||directProfile;
+                string kuid = Text(row, "kuid");
+                sessions.Add(new(){Id=id,RouteId=route.Id,Name=name,SourceIdentity=kuid,AuthoredProfileId=id,
+                    BrowserOrigin98 = origins.Installed(kuid),
+                    Description=Text(row,"description"),Kind="authored-profile",State=available.Contains(id)&&active?"playable":"unavailable",
+                    IsTutorial121=row.TryGetProperty("tutorial",out var tutorial)&&tutorial.ValueKind==JsonValueKind.True,
+                    Reason=available.Contains(id)?"Session objectives are not available yet.":"Session content is unavailable.",
+                    TrainCount=row.GetProperty("trainCount").GetInt32(),VehicleCount=row.GetProperty("vehicleCount").GetInt32(),
+                    RuleCount=row.GetProperty("ruleCount").GetInt32(),UnresolvedRules=row.GetProperty("unresolvedRules").GetInt32()});
+            }
+            if(sessions.Count>0){_sessions[route.Id]=sessions;route.SessionCount=sessions.Count;}
+        }
+    }
+    public ShellSession? ForSavedSession(string routeId,string? kuid,SnapshotIdentity? identity=null)
+    {
+        if(identity?.RouteQuickDrive115 is{}nativeRoute&&string.IsNullOrEmpty(kuid))
+        {
+            var route=Routes.SingleOrDefault(r=>r.Id==routeId);
+            if(route is null||nativeRoute.MapId!=routeId||nativeRoute.RouteKuid!=route.SourceIdentity||
+                nativeRoute.NativeDefaultsSha256!=NativeRouteQuickDriveIdentity115.NativeDefaultsCodeSha256)return null;
+            return new(){Id="route-quickdrive:"+routeId,RouteId=routeId,Name="Quick Drive",SourceIdentity=route.SourceIdentity??"",
+                State="playable",Kind="native-route-quickdrive",RouteQuickDrive115=true};
+        }
+        var authored=Sessions(routeId).FirstOrDefault(s=>s.SourceIdentity==kuid);
+        if(authored?.AuthoredProfileId is{} id&&identity is not null&&_profileFiles.TryGetValue(routeId+"/"+id,out var files)&&
+            identity.FileSha256.TryGetValue(files.Placement,out string? p)&&string.Equals(p,files.PlacementSha,StringComparison.OrdinalIgnoreCase)&&
+            identity.FileSha256.TryGetValue(files.Inputs,out string? i)&&string.Equals(i,files.InputsSha,StringComparison.OrdinalIgnoreCase))return authored;
+        // KUID alone is not lineage: the older exported USA population and
+        // original Local Freight share a KUID but have different source bytes.
+        if(identity is not null&&_legacySessions.TryGetValue(routeId,out var legacy))
+            return legacy.FirstOrDefault(s=>s.SourceIdentity==kuid)??(string.IsNullOrEmpty(kuid)?legacy.FirstOrDefault():null);
+        return authored??(string.IsNullOrEmpty(kuid)?Sessions(routeId).FirstOrDefault():null);
+    }
+    public List<ShellSession> Sessions(string routeId) => _sessions.TryGetValue(routeId,out var list) ? new(list) : new();
+}

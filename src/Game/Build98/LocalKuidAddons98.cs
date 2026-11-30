@@ -1,0 +1,262 @@
+using System.Text.Json;
+using TrainzLab.Engine.Surveyor.ManagedS1;
+using TrainzLab.Engine.Surveyor.Native;
+
+namespace TrainzLab.Assets;
+
+public sealed partial class SceneAssets
+{
+    internal LocalKuidAddons98 LocalAddons98 { get; init; } = LocalKuidAddons98.Empty;
+}
+
+internal sealed class LocalKuidAddons98
+{
+    internal static readonly LocalKuidAddons98 Empty = new();
+    internal int BuiltInMeshCount98 { get; set; } = int.MaxValue;
+    internal readonly Dictionary<SurveyorNativeKuid, SurveyorGlobalPalette97f10.Entry> Scenery = new();
+#if TRAINZLAB_SURVEYOR_90S1
+    internal readonly Dictionary<SurveyorNativeKuid, SurveyorS1Resource> NightScenery98 = new();
+    internal int RosworthMeshOffset98 { get; set; }
+    internal int ContextSceneryMeshOffset98 { get; set; }
+    internal int? TrackObjectMeshOffset98 { get; set; }
+    internal int? FreshSpeedboardMeshOffset98 { get; set; }
+    internal int? FreshSignalMeshOffset98 { get; set; }
+    internal int? FreshDecorationMeshOffset98 { get; set; }
+    internal int? FixedTrackMarkMeshOffset98 { get; set; }
+    internal int? DriverCompoundMeshOffset98 { get; set; }
+    internal int DriverCompoundMeshCount98 { get; set; }
+    internal int? DriverIndustryMeshOffset98 { get; set; }
+    internal int DriverIndustryMeshCount98 { get; set; }
+#endif
+    internal RosworthUkPointMotorResource98? UkPointMotor98 { get; set; }
+    internal readonly Dictionary<SurveyorNativeKuid, BlankGroundTexture97f1> Ground = new();
+    internal readonly Dictionary<SurveyorNativeKuid, string> GroundNames = new();
+    internal readonly List<(string Source, string Message, string Detail)> Failures = [];
+}
+
+public static partial class AssetLoader
+{
+    private static LocalKuidAddons98 LoadLocalAddons98(string assets, string? stateDir,
+        List<MaterialData> materials, List<MeshData> meshes,
+        Dictionary<string, TextureImage> textures, Dictionary<string, SplineAssetInfo> splines, GroundData? ground)
+    {
+        var loaded = new LocalKuidAddons98();
+        if (stateDir is null)
+        {
+            LoadInstalledSurveyorScenery98(assets, loaded, materials, meshes, textures);
+            LoadInstalledSurveyorPaint98(assets, loaded, materials, textures, ground);
+            return loaded;
+        }
+        string userData = TrainzLab.Engine.PlayerDataLayout98.UserData(stateDir);
+        string legacy = TrainzLab.Engine.PlayerDataLayout98.LocalAddons(stateDir);
+        string legacyIndex = Path.Combine(legacy, "index.json");
+        string localIndex = TrainzLab.Engine.PlayerDataLayout98.LocalIndex(stateDir);
+        // Android publishes its staged packages before starting a new game host.
+        if (!OperatingSystem.IsAndroid())
+            AdmitLocalKuidInbox98(assets, userData, legacyIndex, localIndex, loaded, textures, ground);
+        var seen = new HashSet<SurveyorNativeKuid>();
+        // Legacy rows keep their ordering and existing material/mesh IDs.
+        ReadLocalStore98(legacyIndex, legacy, loaded, seen, materials, meshes, textures, splines, ground);
+        ReadLocalStore98(localIndex, Path.Combine(userData, "local"), loaded, seen, materials, meshes, textures, splines, ground);
+        LoadInstalledSurveyorScenery98(assets, loaded, materials, meshes, textures);
+        LoadInstalledSurveyorPaint98(assets, loaded, materials, textures, ground);
+        return loaded;
+    }
+
+    private static void ReadLocalStore98(string index, string root,
+        LocalKuidAddons98 loaded, HashSet<SurveyorNativeKuid> seen,
+        List<MaterialData> materials, List<MeshData> meshes,
+        Dictionary<string, TextureImage> textures, Dictionary<string, SplineAssetInfo> splines, GroundData? ground)
+    {
+        if (!File.Exists(index)) return;
+        try
+        {
+            TrainzLab.Engine.UserSessionRegistry93.NoLinks(index);
+            using var store = JsonDocument.Parse(File.ReadAllBytes(index));
+            if (store.RootElement.GetProperty("schema").GetString() != "trainzlab-local-addons/1")
+                throw new InvalidDataException("Unknown local add-on store version.");
+            foreach (var row in store.RootElement.GetProperty("assets").EnumerateArray())
+            {
+                string identity = "(invalid KUID)";
+                try
+                {
+                    int user = row.GetProperty("user").GetInt32();
+                    uint content = row.GetProperty("content").GetUInt32();
+                    uint version = row.GetProperty("version").GetUInt32();
+                    if (user is < -16777216 or > 16777215 || version > 127)
+                        throw new InvalidDataException("KUID is outside native bounds.");
+                    var key = new SurveyorNativeKuid(content, (unchecked((uint)user) & 0x1FFFFFF) | (version << 25));
+                    identity = key.ToString();
+                    if (seen.Contains(key) || key.IsNullResource97f11)
+                        throw new InvalidDataException("Duplicate or null local add-on KUID.");
+                    string folder = Path.Combine(root, "converted",
+                        FormattableString.Invariant($"{user}-{content}-{version}"));
+                    LoadLocalAddon98(root, folder, key, materials, meshes, textures, splines, ground, loaded);
+                    seen.Add(key);
+                }
+                catch (Exception e) when (LocalAddonDataError98(e))
+                {
+                    string message = $"Local add-on {identity}: {e.Message}";
+                    loaded.Failures.Add((identity, message, e.ToString()));
+                    Console.Error.WriteLine(message);
+                }
+            }
+        }
+        catch (Exception e) when (LocalAddonDataError98(e))
+        {
+            string message = $"Local add-on index {Path.GetFileName(index)}: {e.Message}";
+            loaded.Failures.Add((Path.GetFileName(index), message, e.ToString()));
+            Console.Error.WriteLine($"Local add-on index {index}: {e.Message}");
+        }
+    }
+
+    private static bool LocalAddonDataError98(Exception e) => e is IOException or UnauthorizedAccessException
+        or JsonException or InvalidDataException or ArgumentException or InvalidOperationException
+        or KeyNotFoundException or FormatException or OverflowException;
+
+    private static void LoadLocalAddon98(string root, string folder, SurveyorNativeKuid key,
+        List<MaterialData> materials, List<MeshData> meshes,
+        Dictionary<string, TextureImage> textures, Dictionary<string, SplineAssetInfo> splines,
+        GroundData? ground, LocalKuidAddons98 loaded, bool startup = false)
+    {
+        string assetPath = Path.Combine(folder, "asset.json");
+        TrainzLab.Engine.UserSessionRegistry93.NoLinks(assetPath);
+        using var document = JsonDocument.Parse(File.ReadAllBytes(assetPath));
+        var row = document.RootElement;
+        string name = row.GetProperty("name").GetString() ?? key.ToString();
+        string kind = row.GetProperty("kind").GetString() ?? "";
+        string wire = FormattableString.Invariant($"{unchecked((int)key.PackedUser)}:{key.Content}");
+        if (kind is not ("scenery" or "track" or "groundtexture"))
+            throw new InvalidDataException("Unknown converted add-on kind.");
+        if (kind == "track" && splines.ContainsKey(wire) ||
+            kind == "scenery" && SurveyorGlobalPalette97f10.TryGet(key, out _))
+            throw new InvalidDataException("KUID is already present in installed content.");
+
+        var localMaterials = ParseMaterials(row.GetProperty("materials"));
+        if (localMaterials.Count == 0 || localMaterials.Any(m => !LocalTexturePath98(m.Texture) ||
+            !float.IsFinite(m.BaseColor.X) || !float.IsFinite(m.BaseColor.Y) ||
+            !float.IsFinite(m.BaseColor.Z) || !float.IsFinite(m.BaseColor.W)))
+            throw new InvalidDataException("Invalid add-on material or texture path.");
+        var missing = localMaterials.Where(m => !textures.ContainsKey(m.Texture!)).ToList();
+        foreach (string path in missing.Select(m => m.Texture!).Distinct(StringComparer.Ordinal))
+            TrainzLab.Engine.UserSessionRegistry93.NoLinks(Path.Combine(root, path["addons/".Length..]));
+        // Keep the content-addressed renderer key stable across storage layouts.
+        var localImages = LoadTextures(root, missing, "addons/");
+        if (missing.Any(material => !localImages.ContainsKey(material.Texture!)))
+            throw new InvalidDataException("An add-on texture could not be decoded.");
+        foreach (var (path, image) in localImages)
+            if (!string.Equals(Path.GetFileNameWithoutExtension(path), image.SourcePngSha256922, StringComparison.Ordinal))
+                throw new InvalidDataException("Converted texture hash does not match its package identity: " + path);
+        if (kind == "groundtexture")
+        {
+            if (localMaterials.Count != 1)
+                throw new InvalidDataException("Ground texture must have one material.");
+            string texture = localMaterials[0].Texture!;
+            var image = textures.TryGetValue(texture, out var existing) ? existing : localImages[texture];
+            // The portable converter admits 128×128 paint. Startup checks that format before
+            // a route exists. Each actual route still checks its own paint array at admission.
+            if (startup)
+            {
+                if (image.Width != 128 || image.Height != 128)
+                    throw new InvalidDataException($"Ground texture {image.Width}x{image.Height} does not match the 128×128 portable paint format.");
+            }
+            else if (ground is null || ground.Palette.Count == 0 || !textures.TryGetValue(ground.Palette[0], out var first) ||
+                first.Width != image.Width || first.Height != image.Height)
+                throw new InvalidDataException($"Ground texture {image.Width}x{image.Height} does not match this route's paint array.");
+            loaded.Ground.Add(key, new(key.ToString(), texture, materials.Count, key.Content, key.PackedUser));
+            loaded.GroundNames.Add(key, name);
+        }
+        else
+        {
+            TrainzLab.Engine.UserSessionRegistry93.NoLinks(Path.Combine(folder, "meshes.bin"));
+            var (localMeshes, _) = LoadCatalogMeshes(folder, "meshes.bin");
+            if (localMeshes.Count == 0 || localMeshes.Any(m => (uint)m.MaterialId >= (uint)localMaterials.Count ||
+                m.Vertices.Any(v => !float.IsFinite(v))))
+                throw new InvalidDataException("Invalid add-on mesh payload.");
+            if (kind == "scenery")
+            {
+                float rotation = row.GetProperty("rotationRadians").GetSingle();
+                if (!float.IsFinite(rotation) || rotation < 0)
+                    throw new InvalidDataException("Invalid scenery rotation step.");
+                loaded.Scenery.Add(key, new(key, name, BitConverter.SingleToUInt32Bits(rotation),
+                    Enumerable.Range(meshes.Count, localMeshes.Count).ToArray()));
+            }
+            else
+            {
+                var info = ReadLocalSpline98(row.GetProperty("spline"), wire, name, meshes.Count, localMeshes.Count);
+                splines.Add(wire, info);
+            }
+            foreach (var mesh in localMeshes)
+            {
+                meshes.Add(new MeshData
+                {
+                    Name = mesh.Name, MaterialId = materials.Count + mesh.MaterialId,
+                    Vertices = mesh.Vertices, Indices = mesh.Indices,
+                    AabbMin = mesh.AabbMin, AabbMax = mesh.AabbMax
+                });
+            }
+        }
+        foreach (var material in localMaterials)
+            materials.Add(new MaterialData
+            {
+                Id = materials.Count, Name = material.Name, Texture = material.Texture,
+                BaseColor = material.BaseColor, DoubleSided = material.DoubleSided,
+                UnlitAlphaSurface98 = material.UnlitAlphaSurface98
+            });
+        foreach (var (path, image) in localImages) textures.Add(path, image);
+    }
+
+    private static bool LocalTexturePath98(string? path)
+    {
+        const string prefix = "addons/textures/";
+        const string suffix = ".png";
+        if (path is null || path.Length != prefix.Length + 64 + suffix.Length ||
+            !path.StartsWith(prefix, StringComparison.Ordinal) || !path.EndsWith(suffix, StringComparison.Ordinal))
+            return false;
+        return path.AsSpan(prefix.Length, 64).IndexOfAnyExcept("0123456789abcdef".AsSpan()) < 0;
+    }
+
+    private static SplineAssetInfo ReadLocalSpline98(JsonElement row, string wire, string name, int offset, int count)
+    {
+        string clazz = row.GetProperty("class").GetString() ?? "";
+        float length = row.GetProperty("length").GetSingle();
+        if (clazz is not ("rail" or "road" or "fence" or "wire" or "trees" or "other") ||
+            !float.IsFinite(length) || length <= 0)
+            throw new InvalidDataException("Invalid legacy spline class or source segment length.");
+        var meshes = new List<SplineAssetMeshInfo>();
+        var roles = new Dictionary<string, List<SplineAssetMeshInfo>>(StringComparer.Ordinal);
+        var ids = new HashSet<int>();
+        foreach (var role in row.GetProperty("roles").EnumerateObject())
+        {
+            if (role.Name is not ("body" or "initiator" or "divider" or "terminator"))
+                throw new InvalidDataException("Unknown legacy spline mesh role.");
+            var pieces = new List<SplineAssetMeshInfo>();
+            foreach (var piece in role.Value.EnumerateArray())
+            {
+                int id = piece.GetProperty("id").GetInt32();
+                float meshLength = piece.GetProperty("length").GetSingle();
+                if ((uint)id >= (uint)count || !ids.Add(id) || !float.IsFinite(meshLength) || meshLength < 0)
+                    throw new InvalidDataException("Invalid legacy spline mesh reference.");
+                pieces.Add(new() { MeshId = offset + id, LengthM = meshLength, File = piece.GetProperty("file").GetString()! });
+            }
+            roles.Add(role.Name, pieces);
+            meshes.AddRange(pieces);
+        }
+        if (ids.Count != count || !roles.TryGetValue("body", out var body) || body.Count == 0)
+            throw new InvalidDataException("Legacy spline is missing its authored body mesh.");
+        var groundedValue = row.GetProperty("grounded");
+        float? grounded = groundedValue.ValueKind == JsonValueKind.Null ? null : groundedValue.GetSingle();
+        if (grounded is { } value && !float.IsFinite(value))
+            throw new InvalidDataException("Legacy spline has a nonfinite grounded offset.");
+        // Original 0x5b9e80 passes binary32 +0 to 0x871a80 for an absent
+        // grounded tag. Preserve that default for earlier converted roads too.
+        if (clazz == "road") grounded ??= 0f;
+        return new()
+        {
+            Kuid = wire, Class = clazz, Username = name, Spline = true, SegmentLengthM = length, Meshes = meshes,
+            Roles = roles, SourceType = row.GetProperty("type").GetString() ?? "",
+            Upright = row.GetProperty("upright").GetInt32(), Silent = row.GetProperty("silent").GetBoolean(),
+            IsTrack97f11 = clazz == "rail", GroundedOffsetM = grounded
+        };
+    }
+}

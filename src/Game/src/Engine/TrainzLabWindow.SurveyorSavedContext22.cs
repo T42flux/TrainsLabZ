@@ -1,0 +1,141 @@
+#if TRAINZLAB_SURVEYOR_90S1
+using System.Security.Cryptography;
+using TrainzLab.Engine.Surveyor.Backend20;
+using TrainzLab.Engine.Surveyor.Backend22;
+using TrainzLab.Engine.Surveyor.EditorIntegration;
+using TrainzLab.Engine.Surveyor.LayerIntegration;
+using TrainzLab.Engine.Surveyor.ManagedS1;
+using TrainzLab.Engine.Surveyor.Native;
+using TrainzLab.Engine.Surveyor.TrainAuthoring;
+
+namespace TrainzLab.Engine;
+
+public sealed partial class TrainzLabWindow
+{
+    private sealed record SurveyorSavedContext22(SurveyorContent90 Content,ShellSession SourceSession);
+    private static string SurveyorFileHash22(string path)
+    {using var stream=File.OpenRead(path);return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();}
+
+    private SurveyorSavedContext22 ResolveSurveyorSavedContext22(string directory, bool? sessionScope = null)
+    {
+        string nativeDirectory93=Path.GetFullPath(directory);
+        SurveyorAuthoringDocument93? authoring93=null;
+        SurveyorRecoveryMetadata93? recovery93=null;
+        if(SurveyorAuthoringStore93.IsEnvelope(directory))
+        {
+            (authoring93,nativeDirectory93)=SurveyorAuthoringStore93.OpenEnvelope98(directory);
+            if(File.Exists(Path.Combine(directory,SurveyorAutosave93.MetadataFile)))
+            {
+                recovery93=SurveyorAutosave93.ReadMetadata(directory);
+                recovery93.Context.Require(authoring93);
+            }
+        }
+        var loaded=SurveyorEditorContent.LoadBundle(nativeDirectory93);var files=loaded.Bundle.EncodeFiles();
+        if(!files.TryGetValue(SurveyorBoardConstruction22.RelativeFile,out var dependency))
+            throw new InvalidDataException("Saved editor handoff has no actual board-construction provenance; it is not a packaged-original entry.");
+        // An open editor can compare donors against its verified context
+        // and share them while resolving its own save. Other contexts use the
+        // standalone decoder and are verified by their new ground owner.
+        SurveyorBoardConstruction22 construction;
+        try
+        {
+            construction = _surveyorEditor90 is { HasFault: false } editor && _surveyorSceneSession90?.RouteId == NativeRouteContent111.Rosworth
+                ? editor.DecodeCurrentBoardCompanion97f11(dependency, files) : SurveyorBoardConstruction22.Decode(dependency, files);
+        }
+        catch (InvalidDataException)
+        {
+            construction = SurveyorBoardConstruction22.Decode(dependency, files);
+        }
+        // This is a PORT source-dependency identity, not a native KUID or assetdb
+        // key. The original selected profile identity and original source hash
+        // remain explicit even after real SaveAs creates new native identities.
+        string[] context=construction.CanonicalContext22.CanonicalContext.Split('@');
+        if(context.Length!=3||context[2].Length!=64||context[2].Any(c=>!Uri.IsHexDigit(c)))
+            throw new InvalidDataException("Saved handoff does not identify its exact original map/profile source context; no context is guessed.");
+        var menu=_shellMenu??throw new InvalidOperationException("The actual source catalogue is not loaded.");
+        if(!menu.Routes.Any(r=>r.Id==context[0]))throw new InvalidDataException("Saved canonical map context is not registered.");
+        var candidates=menu.Sessions(context[0]).Where(s=>s.SourceIdentity==context[1]).ToArray();
+        if (candidates.Length == 0 && PackagedFreshSession98(context[0]) is { } fresh && fresh.SourceIdentity == context[1])
+            candidates = [fresh];
+        if (candidates.Length == 0 && context[0] == NativeRouteContent111.Rosworth &&
+            RosworthEditorSession97f11() is { } legacy && legacy.SourceIdentity == context[1])
+            candidates = [legacy];
+        if(candidates.Length!=1)throw new InvalidDataException("Saved canonical profile source is absent or ambiguous.");
+        var session=candidates[0];var original=ReadSurveyorContent90(session,true);
+        if(SurveyorFileHash22(original.SceneProfile)!=context[2]||SurveyorFileHash22(original.SceneTrack)!=construction.CanonicalContext22.OriginalTrkSha256||
+            SurveyorFileHash22(original.SceneGround)!=construction.CanonicalContext22.OriginalGndSha256)
+            throw new InvalidDataException("Saved construction dependency does not match the pinned original source context.");
+        byte[] sourceProfile=File.ReadAllBytes(original.SceneProfile),desiredProfile=files["session/profile.dat"];
+        var profilePoints98=authoring93?.ProfileJunctions98;
+        if (profilePoints98 is { Length: >0 })
+            NativeProfileJunctions98.RequireStockOwners(File.ReadAllBytes(original.SceneObs),files["route/mapfile.obs"],profilePoints98);
+        NativeEditorTrainHydration93? authoredTrains93=null;
+        if(authoring93?.TrainAuthoring93 is{}trainReceipt93)
+            authoredTrains93=new(File.ReadAllBytes(Path.Combine(original.Bundle,"route","mapfile.trc")),sourceProfile,trainReceipt93,files["route/mapfile.trc"],desiredProfile,LocalClass47Stock98.Installed(original.SceneAssetsRoot,session.RouteId,
+                UserSessionSourceCoordinator93.StateRoot(_options.StateDir)),profilePoints98);
+        else
+        {
+            var sourceTrains=new SurveyorProfileTrains20(sourceProfile);
+            sourceTrains.RequireRetirementAuthority();
+            sourceTrains.ValidateSave(sourceProfile,NativeProfileJunctions98.RequireAndStrip(sourceProfile,desiredProfile,profilePoints98));
+        }
+        _=new SurveyorTrackBanks20(files["route/mapfile.trk"],files["session/profile.trk"]);
+        bool scope=sessionScope??_surveyorCurrentContent90?.SessionScope??false;
+        var layers=new SurveyorLayerDocument(files["route/mapfile.lyr"],files["session/profile.lyr"]);var rows=layers.Rows(scope?2:1);
+        byte layer=(rows.FirstOrDefault(l=>(layers.EffectiveFlags(l.Slot)&6)==0)??rows.FirstOrDefault())?.Slot
+            ??throw new InvalidOperationException("The saved native bank has no actual layer; the current editor has not been discarded.");
+        var content=original with{Bundle=Path.GetFullPath(nativeDirectory93),SessionScope=scope,Layer=layer,VerifiedPackagedOriginal22=null,Authoring93=authoring93,AuthoringEnvelope93=authoring93 is null?null:Path.GetFullPath(directory),Recovery93=recovery93,OriginalBundle28=original.OriginalBundle28??original.Bundle};
+        bool sameContext=_surveyorSceneSession90 is{}active&&active.RouteId==session.RouteId&&active.SourceIdentity==session.SourceIdentity;
+        if(sameContext&&_scene is{}scene&&_surveyorResources90 is{}resources)
+        {
+            byte[] actualSceneObs28=File.ReadAllBytes(content.SceneObs);
+            byte[] sceneTrack = File.ReadAllBytes(content.SceneTrack);
+            var bridgeSplitProof = SurveyorTrackGraph20.BridgeJunctionSplitDirectionProof98(sceneTrack, files["route/mapfile.trk"]);
+            var retiredPlainSpan = SurveyorTrackGraph20.PlainSpliceRetirementProof98(sceneTrack, files["route/mapfile.trk"]);
+            var sceneIds28=new SurveyorNativeRecords(actualSceneObs28,0,9).Records.Select(r=>r.Id).ToHashSet();
+            bool addedJunction28=new SurveyorNativeRecords(files["route/mapfile.obs"],0,9).Records.Any(r=>r.Tag==0x6a6e4f62&&!sceneIds28.Contains(r.Id));
+            byte[] originalProfileObs98 = File.ReadAllBytes(Path.Combine(original.Bundle,"session","profile.obs"));
+            var originalProfileIds28=new SurveyorNativeRecords(originalProfileObs98,0,9).Records.Select(r=>r.Id).ToHashSet();
+            addedJunction28|=new SurveyorNativeRecords(files["session/profile.obs"],0,9).Records.Any(r=>r.Tag==0x6a6e4f62&&!originalProfileIds28.Contains(r.Id));
+            bool junctionValidationActive28=true;
+            try
+            {
+                if(addedJunction28||_surveyorEditor90?.HasJunctionFactory27==true)
+                {
+                var actualProvider28=SurveyorJunctionResource27.Load(files["route/config.chump"],content.Resources,content.Assembly,scene.Assets.Meshes,
+                    ()=>junctionValidationActive28&&ReferenceEquals(_scene,scene)&&_sim is null&&_gslHost is null&&_nativeSession is null);
+                SurveyorJunctionColdValidation28.Validate(files["route/mapfile.obs"],files["session/profile.obs"],actualSceneObs28,originalProfileObs98,resources,actualProvider28,bridgeSplitProof,retiredPlainSpan,authoring93?.StockJunctionRetirements98,authoring93?.StockJunctionMoves98);
+                }
+                else
+                {
+                    using var route = new SurveyorS1Source(files["route/mapfile.obs"],resources);
+                    using var profile = new SurveyorS1Source(files["session/profile.obs"],resources);
+                    route.AdmitReopenedSpliceJunctions98(actualSceneObs28, retiredPlainSpan);
+                    profile.AdmitReopenedSpliceJunctions98(originalProfileObs98, retiredPlainSpan);
+                    SurveyorJunctionColdValidation28.AdmitDirectStockRetirements98(route,profile,actualSceneObs28,
+                        originalProfileObs98,authoring93?.StockJunctionRetirements98);
+                    SurveyorJunctionColdValidation28.AdmitDirectStockMoves98(route,profile,actualSceneObs28,
+                        originalProfileObs98,authoring93?.StockJunctionMoves98);
+                    SurveyorS1Source.ValidateLayerMergeObsReference98(route, profile, actualSceneObs28, originalProfileObs98, bridgeSplitProof);
+                }
+            }
+            finally{junctionValidationActive28=false;}
+            if(authoredTrains93 is not null)authoredTrains93.RequireNative(files["route/mapfile.trc"],desiredProfile);
+            else _=SurveyorTrainVisibility90.BindSourceFrames90(scene.Assets,sourceProfile,desiredProfile);
+            // Validate every used actual donor against the live original CPU
+            // context before asking this editor to discard. Other contexts are
+            // independently validated by the new owner during actual loading.
+            if (_surveyorEditor90 is { } liveEditor)
+            {
+                construction = liveEditor.DecodeCurrentBoardCompanion97f11(dependency, files);
+                liveEditor.ValidateBoardReopen97f11(construction, files["route/mapfile.gnd"]);
+            }
+            else
+                _=new SurveyorBoardSource22(construction.CanonicalContext22.CanonicalContext,File.ReadAllBytes(content.SceneTrack),
+                    new SurveyorNativeGround(File.ReadAllBytes(content.SceneGround)),scene.Assets.Terrain,
+                    SurveyorBoardConstruction22.NativeFiles(files),dependency,null);
+        }
+        return new(content,session);
+    }
+}
+#endif
