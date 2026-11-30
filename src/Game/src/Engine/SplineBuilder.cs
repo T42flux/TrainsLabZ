@@ -1253,6 +1253,9 @@ public static partial class SplineBuilder
         return new(groups, posts, starts, ends, tileParts, period);
     }
 
+    private static bool UsesNorthbayFenceFit98(SceneAssets assets, string kuid) =>
+        assets.MapId == NorthbayFreeDrive98.MapId && assets.SourceRailTopology98 && kuid is "-1:1018" or "-1:101183";
+
     private static void BuildSplineClass(SceneAssets assets, TrackData? spline,
         List<SplineStyleRun> styles, string clazz, float lift,
         List<SplinePlacement> placements, SplineBuildStats stats, bool fix23,
@@ -1344,6 +1347,7 @@ public static partial class SplineBuilder
             // random group per seat, so a 48 m tree-belt became one long wall
             // crossing its own chain and everything within 24 m of it).
             uint chainSeed = Hash((uint)chain[0] * 2654435761u);
+            List<Vector3>? fittedFencePath = null;
             Dictionary<int, SplineModulePlan98?>? modulePlans = null;
 #if TRAINZLAB_SURVEYOR_90S1
             if (sourceProjection20 is not null) modulePlans = new();
@@ -1398,6 +1402,8 @@ public static partial class SplineBuilder
                     continue;
                 }
                 var (groups, posts, starts, ends, tileParts, period) = plan;
+                bool originalWireFence = fix24 && clazz == "fence" && UsesNorthbayFenceFit98(assets, run.Kuid);
+                if (originalWireFence) period = asset.SegmentLengthM;
 
                 while (nextAt <= dist + len - 1e-5f)
                 {
@@ -1439,6 +1445,26 @@ public static partial class SplineBuilder
                     }
                     if (emit.Count == 0)
                     {
+                        emitCount++;
+                        nextAt += period;
+                        continue;
+                    }
+
+                    if (originalWireFence)
+                    {
+                        // The German 3 m panel has an authored 2.9 m cadence.
+                        // Project the panel across the bend and keep its overlap.
+                        fittedFencePath ??= chainPts.ToList();
+                        float finalScale = MathF.Min(1f, (chainLen - nextAt) / period);
+                        foreach (var panel in emit.Where(mesh => mesh.LengthM >= .5f))
+                        {
+                            BendModule(assets, stats, fittedFencePath, chainLen, panel, nextAt, 0f, 0f, lift, finalScale);
+                            stats.FencePieces++;
+                        }
+                        emit.RemoveAll(mesh => mesh.LengthM >= .5f);
+                        Matrix4 postModel = Orient(dir) * Matrix4.CreateTranslation(pos + new Vector3(0f, lift, 0f));
+                        if (EmitChecked(assets, placements, stats, clazz, run.Kuid, emit, ref postModel, pos, corridor, fix24, network))
+                            stats.FencePieces += emit.Count;
                         emitCount++;
                         nextAt += period;
                         continue;
@@ -1622,6 +1648,18 @@ public static partial class SplineBuilder
                     nextAt += period;
                 }
                 dist += len;
+            }
+            int lastRun = drawRun[chain[^2]];
+            if (fittedFencePath is not null && lastRun >= 0 &&
+                UsesNorthbayFenceFit98(assets, styles[lastRun].Kuid))
+            {
+                // The supported source fences declare the same upright mesh as their terminator.
+                string kuid = styles[lastRun].Kuid;
+                var posts = assets.SplineAssets[kuid].Meshes.Where(mesh => mesh.LengthM < .5f).ToList();
+                Sample(fittedFencePath, chainLen, out Vector3 end, out Vector3 tangent);
+                Matrix4 model = Orient(tangent) * Matrix4.CreateTranslation(end + new Vector3(0f, lift, 0f));
+                if (EmitChecked(assets, placements, stats, clazz, kuid, posts, ref model, end, corridor, fix24, network))
+                    stats.FencePieces += posts.Count;
             }
         }
         }
@@ -3160,6 +3198,15 @@ public static partial class SplineBuilder
             startZ0 = endZ0 = 0f;
             startLen = endLen = mainLen;
         }
+        bool originalPonyDeck = assets.MapId == NorthbayFreeDrive98.MapId && assets.SourceRailTopology98 &&
+            asset.Kuid == "63290:38004" && asset.SegmentLengthM == 2.286f;
+        if (originalPonyDeck)
+        {
+            // Exact source length and endlength. Timber and dirt extend beyond these cells.
+            mainLen = asset.SegmentLengthM;
+            startLen = endLen = 2.794f;
+            mainZ0 = startZ0 = endZ0 = 0f;
+        }
         // End pieces seat the abutments (piers / truss portals) once per run,
         // and only when the run can also hold at least one main module.
         bool useEnds = start.Count > 0 && end.Count > 0 &&
@@ -3182,7 +3229,7 @@ public static partial class SplineBuilder
             foreach (SplineAssetMeshInfo mesh in group)
             {
                 BendModule(assets, stats, path, length, mesh, seat, z0, cx,
-                    longitudinalScale: scale);
+                    longitudinalScale: scale, extendEndPlanes: originalPonyDeck);
                 modules++;
                 stats.BridgeModules++;
             }
@@ -3284,7 +3331,8 @@ public static partial class SplineBuilder
     private static void BendModule(SceneAssets assets, SplineBuildStats stats,
         List<Vector3> path, float pathLength, SplineAssetMeshInfo info,
         float seat, float z0, float cx, float lift = TrackLift,
-        float longitudinalScale = 1f, bool reverseRun = false, float reverseAnchor = 0f)
+        float longitudinalScale = 1f, bool reverseRun = false, float reverseAnchor = 0f,
+        bool extendEndPlanes = false)
     {
         MeshData src = assets.Meshes[info.MeshId];
         Sample(path,Math.Clamp(seat,0,pathLength),out Vector3 sourceOrigin922,out _);
@@ -3297,8 +3345,10 @@ public static partial class SplineBuilder
             float z = src.Vertices[v * 8 + 2];
             if (reverseRun) x = -x;
             float run = reverseRun ? reverseAnchor - z : z - z0;
-            float s = Math.Clamp(seat + run * longitudinalScale, 0f, pathLength);
+            float arc = seat + run * longitudinalScale;
+            float s = Math.Clamp(arc, 0f, pathLength);
             Sample(path, s, out Vector3 pos, out Vector3 dir);
+            if (extendEndPlanes) pos += dir * (arc - s);
             Matrix4 rot = Orient(dir);
             Vector3 world = pos + new Vector3(0f, lift, 0f) +
                 Vector3.TransformPosition(new Vector3(x, y, 0f), rot);
@@ -3504,12 +3554,22 @@ public static partial class SplineBuilder
             (float s0, float s1) = GroupZSpan(assets, start);
             (float e0, float e1) = GroupZSpan(assets, end);
             float mainLen = m1 - m0, startLen = s1 - s0, endLen = e1 - e0;
+            bool originalHoweDeck = assets.MapId == NorthbayFreeDrive98.MapId && assets.SourceRailTopology98 &&
+                handle.Kuid == "63290:37002" && asset.SegmentLengthM == 2.286f;
+            if (originalHoweDeck)
+            {
+                mainLen = asset.SegmentLengthM;
+                startLen = endLen = 2.794f;
+                m0 = s0 = 0f;
+                // The end deck mesh has this original longitudinal offset.
+                e0 = 0.0018100738525390625f;
+            }
             void Emit(List<SplineAssetMeshInfo> group, float seat, float z0, float scale = 1f)
             {
                 foreach (SplineAssetMeshInfo mesh in group)
                 {
                     BendModule(assets, stats, path, length, mesh, seat, z0, 0f,
-                        RoadBridgeLift, scale);
+                        RoadBridgeLift, scale, extendEndPlanes: originalHoweDeck);
                     stats.RoadBridgeModules++;
                 }
             }
