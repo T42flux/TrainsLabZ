@@ -28,6 +28,12 @@ public static partial class AssetLoader
         var materials = new List<MaterialData>();
         var textures = new Dictionary<string, TextureImage>(StringComparer.Ordinal);
         var locomotive = Bank("locomotive");
+        using var originalGround = JsonDocument.Parse(Read(root, "bogie-ground.json", 16 * 1024,
+            "a7b3a3f4886ca9b950dee2ce04a2276e166407538c76b5bf121b83be18f3d9b4"));
+        var groundSource = originalGround.RootElement;
+        if (groundSource.GetProperty("schema").GetString() != "trainzlab-highland-c41-bogie-ground/1" ||
+            Text(groundSource, "geometrySha256") != Text(donor.GetProperty("geometry"), "locomotive"))
+            throw new InvalidDataException("The C-41 ground attachments belong to another original geometry bank.");
         var tender = Bank("tender");
         var truck = Bank("tender-truck");
         var body = Config("body");
@@ -113,7 +119,11 @@ public static partial class AssetLoader
                         ? NativeKinAnimation.Read(Read(Path.Combine(root, "locomotive"), Text(clipRow, "file"), 128 * 1024, Text(clipRow, "sha256"))) : null;
                     var bones = clip is null ? Array.Empty<VehicleAnimationCatalogue.Bone>() : PreparedElectricVehicle98.Bones(clipRow.GetProperty("bones"), clip);
                     float? period = clip is null ? null : drive.GetProperty("animationDistance").GetSingle();
-                    AddTruck(bank, row, ordinal, Text(row, "kuid"), clip, bones, period, direct, []);
+                    var source = groundSource.GetProperty("slots").GetProperty(ordinal.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                    if (Text(source, "kuid") != Text(row, "kuid") || Text(source, "geometrySha256") != Text(row, "sha256"))
+                        throw new InvalidDataException("The C-41 ground attachments differ from the actual bogie hull.");
+                    AddTruck(bank, row, ordinal, Text(row, "kuid"), clip, bones, period, direct,
+                        SleeperMounts98(source.GetProperty("frames")));
                 }
             }
             else
@@ -172,13 +182,17 @@ public static partial class AssetLoader
                 var frame = attachments["a.bog" + ordinal];
                 Matrix4 mount = VehicleBoneCatalogue.ToRenderMatrix(frame.Position, frame.Orientation);
                 int first = parts.Count;
+                // An empty original attachment set is still a known profile.
+                var points = wheelFrames.Select(attachment => attachment.Position).ToArray();
                 foreach (var part in row.GetProperty("parts").EnumerateArray())
                 {
                     string partName = $"bogey{ordinal}_{parts.Count - first}";
                     int id = PartId(source, part);
                     Add(part, partName, model, ordinal, mount,
                         new ConsistPartData { Name = partName, MeshId = id, IsBogey = true, Offset = SleeperToGl98(frame.Position), PreviewMount98 = mount });
-                    if (wheelFrames.Length > 0) ground[meshes[id - meshList.Count].Name] = wheelFrames.Select(row => row.Position).ToArray();
+                    string meshName = meshes[id - meshList.Count].Name;
+                    if (!ground.TryAdd(meshName, points) && !ground[meshName].SequenceEqual(points))
+                        throw new InvalidDataException("Shared C-41 bogie geometry carries differing original ground profiles.");
                 }
                 bogies.Add(new(ordinal, kuid, clip is null ? null : model, drive, period, Enumerable.Range(first, parts.Count - first).ToArray()));
             }

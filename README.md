@@ -1,6 +1,6 @@
 # TrainzLab Build 98 source
 
-This snapshot records the .NET 8 desktop compile inputs for r98-538, the Android host sources
+This snapshot records the .NET 8 desktop compile inputs for r98-539, the Android host sources
 pinned by the r98-521 offline preflight, and the selected guarded Northbay and Highland
 suppliers. `source-manifest.json` records each source's SHA-256 and the external desktop
 dependencies. Source blobs preserve their original bytes.
