@@ -270,7 +270,7 @@ public sealed partial class SurveyorNativeGround
     }
     public void SetMaterials(int sx,int sy,int paddedX,int paddedY,SurveyorNativeMaterial[] layers)
     {
-        if(layers.Length>3||layers.Select(l=>l.Slot).Distinct().Count()!=layers.Length||layers.Sum(l=>(int)l.Weight)!=255)throw new ArgumentException("Provide up to three unique materials with total weight255.");
+        if(layers.Length>3||layers.Sum(l=>(int)l.Weight)!=255)throw new ArgumentException("Provide up to three material layers with total weight255.");
         var s=Find(sx,sy);var v=s.Vertices[Index(paddedX,paddedY)];var delta=new int[s.Slots.Count];
         foreach (var old in Materials(v)) delta[old.Slot]--;
         foreach(var l in layers){if(l.Slot>=s.Slots.Count||s.Slots[l.Slot].Key is null)throw new NotSupportedException("New palette-resource admission is not implemented; use original occupied slots.");delta[l.Slot]++;}

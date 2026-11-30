@@ -61,7 +61,7 @@ public sealed class SurveyorGroundOperations18
     private static void Vertex(BinaryWriter writer,SurveyorNativeGroundVertex value)
     {
         var layers=value.Materials;
-        if(layers.Length is < 1 or > 3||layers.Select(l=>l.Slot).Distinct().Count()!=layers.Length)throw new InvalidDataException("Invalid actual GND material slots.");
+        if(layers.Length is < 1 or > 3)throw new InvalidDataException("Invalid actual GND material layer count.");
         if(layers.Length==1 && layers[0].Weight==255)
         {writer.Write(value.HeightBits==0?(byte)0xfe:(byte)0xfd);writer.Write(layers[0].Slot);writer.Write(layers[0].Rotation);if(value.HeightBits!=0)writer.Write(value.HeightBits);}
         else{foreach(var layer in layers){writer.Write(layer.Slot);writer.Write(layer.Weight);writer.Write(layer.Rotation);}writer.Write((byte)0xff);writer.Write(value.HeightBits);}
@@ -213,10 +213,9 @@ public sealed class SurveyorGroundOperations18
                 var previous=board.Vertices[index].Materials;
                 foreach(var material in actualMaterials)
                 {
-                    int slot;
+                    int slot=-1;
                     if (exactBlend)
                     {
-                        slot=-1;
                         // Keep an existing matching slot where possible,
                         // including distinct rotations of the same resource.
                         if (layers.Count<previous.Length)
@@ -230,7 +229,7 @@ public sealed class SurveyorGroundOperations18
                                 if (board.Palette[p]==material.Resource && !layers.Any(layer=>layer.Slot==p))
                                 { slot=p; break; }
                     }
-                    else slot=Array.FindIndex(board.Palette,k=>k is {} key&&key==material.Resource);
+                    if(slot<0)slot=Array.FindIndex(board.Palette,k=>k is {} key&&key==material.Resource);
                     if(slot<0)
                     {
                         var used=board.Vertices.SelectMany(v=>v.Materials).Select(l=>(int)l.Slot).Concat(layers.Select(l=>(int)l.Slot)).ToHashSet();slot=Enumerable.Range(0,board.Palette.Length).FirstOrDefault(n=>!used.Contains(n),-1);
