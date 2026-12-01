@@ -209,7 +209,7 @@ public sealed class SurveyorLocalSaveAs19
             string expected=Hash(files);var staged=Read(stage);
             if(Hash(staged.EncodeFiles())!=expected||staged.RouteId!=context.Route||staged.SessionId!=context.Profile)throw new IOException("Staged original SaveAs readback mismatch.");
             construction22?.VerifyCurrent(source22);
-            Directory.Move(stage,destination); // commit point, same parent/filesystem
+            global::TrainzLab.Engine.Surveyor.SaveIntegration.SurveyorSaveArtifactFileSystem.MoveNewDirectory98(stage, destination);
             var committed=Read(destination);var next=ReadIndex();
             if(!next.TryGetValue(context.Profile,out var registration)||registration.Route!=context.Route||registration.Sha256!=expected||Hash(committed.EncodeFiles())!=expected)throw new IOException("Committed original bundle did not re-index exactly.");
             construction22?.VerifyCurrent(source22);_profiles=next;return new(registration,committed);

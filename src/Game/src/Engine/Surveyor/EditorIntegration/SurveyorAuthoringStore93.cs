@@ -125,6 +125,6 @@ public static partial class SurveyorAuthoringStore93
         manifestSha256=SurveyorAuthoring93.Hash(manifestBytes);
         _=ReadEnvelope98(stage,hashNative:true,expectedManifest:manifestSha256);
         if(!authoring.Encode().AsSpan().SequenceEqual(live))throw new InvalidOperationException("Authoring changed while exporting native content.");
-        Directory.Move(stage,full);if(markSaved)authoring.MarkSaved(live);return full;
+        global::TrainzLab.Engine.Surveyor.SaveIntegration.SurveyorSaveArtifactFileSystem.MoveNewDirectory98(stage, full);if(markSaved)authoring.MarkSaved(live);return full;
     }
 }
