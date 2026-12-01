@@ -64,6 +64,9 @@ public sealed class SurveyorNativeRoute
         RouteObjects=new(FileAt("route/mapfile.obs"),0,9);SessionObjects=new(FileAt("session/profile.obs"),0,9);
         if(RouteObjects.EndOffset!=FileAt("route/mapfile.obs").Length||SessionObjects.EndOffset!=FileAt("session/profile.obs").Length)throw new InvalidDataException("Original OBS trailing bytes require an explicit format contract.");
         Ground=new(FileAt("route/mapfile.gnd"));Track=new(FileAt("route/mapfile.trk"));SessionTrack=new(FileAt("session/profile.trk"));Trains=new(FileAt("route/mapfile.trc"));
+        if (SessionTrack.IsPartitioned ||
+            (Track.IsPartitioned && RouteId != new SurveyorNativeKuid(100184, 852338)))
+            throw new InvalidDataException("Partitioned Highland track belongs to its original route bank.");
         if(Trains.EndOffset!=FileAt("route/mapfile.trc").Length)throw new InvalidDataException("Original TRC trailing bytes require an explicit format contract.");
         _=FileAt("session/profile.dat"); // Deliberately opaque, including all rule/type/ID bytes.
     }

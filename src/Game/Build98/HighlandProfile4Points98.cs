@@ -7,7 +7,8 @@ namespace TrainzLab.Engine;
 
 internal static class HighlandProfile4Points98
 {
-    internal static IReadOnlyDictionary<uint, sbyte> Read(string directory, AuthoredRouteData route, byte[] entry)
+    internal static IReadOnlyDictionary<uint, sbyte> Read(string directory, AuthoredRouteData route, byte[] entry,
+        Dictionary<uint, string>? sourceRecordHashes = null)
     {
         if (route.Sha256 != HighlandProfile4Placement98.TrackSha ||
             PreparedLocalVehicleStore98.Hash(entry) != HighlandProfile4Placement98.EntrySha)
@@ -38,6 +39,7 @@ internal static class HighlandProfile4Points98
                     !route.Knots.TryGetValue(key, out var knot) || knot.Point.Sector != sector ||
                     !points.TryAdd(key, (sbyte)data[at + 9]))
                     throw new InvalidDataException("Foreign or repeated Steaming Chips source junction.");
+                sourceRecordHashes?.Add(key, PreparedLocalVehicleStore98.Hash(data.AsSpan(at, 10).ToArray()));
             }
         }
         if (points.Count != 76) throw new InvalidDataException("Incomplete original Steaming Chips junction overlay.");

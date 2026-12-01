@@ -13,6 +13,10 @@ byte[] original = File.ReadAllBytes(graphPath);
 using var projection = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(delivery, "r551-highland-surveyor-track-source.json")));
 string trackHash = projection.RootElement.GetProperty("sourceTrackSha256").GetString()!;
 var source = AuthoredRouteData.Read(original, trackHash);
+var nativeBank = new SurveyorNativeTrack(original);
+Require(nativeBank.IsPartitioned && nativeBank.RawLinks.Count == 1067 && nativeBank.RawKnots.Count == 1149 &&
+    nativeBank.GraphDiagnostics().Count == 0 && nativeBank.Encode().AsSpan().SequenceEqual(original),
+    "The Surveyor native bundle codec did not retain the exact Highland Track/VTX bank.");
 const BindingFlags InternalInstance = BindingFlags.Instance | BindingFlags.NonPublic;
 MethodInfo read = typeof(AuthoredRouteData).GetMethod("ReadHighlandSurveyorTrack98", InternalInstance)!;
 MethodInfo open = typeof(AuthoredRouteData).GetMethod("OpenHighlandDriverGraph98", InternalInstance)!;
@@ -29,6 +33,9 @@ foreach (var row in projection.RootElement.GetProperty("knots").EnumerateArray()
     uint id = row.GetProperty("id").GetUInt32();
     uint[] words = row.GetProperty("coordinateWords").EnumerateArray().Select(word => word.GetUInt32()).ToArray();
     var point = points[id];
+    var nativeKnot = nativeBank.ReadKnot(id);
+    Require(nativeKnot.Position == point && nativeKnot.Ports.SequenceEqual(source.Knots[id].Handles) &&
+        nativeKnot.Groups.SequenceEqual(source.Knots[id].Groups), "The native bundle codec changed a knot record.");
     uint sector = (uint)(ushort)point.SectorX | ((uint)(ushort)point.SectorY << 16);
     Require(words.SequenceEqual(new[] { sector, point.XBits, point.YBits, point.ZBits }), "A Highland knot coordinate changed.");
     Require(originalCatalog.Branch(id) == row.GetProperty("branch").GetInt32(), "A source junction state changed before replay.");
@@ -40,6 +47,9 @@ foreach (var row in projection.RootElement.GetProperty("stretches").EnumerateArr
     uint id = row.GetProperty("id").GetUInt32();
     var stretch = source.SerializedLinks98[id];
     var resource = assets[id];
+    var nativeLink = nativeBank.ReadLink(id);
+    Require(nativeLink.Asset == resource && nativeLink.Start == stretch.Start && nativeLink.End == stretch.End &&
+        nativeLink.Flags == stretch.Flags, "The native bundle codec changed a stretch record.");
     Require(resource.ToString() == row.GetProperty("kuid").GetString() && stretch.Flags == row.GetProperty("flags").GetUInt32() &&
         stretch.Kind == row.GetProperty("tag").GetString() && stretch.RecordOffset == row.GetProperty("hptOffset").GetInt32() + 4,
         "A Highland stretch source locator, flag or exact packed KUID changed.");
@@ -145,6 +155,7 @@ File.WriteAllText(Path.Combine(args[1], "result.json"), JsonSerializer.Serialize
     passed = true,
     assembly = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(typeof(AuthoredRouteData).Assembly.Location))).ToLowerInvariant(),
     trackHash,
+    nativeBankBytes = nativeBank.Encode().Length,
     points = points.Count,
     stretches = assets.Count,
     overlappingIds = points.Keys.Intersect(assets.Keys).Count(),

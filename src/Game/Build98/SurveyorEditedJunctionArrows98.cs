@@ -97,11 +97,22 @@ namespace TrainzLab.Engine.Surveyor.EditorIntegration
                     yield return arrow with { Name = name };
             }
 
+            if (_highlandJunctions98 is { } highland)
+                foreach (var lever in highland.Targets.Values)
+                {
+                    if ((LayerFlagsCached97f10(lever.Layer) & 4) != 0) continue;
+                    string name = lever.Name.Length != 0 ? lever.Name : NativeMapSymbol.FallbackName(NativeMapNameFamily.Junction, 0, lever.Actor);
+                    var state = highland.Read(lever.Actor, HighlandJunctionScope98());
+                    foreach (var arrow in BuildJunctionBranches98(packet, route, lever.Knot, lever.Handle, lever.Forward,
+                        lever.Position, lever.Axis, null, state)) yield return arrow with { Name = name };
+                }
+
             var named = names.Where(row => row.SourceRecordId89.HasValue)
                 .ToDictionary(row => (row.SourceSession98, row.SourceRecordId89!.Value));
             foreach (var actor in StockJunctionRows98())
             {
-                if ((LayerFlagsCached97f10(actor.Layer) & 4) != 0 || IsPassiveStockJunctionMove98(actor) ||
+                if (HighlandJunctionTarget98(new(actor.Session, actor.Id)) is not null ||
+                    (LayerFlagsCached97f10(actor.Layer) & 4) != 0 || IsPassiveStockJunctionMove98(actor) ||
                     !named.TryGetValue((actor.Session, actor.Id), out var lever) ||
                     lever.Kuid != $"{unchecked((int)actor.Asset.PackedUser)}:{actor.Asset.Content}" ||
                     !TryResolveStockJunctionKnot98(packet, route, actor, out uint knot))

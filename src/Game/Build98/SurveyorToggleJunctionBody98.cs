@@ -26,7 +26,7 @@ namespace TrainzLab.Engine.Surveyor.EditorIntegration
     {
         internal Vector3 JunctionToggleBody98(SurveyorActorKey key)
             => _junctionActors27.TryGetValue(key,out var generated)
-                ? generated.Model.Row3.Xyz : Source(key.Session).StockJunctionToggleBody98(key.Id);
+                ? generated.Model.Row3.Xyz : HighlandJunctionTarget98(key)?.Position ?? Source(key.Session).StockJunctionToggleBody98(key.Id);
     }
 }
 #endif

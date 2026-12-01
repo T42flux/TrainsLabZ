@@ -153,6 +153,12 @@ internal static class HighlandTrackTargets98
         return result;
     }
 
+    internal static JsonDocument ReadEditorJunctionSource98(string directory)
+    {
+        _ = Names(directory);
+        return Read(directory);
+    }
+
     private static NativeTrackCoordinate Coordinate(JsonElement row) => new(row.GetProperty("sourceHandle").GetInt32(),
         BitConverter.UInt32BitsToSingle(row.GetProperty("sourceDistanceBits").GetUInt32()), row.GetProperty("forward").GetBoolean());
 

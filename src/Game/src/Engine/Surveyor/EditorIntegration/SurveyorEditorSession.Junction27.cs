@@ -239,6 +239,9 @@ public sealed partial class SurveyorEditorSession
         var occupied = new HashSet<uint>();
         foreach (var (key, actor) in _junctionActors27)
             if (occupied.Add(actor.Knot)) yield return (key, actor.Knot, actor.Layer);
+        if (_highlandJunctions98 is { } highland)
+            foreach (var lever in highland.Targets.Values)
+                if (occupied.Add(lever.Knot)) yield return (new(false, lever.Actor), lever.Knot, lever.Layer);
         var packet = _routeTrack18.CurrentSource20;
         if (packet?.Source is not { } route) yield break;
         foreach (var actor in StockJunctionRows98().OrderBy(row => Source(row.Session).UserTrackside97(row.Id)))
@@ -254,6 +257,12 @@ public sealed partial class SurveyorEditorSession
     internal bool CycleJunctionBranch28(SurveyorActorKey key)
     {
         Ready();
+        if (HighlandJunctionTarget98(key) is { } highland)
+        {
+            if (!MayToggleJunction98(key, highland.Layer))
+                throw new InvalidOperationException("That Highland lever is hidden, locked or outside the selected editor bank.");
+            return _highlandJunctions98!.Cycle(key.Id, HighlandJunctionScope98());
+        }
         if (!key.Session && !AllowsRouteEditing && AllowsSessionEditing)
             foreach (var target in JunctionToggleTargets98())
                 if (target.Key==key)
