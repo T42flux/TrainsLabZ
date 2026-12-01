@@ -250,14 +250,67 @@ internal static class Build98NorthbayDriverWindowProbe
             });
             if (Environment.GetEnvironmentVariable("B98_EXPECT_NORTHBAY_CHASE_CLEAR") == "1")
             {
-                var direction = (Vector3)Call(window, "SelectedNativeRouteTravel")!;
+                var direction = (Vector3)Get(window, "_driverChaseTravel")!;
                 var original = direction * 28f + Vector3.UnitY * 11f;
                 var offset = (Vector3)Get(window, "_driverCameraOffset")!;
-                float scale = offset.Length / original.Length;
-                Require(Get(window, "_driverCameraMode") is "Chase view" && scale is >= .5999f and <= .9001f &&
-                    Vector3.Dot(offset.Normalized(), original.Normalized()) > .99999f,
-                    "The opening view did not clear the near scenery while retaining the Chase direction.");
-                Check("Northbay startup clears near scenery with the original Chase direction", new { radius = offset.Length, scale });
+                var across = new Vector3(offset.X, 0, offset.Z).Normalized();
+                var forward = new Vector3(original.X, 0, original.Z).Normalized();
+                float angle = MathHelper.RadiansToDegrees(MathF.Acos(Math.Clamp(Vector3.Dot(across, forward), -1f, 1f)));
+                Require(Get(window, "_driverCameraMode") is "Chase view" && angle is >= 14.9f and <= 45.1f &&
+                    MathF.Abs(offset.Length - original.Length) < .01f && offset.Y == original.Y,
+                    "The opening view did not choose a clear orbit while retaining Chase distance and height.");
+                Check("Northbay startup clears near scenery at the ordinary Chase distance and height", new { radius = offset.Length, angle });
+            }
+            if (Environment.GetEnvironmentVariable("B98_MEASURE_NORTHBAY_CHASE") == "1")
+            {
+                var camera = (Camera)Get(window, "_camera")!;
+                var orbit = (Vector3)Get(window, "_driverCameraOffset")!;
+                Vector3 eye = camera.Position;
+                Vector3 up = Vector3.Normalize(Vector3.Cross(camera.Right, camera.Forward));
+                float height = MathF.Tan(MathHelper.DegreesToRadians(camera.EffectiveFovDegrees) * .5f);
+                float aspect = (float)window.FramebufferSize.X / window.FramebufferSize.Y;
+                var samples = new List<object>();
+                foreach (float scale in new[] { 1f, .9f, .8f, .7f, .6f })
+                foreach (float y in new[] { -.85f, -.6f, -.35f, 0f })
+                foreach (float x in new[] { -.4f, 0f, .4f })
+                {
+                    Vector3 ray = Vector3.Normalize(camera.Forward + camera.Right * (x * height * aspect) + up * (y * height));
+                    Vector3 start = eye + orbit * (scale - 1);
+                    var hits = new List<(float Distance, SceneryBatch Batch)>();
+                    foreach (var batch in scene.SceneryBatches)
+                    for (int i = 0; i < batch.Count; i++)
+                    {
+                        if (batch.HiddenSlots89 is { } hidden && hidden[i]) continue;
+                        float distance = RayEntry(start, ray, batch.WorldMin[i], batch.WorldMax[i]);
+                        if (distance <= 14f) hits.Add((distance, batch));
+                    }
+                    samples.Add(new { scale, x, y, terrain = hits.OrderBy(hit => hit.Distance).Take(4)
+                        .Select(hit => new { hit.Distance, hit.Batch.MeshName, hit.Batch.Material.Name,
+                            hit.Batch.Material.Blend, hit.Batch.Material.AlphaCut }).ToArray() });
+                }
+                File.WriteAllText(Path.Combine(output, "northbay-chase-measure.json"), JsonSerializer.Serialize(new
+                {
+                    eye = new[] { eye.X, eye.Y, eye.Z }, orbit = new[] { orbit.X, orbit.Y, orbit.Z },
+                    batches = scene.SceneryBatches.Count, samples
+                }, new JsonSerializerOptions { WriteIndented = true }));
+
+                static float RayEntry(Vector3 start, Vector3 ray, Vector3 low, Vector3 high)
+                {
+                    float enter = 0, leave = 14f;
+                    for (int axis = 0; axis < 3; axis++)
+                    {
+                        if (MathF.Abs(ray[axis]) < .000001f)
+                        {
+                            if (start[axis] < low[axis] || start[axis] > high[axis]) return float.PositiveInfinity;
+                            continue;
+                        }
+                        float a = (low[axis] - start[axis]) / ray[axis], b = (high[axis] - start[axis]) / ray[axis];
+                        enter = MathF.Max(enter, MathF.Min(a, b));
+                        leave = MathF.Min(leave, MathF.Max(a, b));
+                        if (leave < enter) return float.PositiveInfinity;
+                    }
+                    return enter;
+                }
             }
             if (Environment.GetEnvironmentVariable("B98_EXPECT_STARTER_GUIDE_HIDDEN") == "1")
             {

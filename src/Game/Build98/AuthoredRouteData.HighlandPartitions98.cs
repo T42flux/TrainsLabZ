@@ -15,12 +15,14 @@ public sealed partial class AuthoredRouteData
 
     // Geometry-domain readback for the retained route. Full scene binding still
     // requires its actual loaded shape owners, BridgeSpecs and sector projection.
-    internal NativeAuthoredTrackRoute OpenHighlandDriverGraph98()
+    internal NativeAuthoredTrackRoute OpenHighlandDriverGraph98() => BuildHighlandGraph98(Knots);
+
+    private NativeAuthoredTrackRoute BuildHighlandGraph98(IReadOnlyDictionary<uint, NativePortKnot> knots)
     {
         var curves = HighlandCurves98 ?? throw new InvalidDataException("Expected the stored Highland graph.");
         var links = Links.ToDictionary(pair => pair.Key, pair => new NativePortLink(pair.Key, pair.Value.Start,
             pair.Value.End, new NativePortOwner(pair.Value.Flags, HasComposite: CompositeParents.ContainsKey(pair.Key))));
-        var catalog = new NativePortCurveCatalog(links, Knots, new Dictionary<uint, NativeBridgePortOwner>());
+        var catalog = new NativePortCurveCatalog(links, knots, new Dictionary<uint, NativeBridgePortOwner>());
         catalog.BindHighlandCurves98(curves);
         return new NativeAuthoredTrackRoute(links, catalog);
     }
@@ -41,6 +43,7 @@ public sealed partial class AuthoredRouteData
             names.Add($"mapfile_{sector}_0.vtx");
         }
         var knots = new Dictionary<uint, NativePortKnot>();
+        var knotFrames = new Dictionary<uint, HighlandKnotFrame98>();
         var links = new Dictionary<uint, AuthoredRouteLink>();
         var curves = new Dictionary<uint, HighlandStoredCurve98>();
         int cursor = 12;
@@ -92,6 +95,7 @@ public sealed partial class AuthoredRouteData
                     if (!Finite(position) || !knots.TryAdd(id, new(id, new(U(body + 4), position),
                             Array.AsReadOnly(handles), Array.AsReadOnly(groups), (sbyte) bytes[body + 156])))
                         throw new InvalidDataException("Invalid or repeated original Highland knot.");
+                    knotFrames.Add(id, new(frame, rowSize));
                 }
                 else
                 {
@@ -173,6 +177,10 @@ public sealed partial class AuthoredRouteData
                     !((owned.Start == child.Start && owned.End == child.End) || (owned.Start == child.End && owned.End == child.Start)))
                     throw new InvalidDataException("Original Highland bridge child has a different owner or endpoints.");
         }
-        return new AuthoredRouteData(hash, knots, links, parents) { HighlandCurves98 = curves.ToFrozenDictionary() };
+        return new AuthoredRouteData(hash, knots, links, parents)
+        {
+            HighlandCurves98 = curves.ToFrozenDictionary(),
+            HighlandKnotFrames98 = knotFrames.ToFrozenDictionary(),
+        };
     }
 }
