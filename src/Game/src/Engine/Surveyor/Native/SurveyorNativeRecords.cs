@@ -31,9 +31,20 @@ public sealed class SurveyorNativeRecords
     public uint ContainerMember {get;}
     public int ContainerOffset {get;}
     public int EndOffset {get;}
+    private static readonly byte[] HighlandEmptyTrc98 = Convert.FromHexString(
+        "080000000c000000ffffffff10000000ebceedfe080000000c000000ffffffff");
+    internal bool IsHighlandEmptyTrc98 { get; }
     public SurveyorNativeRecords(byte[] bytes,int offset=0,uint? prefix=null)
     {
         _bytes=(byte[])bytes.Clone();int p=offset;
+        if (offset == 0 && prefix is null && _bytes.AsSpan().SequenceEqual(HighlandEmptyTrc98))
+        {
+            IsHighlandEmptyTrc98 = true;
+            ContainerOffset = 0;
+            ContainerMember = 12;
+            EndOffset = _bytes.Length;
+            return;
+        }
         bool legacyObjects = offset == 0 && prefix == 9 && HasLegacyObjectHeader98(_bytes);
         if (prefix is { } expected)
         {

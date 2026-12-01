@@ -9,12 +9,12 @@ public sealed partial class SurveyorEditorSession
     private string[] _highlandObsMembers98 = Array.Empty<string>();
 
     private void BindHighlandObs98(SceneAssets assets, IReadOnlyDictionary<string, byte[]> nativeFiles,
-        byte[] sceneRouteObs)
+        byte[] sceneRouteObs, string? originalProfileObsDirectory)
     {
         if (!_baseline.Track.IsPartitioned)
             return;
         string? profile = _baseline.SessionId.ToString() == HighlandProfile4Placement98.ProfileKuid
-            ? Path.Combine(assets.AssetsDir, "maps", assets.MapId, HighlandProfile4Session98.Bank)
+            ? originalProfileObsDirectory ?? throw new InvalidDataException("The Highland original profile OBS source is missing.")
             : null;
         var adapter = new SurveyorHighlandObsEditor98(assets, profile);
         if (!adapter.SceneProjection(false).AsSpan().SequenceEqual(sceneRouteObs))
@@ -29,7 +29,7 @@ public sealed partial class SurveyorEditorSession
     {
         if (_highlandObs98 is not { } adapter)
             return;
-        adapter.RequireOriginalMembers(_highlandObsMembers98.ToDictionary(member => member, member => nativeFiles[member],
+        adapter.RequireOriginalMembers(_highlandObsMembers98.ToDictionary(member => member, member => nativeFiles["source/" + member],
             StringComparer.Ordinal));
         _ = adapter.CaptureMoves(nativeFiles["route/mapfile.obs"], nativeFiles["session/profile.obs"]);
     }
