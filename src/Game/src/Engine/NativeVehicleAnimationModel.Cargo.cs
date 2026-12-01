@@ -50,6 +50,16 @@ public sealed partial class NativeVehicleAnimationModel
         row.Slot.Holder.SetFrame(NativeProductMeshAnimation.Target(queue.Quantity,queue.Capacity,
             row.Slot.Holder.SpecificationFrameCount),NativeProductMeshAnimation.TransitionSeconds);
     }
+    internal NativeProductInventory.Queue? HighlandFreightLoadQueue98(int partOrdinal)
+    {
+        if (!Ready || Definition.Kuid is not ("-25:30" or "-25:64" or "44179:60006")) return null;
+        foreach (var row in _cargoQueues)
+            if (row.Name == "load0" && row.Slot.Definition.Name == "load" &&
+                row.Slot.Definition.Parts.Contains(partOrdinal))
+                return row.Queue;
+        return null;
+    }
+
     private void AdmitCargoQueues()
     {
         if(_products is null)return;

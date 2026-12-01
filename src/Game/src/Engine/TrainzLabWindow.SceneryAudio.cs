@@ -22,6 +22,9 @@ public sealed partial class TrainzLabWindow
         _vehicleSoundScripts=new(_scene.Assets,_audio,session,
             car=>_network!.PositionAt(car.Pose),()=>(float)_clock);
         _worldRawSounds=new(_scene.Assets.AssetsDir,_audio,ResolveRawSoundNode,PlayWaveRule98.CataloguePath(_options.AssetsDir));
+        if (_scene.Assets.HighlandProfile498 is not null)
+            _worldRawSounds.IncludeHighlandFreight98(HighlandFreightCallbacks98.Read(
+                Path.Combine(_scene.Assets.AssetsDir, "maps", _scene.Assets.MapId)));
         foreach (var vehicle in _scene.Assets.PreparedVehicles98)
             if (vehicle.GarrattCabSounds98 is { } sound)
             {

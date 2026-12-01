@@ -22,6 +22,8 @@ internal sealed class NativeIndustryLoading83
     {public Dictionary<int,IndustryRuntime922.Saved>? Runtime922 {get;init;}}
     private readonly NativeIndustrySource83 source;
     private readonly Dictionary<string,string> profiles;
+    private readonly string? mapDirectory98;
+    private HighlandFreightCallbacks98? highlandCallbacks98;
     private readonly string callbacksSha;
     private readonly Func<uint,TrainVehicle?> vehicle;
     private readonly Func<TrainVehicle,string,bool> accepts;
@@ -43,9 +45,11 @@ internal sealed class NativeIndustryLoading83
     }
     internal void TickIndustry922(int offset,double clock,int frame)=>Runtime(offset)?.Tick(clock,frame);
     internal NativeIndustryLoading83(NativeIndustrySource83 source,string catalogDirectory,Func<uint,TrainVehicle?> vehicle,
-        Func<TrainVehicle,string,bool> accepts,Action<Effect> effect,Action<uint,uint,string,string> post)
+        Func<TrainVehicle,string,bool> accepts,Action<Effect> effect,Action<uint,uint,string,string> post,
+        string? mapDirectory98 = null)
     {
         this.source=source;this.vehicle=vehicle;this.accepts=accepts;this.effect=effect;this.post=post;
+        this.mapDirectory98 = mapDirectory98;
         byte[] bytes=File.ReadAllBytes(Path.Combine(catalogDirectory,"industry-vehicle-callbacks83.json"));
         callbacksSha=Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
         if(callbacksSha!="c3948a4f41ec956d087c073629af8a2b3406b4d5d13f68da8f23f060afc0e83a")
@@ -104,6 +108,14 @@ internal sealed class NativeIndustryLoading83
         if(owner.ClassName!="PowerStation"||loading)return false;
         return StartReport922(industryOffset,carId,new("coal_in",false,"in_track",IndustrySide922.Default),clock,frame);
     }
+    private HighlandFreightCallbacks98.Callback? HighlandCallback(TrainVehicle car)
+    {
+        if (!HighlandFreightCallbacks98.Owns(car)) return null;
+        var source = highlandCallbacks98 ??= HighlandFreightCallbacks98.Read(
+            mapDirectory98 ?? throw new InvalidDataException("Steaming Chips freight callback has no original route directory."));
+        return source.Callbacks[car.Spec.Traincar];
+    }
+
     internal bool StartReport922(int industryOffset,uint carId,IndustryTransfer922 request,float clock,int frame)
     {
         if(IsBusy(carId))return false;
@@ -111,12 +123,15 @@ internal sealed class NativeIndustryLoading83
         if(car.NativeIdentity!=carId||car.Dynamics?.Products is not{}products)throw new InvalidDataException("Loading report has no canonical physical product inventory.");
         var queue=queues[(industryOffset,request.Queue)];string product=queue.Product??throw new InvalidDataException("Industry queue lost source product identity.");
         if(!accepts(car,product)||!products.Queues.Any(q=>q.ProductKuid==product&&(request.Loading?q.Quantity<q.Capacity:q.Quantity>0)))return false;
-        if(!profiles.TryGetValue(car.Spec.Traincar,out string? profile))throw new InvalidDataException("Vehicle has no original loading callback source: "+car.Spec.Traincar);
+        var highland = HighlandCallback(car);
+        string profile = highland?.Class ?? profiles.GetValueOrDefault(car.Spec.Traincar) ??
+            throw new InvalidDataException("Vehicle has no original loading callback source: " + car.Spec.Traincar);
         uint requested=request.Loading?queue.Quantity:QueueSpace922(industryOffset,queue.Name);
         if(requested==0)return false;
         float delay=!request.Loading&&profile is "Hopper" or "Gondola"?1:0;
         if(!request.Loading&&profile=="Hopper")
         {effect(new(carId,"animation","left-door",true));post(carId,carId,"pfx","+0+1");effect(new(carId,"animation","right-door",true));post(carId,carId,"pfx","+2+3");}
+        if (request.Loading && highland is not null) effect(new(carId, "sound", "coal_load1.wav"));
         if(!request.Loading&&profile is "Hopper" or "Gondola")effect(new(carId,"sound","coal_dump1.wav"));
         ulong id=checked(++next);reports.Add(id,new(id,industryOffset,carId,request.Loading,requested,0,1,clock+delay,checked(frame+1),profile){QueueName=request.Queue,Side=request.Side});return true;
     }
@@ -190,7 +205,8 @@ internal sealed class NativeIndustryLoading83
         {
             var car=vehicle(r.Vehicle);
             if(r.Id==0||r.Id>saved.Next||r.Stage is <1 or >4||!float.IsFinite(r.Due)||r.EarliestFrame<0||r.Transferred>r.Requested||!Enum.IsDefined(r.Side)||
-                car is null||car.NativeIdentity!=r.Vehicle||!profiles.TryGetValue(car.Spec.Traincar,out var profile)||profile!=r.Profile||
+                car is null||car.NativeIdentity!=r.Vehicle||
+                (HighlandCallback(car)?.Class ?? profiles.GetValueOrDefault(car.Spec.Traincar)) != r.Profile||
                 source.Industries.Any(industry=>industry.RecordOffset==r.Industry&&industry.RuntimeUnavailable98 is not null)||
                 !candidate.ContainsKey((r.Industry,r.QueueName)))
                 throw new InvalidDataException("Saved loading report has a foreign vehicle/source continuation.");
