@@ -32,6 +32,17 @@ public sealed partial class AuthoredRouteData
         return (points, resources);
     }
 
+    internal (IReadOnlyDictionary<uint, SurveyorNativeRecord> Links,
+        IReadOnlyDictionary<uint, SurveyorNativeRecord> Knots) ReadHighlandSurveyorRecordFrames98(byte[] original)
+    {
+        var frames = RequireHighlandTrackSource98(original);
+        SurveyorNativeRecord Record(uint id, int offset) => new(id, NativeBytes.U32(original, offset + 4),
+            new SurveyorNativeKuid(NativeBytes.U32(original, offset + 8), NativeBytes.U32(original, offset + 12)),
+            offset, offset + 20, checked((int)NativeBytes.U32(original, offset + 16)));
+        return (SerializedLinks98.ToFrozenDictionary(row => row.Key, row => Record(row.Key, row.Value.RecordOffset - 4)),
+            frames.ToFrozenDictionary(row => row.Key, row => Record(row.Key, row.Value.HeaderOffset)));
+    }
+
     internal NativeAuthoredTrackRoute OpenHighlandGraphWithJunctionDelta98(byte[] original, JsonElement delta)
     {
         var frames = RequireHighlandTrackSource98(original);

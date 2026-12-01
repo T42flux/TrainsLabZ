@@ -155,6 +155,9 @@ namespace TrainzLab.Engine.Surveyor.EditorIntegration
         internal bool MayToggleJunction98(SurveyorActorKey key,byte layer)
         {
             if ((LayerFlagsCached97f10(layer)&6)!=0) return false;
+            if (HighlandJunctionTarget98(key) is { } target)
+                return layer == target.Layer && (AllowsRouteEditing || AllowsSessionEditing) &&
+                    _highlandJunctions98!.CanEdit(key.Id, HighlandJunctionScope98());
             if (key.Session ? AllowsSessionEditing : AllowsRouteEditing) return true;
             return !key.Session && AllowsSessionEditing && OriginalProfileBranches98().ContainsKey(key.Id) &&
                 _route.HasDirectStockJunctionIdentity98(key.Id);
@@ -162,6 +165,8 @@ namespace TrainzLab.Engine.Surveyor.EditorIntegration
 
         private sbyte ReadStockJunctionBranch98(SurveyorActorKey key,uint knot)
         {
+            if (HighlandJunctionTarget98(key) is { } highland && highland.Knot == knot)
+                return _highlandJunctions98!.Read(key.Id, HighlandJunctionScope98());
             if (key.Session || AllowsRouteEditing || !AllowsSessionEditing ||
                 !OriginalProfileBranches98().TryGetValue(key.Id,out sbyte original))
                 return _routeTrack18.ReadJunctionBranch27(knot);

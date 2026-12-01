@@ -20,6 +20,7 @@ public static partial class AssetLoader
     private static readonly (uint Content, string Digest)[] HighlandFreightBodies98 =
     [
         (13, "774c32ba3e5ed44fc215d7d11c7245c206700ec1b4082055a7d76699a8ecbdc0"),
+        (30, HighlandWoodchipsGeometrySha98),
         (33, "e0f958f702b349da257f6a2fd589341158e3b32ce2626abcdebf1f1ae5d5bb81"),
         (52, "2420183f4aade3e2d6e449bf79d730fb4349e9c011857775e136ff92f39b8ba2"),
         (64, HighlandIllinoisHopperGeometrySha98),
@@ -101,10 +102,11 @@ public static partial class AssetLoader
         foreach (var (content, digest) in HighlandFreightBodies98)
         {
             string key = FormattableString.Invariant($"-25:{content}");
-            bool tanker = content == 52, illinoisHopper = content == 64;
-            string bodyRoot = illinoisHopper ? Path.Combine(mapDir, HighlandProfile4Session98.Bank, "roster-extension") : root;
+            bool tanker = content == 52, woodchips = content == 30;
+            bool gondola = woodchips || content == 64;
+            string bodyRoot = gondola ? Path.Combine(mapDir, HighlandProfile4Session98.Bank, "roster-extension") : root;
             string folder = Path.Combine(bodyRoot, FormattableString.Invariant($"-25_{content}_127"));
-            if ((tanker || illinoisHopper) && !Directory.Exists(folder)) continue;
+            if ((tanker || gondola) && !Directory.Exists(folder)) continue;
             var resource = new SurveyorNativeKuid(content, unchecked((uint)-25));
             var (body, config, bodyBase) = LoadBank(folder, digest, key + ":127");
             if (tanker)
@@ -118,10 +120,19 @@ public static partial class AssetLoader
             }
             if (installed.Any(model => model.Template.Kuid == key) || config.ReadText("kind") != "traincar" || config.ReadKuid("kuid") != resource ||
                 config.ReadKuid("enginespec") != new SurveyorNativeKuid(42004201, uint.MaxValue) || PreparedElectricVehicle98.Number(config, "engine") != 0 ||
-                config.Fields.Any(field => (!tanker && !illinoisHopper && field.Name is ("script" or "class")) ||
+                config.Fields.Any(field => (!tanker && !gondola && field.Name is ("script" or "class")) ||
                     field.Name is ("enginesound" or "hornsound")))
                 throw new InvalidDataException("A Highland PRR freight body has an unexpected source owner: " + key);
-            var hopperMotion = illinoisHopper ? ReadHighlandIllinoisHopper98(mapDir, folder, body, config) : null;
+            var hopperMotion = gondola ? ReadHighlandFreightLoad98(mapDir, folder, body, config, woodchips) : null;
+            HighlandWoodchipsTruck98? woodchipsTruck = null;
+            if (woodchips)
+            {
+                string woodchipsFolder = Path.Combine(bodyRoot, "60723_40000_1");
+                var (bank, sourceConfig, meshBase) = LoadBank(woodchipsFolder, HighlandWoodchipsTruckSha98, HighlandWoodchipsTruckKuid98);
+                woodchipsTruck = ReadHighlandWoodchipsTruck98(woodchipsFolder, bank, sourceConfig, part => MeshId(meshBase, part));
+            }
+            var selectedTruckRig = woodchipsTruck?.Rig ?? truckRig;
+            var selectedTruckParts = woodchipsTruck?.Parts ?? truckParts;
             string name = SleeperText98(body, "name");
             float mass = PreparedElectricVehicle98.Number(config, "mass");
             if (mass <= 0) throw new InvalidDataException("A Highland freight body has invalid tare mass: " + key);
@@ -130,7 +141,12 @@ public static partial class AssetLoader
                 OriginalDccDisabledByte = NativeDccVehicleSpecification.DisabledFromEngineTag(0),
                 OriginalRealEngineByte = (byte)(PreparedElectricVehicle98.Number(config, "real-engine", 1) != 0 ? 1 : 0),
                 TunnelCameraOffset98 = NativeDriverTunnelCamera98.ReadOffset(config.Fields.FirstOrDefault(f => f.Name == "tunnelcamoffset")) };
-            var level = body.GetProperty("slots").GetProperty("body").EnumerateArray().Single();
+            var bodyLevels = body.GetProperty("slots").GetProperty("body").EnumerateArray().ToArray();
+            if (woodchips) ValidateHighlandWoodchipsBodyLod98(bodyLevels);
+            var level = woodchips ? bodyLevels[^1] : bodyLevels.Single();
+            PreparedVehicleLod98[] lod = woodchips ? bodyLevels.Select(bodyLevel => new PreparedVehicleLod98(
+                bodyLevel.GetProperty("threshold").GetSingle(), bodyLevel.GetProperty("parts").EnumerateArray()
+                    .Select(part => MeshId(bodyBase, part)).ToArray())).ToArray() : [];
             var mounts = SleeperMounts98(level.GetProperty("mounts"));
             var frontMount = mounts.Single(row => row.Name == "a.bog0");
             var rearMount = mounts.Single(row => row.Name == "a.bog1");
@@ -158,21 +174,23 @@ public static partial class AssetLoader
                 var mount = ordinal == 0 ? frontMount : rearMount;
                 Matrix4 rotation = VehicleBoneCatalogue.ToRenderMatrix(Vector3.Zero, mount.Orientation);
                 float yaw = MathHelper.RadiansToDegrees(MathF.Atan2(rotation.M31, rotation.M33));
-                foreach (var (id, parent, t, r, terms) in truckParts)
+                foreach (var (id, parent, t, r, terms) in selectedTruckParts)
                 {
-                    var local = new VehicleBoneBinding(parent, truckName, truckSha, truckKey, t, r, VehicleBoneCatalogue.ToRenderMatrix(t, r));
+                    var local = new VehicleBoneBinding(parent, selectedTruckRig.Source, selectedTruckRig.Sha256,
+                        truckKey, t, r, VehicleBoneCatalogue.ToRenderMatrix(t, r));
                     Append(new ConsistPartData { MeshId = id, Name = $"bogey{ordinal}_{parts.Count - first}", IsBogey = true,
                         Offset = SleeperToGl98(mount.Position), YawDeg = yaw, BoneBinding = local,
                         BoneMatrix = local.RenderRestMatrix }, terms, ordinal, truckKey);
                 }
-                bogies.Add(new(ordinal, HighlandPrrBogie98, truckKey, 0, pitch, Enumerable.Range(first, truckParts.Length).ToArray()));
+                bogies.Add(new(ordinal, woodchips ? HighlandWoodchipsTruckKuid98 : HighlandPrrBogie98, truckKey, 0,
+                    woodchipsTruck?.Distance ?? pitch, Enumerable.Range(first, selectedTruckParts.Length).ToArray()));
             }
             var rigs = new Dictionary<string, VehicleAnimationCatalogue.Model>(StringComparer.Ordinal)
             {
                 [bodyName] = new(SleeperText98(level, "member"), SleeperText98(level, "sha256"), [], mounts),
-                [truckKey] = truckRig
+                [truckKey] = selectedTruckRig
             };
-            var clips = new Dictionary<string, NativeKinAnimation> { [truckKey] = clip };
+            var clips = new Dictionary<string, NativeKinAnimation> { [truckKey] = woodchipsTruck?.Clip ?? clip };
             VehicleMeshSlotCatalogue.Slot[] slots = [];
             string additionalFingerprint = "";
             if (hopperMotion is not null)
@@ -199,16 +217,21 @@ public static partial class AssetLoader
                 slots = [new("load", loadKey, loadKey, Enumerable.Range(first, parts.Count - first).ToArray(),
                     true, 0f, Matrix4.Identity, ["load0"])];
                 additionalFingerprint = HighlandFreightCallbacks98.ReceiptSha +
-                    HighlandIllinoisHopperCoalPixelsSha98 + HighlandProfile4Cargo98.TemplatesSha;
+                    (woodchips ? HighlandWoodchipsPixelsSha98 : HighlandIllinoisHopperCoalPixelsSha98) +
+                    HighlandProfile4Cargo98.TemplatesSha;
             }
             var spans = NativeProductionVehicleInputs.Spans(new TrainVehicle { Name = name, SourceParts = parts, Spec = spec, Length = 0, Reversed = false });
             var template = new QuickDriveVehicleTemplate(key, name, spec, parts, spans) { PreparedResource98 = resource };
             var shape = new NativeTrainCarShapeSpecification.Profile(key, min, max, (min + max) * .5f)
                 { Provenance = "prepared-original-model-envelope" };
             string fingerprint = PreparedLocalVehicleStore98.Hash(Encoding.ASCII.GetBytes(
-                digest + HighlandPrrBogieSha98 + HighlandWagonEngineSha98 + additionalFingerprint));
+                digest + (woodchips ? HighlandWoodchipsTruckSha98 : HighlandPrrBogieSha98) +
+                HighlandWagonEngineSha98 + additionalFingerprint));
+            var ground = woodchips ? selectedTruckParts.Select(part => newMeshes[part.id - meshes.Count].Name)
+                .Distinct(StringComparer.Ordinal).ToDictionary(name => name, _ => Array.Empty<Vector3>(), StringComparer.Ordinal)
+                : models.Count == 0 ? truckGround : new Dictionary<string, Vector3[]>();
             models.Add(new(resource, fingerprint, template, null, new(key, definitions, bogies), rigs,
-                clips, [], lighting, shape, models.Count == 0 ? truckGround : new Dictionary<string, Vector3[]>(), "", "", "")
+                clips, lod, lighting, shape, ground, "", "", "")
             {
                 BumpParts98 = models.Count == 0 ? bump.ToArray() : [],
                 MeshSlots = slots,
