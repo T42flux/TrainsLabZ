@@ -267,6 +267,10 @@ public sealed partial class SurveyorSourceGeometry20
     {
         ValidateTerrain20(currentGround,currentTerrain);_actual=actual;_ground=new(currentGround.Encode());_terrain=currentTerrain;_external=actualExternallyRendered.ToHashSet();
         if(!actual.NativeSplineIdentities||actual.AuthoredRoute is null)throw new InvalidDataException("Actual original source/canonical spline catalog required.");
+        // The installed plan is the same input that creates Scene's live PBR
+        // owner. Its saved layout/caps are not ordinary spline mesh modules.
+        if (actual.HighlandProceduralTrack98 is not null)
+            _external.Add(HighlandProceduralTrackPlan98.Handle);
         if(actual.AuthoredRoute.Links.Values.Any(l=>l.Kind=="rBkt"))_= NativeCompletionBindings93.BridgeInputs(actual,actual.SourceBridgeSpecifications??throw new InvalidDataException("Original bridge specification registry is missing."));
     }
     public void SetGround20(SurveyorNativeGround current,TerrainData actualCurrentTerrain)
@@ -515,6 +519,8 @@ public sealed partial class SurveyorSourceGeometry20
             if(source.SerializedLinks98.Count!=links.Records.Count||source.Knots.Count!=knots.Records.Count)throw new NotSupportedException("An opaque original graph class cannot be discarded.");
             assetsByHandle=links.Records.ToDictionary(r=>r.Id,r=>r.Asset);
         }
+        if (_actual.HighlandProceduralTrack98 is not null && source.Sha256 != _actual.AuthoredRoute!.Sha256)
+            throw new InvalidDataException("Highland's procedural rail requires its authenticated authored layout.");
         var terrain=NativeTerrain(hash);var resources=new NativeRouteResourceOwner(source);
         var bridge=heldKnot?.Basis.Bridges??ReadNativeBridgeOwners98(source);
         try
