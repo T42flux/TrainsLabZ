@@ -1,0 +1,55 @@
+"""Add route-only editor source selection checks to the existing Windows smoke."""
+
+import argparse
+from pathlib import Path
+
+
+ANCHOR = '        check("Game starts in Main Menu", State() == "MainMenu", null);'
+CHECKS = '''
+        var storedSessions = (List<ShellSession>)Get(window, "_shellSessions")!;
+        var storedSelection = Get(window, "_browserSession");
+        try
+        {
+            var routeOnly = new ShellSession
+            {
+                RouteId = "usa-city-and-country", Name = "Free Drive", Id = "route-only-fixture",
+                State = "playable", Kind = "native-route-quickdrive", RouteQuickDrive115 = true
+            };
+            Set(window, "_shellSessions", new List<ShellSession> { routeOnly });
+            Set(window, "_browserSession", routeOnly);
+            var editorSource = Call(window, "SurveyorBrowserSession90", true) as ShellSession;
+            check("Edit Route selects the installed and pinned fresh USA profile for a route-only row",
+                editorSource is { AuthoredProfileId: "fresh-session-usa-city-and-country", RouteQuickDrive115: false } &&
+                Call(window, "CanOpenSurveyor90", true) is true, editorSource?.SourceIdentity);
+            check("Edit Session still resolves the selected session instead of silently switching to the fresh profile",
+                ReferenceEquals(Call(window, "SurveyorBrowserSession90", false), routeOnly), null);
+            var unavailable = new ShellSession
+            {
+                RouteId = "new-route", Name = "Free Drive", Id = "no-fresh-package-fixture",
+                State = "playable", Kind = "native-route-quickdrive", RouteQuickDrive115 = true
+            };
+            Set(window, "_shellSessions", new List<ShellSession> { unavailable });
+            check("A route with no fresh descriptor keeps its current source selection",
+                ReferenceEquals(Call(window, "SurveyorBrowserSession90", true), unavailable), null);
+        }
+        finally
+        {
+            Set(window, "_shellSessions", storedSessions);
+            Set(window, "_browserSession", storedSelection!);
+        }'''
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source", type=Path)
+    parser.add_argument("output", type=Path)
+    args = parser.parse_args()
+    text = args.source.read_text(encoding="utf-8-sig")
+    if text.count(ANCHOR) != 1:
+        raise ValueError("The existing Surveyor smoke entry changed")
+    with args.output.open("x", encoding="utf-8", newline="\n") as stream:
+        stream.write(text.replace(ANCHOR, ANCHOR + CHECKS))
+
+
+if __name__ == "__main__":
+    main()
