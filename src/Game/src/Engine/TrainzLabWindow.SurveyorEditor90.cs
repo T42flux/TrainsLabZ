@@ -383,7 +383,9 @@ public sealed partial class TrainzLabWindow
                         ()=>_scene is{}actual28&&ReferenceEquals(actual28.Assets,actualEditorAssets26)&&_sim is null&&_gslHost is null&&_nativeSession is null&&(constructingJunction28||editor is{JunctionFactoryOwnerActive27:true}));
                 }
                 catch(NotSupportedException actualProviderGap28){unavailableJunction28=actualProviderGap28.Message;}
-            editor=new(_scene,loaded.Bundle,loaded.Catalog,intake.Catalog,bindings,obs,File.ReadAllBytes(content.SceneGround),File.ReadAllBytes(content.SceneTrack),!content.SessionScope,true,content.VerifiedPackagedOriginal22,content.Authoring93,junction28,File.ReadAllBytes(SurveyorMember90(content.OriginalBundle28??content.Bundle,"session/profile.obs")),File.ReadAllBytes(SurveyorMember90(content.OriginalBundle28??content.Bundle,"route/mapfile.trc")),File.ReadAllBytes(SurveyorMember90(content.OriginalBundle28??content.Bundle,"session/profile.dat")));
+            editor=new(_scene,loaded.Bundle,loaded.Catalog,intake.Catalog,bindings,obs,File.ReadAllBytes(content.SceneGround),File.ReadAllBytes(content.SceneTrack),!content.SessionScope,true,content.VerifiedPackagedOriginal22,content.Authoring93,junction28,File.ReadAllBytes(SurveyorMember90(content.OriginalBundle28??content.Bundle,"session/profile.obs")),File.ReadAllBytes(SurveyorMember90(content.OriginalBundle28??content.Bundle,"route/mapfile.trc")),File.ReadAllBytes(SurveyorMember90(content.OriginalBundle28??content.Bundle,"session/profile.dat")),
+                originalProfileObsDirectory98: loaded.Bundle.Track.IsPartitioned
+                    ? SurveyorMember90(content.OriginalBundle28 ?? content.Bundle, "source/session") : null);
             }
             finally{constructingJunction28=false;}
             if(unavailableJunction28 is not null)editor.SetJunctionProviderUnavailable27(unavailableJunction28);

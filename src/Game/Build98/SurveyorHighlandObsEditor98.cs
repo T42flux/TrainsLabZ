@@ -8,7 +8,7 @@ using TrainzLab.Engine.Surveyor.Native;
 
 namespace TrainzLab.Engine.Surveyor.EditorIntegration;
 
-internal sealed class SurveyorHighlandObsEditor98
+internal sealed partial class SurveyorHighlandObsEditor98
 {
     internal sealed record Origin(string Member, int Offset, int Bytes, string Sha256);
     internal sealed record Scenery(uint Id, int Placement, string Name, Origin Source);
@@ -54,6 +54,16 @@ internal sealed class SurveyorHighlandObsEditor98
             throw new InvalidDataException("Incomplete original Highland OBS actor domains.");
         RouteActorIds = _actors.Keys.ToFrozenSet();
 
+        string sceneDirectory = Path.Combine(map, SceneInputRoot98);
+        var installed = Directory.Exists(sceneDirectory) ? ReadInstalledScenery98(assets, sceneDirectory) : ReadScopedScenery98(assets, map);
+        _routeView = installed.View;
+        EditableScenery = installed.Actors;
+        TracksideActors = ReadTrackside(map, names, assets.AuthoredRoute!);
+        ProfileReferences = ReadProfile(map, profileSourceDirectory);
+    }
+
+    private (byte[] View, IReadOnlyDictionary<uint, Scenery> Actors) ReadScopedScenery98(SceneAssets assets, string map)
+    {
         var scenery = new Dictionary<uint, Scenery>();
         byte[] layer = ReadMember(map, "native-source/route/mapfile.lyr", LayerSha, 128);
         if (!layer.AsSpan(0, 6).SequenceEqual(new byte[] { 4, 0, 0, 0, 1, 0 }))
@@ -104,10 +114,7 @@ internal sealed class SurveyorHighlandObsEditor98
             }
             output.Write(Tail9);
         }
-        _routeView = stream.ToArray();
-        EditableScenery = scenery.ToFrozenDictionary();
-        TracksideActors = ReadTrackside(map, names, assets.AuthoredRoute!);
-        ProfileReferences = ReadProfile(map, profileSourceDirectory);
+        return (stream.ToArray(), scenery.ToFrozenDictionary());
     }
 
     private void ReadRoutePartition(string member, byte[] data)
@@ -208,6 +215,7 @@ internal sealed class SurveyorHighlandObsEditor98
         foreach (var move in edits)
         {
             if (!owned.Add(move.Actor) || !EditableScenery.TryGetValue(move.Actor, out var actor) || actor.Source != move.Source ||
+                MovableActorIds98?.Contains(move.Actor) == false ||
                 view.ReadActor(move.Actor).Position != move.Before || move.Before == move.After ||
                 (move.Before.SectorX, move.Before.SectorY) != (move.After.SectorX, move.After.SectorY) ||
                 !float.IsFinite(move.After.X) || !float.IsFinite(move.After.Y) || !float.IsFinite(move.After.Z) ||

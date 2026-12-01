@@ -918,7 +918,7 @@ public SurveyorLocalContent18.Registration SaveAs18(SurveyorLocalContent18 actua
     public SurveyorEditorSession(Scene actualScene,SurveyorNativeRoute actualLoadedBundle,
         SurveyorNativeCatalog actualOriginalCatalog,SurveyorS1Catalog actualResources,
         SurveyorSceneBindings originalSceneRouteBindings,byte[] sceneOriginalRouteObs,byte[] sceneOriginalGround,byte[] sceneOriginalTrack,
-        bool allowRouteEditing,bool allowSessionEditing,string? verifiedPackagedOriginalNativeFingerprint22=null,SurveyorAuthoringDocument93? authoring93=null,SurveyorJunctionResource27? junction27=null,byte[]? originalSessionObs28=null,byte[]? originalRouteTrains93=null,byte[]? originalProfileTrains93=null)
+        bool allowRouteEditing,bool allowSessionEditing,string? verifiedPackagedOriginalNativeFingerprint22=null,SurveyorAuthoringDocument93? authoring93=null,SurveyorJunctionResource27? junction27=null,byte[]? originalSessionObs28=null,byte[]? originalRouteTrains93=null,byte[]? originalProfileTrains93=null,string? originalProfileObsDirectory98=null)
     {
         _nativeCatalog=actualOriginalCatalog;_resources=actualResources;
         var incoming22=actualLoadedBundle.EncodeFiles();incoming22.TryGetValue(SurveyorBoardConstruction22.RelativeFile,out var construction22);
@@ -940,7 +940,7 @@ public SurveyorLocalContent18.Registration SaveAs18(SurveyorLocalContent18 actua
             if (originalSessionObs28 is not null)
                 _session.BindDirectStockJunctionBaseline98(true,originalSessionObs28);
             SurveyorS1Source.BindLayerMergeObsPeers98(_route, _session);
-            BindHighlandObs98(actualScene.Assets, incoming22, sceneOriginalRouteObs);
+            BindHighlandObs98(actualScene.Assets, incoming22, sceneOriginalRouteObs, originalProfileObsDirectory98);
             if(junction27 is not null)_junctionRecovery28=new SurveyorJunctionRecovery28(actualScene.Assets,junction27,_route,_session);
             byte[] currentRouteTrack = _baseline.OriginalFile("route/mapfile.trk");
             var bridgeSplitProof = SurveyorTrackGraph20.BridgeJunctionSplitDirectionProof98(sceneOriginalTrack, currentRouteTrack);
