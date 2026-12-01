@@ -47,8 +47,21 @@ def main():
     text = args.source.read_text(encoding="utf-8-sig")
     if text.count(ANCHOR) != 1:
         raise ValueError("The existing Surveyor smoke entry changed")
+    text = text.replace(ANCHOR, ANCHOR + CHECKS)
+    frames = (
+        ('        check("Surveyor prepares a save for the new route"', 8, "surveyor"),
+        ('            const string interior = "44700:55422";', 12, "northbay-driver"),
+        ('            const string interior = "523:55901";', 12, "highland-driver"),
+    )
+    for anchor, spaces, capture in frames:
+        if text.count(anchor) != 1:
+            raise ValueError(f"The {capture} frame capture location changed")
+        indent = " " * spaces
+        hook = (f'{indent}if (Environment.GetEnvironmentVariable("B98_CAPTURE_ROUTE_FRAMES") == "1")\n'
+                f'{indent}    Call(window, "SaveScreenshot", Path.Combine(output, "{capture}.png"));\n')
+        text = text.replace(anchor, hook + anchor)
     with args.output.open("x", encoding="utf-8", newline="\n") as stream:
-        stream.write(text.replace(ANCHOR, ANCHOR + CHECKS))
+        stream.write(text)
 
 
 if __name__ == "__main__":

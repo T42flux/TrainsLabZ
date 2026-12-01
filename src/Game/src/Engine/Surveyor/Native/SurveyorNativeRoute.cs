@@ -115,6 +115,6 @@ public sealed class SurveyorNativeRoute
             string path=Path.Combine(stage,Clean(relative).Replace('/',Path.DirectorySeparatorChar));Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             using var file=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None);file.Write(bytes);file.Flush(true);
         }
-        Directory.Move(stage,full);
+        global::TrainzLab.Engine.Surveyor.SaveIntegration.SurveyorSaveArtifactFileSystem.MoveNewDirectory98(stage, full);
     }
 }

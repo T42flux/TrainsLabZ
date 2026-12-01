@@ -159,7 +159,7 @@ public sealed partial class UserSessionRegistry93
                 throw new IOException("Concurrent publication already owns this ID; stage retained.");
             try
             {
-                Directory.Move(stage, destination);
+                global::TrainzLab.Engine.Surveyor.SaveIntegration.SurveyorSaveArtifactFileSystem.MoveNewDirectory98(stage, destination);
                 return;
             }
             catch (Exception error) when (OperatingSystem.IsWindows() && retry < 4 &&
