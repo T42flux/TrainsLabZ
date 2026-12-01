@@ -62,7 +62,15 @@ public sealed partial class TrainzLabWindow
         return path;
     }
     private ShellSession? SurveyorBrowserSession90(bool routeBrowser)
-        =>ResolveSurveyorBrowserSession98(routeBrowser?_shellSessions.FirstOrDefault():_browserSession);
+    {
+        var selected = ResolveSurveyorBrowserSession98(routeBrowser ? _shellSessions.FirstOrDefault() : _browserSession);
+        // A route-only Free Drive has no profile bank to edit. Route editing
+        // can use an installed fresh editor profile, while Edit Session still
+        // operates on the specific saved or authored profile the player chose.
+        return routeBrowser && selected is { RouteQuickDrive115: true }
+            ? PackagedFreshSession98(selected.RouteId) ?? selected
+            : selected;
+    }
     private ShellSession? ResolveSurveyorBrowserSession98(ShellSession? selected)
         =>selected is { RouteId: NativeRouteContent111.Rosworth }&&selected.Id==RosworthFreeDrive922.SessionId
             ?RosworthEditorSession97f11()??selected:selected;
