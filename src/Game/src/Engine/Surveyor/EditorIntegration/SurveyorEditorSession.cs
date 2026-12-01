@@ -940,6 +940,7 @@ public SurveyorLocalContent18.Registration SaveAs18(SurveyorLocalContent18 actua
             if (originalSessionObs28 is not null)
                 _session.BindDirectStockJunctionBaseline98(true,originalSessionObs28);
             SurveyorS1Source.BindLayerMergeObsPeers98(_route, _session);
+            BindHighlandObs98(actualScene.Assets, incoming22, sceneOriginalRouteObs);
             if(junction27 is not null)_junctionRecovery28=new SurveyorJunctionRecovery28(actualScene.Assets,junction27,_route,_session);
             byte[] currentRouteTrack = _baseline.OriginalFile("route/mapfile.trk");
             var bridgeSplitProof = SurveyorTrackGraph20.BridgeJunctionSplitDirectionProof98(sceneOriginalTrack, currentRouteTrack);
@@ -1440,6 +1441,7 @@ public SurveyorLocalContent18.Registration SaveAs18(SurveyorLocalContent18 actua
     public SurveyorSavePlan PrepareSave()
     {
         Ready();var current=CurrentFiles();var baseline=_baseline.EncodeFiles();
+        ValidateHighlandObs98(current);
         ValidateProfileJunctionOwners98(current["route/mapfile.obs"]);
         SurveyorS1Source.ValidateLayerMergeObsSave98(_route,_session,baseline["route/mapfile.obs"],baseline["session/profile.obs"],
             current["route/mapfile.obs"],current["session/profile.obs"]);

@@ -6,6 +6,9 @@ namespace TrainzLab.Engine;
 internal sealed partial class NativeIndustrySource83
 {
     internal const string NorthbayIndustryFile98 = "northbay-industry-source.json";
+    internal const string NorthbayWaterAnimationFile98 = "northbay-water-runtime/anim.kin";
+    internal const string NorthbayWaterAnimationSha98 = "8acb327ae3ad6437d6ac1e6cd457b15c01610a1a55548697aa975ed42c139556";
+    private static readonly HashSet<int> NorthbayWaterIds98 = [5392,5434,5456,5460,5461,5462,5464,5483,5485,5497];
     internal const string NorthbayIndustrySha98 = "6a4d85151c4a96aa029f3ea82aa3c04951b217faaac7b9e6317ee3c4457ecb24";
 
     private static NativeIndustrySource83 LoadNorthbay98(string mapDirectory, bool portals)
@@ -28,6 +31,10 @@ internal sealed partial class NativeIndustrySource83
         foreach (var member in root.GetProperty("inputs").EnumerateObject())
             _ = PreparedLocalVehicleStore98.Read(Path.Combine(mapDirectory, member.Name), 64 * 1024 * 1024, member.Value.GetString());
 
+        string waterFile = Path.Combine(mapDirectory, NorthbayWaterAnimationFile98);
+        bool waterProcess = !portals && File.Exists(waterFile);
+        if (waterProcess)
+            _ = PreparedLocalVehicleStore98.Read(waterFile, 1024 * 1024, NorthbayWaterAnimationSha98);
         var records = root.GetProperty("records").EnumerateArray().ToArray();
         var original = AuthoredRouteData.LoadOptional(mapDirectory)
             ?? throw new InvalidDataException("Northbay industries require the original track source.");
@@ -55,17 +62,19 @@ internal sealed partial class NativeIndustrySource83
             if ((runtime == "portal-tunnel") == portals)
             {
                 var asset = assets.GetProperty(row.GetProperty("sourceKuid").GetString()!);
-                rows.Add(ReadNorthbayIndustry98(row, asset, spans, id, offset, portals));
+                rows.Add(ReadNorthbayIndustry98(row, asset, spans, id, offset, portals, waterProcess));
             }
         }
         if (records.Length != 38 || handles.Count != 142 || rows.Count != (portals ? 1 : 37) ||
             root.GetProperty("nullBuildable").GetProperty("recordId").GetInt32() != 620)
             throw new InvalidDataException("Northbay original industry owner population changed.");
+        if (waterProcess && rows.Count(row => row.NorthbayWaterProcess98) != NorthbayWaterIds98.Count)
+            throw new InvalidDataException("Northbay water tank runtime has a different source actor population.");
         return new(NorthbayIndustrySha98, rows);
     }
 
     private static Industry ReadNorthbayIndustry98(JsonElement row, JsonElement asset,
-        IReadOnlyDictionary<uint,(uint Start,uint End)> spans, int id, int offset, bool portal)
+        IReadOnlyDictionary<uint,(uint Start,uint End)> spans, int id, int offset, bool portal, bool waterProcess)
     {
         const string PortalKuid = "30501:22006:0";
         string wireKuid = row.GetProperty("wireKuid").GetString()!;
@@ -78,6 +87,9 @@ internal sealed partial class NativeIndustrySource83
             (portal && (id != 491 || wireKuid != PortalKuid || candidate != PortalKuid ||
                 className != "PortalTunnel" || script != "PortalTunnel")) || (!portal && className == "PortalTunnel"))
             throw new InvalidDataException("Northbay compound has a different authored resource or class: " + id);
+        bool water = waterProcess && candidate == "86661:144043:4" &&
+            wireKuid == "86661:144013:0" && className == "watertank" && script == "watertank" &&
+            NorthbayWaterIds98.Contains(id);
         var byName = asset.GetProperty("attachments").EnumerateArray().ToDictionary(
             item => item.GetProperty("name").GetString()!, item => new Attachment(item.GetProperty("name").GetString()!,
                 item.GetProperty("position").EnumerateArray().Select(value => value.GetSingle()).ToArray(),
@@ -139,7 +151,7 @@ internal sealed partial class NativeIndustrySource83
             row.GetProperty("name").GetString()!, pose, orientation[0].GetDouble(), primary.Name, primary.Handles, primary.Knots,
             byName, windows, emptyPlacedProperties, config.Clone())
         {
-            Tracks922 = tracks.AsReadOnly(), NorthbayScriptUnavailable98 = unavailable
+            Tracks922 = tracks.AsReadOnly(), NorthbayScriptUnavailable98 = unavailable, NorthbayWaterProcess98 = water
         };
     }
 }

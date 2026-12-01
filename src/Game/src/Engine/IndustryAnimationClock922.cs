@@ -18,8 +18,22 @@ internal sealed class IndustryAnimationClock922
     private readonly string kuid,sha;
     private double? lastClock;
     internal IndustryAnimationClock922(string assetsDirectory,string kuid)
+        : this(assetsDirectory,kuid,false) {}
+    internal IndustryAnimationClock922(string assetsDirectory,string kuid,bool northbayWaterProcess)
     {
-        this.kuid=kuid;string folder=Path.Combine(assetsDirectory,"catalog");byte[] raw=File.ReadAllBytes(Path.Combine(folder,"industry-animations922.json"));sha=Convert.ToHexString(SHA256.HashData(raw)).ToLowerInvariant();
+        this.kuid=kuid;
+        if (northbayWaterProcess)
+        {
+            sha=NativeIndustrySource83.NorthbayWaterAnimationSha98;
+            string file=Path.Combine(assetsDirectory,"maps",NorthbayFreeDrive98.MapId,NativeIndustrySource83.NorthbayWaterAnimationFile98);
+            var resource=NativeKinAnimation.Read(PreparedLocalVehicleStore98.Read(file,1024*1024,sha),sha);
+            AddSlot("default",resource,1);
+            // Child Init stops the default mesh. Seed its actual logical slot
+            // on both fresh and detached adoption without firing a live scene effect.
+            Apply("stop","default");
+            return;
+        }
+        string folder=Path.Combine(assetsDirectory,"catalog");byte[] raw=File.ReadAllBytes(Path.Combine(folder,"industry-animations922.json"));sha=Convert.ToHexString(SHA256.HashData(raw)).ToLowerInvariant();
         if(sha!="59dfe01e21df702fe5cb0773e915b91fc692a677c894fc5c4b716bdd5284c0df")throw new InvalidDataException("Industry animation source catalogue changed.");
         using var doc=JsonDocument.Parse(raw);if(doc.RootElement.GetProperty("schema").GetString()!="original-industry-animation-resources/922")throw new InvalidDataException("Unknown industry animation source schema.");
         var catalogue=doc.RootElement.GetProperty("assets");
@@ -31,9 +45,14 @@ internal sealed class IndustryAnimationClock922
             string name=entry.GetProperty("name").GetString()!,relative=entry.GetProperty("resource").GetString()!;
             string file=Path.GetFullPath(Path.Combine(folder,relative));if(!file.StartsWith(Path.GetFullPath(folder)+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("Industry animation outside its catalogue.");
             var resource=NativeKinAnimation.Read(File.ReadAllBytes(file),entry.GetProperty("sha256").GetString());float speed=entry.GetProperty("loopSpeed").GetSingle();if(!float.IsFinite(speed))throw new InvalidDataException("Nonfinite source industry animation speed.");
-            var animation=new NativeAnimationState{FrameCount=(uint)resource.FrameCount,Fps=resource.FramesPerSecond,Duration=resource.Duration,Rate=speed};animation.Interpolate();
-            slots.Add(name,new(name,resource,speed,animation));
+            AddSlot(name,resource,speed);
         }
+    }
+    private void AddSlot(string name,NativeKinAnimation resource,float speed)
+    {
+        var animation=new NativeAnimationState{FrameCount=(uint)resource.FrameCount,Fps=resource.FramesPerSecond,Duration=resource.Duration,Rate=speed};
+        animation.Interpolate();
+        slots.Add(name,new(name,resource,speed,animation));
     }
     internal bool Apply(string operation,string name,float value=0)
     {
@@ -106,7 +125,7 @@ internal sealed class IndustryRuntime922:IIndustryEffects922
     internal IndustryRuntime922(NativeIndustrySource83.Industry source,string assetsDirectory,Func<string,uint> quantity,
         Func<string,uint> capacity,Action<string,uint> write,Action<Effect> effect,Action replay,Action reenter,bool initialize=true)
     {
-        this.effect=effect;this.replay=replay;this.reenter=reenter;this.quantity=quantity;this.capacity=capacity;Script=new(source.ClassName,IsUsaCoalUnloader98(source));Animations=new(assetsDirectory,source.HighlandPresentationKuid98??source.Kuid);
+        this.effect=effect;this.replay=replay;this.reenter=reenter;this.quantity=quantity;this.capacity=capacity;Script=new(source.ClassName,IsUsaCoalUnloader98(source),source.NorthbayWaterProcess98);Animations=new(assetsDirectory,source.HighlandPresentationKuid98??source.Kuid,source.NorthbayWaterProcess98);
         queueVisuals=source.Config.GetProperty("queues").EnumerateObject().Where(q=>q.Value.TryGetProperty("animated-mesh",out _)).Select(q=>(q.Name,q.Value.GetProperty("animated-mesh").GetString()!)).ToArray();
         JsonElement defaultRecipes=source.Config.GetProperty("processes");
         JsonElement? placedRecipes=IsUsaCoalUnloader98(source)?ReadPlacedCoalProcesses98(source.Properties):null;
