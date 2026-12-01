@@ -99,16 +99,17 @@ public static partial class AssetLoader
             .Distinct(StringComparer.Ordinal)
             .ToDictionary(name => name, _ => Array.Empty<Vector3>(), StringComparer.Ordinal);
 
-        foreach (var (content, digest) in HighlandFreightBodies98)
+        foreach (var (content, digest) in HighlandFreightBodies98.Append((60006u, HighlandLegacyCoalHopperGeometrySha98)))
         {
-            string key = FormattableString.Invariant($"-25:{content}");
-            bool tanker = content == 52, woodchips = content == 30;
+            bool tanker = content == 52, woodchips = content == 30, legacyCoal = content == 60006;
             bool gondola = woodchips || content == 64;
-            string bodyRoot = gondola ? Path.Combine(mapDir, HighlandProfile4Session98.Bank, "roster-extension") : root;
-            string folder = Path.Combine(bodyRoot, FormattableString.Invariant($"-25_{content}_127"));
-            if ((tanker || gondola) && !Directory.Exists(folder)) continue;
-            var resource = new SurveyorNativeKuid(content, unchecked((uint)-25));
-            var (body, config, bodyBase) = LoadBank(folder, digest, key + ":127");
+            string kuid = legacyCoal ? HighlandLegacyCoalHopperKuid98 : FormattableString.Invariant($"-25:{content}:127");
+            string key = kuid[..kuid.LastIndexOf(':')];
+            string bodyRoot = gondola || legacyCoal ? Path.Combine(mapDir, HighlandProfile4Session98.Bank, "roster-extension") : root;
+            string folder = Path.Combine(bodyRoot, kuid.Replace(':', '_'));
+            if ((tanker || gondola || legacyCoal) && !Directory.Exists(folder)) continue;
+            var resource = new SurveyorNativeKuid(content, legacyCoal ? 44179u | (1u << 25) : unchecked((uint)-25));
+            var (body, config, bodyBase) = LoadBank(folder, digest, kuid);
             if (tanker)
             {
                 if (config.ReadText("script") != "GATX_oilco" || config.ReadText("class") != "GATX_oilco")
@@ -120,7 +121,7 @@ public static partial class AssetLoader
             }
             if (installed.Any(model => model.Template.Kuid == key) || config.ReadText("kind") != "traincar" || config.ReadKuid("kuid") != resource ||
                 config.ReadKuid("enginespec") != new SurveyorNativeKuid(42004201, uint.MaxValue) || PreparedElectricVehicle98.Number(config, "engine") != 0 ||
-                config.Fields.Any(field => (!tanker && !gondola && field.Name is ("script" or "class")) ||
+                config.Fields.Any(field => (!tanker && !gondola && !legacyCoal && field.Name is ("script" or "class")) ||
                     field.Name is ("enginesound" or "hornsound")))
                 throw new InvalidDataException("A Highland PRR freight body has an unexpected source owner: " + key);
             var hopperMotion = gondola ? ReadHighlandFreightLoad98(mapDir, folder, body, config, woodchips) : null;
@@ -131,7 +132,15 @@ public static partial class AssetLoader
                 var (bank, sourceConfig, meshBase) = LoadBank(woodchipsFolder, HighlandWoodchipsTruckSha98, HighlandWoodchipsTruckKuid98);
                 woodchipsTruck = ReadHighlandWoodchipsTruck98(woodchipsFolder, bank, sourceConfig, part => MeshId(meshBase, part));
             }
-            var selectedTruckRig = woodchipsTruck?.Rig ?? truckRig;
+            var legacyMotion = legacyCoal ? ReadHighlandLegacyCoalHopper98(mapDir, folder, body, config) : null;
+            HighlandLegacyCoalTruck98? legacyTruck = null;
+            if (legacyCoal)
+            {
+                var (bank, sourceConfig, meshBase) = LoadBank(Path.Combine(bodyRoot, "-1_100063_127"),
+                    HighlandLegacyCoalTruckSha98, HighlandLegacyCoalTruckKuid98);
+                legacyTruck = ReadHighlandLegacyCoalTruck98(bank, sourceConfig, part => MeshId(meshBase, part));
+            }
+            var selectedTruckRig = legacyTruck?.Rig ?? woodchipsTruck?.Rig ?? truckRig;
             var selectedTruckParts = woodchipsTruck?.Parts ?? truckParts;
             string name = SleeperText98(body, "name");
             float mass = PreparedElectricVehicle98.Number(config, "mass");
@@ -142,12 +151,21 @@ public static partial class AssetLoader
                 OriginalRealEngineByte = (byte)(PreparedElectricVehicle98.Number(config, "real-engine", 1) != 0 ? 1 : 0),
                 TunnelCameraOffset98 = NativeDriverTunnelCamera98.ReadOffset(config.Fields.FirstOrDefault(f => f.Name == "tunnelcamoffset")) };
             var bodyLevels = body.GetProperty("slots").GetProperty("body").EnumerateArray().ToArray();
-            if (woodchips) ValidateHighlandWoodchipsBodyLod98(bodyLevels);
-            var level = woodchips ? bodyLevels[^1] : bodyLevels.Single();
-            PreparedVehicleLod98[] lod = woodchips ? bodyLevels.Select(bodyLevel => new PreparedVehicleLod98(
+            bool authoredBodyLod = woodchips || legacyCoal;
+            if (authoredBodyLod) ValidateHighlandTwoLevelFreightBody98(bodyLevels);
+            var level = authoredBodyLod ? bodyLevels[^1] : bodyLevels.Single();
+            PreparedVehicleLod98[] lod = authoredBodyLod ? bodyLevels.Select(bodyLevel => new PreparedVehicleLod98(
                 bodyLevel.GetProperty("threshold").GetSingle(), bodyLevel.GetProperty("parts").EnumerateArray()
                     .Select(part => MeshId(bodyBase, part)).ToArray())).ToArray() : [];
             var mounts = SleeperMounts98(level.GetProperty("mounts"));
+            if (legacyCoal)
+            {
+                var sourceFrames = mounts.ToDictionary(mount => mount.Name, mount => SleeperToGl98(mount.Position), StringComparer.Ordinal);
+                foreach (string attachment in new[] { "a.unload_left_pfx0", "a.unload_left_pfx1", "a.unload_right_pfx0", "a.unload_right_pfx1" })
+                    if (!sourceFrames.ContainsKey(attachment))
+                        throw new InvalidDataException("The original Highland coal hopper lost its unload mount: " + attachment);
+                spec.PreparedBodyAttachments98 = sourceFrames;
+            }
             var frontMount = mounts.Single(row => row.Name == "a.bog0");
             var rearMount = mounts.Single(row => row.Name == "a.bog1");
             Vector3 front = SleeperToGl98(frontMount.Position), rear = SleeperToGl98(rearMount.Position);
@@ -172,6 +190,19 @@ public static partial class AssetLoader
             {
                 int first = parts.Count;
                 var mount = ordinal == 0 ? frontMount : rearMount;
+                if (legacyTruck is not null)
+                {
+                    // Original content-only bogey reference has no reversal.
+                    // Keep the exact ATCH basis independent of that flag.
+                    var preview = VehicleBoneCatalogue.ToRenderMatrix(mount.Position, mount.Orientation);
+                    foreach (var (id, terms) in legacyTruck.Parts)
+                        Append(new ConsistPartData { MeshId = id, Name = $"bogey{ordinal}_{parts.Count - first}",
+                            IsBogey = true, Offset = SleeperToGl98(mount.Position), PreviewMount98 = preview },
+                            terms, ordinal, truckKey);
+                    bogies.Add(new(ordinal, HighlandLegacyCoalTruckKuid98, null, 0, null,
+                        Enumerable.Range(first, legacyTruck.Parts.Length).ToArray()));
+                    continue;
+                }
                 Matrix4 rotation = VehicleBoneCatalogue.ToRenderMatrix(Vector3.Zero, mount.Orientation);
                 float yaw = MathHelper.RadiansToDegrees(MathF.Atan2(rotation.M31, rotation.M33));
                 foreach (var (id, parent, t, r, terms) in selectedTruckParts)
@@ -190,55 +221,63 @@ public static partial class AssetLoader
                 [bodyName] = new(SleeperText98(level, "member"), SleeperText98(level, "sha256"), [], mounts),
                 [truckKey] = selectedTruckRig
             };
-            var clips = new Dictionary<string, NativeKinAnimation> { [truckKey] = woodchipsTruck?.Clip ?? clip };
-            VehicleMeshSlotCatalogue.Slot[] slots = [];
-            string additionalFingerprint = "";
+            var clips = new Dictionary<string, NativeKinAnimation>();
+            if (legacyTruck is null) clips.Add(truckKey, woodchipsTruck?.Clip ?? clip);
+            var slots = new List<VehicleMeshSlotCatalogue.Slot>();
             if (hopperMotion is not null)
-            {
-                string loadKey = "highland:" + key + "/load";
-                rigs.Add(loadKey, hopperMotion.Rig);
-                clips.Add(loadKey, hopperMotion.Clip);
-                int first = parts.Count;
-                foreach (var part in hopperMotion.Load.GetProperty("parts").EnumerateArray())
-                {
-                    string parent = SleeperText98(part, "parent");
-                    if (!hopperMotion.Rig.Bones.Any(bone => bone.Name == parent))
-                        throw new InvalidDataException("The Illinois Central hopper load lost its original rig parent.");
-                    var rest = part.GetProperty("restTrainz");
-                    var translation = PreparedLocalVehicleStore98.Vector(rest.GetProperty("position"));
-                    var rotation = rest.GetProperty("rotation").EnumerateArray().SelectMany(axis => axis.EnumerateArray())
-                        .Select(PreparedLocalVehicleStore98.Number).ToArray();
-                    var matrix = VehicleBoneCatalogue.ToRenderMatrix(translation, rotation);
-                    var binding = new VehicleBoneBinding(parent, hopperMotion.Rig.Source, hopperMotion.Rig.Sha256,
-                        loadKey, translation, rotation, matrix);
-                    Append(new ConsistPartData { MeshId = MeshId(bodyBase, part), Name = "load",
-                        BoneBinding = binding, BoneMatrix = matrix }, Lights(part), -1, loadKey);
-                }
-                slots = [new("load", loadKey, loadKey, Enumerable.Range(first, parts.Count - first).ToArray(),
-                    true, 0f, Matrix4.Identity, ["load0"])];
-                additionalFingerprint = HighlandFreightCallbacks98.ReceiptSha +
-                    (woodchips ? HighlandWoodchipsPixelsSha98 : HighlandIllinoisHopperCoalPixelsSha98) +
-                    HighlandProfile4Cargo98.TemplatesSha;
-            }
+                AppendSlot("load", hopperMotion.Load, hopperMotion.Rig, hopperMotion.Clip);
+            if (legacyMotion is not null)
+                foreach (var slot in legacyMotion.Slots)
+                    AppendSlot(slot.Name, slot.Source, slot.Rig, slot.Clip);
+            string additionalFingerprint = slots.Count == 0 ? "" : HighlandFreightCallbacks98.ReceiptSha +
+                (woodchips ? HighlandWoodchipsPixelsSha98 : HighlandIllinoisHopperCoalPixelsSha98) +
+                HighlandProfile4Cargo98.TemplatesSha;
             var spans = NativeProductionVehicleInputs.Spans(new TrainVehicle { Name = name, SourceParts = parts, Spec = spec, Length = 0, Reversed = false });
             var template = new QuickDriveVehicleTemplate(key, name, spec, parts, spans) { PreparedResource98 = resource };
             var shape = new NativeTrainCarShapeSpecification.Profile(key, min, max, (min + max) * .5f)
                 { Provenance = "prepared-original-model-envelope" };
+            string selectedTruckSha = legacyCoal ? HighlandLegacyCoalTruckSha98 :
+                woodchips ? HighlandWoodchipsTruckSha98 : HighlandPrrBogieSha98;
             string fingerprint = PreparedLocalVehicleStore98.Hash(Encoding.ASCII.GetBytes(
-                digest + (woodchips ? HighlandWoodchipsTruckSha98 : HighlandPrrBogieSha98) +
-                HighlandWagonEngineSha98 + additionalFingerprint));
-            var ground = woodchips ? selectedTruckParts.Select(part => newMeshes[part.id - meshes.Count].Name)
+                digest + selectedTruckSha + HighlandWagonEngineSha98 + additionalFingerprint));
+            var ground = legacyCoal || woodchips ? parts.Where(part => part.IsBogey)
+                .Select(part => newMeshes[part.MeshId - meshes.Count].Name)
                 .Distinct(StringComparer.Ordinal).ToDictionary(name => name, _ => Array.Empty<Vector3>(), StringComparer.Ordinal)
                 : models.Count == 0 ? truckGround : new Dictionary<string, Vector3[]>();
             models.Add(new(resource, fingerprint, template, null, new(key, definitions, bogies), rigs,
                 clips, lod, lighting, shape, ground, "", "", "")
             {
                 BumpParts98 = models.Count == 0 ? bump.ToArray() : [],
-                MeshSlots = slots,
-                PreparedProducts98 = hopperMotion?.Inventory,
+                MeshSlots = slots.ToArray(),
+                PreparedProducts98 = legacyMotion?.Inventory ?? hopperMotion?.Inventory,
             });
 
-            void Append(ConsistPartData part, RailyardMaterialTerms terms, int ordinal, string model)
+            void AppendSlot(string name, JsonElement source, VehicleAnimationCatalogue.Model rig, NativeKinAnimation animation)
+            {
+                string model = "highland:" + key + "/" + name;
+                rigs.Add(model, rig);
+                clips.Add(model, animation);
+                int first = parts.Count;
+                bool isLoad = name == "load";
+                foreach (var part in source.GetProperty("parts").EnumerateArray())
+                {
+                    string parent = SleeperText98(part, "parent");
+                    if (!rig.Bones.Any(bone => bone.Name == parent))
+                        throw new InvalidDataException("The Highland freight slot lost its original rig parent: " + name);
+                    var rest = part.GetProperty("restTrainz");
+                    var translation = PreparedLocalVehicleStore98.Vector(rest.GetProperty("position"));
+                    var rotation = rest.GetProperty("rotation").EnumerateArray().SelectMany(axis => axis.EnumerateArray())
+                        .Select(PreparedLocalVehicleStore98.Number).ToArray();
+                    var matrix = VehicleBoneCatalogue.ToRenderMatrix(translation, rotation);
+                    var binding = new VehicleBoneBinding(parent, rig.Source, rig.Sha256, model, translation, rotation, matrix);
+                    Append(new ConsistPartData { MeshId = MeshId(bodyBase, part), Name = name, BoneBinding = binding,
+                        BoneMatrix = matrix }, Lights(part), -1, model, useParentBounds: isLoad);
+                }
+                slots.Add(new(name, model, model, Enumerable.Range(first, parts.Count - first).ToArray(),
+                    true, 0f, Matrix4.Identity, isLoad ? ["load0"] : []));
+            }
+
+            void Append(ConsistPartData part, RailyardMaterialTerms terms, int ordinal, string model, bool useParentBounds = false)
             {
                 var mesh = newMeshes[part.MeshId - meshes.Count];
                 using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
@@ -250,7 +289,7 @@ public static partial class AssetLoader
                 parts.Add(part);
                 // The authored load slot uses the parent's bounds. Its hidden
                 // pose must not expand the physical car collision envelope.
-                if (ordinal < 0 && model != bodyName) return;
+                if (useParentBounds) return;
                 var transform = part.BoneMatrix * Matrix4.CreateRotationY(MathHelper.DegreesToRadians(part.YawDeg)) * Matrix4.CreateTranslation(part.Offset);
                 for (int at = 0; at < mesh.Vertices.Length; at += MeshData.VertexStrideFloats)
                 {

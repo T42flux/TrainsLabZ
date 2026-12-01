@@ -28,6 +28,14 @@ public sealed class UserSessionLoadPlan93
 
     internal SceneAssets PrepareTopologySource93(SceneAssets original, RosworthEditorGeometry97f11? closedGeometry)
     {
+        var source = PrepareNativeTopology93(original, closedGeometry);
+        if (Native.HighlandJunctionBranches98 is { } branches)
+            source.BindHighlandSavedJunctions98(branches);
+        return source;
+    }
+
+    private SceneAssets PrepareNativeTopology93(SceneAssets original, RosworthEditorGeometry97f11? closedGeometry)
+    {
         if(Native.Remaining93 is{}remaining)
         {
             if(Native.Topology93 is{}composedTopology93)

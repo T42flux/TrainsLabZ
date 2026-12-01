@@ -970,6 +970,8 @@ public SurveyorLocalContent18.Registration SaveAs18(SurveyorLocalContent18 actua
             InitializeCore18(actualScene,sceneOriginalTrack,sceneOriginalGround);
             Console.WriteLine("surveyor: native track ready");
             InitializeAuthoring93(actualScene,authoring93);
+            if (_baseline.Track.IsPartitioned)
+                BindHighlandJunctionEditor98(sceneOriginalTrack);
             _expected=Capture();_savedStateFingerprint=_expected.Fingerprint;_save=new(_baseline,actualOriginalCatalog,CurrentBundle);
             // Existing R6 capture/current-generation/flush/readback guards are
             // retained. PrepareSave below supplies narrow typed S1 admission;

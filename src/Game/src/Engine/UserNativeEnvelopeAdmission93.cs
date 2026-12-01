@@ -33,6 +33,7 @@ public sealed class UserNativeEnvelopeResult93
     public IReadOnlyDictionary<string,string> OriginalMembers { get; }
     public IReadOnlyList<UserNativeDifference93> Differences { get; }
     internal string? RosworthF2Manifest98 { get; init; }
+    internal IReadOnlyDictionary<uint,sbyte>? HighlandJunctionBranches98 { get; init; }
     internal UserNativeEnvelopeResult93(UserSessionBase93 basis,string assets,string scene,string original,string user,
         string? descriptor,string? originalFingerprint,string? userFingerprint,Dictionary<string,string> members,List<UserNativeDifference93> differences,UserSceneryPoseConversion93? conversion=null,UserWaterConversion93? water=null,UserTerrainHeightConsumer93? height=null,UserTrackSourceInput93? track=null,UserLayerMetadata93? layerMetadata=null,UserNativeTopologyInput93? topology=null,NativeRemainingSourceInput93? remaining=null)
     {Base=basis;PackagedAssetsRoot=assets;SceneAssetsRoot=scene;OriginalBundle=original;UserNativeDirectory=user;DescriptorSha256=descriptor;
@@ -91,6 +92,7 @@ public static class UserNativeEnvelopeAdmission93
         NativeRemainingSourceInput93? remaining=null;
         UserLayerMetadata93? layerMetadata=null;
         bool reusableRosworthF298=false;
+        IReadOnlyDictionary<uint,sbyte>? highlandBranches = null;
         try
         {
             string descriptor=Member(assets,"maps/"+basis.RuntimeRouteId+"/"+NativeRouteContent111.EditorDescriptor97f11(basis.RuntimeRouteId,basis.RuntimeSessionId));
@@ -138,6 +140,17 @@ public static class UserNativeEnvelopeAdmission93
                     original["route/mapfile.obs"],original["session/profile.obs"],
                     user["route/mapfile.obs"],user["session/profile.obs"]);
 #endif
+            if (authored.HighlandJunctions98 is not null)
+            {
+                if (basis.RuntimeRouteId != HighlandProfile4Placement98.Map ||
+                    !original["route/mapfile.trk"].AsSpan().SequenceEqual(user["route/mapfile.trk"]) ||
+                    !original["session/profile.trk"].AsSpan().SequenceEqual(user["session/profile.trk"]))
+                    throw new InvalidDataException("Saved Highland junction directions need their exact original track banks.");
+                string mapSource = Member(scene, "maps/" + basis.RuntimeRouteId);
+                var journal = new SurveyorAuthoring93(authored, allowRoute: false, allowSession: false);
+                var junctions = new SurveyorHighlandJunctionBank98(original["route/mapfile.trk"], mapSource, journal);
+                highlandBranches = junctions.EffectiveBranches(SurveyorScope93.Session);
+            }
             userPath = verifiedNativeDirectory;
             userFingerprint=CompleteFingerprint(user,userHashes);
             bool originalBoardHandoff=false;bool blank97f1=basis.RuntimeRouteId==NativeRouteContent111.NewRoute97f1;
@@ -241,7 +254,8 @@ public static class UserNativeEnvelopeAdmission93
         {conversion=null;water=null;height=null;track=null;topology=null;remaining=null;layerMetadata=null;differences.Add(new("admission","source/envelope-validation",error.Message));}
         return new(basis,assets,scene,originalPath,userPath,descriptorSha,originalFingerprint,userFingerprint,members,differences,conversion,water,height,track,layerMetadata,topology,remaining)
         {
-            RosworthF2Manifest98=reusableRosworthF298 && topology is not null && remaining is not null ? expectedManifest : null
+            RosworthF2Manifest98=reusableRosworthF298 && topology is not null && remaining is not null ? expectedManifest : null,
+            HighlandJunctionBranches98=differences.Count==0 ? highlandBranches : null
         };
     }
 

@@ -59,6 +59,22 @@ var reopened = new SurveyorAuthoring93(SurveyorAuthoringStore93.Open(saved), all
 var restored = Open(reopened);
 Require(Read(restored, Route) == 1 && Exit(restored, Session) == changedExit && Exit(restored, Route) == changedExit,
     "Cold reopen did not recover both saved branch scopes.");
+bool driverReceivedBranches = false;
+if (Environment.GetEnvironmentVariable("B98_VERIFY_HIGHLAND_DRIVER_JUNCTIONS") == "1")
+{
+    var branches = (IReadOnlyDictionary<uint, sbyte>)bank.GetMethod("EffectiveBranches", internalInstance)!
+        .Invoke(restored, [Session])!;
+    var scene = AssetLoader.Load(resources, mapId, routeQuickDrive115: true,
+        addonStateDir: Path.Combine(args[1], "driver-state"));
+    typeof(SceneAssets).GetMethod("BindHighlandSavedJunctions98", internalInstance)!.Invoke(scene, [branches]);
+    var world = TrainSim.Build(TrackNetwork.CreateSimNetwork(scene), Array.Empty<ResolvedConsist>());
+    world.BindIdentityPool(new NativeObjectIdentityAllocator(NativeMapNameSource.Load(scene).Records.Keys.Max() + 1));
+    using var driver = NativeNormalSession.Start(new() { Assets = scene, World = world, Host = new() { Paused = () => false } });
+    var activeBranch = driver.Junctions!.CaptureState().Branches.Single(branch => branch.Knot == knotId);
+    Require(activeBranch.Branch == 1 && NativeExit(driver.Route.Route) == changedExit,
+        "Fresh Driver did not use the saved branch for native continuation.");
+    driverReceivedBranches = true;
+}
 Require(Cycle(restored, Session) && Exit(restored, Session) == initialExit && Exit(restored, Route) == changedExit &&
     reopened.Snapshot().HighlandJunctions98 is { Profile.Length: 0, ProfileSha256: null },
     "Clearing the saved profile direction changed the route or lost the authored profile default.");
@@ -72,7 +88,7 @@ File.WriteAllText(Path.Combine(args[1], "result.json"), System.Text.Json.JsonSer
 {
     passed = true, actor, knotId, initialExit, changedExit,
     nativeFilesCompared = nativeProfile.Count + 1,
-    scopeCount = 2, undoRedo = true, scopeGuard = true, forgedRecordRefused = true,
+    scopeCount = 2, undoRedo = true, scopeGuard = true, forgedRecordRefused = true, driverReceivedBranches,
     assembly = SurveyorAuthoring93.Hash(File.ReadAllBytes(typeof(AuthoredRouteData).Assembly.Location)),
 }));
 
@@ -81,8 +97,10 @@ bool Cycle(object value, SurveyorScope93 scope) => (bool)cycle.Invoke(value, [ac
 sbyte Read(object value, SurveyorScope93 scope) => (sbyte)read.Invoke(value, [actor, scope])!;
 
 uint Exit(object value, SurveyorScope93 scope)
+    => NativeExit((NativeAuthoredTrackRoute)openGraph.Invoke(value, [scope])!);
+
+uint NativeExit(NativeAuthoredTrackRoute graph)
 {
-    var graph = (NativeAuthoredTrackRoute)openGraph.Invoke(value, [scope])!;
     var knot = original.Knots[knotId];
     uint stem = Enumerable.Range(0, knot.Handles.Count).Where(i => knot.Handles[i] != uint.MaxValue)
         .GroupBy(i => knot.Groups[i]).Single(ports => ports.Count() == 1).Select(i => knot.Handles[i]).Single();

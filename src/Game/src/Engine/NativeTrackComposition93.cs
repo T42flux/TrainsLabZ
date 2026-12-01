@@ -17,6 +17,15 @@ public sealed class NativeTrackComposition93
     {
         if(route.Session||!session.Session)throw new ArgumentException("Native graph composition banks are reversed.");
         byte[] a=route.Bytes(),b=session.Bytes();RouteSha256=NativeEditedSnapshot93.Hash(a);SessionSha256=NativeEditedSnapshot93.Hash(b);
+        if (a.AsSpan().StartsWith("HPT1"u8))
+        {
+            if (!AuthoredRouteData.IsCanonicalEmptyTrack98(b))
+                throw new NotSupportedException("Highland session track geometry requires its original empty bank.");
+            bytes = a;
+            GraphSha256 = RouteSha256;
+            Source = AuthoredRouteData.Read(bytes, SurveyorNativeTrack.HighlandTrackSha98);
+            return;
+        }
         var al=new SurveyorNativeRecords(a,0,2);var ak=new SurveyorNativeRecords(a,al.EndOffset);
         var bl=new SurveyorNativeRecords(b,0,2);var bk=new SurveyorNativeRecords(b,bl.EndOffset);
         // The editor authority admits only identical copies of a native

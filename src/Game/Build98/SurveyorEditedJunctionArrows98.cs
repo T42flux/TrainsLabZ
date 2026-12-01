@@ -101,7 +101,7 @@ namespace TrainzLab.Engine.Surveyor.EditorIntegration
                 foreach (var lever in highland.Targets.Values)
                 {
                     if ((LayerFlagsCached97f10(lever.Layer) & 4) != 0) continue;
-                    string name = lever.Name.Length != 0 ? lever.Name : NativeMapSymbol.FallbackName(NativeMapNameFamily.Junction, 0, lever.Actor);
+                    string name = lever.Name.Length != 0 ? lever.Name : "Unnamed junction";
                     var state = highland.Read(lever.Actor, HighlandJunctionScope98());
                     foreach (var arrow in BuildJunctionBranches98(packet, route, lever.Knot, lever.Handle, lever.Forward,
                         lever.Position, lever.Axis, null, state)) yield return arrow with { Name = name };

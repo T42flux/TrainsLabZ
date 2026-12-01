@@ -51,12 +51,20 @@ public sealed class NativeTrackBank93
     public NativeTrackBank93(byte[] original,byte[] current,bool session,NativeDomainBundle93? combinedAuthority=null)
     {
         Session=session;bytes=(byte[])current.Clone();
-        if(combinedAuthority is null)_=new SurveyorTrackGraph20(current,session);
-        else
+        if(combinedAuthority is not null)
         {
             string member=session?"session/profile.trk":"route/mapfile.trk";
             if(!combinedAuthority.Member(member).AsSpan().SequenceEqual(current)||combinedAuthority.OriginalHashes[member]!=NativeDomainBytes93.Hash(original))throw new InvalidDataException("Track bank does not belong to the actual combined native authority.");
         }
+        if (original.AsSpan().StartsWith("HPT1"u8) || current.AsSpan().StartsWith("HPT1"u8))
+        {
+            if (session || !original.AsSpan().SequenceEqual(current))
+                throw new InvalidDataException("Highland track ownership requires the retained route bank; junction selectors are saved separately.");
+            _ = new SurveyorNativeTrack(bytes);
+            AddedLinks = RetiredLinks = AddedKnots = RetiredKnots = Array.Empty<uint>();
+            return;
+        }
+        if(combinedAuthority is null)_=new SurveyorTrackGraph20(current,session);
         var before=new SurveyorNativeTrack(original);var after=new SurveyorNativeTrack(current);
         AddedLinks=after.RawLinks.Select(r=>r.Id).Except(before.RawLinks.Select(r=>r.Id)).ToArray();RetiredLinks=before.RawLinks.Select(r=>r.Id).Except(after.RawLinks.Select(r=>r.Id)).ToArray();AddedKnots=after.RawKnots.Select(r=>r.Id).Except(before.RawKnots.Select(r=>r.Id)).ToArray();RetiredKnots=before.RawKnots.Select(r=>r.Id).Except(after.RawKnots.Select(r=>r.Id)).ToArray();
         foreach(var old in before.RawLinks)
