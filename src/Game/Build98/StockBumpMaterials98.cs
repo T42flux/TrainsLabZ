@@ -10,6 +10,8 @@ namespace TrainzLab.Engine;
 internal sealed record StockBumpSurface98(Texture Normal, Texture? Gloss, StockBumpMaterials98 Owner,
     Vector3 Ambient, Vector3 Diffuse, Vector3 Specular, Vector3 Emissive, float Reflection)
 {
+    internal Texture? PullmanParameters98 { get; init; }
+
     internal void Bind(Shader shader, Vector3 ambientLight, Vector3 diffuseLight)
     {
         shader.SetInt("uBumpMode98", Gloss is null ? 1 : 2);
@@ -30,6 +32,7 @@ internal sealed class StockBumpMaterials98 : IDisposable
         Vector3 Ambient, Vector3 Diffuse, Vector3 Specular, Vector3 Emissive, float Reflection)
     {
         internal ReadOnlyMemory<byte> PreparedTangents { get; init; }
+        internal TextureImage? PullmanParameters98 { get; init; }
     }
 
     private readonly Dictionary<int, Part> _meshes = new();
@@ -135,7 +138,7 @@ internal sealed class StockBumpMaterials98 : IDisposable
             if (count == 0 || checked(count * 12) != source.Tangents.Length)
                 throw new InvalidDataException("The prepared bump tangent stream differs from its mesh.");
             var part = new Part(0, source.Normal, null, source.Ambient, source.Diffuse, source.Specular, source.Emissive, 0)
-                { PreparedTangents = source.Tangents };
+                { PreparedTangents = source.Tangents, PullmanParameters98 = source.PullmanParameters98 };
             if (!result._meshes.TryAdd(source.MeshId, part) || !result._materials.TryAdd(mesh.MaterialId, part))
                 throw new InvalidDataException("Duplicate prepared bump mesh or scoped material.");
         }
@@ -164,7 +167,8 @@ internal sealed class StockBumpMaterials98 : IDisposable
         // stock uses the default age zero, so reflectAge is the MATL amount.
         Texture? gloss = part.Gloss is { } map && part.Reflection > 1f / 255f ? upload(map) : null;
         return new StockBumpSurface98(upload(part.Normal), gloss, this, part.Ambient, part.Diffuse,
-            part.Specular, part.Emissive, part.Reflection);
+            part.Specular, part.Emissive, part.Reflection)
+            { PullmanParameters98 = part.PullmanParameters98 is { } parameters ? upload(parameters) : null };
     }
 
     internal Mesh? CreateMesh(int meshId, MeshData mesh)

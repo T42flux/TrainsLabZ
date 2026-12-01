@@ -632,14 +632,18 @@ public void ReorderLayer18(byte slot,int newIndex)
 {ChangeLayers("Reorder original layer",d=>d.Reorder(slot,newIndex),slot>=128);}
 public void SetLayerVisibilityMembership18(byte routeSlot,bool? hidden,bool explicitV1Upgrade)
 {ChangeLayers("Original visibility membership",d=>d.SetVisibilityOverride(routeSlot,hidden,explicitV1Upgrade),true);}
-private IReadOnlyList<SurveyorLayerReference18> ActualLayerReferences18()
+private IReadOnlyList<SurveyorLayerReference18> ActualLayerReferences18(bool includeProfileTrains = true)
 {
     var rows=new List<SurveyorLayerReference18>();rows.AddRange(SurveyorLayerReferences18.ReadActors("route/mapfile.obs",_route.Snapshot().Encode()));rows.AddRange(SurveyorLayerReferences18.ReadActors("session/profile.obs",_session.Snapshot().Encode()));
     rows.AddRange(_trackBanks20.LayerReferences().Select(r=>new SurveyorLayerReference18(r.RelativeFile,r.Id,r.Layer)));
     // Native train ID plus actual member layer; ordinal stays in the decoder,
     // never repurposed as a fabricated native vehicle ID.
     rows.AddRange(_trainLayers19.Members.Select(m=>new SurveyorLayerReference18("route/mapfile.trc",m.TrainId,m.Layer)));
-    _profileTrains20.RequireRetirementAuthority();rows.AddRange(_profileTrains20.Members.Select(m=>new SurveyorLayerReference18("session/profile.dat",m.TrainId,m.Layer)));
+    if (includeProfileTrains)
+    {
+        _profileTrains20.RequireRetirementAuthority();
+        rows.AddRange(_profileTrains20.Members.Select(m=>new SurveyorLayerReference18("session/profile.dat",m.TrainId,m.Layer)));
+    }
     return rows;
 }
 internal bool LayerContainsAssets98(byte slot)
@@ -1441,7 +1445,9 @@ public SurveyorLocalContent18.Registration SaveAs18(SurveyorLocalContent18 actua
             current["route/mapfile.obs"],current["session/profile.obs"]);
         _layers.ValidateSave(baseline["route/mapfile.lyr"],baseline["session/profile.lyr"],_createdLayers18,_retiredLayers18,
             layerSlotsRebound: _hasLayerTableMerge98);
-        foreach(var reference in ActualLayerReferences18())_= _layers.Row(reference.Layer); // No dangling original actor/track/train layer at save.
+        bool retainedProfile = SurveyorHighlandProfileRetention98.Preserve(baseline, current);
+        foreach(var reference in ActualLayerReferences18(includeProfileTrains: !retainedProfile))
+            _ = _layers.Row(reference.Layer);
         _boards20.ValidateSave(baseline["route/mapfile.gnd"],current["route/mapfile.gnd"]);
         _trackBanks20.ValidateSave(baseline["route/mapfile.trk"],baseline["session/profile.trk"],current["route/mapfile.trk"],current["session/profile.trk"]);
         byte[] trainProfile=_profileTrains20.Encode();

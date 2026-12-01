@@ -27,6 +27,7 @@ public sealed partial class Scene
     private sealed record LodSlot(LodLevel[] Levels, ConsistDraw Anchor, Vector3 Center, float Radius)
     {
         internal LodAttachment? AttachmentLod98 { get; init; }
+        internal ConsistDraw? RigidAnchor98 { get; init; }
         public float[] Thresholds { get; } = Levels.Select(level => level.Threshold).ToArray();
         public int Selected = -1;
     }
@@ -117,6 +118,23 @@ public sealed partial class Scene
             if (!definitions.TryGetValue(id, out var slots)) continue;
             int start = consist.VehiclePartStarts[vi], count = consist.VehiclePartCounts[vi];
             if (car.Parts.Count != count) continue;
+            if (id == "58422:100083")
+            {
+                var baggage = Assets.PreparedVehicles98.SingleOrDefault(vehicle => vehicle.Template.Kuid == id);
+                foreach (var slot in baggage?.BogieLod98 ?? [])
+                {
+                    var high = slot.HighParts.Select(part => consist.Parts[start + part]).ToArray();
+                    if (!car.Parts[slot.Anchor].IsBogey || car.Parts[slot.Anchor].BoneBinding is not null ||
+                        !slot.HighParts.Select(part => car.Parts[part].MeshId).SequenceEqual(slot.Levels[^1].Meshes))
+                        throw new InvalidDataException("A prepared baggage car lost a physical bogie LOD occurrence.");
+                    var bogieLevels = slot.Levels.Select((level, index) => index == slot.Levels.Length - 1
+                        ? new LodLevel(level.Threshold, high, [])
+                        : new LodLevel(level.Threshold, [], level.Meshes)).ToArray();
+                    result.Add(new(bogieLevels, high[0], (slot.Min + slot.Max) * .5f,
+                        (slot.Max - slot.Min).Length * .5f + LodRadiusMargin)
+                        { RigidAnchor98 = consist.Parts[start + slot.Anchor] });
+                }
+            }
             foreach (var slot in slots)
             {
                 var levels = new List<LodLevel>();
@@ -208,7 +226,8 @@ public sealed partial class Scene
             foreach (var slot in slots)
             {
                 LodVehicles97f9++;
-                float depth = Vector3.Dot(Vector3.TransformPosition(slot.Center, slot.Anchor.Model) - eye, forward);
+                var transform = slot.RigidAnchor98 ?? slot.Anchor;
+                float depth = Vector3.Dot(Vector3.TransformPosition(slot.Center, transform.Model) - eye, forward);
                 float size = ProjectDetailSize(slot.Radius, depth, unitsPerDepth);
                 if (size > LodDebugValue97f10)
                 {
@@ -237,8 +256,8 @@ public sealed partial class Scene
                     slot.Anchor.LodAlternates = selected.AlternateDraws ??= selected.AlternateMeshes.Select(CreateAlternate).ToArray();
                     foreach (var draw in slot.Anchor.LodAlternates)
                     {
-                        draw.Model = slot.Anchor.Model;
-                        draw.SourceInstanceModels = slot.Anchor.SourceInstanceModels;
+                        draw.Model = transform.Model;
+                        draw.SourceInstanceModels = transform.SourceInstanceModels;
                         (draw.WorldMin, draw.WorldMax) = TransformAabb(draw.LocalMin, draw.LocalMax, draw.Model);
                     }
                 }

@@ -499,6 +499,7 @@ public static partial class AssetLoader
         var preparedVehicles98 = LoadPreparedVehicles98(addonStateDir, assetsDir, meshes, materials, textures);
         preparedVehicles98 = LoadHighlandSleeper98(mapDir, preparedVehicles98, meshes, materials, textures);
         preparedVehicles98 = LoadHighlandFreight98(mapDir, preparedVehicles98, meshes, materials, textures);
+        preparedVehicles98 = LoadHighlandBaggage98(mapDir, preparedVehicles98, meshes, materials, textures);
         preparedVehicles98 = LoadHighlandC4198(mapDir, assetsDir, cabs, preparedVehicles98, meshes, materials, textures);
         foreach (var vehicle in preparedVehicles98)
         {
