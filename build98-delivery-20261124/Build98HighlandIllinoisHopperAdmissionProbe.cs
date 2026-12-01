@@ -26,8 +26,9 @@ var car = owners.Single(row => ((QuickDriveVehicleTemplate)row.GetType().GetProp
 var inventory = (NativeProductInventory.Snapshot)car.GetType().GetProperty("PreparedProducts98", Instance)!.GetValue(car)!;
 Require(inventory.Queues.Single() is { Name: "load0", ProductKuid: "44179:60013", Capacity: 55750,
     Quantity: 55750, MassPerUnit: .86f }, "The original Illinois Central hopper coal inventory differs.");
-var bogieNames = template.Parts.Where(part => part.IsBogey).Select(part => scene.Meshes[part.MeshId].Name)
-    .Distinct(StringComparer.Ordinal).ToArray();
+var bogieParts = template.Parts.Where(part => part.IsBogey).ToArray();
+var bogieMeshIds = bogieParts.Select(part => part.MeshId).Distinct().ToArray();
+var bogieNames = bogieMeshIds.Select(id => scene.Meshes[id].Name).Distinct(StringComparer.Ordinal).ToArray();
 foreach (string name in bogieNames)
 {
     var profiles = owners.Select(row => (IDictionary)row.GetType().GetProperty("GroundAttachments", Instance)!.GetValue(row)!)
@@ -35,7 +36,8 @@ foreach (string name in bogieNames)
     Require(profiles.Length == 1 && profiles[0][name] is Array { Length: 0 },
         "A shared original PRR truck mesh lost its explicit ground profile.");
 }
-Require(bogieNames.Length == 5, "The Illinois Central hopper did not reuse the complete original PRR truck.");
+Require(bogieMeshIds.Length == 5 && bogieParts.Length == 10,
+    "The Illinois Central hopper did not retain five separate meshes on each original PRR truck.");
 
 var catalogue = (VehicleAnimationCatalogue)typeof(VehicleAnimationCatalogue).GetMethod("LoadForScene98", Static)!.Invoke(null, [scene])!;
 var definition = catalogue.Find(Car)!;
@@ -62,7 +64,8 @@ Require(loaded.All(pose => pose is not null) && empty.All(pose => pose is not nu
 string assembly = typeof(AssetLoader).Assembly.Location;
 File.WriteAllText(Path.Combine(args[1], "result.json"), JsonSerializer.Serialize(new
 {
-    passed = true, resource = "-25:64:127", loadParts = load.Parts.Count, bogieMeshes = bogieNames.Length,
+    passed = true, resource = "-25:64:127", loadParts = load.Parts.Count, bogieMeshes = bogieMeshIds.Length,
+    bogieMeshNames = bogieNames.Length, bogieDrawOccurrences = bogieParts.Length,
     initialCoal = inventory.Queues[0].Quantity, finalCoal = products.Queues[0].Quantity,
     assembly = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(assembly))).ToLowerInvariant(),
 }));
