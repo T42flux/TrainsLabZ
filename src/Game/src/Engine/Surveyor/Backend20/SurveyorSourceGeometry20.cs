@@ -431,7 +431,9 @@ public sealed partial class SurveyorSourceGeometry20
             row=>new NativePortLink(row.Key,row.Value.Start,row.Value.End,resources.Snapshot(row.Key)));
         var knots=source.Knots.ToDictionary(row=>row.Key,row=>row.Value with { SelectedBranch=branches[row.Key] });
         if(_preferred.Any(id=>!source.Links.ContainsKey(id)))throw new InvalidDataException("Foreign preferred track handle.");
-        return new NativePortCurveCatalog(links,knots,owners,_preferred,snapshotResources?null:resources);
+        var catalog = new NativePortCurveCatalog(links,knots,owners,_preferred,snapshotResources?null:resources);
+        if (source.HighlandCurves98 is { } authoredCurves) catalog.BindHighlandCurves98(authoredCurves);
+        return catalog;
     }
 
     public SurveyorSourcePacket20 Build(byte[] actualTrk) => Build(actualTrk, bindEmptyGraph: false);
@@ -497,6 +499,11 @@ public sealed partial class SurveyorSourceGeometry20
             source=held.Previous.Source!.WithSurveyorKnotCoordinate98(hash,held.Knot,
                 new(sector,new(position.X,position.Y,position.Z)));
             assetsByHandle=held.Basis.Assets;
+        }
+        else if (actualTrk.AsSpan().StartsWith("HPT1"u8))
+        {
+            source=AuthoredRouteData.Read(actualTrk,hash);
+            (points, assetsByHandle)=source.ReadHighlandSurveyorTrack98(actualTrk);
         }
         else
         {
