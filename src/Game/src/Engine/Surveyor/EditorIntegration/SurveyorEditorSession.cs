@@ -970,7 +970,7 @@ public SurveyorLocalContent18.Registration SaveAs18(SurveyorLocalContent18 actua
             }
             _terrain=new(_baseline.Ground,_terrainScene,()=>_allowRoute&&_terrainLayer is {} slot&&(_layers.EffectiveFlags(slot)&6)==0);
             _terrainGpu21=_owners21.Own(new SurveyorEditorTerrain(actualScene,_terrainScene));
-            _scene=_owners21.Own(new SurveyorEditorScene(actualScene,_route,_session,originalSceneRouteBindings,sceneOriginalRouteObs,_layers.ExistingDocument(),_terrainGpu21,_junctionRecovery28,bridgeSplitProof,originalSessionObs28));
+            _scene=_owners21.Own(new SurveyorEditorScene(actualScene,_route,_session,originalSceneRouteBindings,sceneOriginalRouteObs,_layers.ExistingDocument(),_terrainGpu21,_junctionRecovery28,bridgeSplitProof,originalSessionObs28,_highlandObs98?.RetainedLayers98));
             Console.WriteLine("surveyor: native terrain and scenery ready");
             InitializeCore18(actualScene,sceneOriginalTrack,sceneOriginalGround);
             Console.WriteLine("surveyor: native track ready");

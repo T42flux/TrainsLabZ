@@ -46,8 +46,11 @@ public sealed partial class Scene
     }
     internal SurveyorOriginalLayerVisibility26 PrepareSurveyorOriginalLayers26(
         SurveyorSceneBindings originalBindings,SurveyorS1Source currentRoute,SurveyorS1Source currentProfile,
-        SurveyorOccurrenceClaims21 claims,byte[] originalObs)
-        =>new(this,originalBindings,currentRoute,currentProfile,claims,originalObs);
+        SurveyorOccurrenceClaims21 claims,byte[] originalObs,
+        IReadOnlyList<RetainedSurveyorLayerOccurrence98>? retainedLayers = null)
+        =>new(this,originalBindings,currentRoute,currentProfile,claims,originalObs,retainedLayers);
+
+    internal sealed record RetainedSurveyorLayerOccurrence98(SurveyorLayerOccurrence26 Occurrence, byte Layer);
 
     /// <summary>Current native layer visibility for exact original Scene slots.
     /// Does not replace geometry or own animation/FX/audio lifetime. All original
@@ -59,6 +62,7 @@ public sealed partial class Scene
         private readonly SurveyorS1Source _source, _profile;
         private readonly SurveyorOccurrenceClaims21 _claims;
         private readonly SurveyorLayerOccurrence26[] _bindings;
+        private readonly IReadOnlyDictionary<uint, byte> _retainedLayers98;
         private readonly SceneryBatch[] _batches;
         private readonly Dictionary<uint,(TracksidePose98 Pose,(SceneryBatch Batch,int Slot,int Placement)[] Slots)> _trackside98 = new();
         private readonly Dictionary<uint,uint> _initialHeadings98 = new();
@@ -73,12 +77,19 @@ public sealed partial class Scene
         private Dictionary<SceneryBatch,bool[]?> _published=new();
         private bool _active,_disposed;
         internal SurveyorOriginalLayerVisibility26(Scene scene,SurveyorSceneBindings bindings,
-            SurveyorS1Source source,SurveyorS1Source profile,SurveyorOccurrenceClaims21 claims,byte[] originalObs)
+            SurveyorS1Source source,SurveyorS1Source profile,SurveyorOccurrenceClaims21 claims,byte[] originalObs,
+            IReadOnlyList<RetainedSurveyorLayerOccurrence98>? retainedLayers)
         {
             _scene=scene;_source=source;_profile=profile;_claims=claims;
             if(!scene._surveyorOccurrencesSealed21||scene._surveyorOriginalLayerOwner26 is not null)
                 throw new InvalidOperationException("Original Scene layers already have an owner or lack sealed occurrences.");
-            _bindings=bindings.LayerOccurrences26.ToArray();var placed=new HashSet<int>();
+            var original = bindings.LayerOccurrences26;
+            var retained = retainedLayers ?? Array.Empty<RetainedSurveyorLayerOccurrence98>();
+            _retainedLayers98 = retained.ToDictionary(row => row.Occurrence.Key.Id, row => row.Layer);
+            if (original.Any(row => _retainedLayers98.ContainsKey(row.Key.Id)))
+                throw new InvalidDataException("An original actor is registered with two layer owners.");
+            _bindings=original.Concat(retained.Select(row => row.Occurrence)).ToArray();
+            var placed=new HashSet<int>();
             foreach(var binding in _bindings)
             {
                 if(binding.Key.Session)throw new NotSupportedException("The actual original Scene mapping belongs to the route source.");
@@ -165,6 +176,8 @@ public sealed partial class Scene
                         throw new InvalidDataException("Original Scene layer actor changed native tag/full resource identity.");
                     hidden=(layers.EffectiveFlags(current.Layer)&4)!=0;
                 }
+                else if (_retainedLayers98.TryGetValue(binding.Key.Id, out byte retainedLayer))
+                    hidden = (layers.EffectiveFlags(retainedLayer)&4)!=0;
                 else
                 {
                     // Typed trackside deletion keeps original batch ownership but masks its slots.

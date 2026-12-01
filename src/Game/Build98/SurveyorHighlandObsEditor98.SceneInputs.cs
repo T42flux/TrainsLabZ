@@ -4,6 +4,7 @@ using OpenTK.Mathematics;
 using TrainzLab.Assets;
 using TrainzLab.Engine.Surveyor.Native;
 using TrainzLab.Engine.Surveyor.SceneIntegration;
+using RetainedSurveyorLayerOccurrence98 = TrainzLab.Engine.Scene.RetainedSurveyorLayerOccurrence98;
 
 namespace TrainzLab.Engine.Surveyor.EditorIntegration;
 
@@ -14,6 +15,8 @@ internal sealed partial class SurveyorHighlandObsEditor98
     internal SurveyorSceneBindings? SceneBindings98 { get; private set; }
     internal IReadOnlyDictionary<SurveyorNativeKuid, string>? SceneResourceNames98 { get; private set; }
     internal IReadOnlySet<uint>? MovableActorIds98 { get; private set; }
+    internal IReadOnlyList<RetainedSurveyorLayerOccurrence98> RetainedLayers98 { get; private set; } =
+        Array.Empty<RetainedSurveyorLayerOccurrence98>();
 
     private (byte[] View, IReadOnlyDictionary<uint, Scenery> Actors) ReadInstalledScenery98(SceneAssets assets, string directory)
     {
@@ -38,6 +41,7 @@ internal sealed partial class SurveyorHighlandObsEditor98
         var movable = new HashSet<uint>();
         var allIds = new HashSet<uint>();
         var allPlacements = new HashSet<int>();
+        var retainedLayers = new List<RetainedSurveyorLayerOccurrence98>();
         int placedActors = 0;
         foreach (var row in ownership.RootElement.GetProperty("actors").EnumerateArray())
         {
@@ -50,7 +54,24 @@ internal sealed partial class SurveyorHighlandObsEditor98
                 indices.Any(index => (uint)index >= (uint)assets.Placements.Count || !allPlacements.Add(index)))
                 throw new InvalidDataException("Highland editor scene has stale source or placement ownership: " + id);
             if (indices.Length != 0) placedActors++;
-            if (!typed.Remove(id, out var binding)) continue;
+            if (!typed.Remove(id, out var binding))
+            {
+                if (indices.Length != 0)
+                {
+                    byte[] sourceRecord = _members[origin.Member];
+                    int offset = record.PayloadOffset;
+                    bool compact = record.Tag == 0x6d6f6273; // sbom
+                    if (!compact && (record.Tag is not (MapObject or 0x73674f62 or 0x74734f32 or 0x74744f62) ||
+                        NativeBytes.U32(sourceRecord, offset) != 5))
+                        throw new InvalidDataException("Highland layer occurrence lacks a proven MapObject5 owner: " + id);
+                    int actorOffset = offset + (compact ? 0 : 10);
+                    if (actorOffset + 33 >= offset + record.PayloadLength || sourceRecord[actorOffset] != 3)
+                        throw new InvalidDataException("Highland layer occurrence lacks a proven Actor3 layer field: " + id);
+                    var occurrence = new SurveyorLayerOccurrence26(new(false, id), record.Tag, record.Asset, indices);
+                    retainedLayers.Add(new(occurrence, sourceRecord[actorOffset + 33]));
+                }
+                continue;
+            }
             string name = row.GetProperty("name").GetString()!;
             byte[] raw = _members[origin.Member];
             int actor = record.PayloadOffset + (record.Tag == MapObject ? 10 : 0);
@@ -90,6 +111,7 @@ internal sealed partial class SurveyorHighlandObsEditor98
         SceneResourceNames98 = labels.ToFrozenDictionary();
         MovableActorIds98 = movable.ToFrozenSet();
         SceneBindings98 = bindings;
+        RetainedLayers98 = retainedLayers.AsReadOnly();
         return (view, scenery.ToFrozenDictionary());
     }
 }

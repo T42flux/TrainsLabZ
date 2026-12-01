@@ -74,7 +74,8 @@ internal sealed partial class SurveyorEditorScene : IDisposable
     }
     internal SurveyorEditorScene(Scene scene,SurveyorS1Source route,SurveyorS1Source session,
         SurveyorSceneBindings originalRouteBindings,byte[] sceneOriginalRouteObs,SurveyorLayerDocument layers,SurveyorEditorTerrain terrain,SurveyorJunctionRecovery28? junctionRecovery28=null,
-        Func<uint,uint,bool?>? bridgeSplitProof = null, byte[]? originalSessionObs = null)
+        Func<uint,uint,bool?>? bridgeSplitProof = null, byte[]? originalSessionObs = null,
+        IReadOnlyList<Scene.RetainedSurveyorLayerOccurrence98>? retainedLayers = null)
     {
         _scene=scene;_route=route;_session=session;_layers=layers;_terrain=terrain;Context();
         if(!ReferenceEquals(route.Catalog,session.Catalog)||originalRouteBindings.ObsSha256!=NativeBytes.Hash(sceneOriginalRouteObs))throw new InvalidDataException("Editor banks, resource catalog and original Scene source do not match.");
@@ -100,7 +101,7 @@ internal sealed partial class SurveyorEditorScene : IDisposable
         placements=claims28.Keys.ToHashSet();
         _occurrences21=scene.PrepareSurveyorOccurrences21(claims28);
         if(_occurrences21.ClaimedOccurrences!=placements.Count)throw new InvalidDataException("Actual original occurrence coverage differs.");
-        _originalLayers26=scene.PrepareSurveyorOriginalLayers26(originalRouteBindings,route,session,_occurrences21,sceneOriginalRouteObs);
+        _originalLayers26=scene.PrepareSurveyorOriginalLayers26(originalRouteBindings,route,session,_occurrences21,sceneOriginalRouteObs,retainedLayers);
         // Session binds actual current-source terrain before initial publication21.
     }
     private void Context()
