@@ -5,7 +5,8 @@ namespace TrainzLab.Engine;
 
 public sealed partial class Renderer
 {
-    private readonly record struct VehicleAlphaDraw(ConsistDraw Draw,Matrix4 Model,float Opacity,float Distance,int Order,bool Instance);
+    private readonly record struct VehicleAlphaDraw(ConsistDraw Draw,Matrix4 Model,float Opacity,float Distance,int Order,
+        bool Instance,Texture? ProductTexture);
     private readonly List<VehicleAlphaDraw> _vehicleAlphaDraws=[];
     public int VehiclePartialOpacityInstancesDrawn {get;private set;}
     public int VehicleOpacityTransparentDraws {get;private set;}
@@ -51,7 +52,8 @@ public sealed partial class Renderer
         });
         foreach(var item in _vehicleAlphaDraws)
         {
-            DrawVehicleOccurrence(item.Draw,item.Model,item.Opacity,debugFlat,true,item.Instance,ref materialSubmission);
+            DrawVehicleOccurrence(item.Draw,item.Model,item.Opacity,debugFlat,true,item.Instance,ref materialSubmission,
+                item.ProductTexture);
             VehicleOpacityTransparentDraws++;
         }
         SetBlend(false);GL.DepthMask(true);
@@ -61,14 +63,18 @@ public sealed partial class Renderer
             // fix6: trains beyond the draw distance are not drawn (they used to float past the culled terrain).
             // The part's own world position plus a vehicle-length margin; GPU-posed bounds are not forced.
             if(vehicleDistance>0&&!host&&(draw.Model.ExtractTranslation()-eye).LengthSquared>vehicleVisibilitySquared){PlacementsCulled++;VehiclePartsCulled927++;return;}
+            Texture? productTexture = ReferenceEquals(draw, original)
+                ? scene.ResolveHighlandFreightTexture98(ci, consist, partIndex, draw) : null;
             if(!draw.Material.Blend&&ReferenceEquals(draw,original)&&_gpuPoses is not null&&_gpuPoses.TryGetRigid930(draw,out var rigid930))
             {
                 if(!frustum.IntersectsAabb(draw.WorldMin,draw.WorldMax)){PlacementsCulled++;return;}
-                Submit(draw,rigid930,1,false);return;
+                Submit(draw,rigid930,1,false,productTexture: productTexture);return;
             }
             if(!draw.Material.Blend&&ReferenceEquals(draw,original)&&_gpuPoses is not null&&_gpuPoses.TryGetDraw(draw,out var gpuView,out int gpuOffset))
             {
-                ApplyMaterialScoped89(draw.Material,debugFlat,forceOpaque:false,ref materialSubmission);SetBlend(false);GL.DepthMask(true);
+                ApplyMaterialScoped89(draw.Material,debugFlat,forceOpaque:false,ref materialSubmission);
+                BindHighlandFreightProductTexture98(productTexture, ref materialSubmission);
+                SetBlend(false);GL.DepthMask(true);
                 MaterialInt89(ref materialSubmission,6,"uInstanced",1);gpuInstanced18=true;
                 gpuView!.Draw(_gpuPoses.CommandBuffer,gpuOffset);
                 DrawCalls++;GpuPoseDraws++;SourceInstanceDrawCalls++;return;
@@ -81,14 +87,14 @@ public sealed partial class Renderer
             {
                 if(source is NativeVehicleRenderInstance[] array)
                 {
-                    foreach(var instance in array)Submit(draw,instance.Model,instance.Opacity,true);
+                    foreach(var instance in array)Submit(draw,instance.Model,instance.Opacity,true,productTexture: productTexture);
                 }
                 else
                 {
                     foreach(var instance in source)
                     {
                         // Custom enumerators may reenter/change graphics state.
-                        materialSubmission=default;Submit(draw,instance.Model,instance.Opacity,true,false);
+                        materialSubmission=default;Submit(draw,instance.Model,instance.Opacity,true,false,productTexture);
                     }
                     materialSubmission=default;
                 }
@@ -96,15 +102,15 @@ public sealed partial class Renderer
             else if(draw.SourceInstanceModels is {} instances)
             {
                 if(instances is Matrix4[] array)
-                    foreach(var model in array)Submit(draw,model,1,true);
+                    foreach(var model in array)Submit(draw,model,1,true,productTexture: productTexture);
                 else
                 {
-                    foreach(var model in instances){materialSubmission=default;Submit(draw,model,1,true,false);}
+                    foreach(var model in instances){materialSubmission=default;Submit(draw,model,1,true,false,productTexture);}
                     materialSubmission=default;
                 }
             }
             else if (TrySubmitCustomWheels98(draw, original, ci, partIndex, consist)) return;
-            else Submit(draw,draw.Model,1,false);
+            else Submit(draw,draw.Model,1,false,productTexture: productTexture);
         }
 
         bool TrySubmitCustomWheels98(ConsistDraw draw, ConsistDraw original, int consistIndex,
@@ -124,22 +130,31 @@ public sealed partial class Renderer
             return true;
         }
 
-        void Submit(ConsistDraw draw,Matrix4 model,float opacity,bool instance,bool batchSafe=true)
+        void Submit(ConsistDraw draw,Matrix4 model,float opacity,bool instance,bool batchSafe=true,Texture? productTexture=null)
         {
             if(!(opacity>0))return;
             if(draw.Material.Blend||opacity<1)
             {
                 Vector3 center=Vector3.TransformPosition((draw.LocalMin+draw.LocalMax)*.5f,model);
-                _vehicleAlphaDraws.Add(new(draw,model,opacity,(center-eye).LengthSquared,order++,instance));
+                _vehicleAlphaDraws.Add(new(draw,model,opacity,(center-eye).LengthSquared,order++,instance,productTexture));
             }
-            else if(batchSafe&&QueueVehicleBatch930(draw,model,instance)){}
-            else DrawVehicleOccurrence(draw,model,opacity,debugFlat,false,instance,ref materialSubmission);
+            else if(productTexture is null&&batchSafe&&QueueVehicleBatch930(draw,model,instance)){}
+            else DrawVehicleOccurrence(draw,model,opacity,debugFlat,false,instance,ref materialSubmission,productTexture);
         }
     }
-    private void DrawVehicleOccurrence(ConsistDraw draw,Matrix4 model,float opacity,bool debugFlat,bool blended,bool instance,ref MaterialSubmission89 submission)
+    private void BindHighlandFreightProductTexture98(Texture? texture, ref MaterialSubmission89 submission)
+    {
+        if (texture is null) return;
+        MaterialInt89(ref submission,0,"uHasTexture",1);
+        texture.Bind(TextureUnit.Texture0);
+    }
+
+    private void DrawVehicleOccurrence(ConsistDraw draw,Matrix4 model,float opacity,bool debugFlat,bool blended,bool instance,
+        ref MaterialSubmission89 submission,Texture? productTexture=null)
     {
         var color=draw.Material.BaseColor;color.W*=opacity;
         ApplyMaterialScoped89(draw.Material,debugFlat,forceOpaque:false,ref submission,color);
+        BindHighlandFreightProductTexture98(productTexture, ref submission);
         MaterialInt89(ref submission,6,"uInstanced",0);
         if(opacity<1){MaterialInt89(ref submission,5,"uAlphaCut",0);VehiclePartialOpacityInstancesDrawn++;}
         SetBlend(blended&&!debugFlat,draw.Material.AdditiveGlow);GL.DepthMask(!blended||debugFlat);

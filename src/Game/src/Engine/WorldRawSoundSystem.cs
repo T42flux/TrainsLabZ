@@ -17,7 +17,8 @@ public sealed class WorldRawSoundSystem : IDisposable
     public sealed record Binding(Func<Vector3> Position,string? ResolvedAttachment);
     public sealed record Observation(Request Request,string SampleSha256,string Tag,float Gain,
         float ReferenceDistance,float MaximumDistance,string? ResolvedAttachment);
-    private sealed record Sample(string Id,string RelativePath,string Sha256,string PlaybackSha256,byte[]? Prepared=null);
+    private sealed record Sample(string Id,string RelativePath,string Sha256,string PlaybackSha256,
+        byte[]? Prepared=null,string? RequiredAttachment=null);
     private readonly AudioEngine _audio;
     private readonly Func<string,string?,Binding> _resolve;
     private readonly Dictionary<(string Asset,string File),Sample> _samples=[];
@@ -45,8 +46,19 @@ public sealed class WorldRawSoundSystem : IDisposable
         {
             var key = (PreparedGarrattCab98.InteriorKuid, Filename(filename));
             var id = "world-raw:" + key.Item1 + ":" + key.Item2;
-            _samples.Add(key, new(id, key.Item2, sample.Sha256, sample.Sha256, sample.Bytes));
+            _samples.Add(key, new(id, key.Item2, sample.Sha256, sample.Sha256, sample.Bytes, "a.limback"));
         }
+    }
+
+    internal void IncludeHighlandFreight98(HighlandFreightCallbacks98 source)
+    {
+        foreach (var (kuid, callback) in source.Callbacks)
+            foreach (var sample in callback.Samples)
+            {
+                var key = (kuid, Filename(sample.Filename));
+                _samples.Add(key, new("world-raw:" + kuid + ":" + key.Item2, key.Item2,
+                    sample.Sha256, sample.Sha256, sample.Bytes));
+            }
     }
 
     internal void RequireGarrattCab98(CabControlRuntime owner)
@@ -121,8 +133,8 @@ public sealed class WorldRawSoundSystem : IDisposable
         if(!_samples.TryGetValue((request.AssetKuid,Filename(request.Filename)),out var sample))
             throw new InvalidDataException("Original asset has no imported raw sound recording: "+request.AssetKuid+"/"+request.Filename);
         Binding? binding=request.SourceKey is null?null:_resolve(request.SourceKey,request.Attachment);
-        if (sample.Prepared is not null && binding?.ResolvedAttachment != "a.limback")
-            throw new InvalidDataException("Garratt cab sound has no exact source a.limback attachment.");
+        if (sample.RequiredAttachment is { } required && binding?.ResolvedAttachment != required)
+            throw new InvalidDataException("The prepared sound has no exact source attachment: " + required);
         Vector3? position=binding?.Position();
         if(position is {} p&&!Finite(p))throw new InvalidDataException("Non-finite original raw sound attachment frame.");
         if(!_audio.Enabled)throw new InvalidOperationException("Original raw sound has no active audio backend.");

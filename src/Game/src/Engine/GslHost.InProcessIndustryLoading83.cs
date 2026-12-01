@@ -32,7 +32,7 @@ public sealed partial class GslHost
         var loading=new NativeIndustryLoading83(source,Path.GetFullPath(Path.Combine(compiledSignalMapDir83,"..","..","catalog")),
             ResolveDirectIndustryVehicle83,
             (car,product)=>InProcessVehicleAcceptsProduct83(car.SourceKey,product),ApplyDirectIndustryVehicleEffect83,
-            (src,dst,major,minor)=>PostDirectIndustry83(src,dst,major,minor));
+            (src,dst,major,minor)=>PostDirectIndustry83(src,dst,major,minor), compiledSignalMapDir83);
         bool rosworth=Path.GetFileName(Path.TrimEndingDirectorySeparator(compiledSignalMapDir83))==NativeRouteContent111.Rosworth;
         foreach(var owner in source.Industries.Where(i=>i.RuntimeUnavailable98 is null &&
             (loadingRuntimeClass922(i.ClassName)||rosworth&&i.ClassName=="PowerStation"||IndustryRuntime922.IsUsaCoalUnloader98(i))))
