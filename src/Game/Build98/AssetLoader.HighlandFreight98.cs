@@ -10,7 +10,10 @@ using TrainzLab.Engine.Surveyor.TrainAuthoring;
 namespace TrainzLab.Assets;
 
 internal sealed record PreparedVehicleBumpPart98(int MeshId, ReadOnlyMemory<byte> Tangents, TextureImage Normal,
-    Vector3 Ambient, Vector3 Diffuse, Vector3 Specular, Vector3 Emissive);
+    Vector3 Ambient, Vector3 Diffuse, Vector3 Specular, Vector3 Emissive)
+{
+    internal TextureImage? PullmanParameters98 { get; init; }
+}
 
 public static partial class AssetLoader
 {

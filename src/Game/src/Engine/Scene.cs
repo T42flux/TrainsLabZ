@@ -985,7 +985,9 @@ public sealed partial class Scene : IDisposable
             bool authoredShade = authoredShades.Contains(m.Id);
             // Legacy glossy/reflective diffuse alpha is a reflection mask,
             // not coverage. Uniform material opacity still controls blending.
-            bool textureAlphaIsOpacity = !m.Name.EndsWith("m.gloss", StringComparison.OrdinalIgnoreCase) &&
+            var bump98 = _stockBump98?.Resolve(m.Id, uploadBumpTexture);
+            bool textureAlphaIsOpacity = bump98?.PullmanParameters98 is null &&
+                !m.Name.EndsWith("m.gloss", StringComparison.OrdinalIgnoreCase) &&
                 !m.Name.EndsWith("m.reflect", StringComparison.OrdinalIgnoreCase);
             bool alphaCut = textureAlphaIsOpacity && texture is { HasAlpha: true } && m.BaseColor.W >= 1f &&
                             !wireSheet && !authoredShade && !m.UnlitAlphaSurface98;
@@ -1004,7 +1006,7 @@ public sealed partial class Scene : IDisposable
             {
                 Finish97f12 = finish,
                 FinishTexture97f12 = finishTexture,
-                StockBump98 = _stockBump98?.Resolve(m.Id, uploadBumpTexture),
+                StockBump98 = bump98,
                 AmbientRatio = source.AmbientRatio,
                 Emissive = source.Emissive,
                 Id = m.Id,

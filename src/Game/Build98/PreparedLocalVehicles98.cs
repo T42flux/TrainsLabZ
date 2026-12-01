@@ -22,6 +22,7 @@ internal sealed record PreparedLocalVehicle98(
 {
     internal VehicleMeshSlotCatalogue.Slot[] MeshSlots { get; init; } = [];
     internal PreparedAttachmentLod98? AttachmentLod98 { get; init; }
+    internal PreparedBogieLod98[] BogieLod98 { get; init; } = [];
     internal PreparedVehicleBumpPart98[] BumpParts98 { get; init; } = [];
     internal CabCatalogue? Interior { get; init; }
     internal VehicleRenderAttachments.Vehicle? RenderAttachment { get; init; }

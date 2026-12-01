@@ -65,12 +65,13 @@ public sealed partial class Renderer
             if(vehicleDistance>0&&!host&&(draw.Model.ExtractTranslation()-eye).LengthSquared>vehicleVisibilitySquared){PlacementsCulled++;VehiclePartsCulled927++;return;}
             Texture? productTexture = ReferenceEquals(draw, original)
                 ? scene.ResolveHighlandFreightTexture98(ci, consist, partIndex, draw) : null;
-            if(!draw.Material.Blend&&ReferenceEquals(draw,original)&&_gpuPoses is not null&&_gpuPoses.TryGetRigid930(draw,out var rigid930))
+            bool pullman = draw.Material.StockBump98?.PullmanParameters98 is not null;
+            if(!pullman&&!draw.Material.Blend&&ReferenceEquals(draw,original)&&_gpuPoses is not null&&_gpuPoses.TryGetRigid930(draw,out var rigid930))
             {
                 if(!frustum.IntersectsAabb(draw.WorldMin,draw.WorldMax)){PlacementsCulled++;return;}
                 Submit(draw,rigid930,1,false,productTexture: productTexture);return;
             }
-            if(!draw.Material.Blend&&ReferenceEquals(draw,original)&&_gpuPoses is not null&&_gpuPoses.TryGetDraw(draw,out var gpuView,out int gpuOffset))
+            if(!pullman&&!draw.Material.Blend&&ReferenceEquals(draw,original)&&_gpuPoses is not null&&_gpuPoses.TryGetDraw(draw,out var gpuView,out int gpuOffset))
             {
                 ApplyMaterialScoped89(draw.Material,debugFlat,forceOpaque:false,ref materialSubmission);
                 BindHighlandFreightProductTexture98(productTexture, ref materialSubmission);
@@ -138,7 +139,8 @@ public sealed partial class Renderer
                 Vector3 center=Vector3.TransformPosition((draw.LocalMin+draw.LocalMax)*.5f,model);
                 _vehicleAlphaDraws.Add(new(draw,model,opacity,(center-eye).LengthSquared,order++,instance,productTexture));
             }
-            else if(productTexture is null&&batchSafe&&QueueVehicleBatch930(draw,model,instance)){}
+            else if(productTexture is null&&draw.Material.StockBump98?.PullmanParameters98 is null&&
+                batchSafe&&QueueVehicleBatch930(draw,model,instance)){}
             else DrawVehicleOccurrence(draw,model,opacity,debugFlat,false,instance,ref materialSubmission,productTexture);
         }
     }
@@ -158,7 +160,23 @@ public sealed partial class Renderer
         MaterialInt89(ref submission,6,"uInstanced",0);
         if(opacity<1){MaterialInt89(ref submission,5,"uAlphaCut",0);VehiclePartialOpacityInstancesDrawn++;}
         SetBlend(blended&&!debugFlat,draw.Material.AdditiveGlow);GL.DepthMask(!blended||debugFlat);
-        _shader.SetMatrix("uModel",model);draw.Mesh.Draw();Count(draw.Mesh.IndexCount,1);
+        _shader.SetMatrix("uModel",model);
+        if (!debugFlat && draw.Material.StockBump98 is { PullmanParameters98: { } parameters } pullman)
+        {
+            _shader.SetInt("uHighlandNormal98", 13);
+            _shader.SetInt("uHighlandParameters98", 14);
+            pullman.Normal.Bind(TextureUnit.Texture13);
+            parameters.Bind(TextureUnit.Texture14);
+            _shader.SetInt("uHighlandPbr98", 1);
+            try { draw.Mesh.Draw(); }
+            finally
+            {
+                _shader.SetInt("uHighlandPbr98", 0);
+                GL.ActiveTexture(TextureUnit.Texture0);
+            }
+        }
+        else draw.Mesh.Draw();
+        Count(draw.Mesh.IndexCount,1);
         if(instance)SourceInstanceDrawCalls++;
     }
 }
