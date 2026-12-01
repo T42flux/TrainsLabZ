@@ -123,6 +123,7 @@ public sealed partial class TrainzLabWindow
             {
                 TeleportToConsist();
                 SelectDriverCamera("Chase view");
+                FrameNorthbayStartupChase98();
             }
             _sessionDirty = true;
             Console.WriteLine($"Northbay Free Drive: prepared Garratt at {starter.FrontPlane}, origin {plan.Origin.SourceSha256}.");
