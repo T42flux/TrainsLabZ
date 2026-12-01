@@ -34,14 +34,16 @@ public sealed partial class GslHost
             (car,product)=>InProcessVehicleAcceptsProduct83(car.SourceKey,product),ApplyDirectIndustryVehicleEffect83,
             (src,dst,major,minor)=>PostDirectIndustry83(src,dst,major,minor), compiledSignalMapDir83);
         bool rosworth=Path.GetFileName(Path.TrimEndingDirectorySeparator(compiledSignalMapDir83))==NativeRouteContent111.Rosworth;
-        foreach(var owner in source.Industries.Where(i=>i.RuntimeUnavailable98 is null &&
+        foreach(var owner in source.Industries.Where(i=>i.NorthbayWaterProcess98 || i.RuntimeUnavailable98 is null &&
             (loadingRuntimeClass922(i.ClassName)||rosworth&&i.ClassName=="PowerStation"||IndustryRuntime922.IsUsaCoalUnloader98(i))))
         {
             int offset=owner.RecordOffset;
             loading.BindRuntime922(offset,Path.GetFullPath(Path.Combine(compiledSignalMapDir83,"..","..")),
                 effect=>ApplyIndustryRuntimeEffect922(offset,effect),()=>ReplayIndustryStopped922(offset),()=>ReplayIndustryStopped922(offset),
                 ActiveInProcessRestoreContext83 is null);
-            if(ActiveInProcessRestoreContext83 is null)ApplyIndustryRuntimeEffect922(offset,new("sound-initialize","",0));
+            // The exact water tank sound bindings are triggered by the loading animation.
+            if(ActiveInProcessRestoreContext83 is null && !owner.NorthbayWaterProcess98)
+                ApplyIndustryRuntimeEffect922(offset,new("sound-initialize","",0));
         }
         loading.Finished+=report=>
         {

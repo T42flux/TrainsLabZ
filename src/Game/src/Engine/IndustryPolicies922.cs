@@ -21,7 +21,7 @@ internal static class IndustryPolicies922
     internal static string Process(string cls)=>cls switch
     {
         "PulpMill"=>"pulpmill_consumer","lumber_mill"=>"logs_consumer","forestry"=>"tree_lopping",
-        "steam_filling_station"=>"water_gathering","CoalMine" or "PowerStation"=>"coal_consumer",
+        "steam_filling_station" or "watertank"=>"water_gathering","CoalMine" or "PowerStation"=>"coal_consumer",
         "MultipleIndustry"=>"multi_consumer_producer",
         _=>throw new InvalidDataException("No source process policy for "+cls)
     };
@@ -116,6 +116,7 @@ internal static class IndustryPolicies922
         "lumber_mill"=>[new("lumber_logDropoff","Log_Depot"),new("lumber_woodchipsPickup","Woodchips_Depot"),new("lumber_lumberPickup","Lumber_Depot")],
         "forestry"=>[new("forestry_logPickup","out_track0")],
         "steam_filling_station"=>[new("steamFill_waterCoalPickup","out_track0"),new("steamFill_coalDropoff","in_track0")],
+        "watertank"=>[new("steamFill_waterCoalPickup","out_track0")],
         "CoalMine"=>[new("coalmine_loadBay1","out_track0"),new("coalmine_loadBay2","out_track1"),new("coalmine_loadBay3","out_track2"),new("coalmine_loadBay4","out_track3"),new("coalmine_dieselUnload","in_track0")],
         "MultipleIndustry" or "MultipleIndustryNew"=>[new("multi_pickupdropoff","out_track0")],
         "PowerStation"=>[new("power_coalDropoff","in_track")],"PortalTunnel"=>[],
@@ -147,9 +148,11 @@ internal sealed class IndustryScriptState922
     private readonly HashSet<uint> stopped=[];
     private readonly bool usaCoalUnloader98;
     internal IndustryScriptState922(string className,bool usaCoalUnloader = false)
+        : this(className,usaCoalUnloader,false) {}
+    internal IndustryScriptState922(string className,bool usaCoalUnloader,bool northbayWater)
     {
         usaCoalUnloader98 = usaCoalUnloader;
-        if(!IndustryPolicies922.HasSourcePolicy(className)||className=="MultipleIndustryNew")throw new InvalidDataException("No original industry script state for "+className);
+        if((!IndustryPolicies922.HasSourcePolicy(className) && !(northbayWater && className=="watertank"))||className=="MultipleIndustryNew")throw new InvalidDataException("No original industry script state for "+className);
         ClassName=className;
     }
     private string Process=>IndustryPolicies922.Process(ClassName);
@@ -213,6 +216,16 @@ internal sealed class IndustryScriptState922
             return;
         }
         if(major!="Animation-Event")return;
+        if(ClassName=="watertank")
+        {
+            switch(minor)
+            {
+                case "animstop":host.Stop("default");break;
+                case "pfx_start":host.Post("pfx","+0");break;
+                case "pfx_stop":host.Post("pfx","-0");break;
+            }
+            return;
+        }
         if(ClassName is "lumber_mill" or "CoalMine"&&minor=="animstop")
         {
             host.Stop("default");host.Frame("default",ClassName=="CoalMine"?2:999.5f);
@@ -246,7 +259,7 @@ internal sealed class IndustryScriptState922
                 ("diesel_q",232800,776000,232800,null),("petrol_q",77600,116400,77600,null),
                 // Original VAUGHAN edit checks petrolWBRemain for this water row.
                 ("water_q",77600,116400,77600,"petrol_q"),("av_in_q",145000,465600,145000,null)],
-            "forestry"=>[],_=>throw new InvalidDataException("No original waybill source for "+ClassName)
+            "forestry" or "watertank"=>[],_=>throw new InvalidDataException("No original waybill source for "+ClassName)
         };
         var result=new List<(string,int)>();
         foreach(var r in rules)

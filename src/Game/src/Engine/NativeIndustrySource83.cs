@@ -18,6 +18,7 @@ internal sealed partial class NativeIndustrySource83
     {
         internal IReadOnlyList<Track922> Tracks922 {get;init;}=[];
         internal string? NorthbayScriptUnavailable98 {get;init;}
+        internal bool NorthbayWaterProcess98 {get;init;}
         internal string? HighlandRuntimeUnavailable98 {get;init;}
         internal string? HighlandPresentationKuid98 {get;init;}
         internal string? RuntimeUnavailable98=>HighlandRuntimeUnavailable98??NorthbayScriptUnavailable98;

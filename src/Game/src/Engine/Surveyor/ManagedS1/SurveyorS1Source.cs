@@ -476,9 +476,22 @@ public sealed partial class SurveyorS1Source : IDisposable
         else foreach(uint id in ids)_strokeIds.Add(id);
         _bytes=next;_currentObsRows98=rows;SceneData=scene;Generation++;Reservations();
     }
+#if TRAINZLAB_SURVEYOR_90S1
+    private IReadOnlySet<uint>? _retainedActorIds98;
+
+    internal void BindRetainedActorIds98(IReadOnlySet<uint> ids)
+    {
+        Ready();
+        if (_retainedActorIds98 is not null || ids.Any(id => id >= 1000000))
+            throw new InvalidDataException("Invalid retained OBS actor membership.");
+        _retainedActorIds98 = ids.ToHashSet();
+        Reservations();
+    }
+#endif
     private void Reservations()=>_ids.Reserve(_history.SelectMany(h=>h.Ids).Concat(_strokeIds)
 #if TRAINZLAB_SURVEYOR_90S1
         .Concat(_directStockJunctionRetirements98.Keys)
+        .Concat(_retainedActorIds98 is { } retained ? retained : Array.Empty<uint>())
 #endif
         );
     public void BeginStroke(){Ready();if(StrokeOpen)throw new InvalidOperationException("An edit is already open.");_stroke=_bytes;_strokeIds.Clear();}

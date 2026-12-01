@@ -214,7 +214,9 @@ internal sealed class NativeIndustryLoading83
         foreach(uint id in saved.LoadedThisStop.Concat(saved.UnloadedThisStop))if(vehicle(id)?.NativeIdentity!=id)throw new InvalidDataException("Saved per-stop product flag has a retired vehicle.");
         if (saved.Runtime922?.Keys.Any(k=>!runtimes922.ContainsKey(k)) == true ||
             source.Industries.Any(owner=>runtimes922.ContainsKey(owner.RecordOffset) &&
-                saved.Runtime922?.ContainsKey(owner.RecordOffset) != true && !IndustryRuntime922.IsUsaCoalUnloader98(owner)))
+                saved.Runtime922?.ContainsKey(owner.RecordOffset) != true && !IndustryRuntime922.IsUsaCoalUnloader98(owner) &&
+                !(owner.NorthbayWaterProcess98 && saved.Runtime922 is null &&
+                    candidate[(owner.RecordOffset,"water_out")] is { Quantity: 18000, Capacity: 18000 })))
             throw new InvalidDataException("Saved industry runtime source inventory changed.");
         foreach(var r in saved.Reports)
             if(r.Following922 is null||r.Following922.Any(p=>!candidate.ContainsKey((r.Industry,p.Queue))||!Enum.IsDefined(p.Side)))throw new InvalidDataException("Saved source report sequence has foreign queues.");
