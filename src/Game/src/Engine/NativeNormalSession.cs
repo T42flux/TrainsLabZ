@@ -523,7 +523,7 @@ public sealed partial class NativeNormalSession : IDisposable
                     p => ((int)(p.Key >> 32), (int)(p.Key & 0xffffffff)), p => p.Value));
             junctionController.RestoreState(pointState,synchroniseFitted:!request.DetachedPublication86);
         }
-        else if ((assets.HighlandProfile498?.JunctionBranches ??
+        else if ((assets.HighlandSavedJunctions98 ?? assets.HighlandProfile498?.JunctionBranches ??
             assets.NativeRemainingPlan93?.ProfileJunctionBranches98) is { Count: >0 } points98)
         {
             var initial=junctionController.CaptureState();

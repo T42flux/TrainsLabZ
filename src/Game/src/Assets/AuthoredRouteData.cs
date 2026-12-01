@@ -21,6 +21,7 @@ public sealed partial class AuthoredRouteData
 {
     // build97-fix1: the empty original track file (no knots, no links) of a route before its first track.
     private static readonly byte[] EmptyTrk97f1=Convert.FromHexString("020000000500000002000000ffffffff10000000ebceedfe0500000002000000ffffffff0500000002000000ffffffff10000000ebceedfe0500000002000000ffffffff");
+    internal static bool IsCanonicalEmptyTrack98(ReadOnlySpan<byte> bytes) => bytes.SequenceEqual(EmptyTrk97f1);
     private static AuthoredRouteData? _empty97f1;
     internal static AuthoredRouteData Empty97f1=>_empty97f1??=Read(EmptyTrk97f1,Convert.ToHexString(SHA256.HashData(EmptyTrk97f1)).ToLowerInvariant());
     public string Sha256 { get; }

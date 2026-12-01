@@ -52,11 +52,11 @@ public static partial class AssetLoader
         return new(new(SleeperText98(level, "source"), SleeperText98(level, "sha256"), bones, mounts), clip, distance, parts);
     }
 
-    private static void ValidateHighlandWoodchipsBodyLod98(JsonElement[] levels)
+    private static void ValidateHighlandTwoLevelFreightBody98(JsonElement[] levels)
     {
         if (levels.Length != 2 || levels[0].GetProperty("threshold").GetSingle() != .25f ||
             levels[1].GetProperty("threshold").GetSingle() != 1f)
-            throw new InvalidDataException("The Highland Woodchips gondola needs both authored body levels.");
+            throw new InvalidDataException("The Highland freight model needs both authored body levels.");
         var low = SleeperMounts98(levels[0].GetProperty("mounts"));
         var high = SleeperMounts98(levels[1].GetProperty("mounts"));
         foreach (string name in new[] { "a.bog0", "a.bog1", "a.limfront", "a.limback" })
@@ -64,7 +64,7 @@ public static partial class AssetLoader
             var lowMount = low.Single(mount => mount.Name == name);
             var highMount = high.Single(mount => mount.Name == name);
             if (lowMount.Position != highMount.Position || !lowMount.Orientation.SequenceEqual(highMount.Orientation))
-                throw new InvalidDataException("The Highland Woodchips body levels disagree on the source mount: " + name);
+                throw new InvalidDataException("The Highland freight body levels disagree on the source mount: " + name);
         }
     }
 }

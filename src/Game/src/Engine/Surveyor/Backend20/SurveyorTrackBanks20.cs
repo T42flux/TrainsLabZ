@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using TrainzLab.Assets;
 using TrainzLab.Engine.Surveyor.Native;
 
 namespace TrainzLab.Engine.Surveyor.Backend20;
@@ -16,7 +17,7 @@ public sealed record SurveyorLayerReference20(string RelativeFile,uint Id,byte L
 public sealed class SurveyorTrackBanks20
 {
     private sealed record Bank(byte[] LinkHeader,byte[] LinkTail,byte[] KnotHeader,byte[] KnotTail,uint[] LinkOrder,uint[] KnotOrder);
-    private readonly Bank _route,_session;
+    private readonly Bank? _route,_session;
     private readonly byte[] _originalRoute,_originalSession,_originalCombined;
     private readonly Dictionary<uint,bool> _linkOwners=new(),_knotOwners=new();
     private readonly HashSet<uint> _sharedKnots = new();
@@ -25,6 +26,15 @@ public sealed class SurveyorTrackBanks20
     public SurveyorTrackBanks20(byte[] route,byte[] session)
     {
         _originalRoute=(byte[])route.Clone();_originalSession=(byte[])session.Clone();
+        if (SurveyorTrackGraph20.HasHighlandTrackMarker98(_originalRoute))
+        {
+            if (!AuthoredRouteData.IsCanonicalEmptyTrack98(_originalSession))
+                throw new InvalidDataException("Highland requires the exact empty session geometry bank.");
+            _originalCombined = _originalRoute;
+            _originalLayerBanks = new();
+            Graph = new(_originalCombined, false);
+            return;
+        }
         var a=Read(route);var b=Read(session);_route=a.Bank;_session=b.Bank;
         // Both streams' reservation tails must be understood before their
         // allocation domains can share one allocator. Never ignore session-only
@@ -111,6 +121,11 @@ public sealed class SurveyorTrackBanks20
 
     public bool PointSession20(uint id)
     {
+        if (Graph.IsHighlandSource98)
+        {
+            _ = Graph.PointPosition20(id);
+            return false;
+        }
         var graph = Read(Graph.Snapshot());
         if (!graph.Knots.TryGetValue(id, out var knot)) throw new KeyNotFoundException("Missing actual native point.");
         var owners = graph.Links.ToDictionary(row => row.Key,
@@ -127,6 +142,12 @@ public sealed class SurveyorTrackBanks20
     public (byte[] Route,byte[] Session) Snapshot()=>Split(Graph.Snapshot());
     private (byte[] Route,byte[] Session) Split(byte[] bytes)
     {
+        if (Graph.IsHighlandSource98)
+        {
+            if (!bytes.AsSpan().SequenceEqual(_originalRoute))
+                throw new InvalidDataException("Highland track capture differs from its original partitioned route bank.");
+            return (bytes, (byte[])_originalSession.Clone());
+        }
         var union=Read(bytes);
         var linkOwners = union.Links.ToDictionary(row => row.Key,
             row => LinkSession98(row.Key, SurveyorTrackGraph20.ReadLayer98(row.Value)));
@@ -145,7 +166,7 @@ public sealed class SurveyorTrackBanks20
                     KnotOrder = knots.Keys.OrderBy(id => id).ToArray() };
             return Write(bank, links, knots);
         }
-        return(Export(false,_route),Export(true,_session));
+        return (Export(false,_route!),Export(true,_session!));
     }
     public void ValidateSave(byte[] originalRoute,byte[] originalSession,byte[] currentRoute,byte[] currentSession)
     {
@@ -154,6 +175,7 @@ public sealed class SurveyorTrackBanks20
         if(!currentRoute.AsSpan().SequenceEqual(current.Route)||!currentSession.AsSpan().SequenceEqual(current.Session))throw new InvalidDataException("Two-bank save is not the current canonical split generation.");
     }
     public IReadOnlyList<SurveyorLayerReference20> LayerReferences()
-        =>Graph.LayerReferences("combined").Select(r=>r with{RelativeFile=LinkSession98(r.Id,r.Layer)?"session/profile.trk":"route/mapfile.trk"}).ToArray();
+        => Graph.IsHighlandSource98 ? Graph.LayerReferences("route/mapfile.trk") :
+            Graph.LayerReferences("combined").Select(r=>r with{RelativeFile=LinkSession98(r.Id,r.Layer)?"session/profile.trk":"route/mapfile.trk"}).ToArray();
 }
 #endif

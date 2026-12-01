@@ -44,9 +44,21 @@ public void RestoreSnapshot20(byte[] actualSnapshot){Owner();Restore((byte[])act
 public void DiscardRedo20(){Owner();if(InStroke)throw new InvalidOperationException("Finish/cancel the graph stroke before cutting its future.");if(_cursor<_history.Count)_history.RemoveRange(_cursor,_history.Count-_cursor);Reservations();}
 public void ClearHistory20(){Owner();if(InStroke)throw new InvalidOperationException("Finish/cancel the graph stroke before retiring history.");_history.Clear();_cursor=0;Reservations();}
 public IReadOnlyList<(int Slot,uint Handle,byte Side)> PointPorts20(uint point)
-{Owner();return Ports(Point(ReadCurrentModel98(),point)).Where(p=>p.Handle!=uint.MaxValue).Select(p=>(p.Slot,p.Handle,p.Group)).ToArray();}
-public SurveyorNativeCoordinate PointPosition20(uint point){Owner();return SurveyorNativeCoordinate.Read(Point(ReadCurrentModel98(),point),24);}
-public sbyte ReadJunctionBranch27(uint point){Owner();return unchecked((sbyte)Point(ReadCurrentModel98(),point)[60]);}
+{
+    Owner();
+    return _highlandSource98 is { } highland ? HighlandPorts98(highland.Knots[point]) :
+        Ports(Point(ReadCurrentModel98(),point)).Where(p=>p.Handle!=uint.MaxValue).Select(p=>(p.Slot,p.Handle,p.Group)).ToArray();
+}
+public SurveyorNativeCoordinate PointPosition20(uint point)
+{
+    Owner();
+    return _highlandPoints98 is { } points ? points[point] : SurveyorNativeCoordinate.Read(Point(ReadCurrentModel98(),point),24);
+}
+public sbyte ReadJunctionBranch27(uint point)
+{
+    Owner();
+    return _highlandSource98 is { } highland ? highland.Knots[point].SelectedBranch : unchecked((sbyte)Point(ReadCurrentModel98(),point)[60]);
+}
 public void WriteJunctionBranch27(uint point,sbyte branch)
 {
     Owner();if(branch<0||branch>2)throw new ArgumentOutOfRangeException(nameof(branch));
@@ -100,7 +112,9 @@ private static void RebindTables20(Model model,uint oldPoint,uint newPoint,uint?
 }
 public IReadOnlyList<uint> AssemblyHandles20(uint selected)
 {
-    Owner();var model=ReadCurrentModel98();_=Link(model,selected);
+    Owner();
+    if (_highlandSource98 is { } highland) return HighlandAssembly98(highland, selected);
+    var model=ReadCurrentModel98();_=Link(model,selected);
     var parents=model.ParentIndex98 ??= Parents20(model);
     uint root=selected;
     while(parents.TryGetValue(root,out uint parent))root=parent;
@@ -125,6 +139,7 @@ private static HashSet<uint> RelatedKnots20(Model model,uint selected)
 public IReadOnlyList<uint> PointDependencyHandles20(uint point)
 {
     Owner();
+    if (_highlandSource98 is { } highland) return HighlandPointDependencies98(highland, point);
     var model=ReadCurrentModel98();
     var row=Point(model,point);
     var bridgeKnots=model.BridgeKnots98 ??= BridgeDependencyKnots98(model);
@@ -155,11 +170,17 @@ private static HashSet<uint> BridgeDependencyKnots98(Model model)
 internal byte TrackLayer98(uint handle)
 {
     Owner();
+    if (_highlandSource98 is { } highland)
+    {
+        _ = highland.SerializedLinks98[handle];
+        return HighlandRouteLayer98;
+    }
     return ReadLayer98(Link(ReadCurrentModel98(),handle));
 }
 internal bool IsDetachedLink98(uint id)
 {
     Owner();
+    if (_highlandSource98 is { } highland) return highland.SerializedLinks98.TryGetValue(id, out var source) && source.IsDetached98;
     return ReadCurrentModel98().Links.TryGetValue(id, out var row) && DetachedLink98(row);
 }
 public bool IsCreatedLink20(uint id)=>_createdLinks.Contains(id);
@@ -194,7 +215,11 @@ public SurveyorTrackChange20 DeletePoint20(uint point,bool deleteConnected,bool 
     private Model? _readModel98;
     private sealed record TrackHash98(byte[] Bytes, string Sha256);
     private TrackHash98? _trkSha98;
-    private Model ReadCurrentModel98() => _readModel98 ??= Read(_bytes);
+    private Model ReadCurrentModel98()
+    {
+        RequireLegacyTrackWriter98();
+        return _readModel98 ??= Read(_bytes);
+    }
     private readonly SurveyorS1Ids _linkIds=new(),_pointIds=new();
     private readonly List<Frame> _history=new();private int _cursor;
     private readonly HashSet<uint> _compositeChildren=new(),_strokeLinks=new(),_strokePoints=new();
@@ -222,6 +247,15 @@ public SurveyorTrackChange20 DeletePoint20(uint point,bool deleteConnected,bool 
     public SurveyorTrackGraph20(byte[] actualTrk,bool session)
     {
         _bytes=(byte[])actualTrk.Clone();_original=(byte[])actualTrk.Clone();_session=session;
+        if (HasHighlandTrackMarker98(_bytes))
+        {
+            if (session) throw new InvalidDataException("Highland HPT1 is the original route bank.");
+            _highlandSource98 = AuthoredRouteData.Read(_bytes, SurveyorNativeTrack.HighlandTrackSha98);
+            _highlandPoints98 = _highlandSource98.ReadHighlandSurveyorTrack98(_bytes).Points;
+            _compositeChildren.UnionWith(_highlandSource98.CompositeParents.Keys);
+            _linkHeader = _linkTail = _pointHeader = _pointTail = Array.Empty<byte>();
+            return;
+        }
         var links=new SurveyorNativeRecords(_bytes,0,2);var knots=new SurveyorNativeRecords(_bytes,links.EndOffset);
         if(knots.EndOffset!=_bytes.Length)throw new InvalidDataException("Unknown original TRK suffix.");
         int linkEnd=links.Records.Count==0?12:links.Records.Max(r=>r.PayloadOffset+r.PayloadLength);
@@ -316,6 +350,7 @@ public SurveyorTrackChange20 DeletePoint20(uint point,bool deleteConnected,bool 
     }
     private void MembershipTail()
     {
+        RequireLegacyTrackWriter98();
         static void Check(byte[] tail,byte[] header,int context)
         {if(tail.Length!=24||NativeBytes.U32(tail,0)!=uint.MaxValue||NativeBytes.U32(tail,4)!=16||NativeBytes.U32(tail,8)!=0xfeedceeb||NativeBytes.U32(tail,12)!=5||NativeBytes.U32(tail,16)!=NativeBytes.U32(header,context)||NativeBytes.U32(tail,20)!=uint.MaxValue)throw new NotSupportedException("Track reserved-ID tail requires its actual decoded reservation owner.");}
         Check(_linkTail,_linkHeader,8);Check(_pointTail,_pointHeader,4);
@@ -592,6 +627,7 @@ public SurveyorTrackChange20 DeletePoint20(uint point,bool deleteConnected,bool 
     internal bool CanSplicePlainSpline12(uint first, uint second)
     {
         Owner();
+        if (IsHighlandSource98) return false;
         var model = ReadCurrentModel98();
         var parents = Parents20(model);
         return !parents.ContainsKey(first) && !parents.ContainsKey(second) &&
@@ -601,6 +637,7 @@ public SurveyorTrackChange20 DeletePoint20(uint point,bool deleteConnected,bool 
 
     internal static Func<uint, bool> PlainSpliceRetirementProof98(byte[] original, byte[] current)
     {
+        if (VerifyUnchangedHighlandHistory98(original, current)) return _ => false;
         var before = new Lazy<Model>(() => Read(original));
         var after = new Lazy<Model>(() => Read(current));
         var parents = new Lazy<Dictionary<uint, uint>>(() => Parents20(before.Value));
@@ -951,6 +988,8 @@ public SurveyorTrackChange20 DeletePoint20(uint point,bool deleteConnected,bool 
 
     public IReadOnlyList<SurveyorLayerReference20> LayerReferences(string relativeFile)
     {
+        if (_highlandSource98 is { } highland)
+            return highland.SerializedLinks98.Keys.OrderBy(id => id).Select(id => new SurveyorLayerReference20(relativeFile, id, HighlandRouteLayer98)).ToArray();
         var model = ReadCurrentModel98();
         var result = new List<SurveyorLayerReference20>(model.Links.Count);
         foreach(var item in model.Links)
@@ -964,6 +1003,7 @@ public SurveyorTrackChange20 DeletePoint20(uint point,bool deleteConnected,bool 
     public void ValidateSave(byte[] actualOriginal,byte[] edited)
     {
         Owner();if(!actualOriginal.AsSpan().SequenceEqual(_original)||!edited.AsSpan().SequenceEqual(Encode()))throw new InvalidOperationException("TRK contribution is not this exact canonical source/generation.");
+        if (IsHighlandSource98) return;
         var before=Read(actualOriginal);var after=Read(edited);Validate(after);var parents=Parents20(after);
         foreach(var row in before.Links)
         {
@@ -1029,10 +1069,16 @@ public SurveyorTrackChange20 DeletePoint20(uint point,bool deleteConnected,bool 
                 throw new InvalidDataException("New bridge lane differs from its authored carried track.");
         }
     }
-    public void BeginStroke(){Owner();if(InStroke)throw new InvalidOperationException("Track stroke already open.");_stroke=(byte[])_bytes.Clone();_strokeLinks.Clear();_strokePoints.Clear();}
+    public void BeginStroke(){Owner();RequireLegacyTrackWriter98();if(InStroke)throw new InvalidOperationException("Track stroke already open.");_stroke=(byte[])_bytes.Clone();_strokeLinks.Clear();_strokePoints.Clear();}
     public void EndStroke(){Owner();var before=_stroke??throw new InvalidOperationException("No track stroke.");_stroke=null;if(!before.AsSpan().SequenceEqual(_bytes)){if(_cursor<_history.Count)_history.RemoveRange(_cursor,_history.Count-_cursor);_history.Add(new(before,_bytes));_cursor++;if(_history.Count>64){_history.RemoveAt(0);_cursor--;}}_strokeLinks.Clear();_strokePoints.Clear();Reservations();}
     private void Restore(byte[] bytes)
     {
+        if (IsHighlandSource98)
+        {
+            if (!bytes.AsSpan().SequenceEqual(_bytes))
+                throw new InvalidDataException("Highland track restore differs from its authenticated original bank.");
+            return;
+        }
         var old=ReadCurrentModel98();var next=Read(bytes);Validate(next);_=Parents20(next);var prepared=(_source20??throw new InvalidOperationException("Source geometry owner is missing.")).Build(bytes);
         foreach(uint id in old.Links.Keys.Except(next.Links.Keys))_linkIds.Remove(id);foreach(uint id in next.Links.Keys.Except(old.Links.Keys))_linkIds.Restore(id);
         foreach(uint id in old.Knots.Keys.Except(next.Knots.Keys))_pointIds.Remove(id);foreach(uint id in next.Knots.Keys.Except(old.Knots.Keys))_pointIds.Restore(id);

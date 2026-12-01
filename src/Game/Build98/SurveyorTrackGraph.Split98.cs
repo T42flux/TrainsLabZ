@@ -136,6 +136,7 @@ public sealed partial class SurveyorTrackGraph20
 
     internal static Func<uint, uint, bool?> BridgeJunctionSplitDirectionProof98(byte[] original, byte[] current)
     {
+        if (VerifyUnchangedHighlandHistory98(original, current)) return (_, _) => null;
         // Null is an unproved successor. Otherwise report whether the
         // retained terminal changed physical start/end roles.
         var before = new Lazy<Model>(() => Read(original));
