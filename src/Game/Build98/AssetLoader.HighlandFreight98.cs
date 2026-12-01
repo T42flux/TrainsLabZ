@@ -94,8 +94,9 @@ public static partial class AssetLoader
         if (bump.Count != 3 || bump.Sum(part => part.Tangents.Length) != tangents.Length)
             throw new InvalidDataException("Incomplete Highland PRR bump bank.");
         // Register the known empty source profile once for the shared mesh bank.
-        var truckGround = truckParts.ToDictionary(part => newMeshes[part.id - meshes.Count].Name,
-            _ => Array.Empty<Vector3>(), StringComparer.Ordinal);
+        var truckGround = truckParts.Select(part => newMeshes[part.id - meshes.Count].Name)
+            .Distinct(StringComparer.Ordinal)
+            .ToDictionary(name => name, _ => Array.Empty<Vector3>(), StringComparer.Ordinal);
 
         foreach (var (content, digest) in HighlandFreightBodies98)
         {
