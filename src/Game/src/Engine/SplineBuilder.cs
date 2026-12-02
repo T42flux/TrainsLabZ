@@ -712,7 +712,7 @@ public static partial class SplineBuilder
                 nativeChunkyEdges.UnionWith(TrackNetwork.ResolveHandleSourceEdges(assets, link.Handle, out _));
         if (assets.HighlandProceduralTrack98 is not null)
             nativeChunkyEdges.UnionWith(TrackNetwork.ResolveHandleSourceEdges(assets, HighlandProceduralTrackPlan98.Handle, out _));
-        var importedDetailEdges = fix23 ? EmitImportedDriverRailDetails98(assets, stats, nativeChunkyEdges) : null;
+        var importedDetailEdges = fix23 ? EmitImportedDriverRailDetails98(assets, stats, nativeChunkyEdges, path) : null;
         int[] runAt = RunLookup(track.VertexCount, assets.TrackStyles);
         int[] drawRun = RailDrawRuns(assets, runAt, stats);
         stats.Notes.Add($"rail surfaces: {assets.RailGuideSpanStarts.Count} native Rails layout guides use their carried tSkt surfaces");
@@ -818,8 +818,8 @@ public static partial class SplineBuilder
                 if (runIndex >= 0)
                 {
                     run = assets.TrackStyles[runIndex];
-                    if (!assets.SplineAssets.TryGetValue(run.Kuid,
-                            out asset))
+                    if (importedDetailEdges?.TryGetValue(edge, out asset) != true &&
+                        !assets.SplineAssets.TryGetValue(run.Kuid, out asset))
                     {
                         stats.Notes.Add($"track style {run.Kuid} has no asset info");
                         runIndex = -1;
@@ -837,7 +837,7 @@ public static partial class SplineBuilder
                     continue;
                 }
                 if (path is not null && fix23) required.Add((edge,dist,dist+len));
-                bool explicitRoles = importedDetailEdges?.Contains(edge) == true && UsesClassicImportedRoles98(asset!);
+                bool explicitRoles = importedDetailEdges?.ContainsKey(edge) == true;
                 float period = explicitRoles ? ImportedSplinePeriod98(asset!) : Period(asset!);
                 List<SplineAssetMeshInfo> meshes = explicitRoles ? ImportedSplineModule(assets, asset!, "body").Meshes : AllMeshes(assets, asset!);
                 while (nextAt <= dist + len - 1e-5f)
@@ -3362,14 +3362,19 @@ public static partial class SplineBuilder
     /// distance <c>seat + (z - z0)</c> along the same sampled polyline the
     /// rails use, with the local frame (yaw + pitch) at that arc point. The
     /// result is a rigid-free bend: no chord faceting at any curvature.</summary>
+    private delegate void ModulePathSample98(float distance, out Vector3 position, out Vector3 direction);
+
     private static void BendModule(SceneAssets assets, SplineBuildStats stats,
         List<Vector3> path, float pathLength, SplineAssetMeshInfo info,
         float seat, float z0, float cx, float lift = TrackLift,
         float longitudinalScale = 1f, bool reverseRun = false, float reverseAnchor = 0f,
-        bool extendEndPlanes = false)
+        bool extendEndPlanes = false, ModulePathSample98? sampleCurve = null)
     {
         MeshData src = assets.Meshes[info.MeshId];
-        Sample(path,Math.Clamp(seat,0,pathLength),out Vector3 sourceOrigin922,out _);
+        float originArc = Math.Clamp(seat, 0, pathLength);
+        Vector3 sourceOrigin922;
+        if (sampleCurve is null) Sample(path, originArc, out sourceOrigin922, out _);
+        else sampleCurve(originArc, out sourceOrigin922, out _);
         (List<float> verts, List<uint> indices) = stats.BentBucket(src.MaterialId,sourceOrigin922);
         uint baseIndex = (uint)(verts.Count / MeshData.VertexStrideFloats);
         for (int v = 0; v < src.VertexCount; v++)
@@ -3381,7 +3386,9 @@ public static partial class SplineBuilder
             float run = reverseRun ? reverseAnchor - z : z - z0;
             float arc = seat + run * longitudinalScale;
             float s = Math.Clamp(arc, 0f, pathLength);
-            Sample(path, s, out Vector3 pos, out Vector3 dir);
+            Vector3 pos, dir;
+            if (sampleCurve is null) Sample(path, s, out pos, out dir);
+            else sampleCurve(s, out pos, out dir);
             if (extendEndPlanes) pos += dir * (arc - s);
             Matrix4 rot = Orient(dir);
             Vector3 world = pos + new Vector3(0f, lift, 0f) +

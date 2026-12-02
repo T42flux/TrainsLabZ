@@ -1,0 +1,102 @@
+            var keys = expected.Select(NativeKey).Append(new SurveyorNativeKuid(50004, 9)).ToArray();
+            var names = expected.Select(Name).Append("Stock AS49 Rail").ToArray();
+            bool?[] visibility = [false, true, null, null];
+            Vector3[][] sites =
+            [
+                [Point(293, 331), Point(324, 346), Point(356, 329)],
+                [Point(374, 346), Point(407, 365), Point(440, 346)],
+                [Point(316, 388), Point(353, 406), Point(389, 390)],
+                [Point(414, 405), Point(444, 415), Point(474, 402)],
+            ];
+            TapDesk("sv93-tab:M_TK");
+            Until("Open the ordinary Tracks drawer", () => Get(desktop, "DrawerSettled98") is true &&
+                Desk("sv98-palette-header:TRKS") is not null);
+            for (int i = 0; i < keys.Length; i++)
+            {
+                step = "Select " + names[i] + " from Tracks";
+                string identity = keys[i].ToString();
+                string id = "sv93-list:" + identity;
+                _ = Desk(id);
+                var rows = ((IEnumerable<(string Key, string Name, Action Pick, bool Selected)>)Get(desktop, "_paletteTypeaheadRows98")!).ToArray();
+                int rowIndex = Array.FindIndex(rows, row => row.Key == identity);
+                Require(rowIndex >= 0, "The normal Tracks palette lacks " + identity);
+                if (Desk(id) is null)
+                {
+                    var scroll = Desk("sv11-scroll:assets")!;
+                    int current = (int)Get(desktop, "_listScroll93")!;
+                    float wheel = current - Math.Clamp(rowIndex - 3, 0, Math.Max(0, rows.Length - 9));
+                    float x = (float)Get(scroll, "X")! + (float)Get(scroll, "Width")! * .5f;
+                    float y = (float)Get(scroll, "Y")! + (float)Get(scroll, "Height")! * .5f;
+                    Require(Call(desktop, "ScrollList97f11", x, y, wheel) is true && Desk(id) is not null, "Cannot scroll to " + identity);
+                }
+                TapDesk(id);
+                Require(Equals(Get(desktop, "_trackAsset18"), keys[i]), "Wrong selected rail " + identity);
+                foreach (var point in sites[i]) WorldTap(point);
+            }
+
+            const string Trk = "route/mapfile.trk";
+            byte[] liveTrack = Native(Trk);
+            var track = new SurveyorNativeTrack(liveTrack);
+            var handles = keys.Select(key => track.RawLinks.Where(link => link.Asset == key).Select(link => link.Id).ToArray()).ToArray();
+            Require(handles.All(group => group.Length == 2), "Every control needs two ordinary rail links.");
+            var source = (SurveyorSourcePacket20)Get(editor, "CurrentSource20")!;
+            CheckMount((Scene)Get(window, "_scene")!);
+            Click("editor-host:sv93-menu");
+            Click("editor-host:sv93-menu:minimap");
+            Until("Open the normal Surveyor Mini Map", () => Get(window, "_svDialog96") is not null);
+            Pump();
+            var mapRows = ((IEnumerable)Call(editor, "MiniMapRails98")!).Cast<object>().ToArray();
+            var midpoints = mapRows.Select(row => (Vector2)Get(row, "Midpoint")!).ToArray();
+            int[] surveyorCounts = handles.Select(group => group.Count(handle =>
+            {
+                var state = source.NativeCurves[handle];
+                uint sector = state.Sector;
+                var curve = state.Curve!;
+                int steps = Math.Clamp((int)MathF.Ceiling(state.TraversalLength / 40), 1, 32);
+                var point = curve.Evaluate((float)(steps / 2) / steps);
+                if (source.Projection is { } projection) point = projection.Projection.Project(handle, ref sector, point);
+                var midpoint = new Vector2((short)sector * 720f + point.X, (short)(sector >> 16) * 720f + point.Y);
+                return midpoints.Any(row => Vector2.Distance(row, midpoint) < .001f);
+            })).ToArray();
+            Require(surveyorCounts.SequenceEqual(new[] { 0, 2, 2, 2 }), "Wrong Surveyor map control membership: " + string.Join(",", surveyorCounts));
+            Pass("Surveyor Mini Map emits visible, unspecified and stock rails and omits the authored hidden rail", surveyorCounts);
+            Click("editor-host:sv96dlg:close");
+            Click("editor-host:sv93-menu");
+            Click("editor-host:sv93-menu:save");
+            Until("Save publishes the tracked route", () => Get(window, "_svLatestManualSave98") is { } save &&
+                Get(save, "Envelope") is string path && File.Exists(Path.Combine(path, "native", Trk)));
+            string envelope = (string)Get(Get(window, "_svLatestManualSave98")!, "Envelope")!;
+            Require(File.ReadAllBytes(Path.Combine(envelope, "native", Trk)).AsSpan().SequenceEqual(liveTrack), "Save changed native TRK bytes.");
+            Click("editor-host:sv93-driver");
+            Until("F2 loads Driver", () => State() is "Driver" or "Paused");
+            var driver = (Scene)Get(window, "_scene")!;
+            CheckMount(driver);
+            var native = (NativeRemainingScenePlan93)Get(driver.Assets, "NativeRemainingPlan93")!;
+            Require(native.Source.Member(Trk).AsSpan().SequenceEqual(liveTrack), "F2 changed exact saved TRK bytes.");
+            Pass("Save and F2 use byte-identical native rail data", Digest(liveTrack));
+            var rail = (NativeTopologyGraph93)Get(Get(driver.Assets, "NativeCompletion93")!, "Rail")!;
+            var network = (TrackNetwork)Get(window, "_network")!;
+            Call(window, "SelectDriverCameraFromMenu98", "Map view");
+            Until("Driver opens its Map view", () => Get(window, "DriverMapVisible") is true);
+            window.GetType().GetField("_mapCentre", Members)!.SetValue(window, new Vector2(378, -372));
+            window.GetType().GetField("_mapScale", Members)!.SetValue(window, 260f);
+            Pump();
+            var edges = ((IEnumerable<int>)Call(window, "MapRailEdges925")!).ToHashSet();
+            var driverCounts = handles.Select(group =>
+            {
+                var sourceEdges = group.SelectMany(handle => rail.PathEdges[handle]).ToArray();
+                int drawn = sourceEdges.Count(edge => edges.Contains(edge));
+                Require(sourceEdges.Length > 20 && sourceEdges.All(edge => network.Edge(edge).Class == 0),
+                    "Each control must remain on the native physical rail graph.");
+                return new { source = sourceEdges.Length, drawn };
+            }).ToArray();
+            Require(driverCounts[0].drawn == 0 && driverCounts.Skip(1).All(row => row.drawn == row.source),
+                "Wrong Driver map rail membership: " + JsonSerializer.Serialize(driverCounts));
+            Pass("Driver map grid omits only authored hidden rail edges while all four retain physical rail", driverCounts);
+
+            void CheckMount(Scene scene)
+            {
+                var flags = keys.Select(key => Get(scene.Assets.SplineAssets[$"{key.PackedUser}:{key.Content}"], "VisibleOnMinimap98")).ToArray();
+                Require(flags.SequenceEqual(visibility.Cast<object?>()), "Installed nullable authored flag differs on reopen.");
+                Pass("Live spline catalogue retains true, false and omitted map flags", flags);
+            }

@@ -29,10 +29,12 @@ public static partial class ClassicSourceGroundTextures98
         internal static Owner Read(Dictionary<string, object> config, string kind, byte[]? binary)
         {
             bool isSignal = kind == "mosignal", isSpeedboard = kind == "mospeedboard";
+            // The original MOTrackside spec sets the restriction flag on tag presence.
+            bool hasSpeed = isSpeedboard || kind == "scenery" && config.ContainsKey("speedlimit");
             foreach (var (field, value) in config)
             {
                 if (Metadata.Contains(field) || LocalizedMetadata.IsMatch(field) || field == "trackside" ||
-                    isSpeedboard && field == "speedlimit" ||
+                    hasSpeed && field == "speedlimit" ||
                     isSignal && (field is "signals" or "lights" or "overlap" || SignalFlags.Contains(field)))
                     continue;
                 if (field == "light" && Number(value, field) == 1 ||
@@ -44,11 +46,11 @@ public static partial class ClassicSourceGroundTextures98
 
             float offset = Number(config.GetValueOrDefault("trackside"), "trackside");
             float? speed = null;
-            if (isSpeedboard)
+            if (hasSpeed)
             {
                 speed = Number(config.GetValueOrDefault("speedlimit"), "speedlimit");
                 if (speed <= 0)
-                    throw new InvalidDataException("A Classic speedboard needs a positive authored speedlimit in metres per second.");
+                    throw new InvalidDataException("A Classic Track Object needs a positive authored speedlimit in metres per second.");
             }
             return new(offset, speed, isSignal ? ReadSignal(config, binary) : null);
         }

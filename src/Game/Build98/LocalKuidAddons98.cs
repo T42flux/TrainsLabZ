@@ -297,9 +297,19 @@ public static partial class AssetLoader
         // Original 0x5b9e80 passes binary32 +0 to 0x871a80 for an absent
         // grounded tag. Preserve that default for earlier converted roads too.
         if (clazz == "road") grounded ??= 0f;
+        bool? visibleOnMinimap = null;
+        if (row.TryGetProperty("visibleOnMinimap", out var visibility))
+        {
+            if (visibility.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                throw new InvalidDataException("Invalid prepared spline minimap visibility.");
+            visibleOnMinimap = visibility.GetBoolean();
+            if (visibleOnMinimap == true && clazz != "rail")
+                throw new InvalidDataException("Visible nonrail splines require their own minimap renderer.");
+        }
         return new()
         {
             UsesImportedSplineRoles98 = bridge is null,
+            VisibleOnMinimap98 = visibleOnMinimap,
             Kuid = wire, Class = clazz, Username = name, Spline = bridge is null, SegmentLengthM = length, Meshes = meshes,
             Roles = roles, ChunkyTrack = chunky, SourceType = row.GetProperty("type").GetString() ?? "",
             Upright = row.GetProperty("upright").GetInt32(), Silent = row.GetProperty("silent").GetBoolean(),

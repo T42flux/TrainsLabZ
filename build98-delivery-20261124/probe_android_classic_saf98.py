@@ -27,6 +27,9 @@ def main():
     parser.add_argument("--cross-intake-fixture", type=Path)
     parser.add_argument("--cross-intake-baseline", action="store_true")
     parser.add_argument("--integer-owner-fixture", type=Path)
+    parser.add_argument("--trackside-compat-fixture", type=Path)
+    parser.add_argument("--text-consist-fixture", type=Path)
+    parser.add_argument("--passive-wagon-fixture", type=Path)
     parser.add_argument("--timeout-seconds", type=int, default=120)
     args = parser.parse_args()
     if args.timeout_seconds <= 0:
@@ -45,6 +48,8 @@ def main():
         parser.error("Cross-category checks need --cross-intake-fixture and --stock.")
     if args.integer_owner_fixture and not args.stock:
         parser.error("Integer Owner checks need --stock.")
+    if (args.trackside_compat_fixture or args.text_consist_fixture or args.passive_wagon_fixture) and not args.stock:
+        parser.error("Trackside compatibility, text consist and passive wagon checks need --stock.")
     source_out = args.out.with_name(args.out.name + "-source")
     if args.out.exists() or source_out.exists():
         parser.error("Use a fresh output directory.")
@@ -67,7 +72,8 @@ def main():
         if dispatch.count(call) != 1:
             raise ValueError(f"Generated Activity lost {call}.")
     if any((args.ground_fixture, args.scenery_fixture, args.baked_fixture, args.cross_intake_fixture,
-            args.integer_owner_fixture)) and (not unified or
+            args.integer_owner_fixture, args.trackside_compat_fixture, args.text_consist_fixture,
+            args.passive_wagon_fixture)) and (not unified or
             activity.count("AssetLoader.ApplyAndroidLocalContentAtStartup98(runtimeAssets, userData)") != 1):
         raise ValueError("Classic source checks require the generated unified picker and its Android startup owner.")
 
@@ -75,7 +81,8 @@ def main():
     source = source_out / "Build98AndroidClassicSafProbe.generated.cs"
     baked_probe = (delivery / "Build98ClassicBakedIntakeProbe.cs").read_text(encoding="utf-8-sig")
     cross_probe = (delivery / "Build98ClassicSplineTracksideIntakeProbe.cs").read_text(encoding="utf-8-sig")
-    source.write_text(probe.replace(marker, dispatch) + "\n" + baked_probe + "\n" + cross_probe, encoding="utf-8")
+    wagon_probe = (delivery / "Build98ClassicPassiveWagonSafProbe.cs").read_text(encoding="utf-8-sig")
+    source.write_text("\n".join((probe.replace(marker, dispatch), baked_probe, cross_probe, wagon_probe)), encoding="utf-8")
     receipt = {
         "generatedActivity": str(args.activity.resolve()),
         "generatedActivitySha256": hashlib.sha256(args.activity.read_bytes()).hexdigest(),
@@ -122,6 +129,23 @@ def main():
         receipt.update(integerOwnerFixture=env["B98_CLASSIC_INTEGER_OWNER_FIXTURE"],
                        integerOwnerSha256={name: hashlib.sha256((args.integer_owner_fixture / name).read_bytes()).hexdigest()
                                            for name in ("config-hashes.json", "integer.cdp2", "conflict.cdp2")})
+    if args.trackside_compat_fixture:
+        env["B98_CLASSIC_TRACKSIDE_COMPAT_FIXTURE"] = str(args.trackside_compat_fixture.resolve())
+        receipt.update(tracksideCompatibilityFixture=env["B98_CLASSIC_TRACKSIDE_COMPAT_FIXTURE"],
+                       tracksideCompatibilitySha256={
+                           path.relative_to(args.trackside_compat_fixture).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+                           for path in sorted(args.trackside_compat_fixture.rglob("*"))
+                           if path.is_file()})
+    if args.text_consist_fixture:
+        env["B98_CLASSIC_TEXT_CONSIST_FIXTURE"] = str(args.text_consist_fixture.resolve())
+        receipt.update(textConsistFixture=env["B98_CLASSIC_TEXT_CONSIST_FIXTURE"],
+                       textConsistSourceSha256={
+                           name: hashlib.sha256((args.text_consist_fixture / name).read_bytes()).hexdigest()
+                           for name in ("formation/config.txt", "formation/art/plate.png")})
+    if args.passive_wagon_fixture:
+        env["B98_CLASSIC_PASSIVE_WAGON_FIXTURE"] = str(args.passive_wagon_fixture.resolve())
+        receipt.update(passiveWagonFixture=env["B98_CLASSIC_PASSIVE_WAGON_FIXTURE"],
+                       passiveWagonFixtureSha256=hashlib.sha256((args.passive_wagon_fixture / "fixture.json").read_bytes()).hexdigest())
     (source_out / "generated-methods.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
     command = [sys.executable, "-B", str(runner), "--source", str(source),
                "--candidate", str(args.desktop_runtime), "--out", str(args.out)]

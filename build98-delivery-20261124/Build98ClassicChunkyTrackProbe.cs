@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.ExceptionServices;
@@ -100,6 +101,18 @@ Check(bound.Period == 6.25f && bound.Profile.Select(BitConverter.SingleToInt32Bi
     "portable readback binds distinct installed material IDs and retains the exact source period and seven words");
 if (owner.Assembly == game)
 {
+    var intakeState = Path.Combine(output, "private-intake");
+    ClassicSourceImports98.QueueFolder(intakeState, "kuid2 8123456 196491 3",
+        files.Select(member => (member.Key, (Func<Stream>)(() => new MemoryStream(member.Value, writable: false)))));
+    using var queued = ZipFile.OpenRead(Directory.EnumerateFiles(intakeState, "*.tlkuid", SearchOption.AllDirectories).Single());
+    var entry = queued.GetEntry(converted + "/asset.json") ?? throw new InvalidDataException("No matching queued descriptor.");
+    using (var packed = entry.Open())
+    using (var descriptorBytes = new MemoryStream())
+    {
+        packed.CopyTo(descriptorBytes);
+        Check(descriptorBytes.ToArray().AsSpan().SequenceEqual(Member(converted + "/asset.json")),
+            "the shared loose folder dispatcher queues the authored ChunkyTrack descriptor");
+    }
     var addon = game.GetType("TrainzLab.Assets.LocalKuidAddons98", true)!;
     var installedMaterials = new List<MaterialData>();
     var installedMeshes = new List<MeshData>();

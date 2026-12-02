@@ -349,7 +349,7 @@ public sealed partial class TrainzLabWindow
             _mapRailNetwork925=_network;_mapRailGrid925.Clear();_mapTerrainObjects925.Clear();
             _mapRailMinX925=_mapRailMinZ925=int.MaxValue;_mapRailMaxX925=_mapRailMaxZ925=int.MinValue;
             for(int e=0;e<_network.EdgeCount;e++)
-            {var info=_network.Edge(e);if(info.Class!=0)continue;var a=_network.Vertex(info.A);var b=_network.Vertex(info.B);
+            {if(!_network.MapShowsRail98(e))continue;var info=_network.Edge(e);var a=_network.Vertex(info.A);var b=_network.Vertex(info.B);
              int x0=(int)MathF.Floor(MathF.Min(a.X,b.X)/128),x1=(int)MathF.Floor(MathF.Max(a.X,b.X)/128),z0=(int)MathF.Floor(MathF.Min(a.Z,b.Z)/128),z1=(int)MathF.Floor(MathF.Max(a.Z,b.Z)/128);
              _mapRailMinX925=Math.Min(_mapRailMinX925,x0);_mapRailMaxX925=Math.Max(_mapRailMaxX925,x1);_mapRailMinZ925=Math.Min(_mapRailMinZ925,z0);_mapRailMaxZ925=Math.Max(_mapRailMaxZ925,z1);
              for(int x=x0;x<=x1;x++)for(int z=z0;z<=z1;z++){if(!_mapRailGrid925.TryGetValue((x,z),out var list))_mapRailGrid925[(x,z)]=list=[];list.Add(e);}}

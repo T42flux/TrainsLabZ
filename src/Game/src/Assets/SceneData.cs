@@ -438,6 +438,7 @@ public sealed class SplineAssetInfo
 {
 
     internal bool UsesImportedSplineRoles98 { get; init; }
+    internal bool? VisibleOnMinimap98 { get; init; }
 
     /// <summary>Original legacy ChunkyTrack inputs and generated-surface
 

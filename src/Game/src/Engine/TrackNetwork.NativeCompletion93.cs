@@ -67,6 +67,7 @@ public sealed partial class TrackNetwork
             string kuid=conversion.Geometry.Links[pair.Key].Kuid;
             if(assets.SplineAssets.TryGetValue(kuid,out var profile)&&profile.Silent)foreach(int edge in pair.Value)network._silentRail[edge]=true;
         }
+        network.BindDriverMapVisibility98(assets);
         network.AuthoredRoute=assets.AuthoredRoute;network.AuthoredTerrain=assets.AuthoredTerrain;network.ApplySmoothPath(assets);NativeSourceSplineGeometry.BindNetwork(assets,network);return network;
     }
 }

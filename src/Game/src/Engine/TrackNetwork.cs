@@ -900,6 +900,7 @@ public sealed partial class TrackNetwork
             network._silentRail[edge]=silentVertices[assets.Track.Edges[edge*2]];
         network.AuthoredRoute=assets.AuthoredRoute;
         network.AuthoredTerrain=assets.AuthoredTerrain;
+        network.BindDriverMapVisibility98(assets);
         NativeSourceSplineGeometry.BindNetwork(assets, network);
         return network;
     }
@@ -960,12 +961,23 @@ public sealed partial class TrackNetwork
                     for(int v=run.VertexStart;v<run.VertexStart+run.VertexCount;v++)styleAt[v]=run.Kuid;
                 for(int e=0;e<source.EdgeCount;e++){int x=(int)source.Edges[2*e],y=(int)source.Edges[2*e+1];pairs[(Math.Min(x,y),Math.Max(x,y))]=e;}
             }
+            // Portable style runs contain only the two base KUID words. The
+            // admitted asset still has to match the exact saved revision.
+            string sourceStyle = record.Kuid;
+            if (assets.SplineAssets.TryGetValue(record.Kuid, out var imported) &&
+                imported.UsesImportedSplineRoles98 && imported.Class == record.Class &&
+                imported.Kuid == record.Kuid)
+            {
+                int baseSeparator = sourceStyle.IndexOf(':');
+                int revisionSeparator = sourceStyle.IndexOf(':', baseSeparator + 1);
+                if (revisionSeparator >= 0) sourceStyle = sourceStyle[..revisionSeparator];
+            }
             var resolved=new List<int>();float length=0;
             for(int i=1;i<authored.Length;i++)
             {
                 int x=authored[i-1],y=authored[i];float segment=(source.Vertex(x)-source.Vertex(y)).Length;
                 if(segment<1e-5f)continue;
-                if(styleAt[x]!=record.Kuid||styleAt[y]!=record.Kuid)
+                if(styleAt[x]!=sourceStyle||styleAt[y]!=sourceStyle)
                     throw new InvalidDataException($"handle {handle}: authored path style mismatch");
                 if(!pairs.TryGetValue((Math.Min(x,y),Math.Max(x,y)),out int edge))
                     throw new InvalidDataException($"handle {handle}: authored path has no source edge {x}/{y}");
@@ -975,9 +987,8 @@ public sealed partial class TrackNetwork
             // Rail admission is supplied by the authenticated carried curve.
             if (record.LengthM == 0 && (record.Class == "road" || record.IsCollapsedRailConnector98))
             {
-                string sourceKuid=record.Kuid;
                 if(resolved.Count==0 && a==b &&
-                    authored.All(v=>source.Vertex(v)==a && styleAt[v]==sourceKuid))
+                    authored.All(v=>source.Vertex(v)==a && styleAt[v]==sourceStyle))
                     return Array.Empty<int>();
                 throw new InvalidDataException($"handle {handle}: zero-length source path is not exactly collapsed");
             }

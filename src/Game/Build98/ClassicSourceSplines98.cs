@@ -30,7 +30,7 @@ public static partial class ClassicSourceGroundTextures98
             "asset-filename", "length", "istrack", "isroad", "type", "upright", "is_silent", "grounded",
             "initiator", "divider", "terminator", "track", "mesh-table", "light", "script", "class",
             "width", "bendy", "repeats", "carrate", "casts_shadows", "shadows", "endlength",
-            "invisible", "hidden", "secret", "isfreeway", "numlanes", "uncached_alphas",
+            "invisible", "hidden", "secret", "isfreeway", "numlanes", "uncached_alphas", "visible-on-minimap",
             "chunky_mesh", "chunky_info",
         };
         private static readonly Regex ArchivalMetadata = new(@"^(?:category-(?:era|region)-[0-9]+|name-[a-z]{2,3})$",
@@ -41,7 +41,7 @@ public static partial class ClassicSourceGroundTextures98
         internal sealed record Owner(SurveyorNativeKuid Key, string Name, string[] Dependencies,
             string Class, string Type, float Length, int Upright, bool Silent, float? Grounded, bool River,
             bool Unlit, string Body, string? Initiator, string? Divider, string? Terminator, string? Dsid,
-            ChunkySource98? Chunky);
+            ChunkySource98? Chunky, bool? VisibleOnMinimap);
 
         internal static Owner ReadOwner(string configName, byte[] bytes, SurveyorNativeKuid? expected = null)
         {
@@ -93,6 +93,16 @@ public static partial class ClassicSourceGroundTextures98
             if (splineClass is null)
                 throw new InvalidDataException("Legacy spline class is not present in its source config.");
             ValidateLegacyOptions(config);
+            bool? visibleOnMinimap = null;
+            if (config.ContainsKey("visible-on-minimap"))
+            {
+                int visibility = Integer(config, "visible-on-minimap");
+                if (visibility is not (0 or 1))
+                    throw new InvalidDataException("Classic spline visible-on-minimap must be 0 or 1.");
+                if (visibility == 1 && splineClass != "rail")
+                    throw new InvalidDataException("Visible nonrail splines require their own minimap renderer.");
+                visibleOnMinimap = visibility == 1;
+            }
             var chunky = ReadChunkySource98(config, configName, bytes, splineClass, modern);
             if (chunky is not null && (initiator is not null || divider is not null || terminator is not null))
                 throw new InvalidDataException("Classic ChunkyTrack cannot omit authored mesh role behavior.");
@@ -126,7 +136,7 @@ public static partial class ClassicSourceGroundTextures98
                 throw new InvalidDataException("Invalid Classic spline download-station identity.");
             return new(key, name, dependencies, splineClass, type, length, Integer(config, "upright"),
                 Integer(config, "is_silent") != 0, grounded, river, light == 0,
-                body, initiator, divider, terminator, dsid, chunky);
+                body, initiator, divider, terminator, dsid, chunky, visibleOnMinimap);
         }
 
         internal static Package Convert(Dictionary<string, byte[]> members, SurveyorNativeKuid? expected,
@@ -165,6 +175,8 @@ public static partial class ClassicSourceGroundTextures98
                 ["upright"] = owner.Upright, ["silent"] = owner.Silent, ["grounded"] = owner.Grounded,
                 ["roles"] = geometry.Roles,
             };
+            if (owner.VisibleOnMinimap is bool visibleOnMinimap)
+                spline.Add("visibleOnMinimap", visibleOnMinimap);
             if (owner.Chunky is { } chunky)
             {
                 var (atlas, sourceAtlas, pixels) = PrepareChunkyAtlas98(chunky, members, cancellation);

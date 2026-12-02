@@ -246,7 +246,8 @@ public sealed class ImportedContentInventory98
                 if (kind == "consist")
                 {
                     var consist = AssetLoader.ReadLocalConsist98(original, converted, key, Text(entry, "name"), refs.Keys);
-                    string? consistThumbnail = Thumbnail(original, null, consist.ThumbnailPaths);
+                    string? consistThumbnail = consist.ThumbnailPaths.Count == 0 ? null :
+                        Thumbnail(original, null, consist.ThumbnailPaths);
                     items.Add(key, new(key, consist.Name, kind, checked(TreeSize(original) + TreeSize(converted)), consistThumbnail, null, refs)
                     {
                         Description = consist.Description, Author = consist.Author ?? "",

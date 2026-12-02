@@ -198,6 +198,15 @@ internal static partial class Build98AndroidClassicSafProbe
             if (Environment.GetEnvironmentVariable("B98_CLASSIC_INTEGER_OWNER_FIXTURE") is { } integerOwners)
                 IntegerOwnerChecks(integerOwners, output, Check);
 
+            if (Environment.GetEnvironmentVariable("B98_CLASSIC_TRACKSIDE_COMPAT_FIXTURE") is { } tracksideCompat)
+                TracksideCompatibilityChecks(tracksideCompat, output, Check);
+
+            if (Environment.GetEnvironmentVariable("B98_CLASSIC_TEXT_CONSIST_FIXTURE") is { } textConsist)
+                TextConsistFolderCheck(textConsist, fixture, output, Check);
+
+            if (Environment.GetEnvironmentVariable("B98_CLASSIC_PASSIVE_WAGON_FIXTURE") is { } wagonFixture)
+                PassiveWagonChecks(wagonFixture, output, Check);
+
             if (Environment.GetEnvironmentVariable("B98_CLASSIC_CROSS_INTAKE_FIXTURE") is { } crossFixture)
                 CrossIntakeChecks(crossFixture, output, Check);
 

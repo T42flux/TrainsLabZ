@@ -196,7 +196,8 @@ internal static partial class Build98AndroidClassicSafProbe
         string[] fields = key.Split(':');
         uint mix = uint.Parse(fields[0]) ^ uint.Parse(fields[1]);
         mix ^= mix >> 16;
-        return $"hash-{((mix ^ (mix >> 8)) & 255):X2}/kuid2 {string.Join(' ', fields)}/";
+        string owner = fields[2] == "0" ? $"kuid {fields[0]} {fields[1]}" : $"kuid2 {string.Join(' ', fields)}";
+        return $"hash-{((mix ^ (mix >> 8)) & 255):X2}/{owner}/";
     }
 
     private static void VerifyCrossSpline(JsonNode actual, JsonNode expected)
@@ -294,6 +295,122 @@ internal static partial class Build98AndroidClassicSafProbe
                     TrainzLab.Assets.ImportedContentInventory98.Read(stock, user).Rows.Count == 0,
                     "The conflicting integer owner left a temporary file or installed its valid peer.");
             }
+        });
+    }
+
+    private static void TracksideCompatibilityChecks(string fixture, string output, Action<string, Action> check)
+    {
+        string stock = Environment.GetEnvironmentVariable("B98_ANDROID_CLASSIC_SAF_STOCK")!;
+        const string speed = "8123456:197172:0";
+        const string mismatch = "Classic bare asset identity requires its exact containing KUID.";
+        var keys = new Dictionary<string, string>
+        {
+            ["8123456:197171:2"] = "trackside",
+            [speed] = "trackside",
+            ["8123456:197173:2"] = "trackside"
+        };
+        string exactConfig = Directory.EnumerateFiles(Path.Combine(fixture, "exact"), "config.chump", SearchOption.AllDirectories)
+            .Single(file => Path.GetFileName(Path.GetDirectoryName(file)) == "kuid2 8123456 197172 0");
+        string original = OriginalPrefix(speed) + "config.chump";
+        string originalHash = FileHash(exactConfig);
+        foreach (var mode in new[] { "folder", "document" })
+        foreach (var variant in new[] { "exact", "author-conflict", "revision-conflict" })
+        {
+            check($"Android picker Track Objects bare-owner {variant} {mode}", () =>
+            {
+                string root = Path.Combine(output, $"compat-trackside-{variant}-{mode}");
+                string user = Path.Combine(root, "UserData");
+                string inbox = Path.Combine(user, "editing", "kuid-inbox");
+                var picker = new PickerActivity(root);
+                string source = Path.Combine(fixture, mode == "folder" ? variant : variant + ".cdp2");
+                string[] sourceBefore = BakedSnapshot(source);
+                void Pick()
+                {
+                    if (mode == "folder") picker.Folder(source);
+                    else picker.Document(source);
+                }
+                if (variant != "exact")
+                {
+                    Refuses(Pick, mismatch);
+                    Require((!Directory.Exists(inbox) || !Directory.EnumerateFileSystemEntries(inbox).Any()) &&
+                        TrainzLab.Assets.ImportedContentInventory98.Read(stock, user).Rows.Count == 0,
+                        "An owner mismatch retained staged content or published a valid sibling.");
+                }
+                else
+                {
+                    Pick();
+                    string packagePath = Directory.EnumerateFileSystemEntries(inbox).Single();
+                    using (var zip = ZipFile.OpenRead(packagePath))
+                    {
+                        var entry = zip.GetEntry(original) ?? throw new InvalidDataException("The queued bare config is missing.");
+                        using var stagedConfig = entry.Open();
+                        Require(Hash(stagedConfig) == originalHash, "The queued bare config changed its source bytes.");
+                    }
+                    Require(TrainzLab.Assets.ImportedContentInventory98.Read(stock, user).Rows.Count == 0,
+                        "The picker bypassed the restart boundary.");
+                    BakedStartup("Android", stock, user);
+                    var rows = TrainzLab.Assets.ImportedContentInventory98.Read(stock, user).Rows;
+                    Require(rows.Count == keys.Count && keys.All(expected => rows.Any(row =>
+                        row.Kuid == expected.Key && row.Kind == expected.Value)),
+                        "The exact revision-zero bare owner and its two siblings did not publish.");
+                    string local = Path.Combine(user, "local");
+                    Require(FileHash(Path.Combine(local, original)) == originalHash,
+                        "The installed bare config changed its source bytes.");
+                    string asset = Path.Combine(local, "converted", speed.Replace(':', '-'), "asset.json");
+                    var data = JsonNode.Parse(File.ReadAllBytes(asset))!["trackside"]!;
+                    Require(BitConverter.SingleToInt32Bits(data["offset"]!.GetValue<float>()) == 0x3ed00001 &&
+                        BitConverter.SingleToInt32Bits(data["speedMps"]!.GetValue<float>()) == 0x40f00003 &&
+                        data["meshFiles"]!.AsArray().Count > 0 && data["signal"] is null,
+                        "The scenery did not retain its authored speed restriction, offset and mesh.");
+                }
+                Require(BakedSnapshot(source).SequenceEqual(sourceBefore), "The picker changed the selected source.");
+            });
+        }
+    }
+
+    private static void TextConsistFolderCheck(string fixture, string providers, string output, Action<string, Action> check)
+    {
+        check("Android generated folder picker installs exact six-car text consist and authored preview", () =>
+        {
+            string stock = Environment.GetEnvironmentVariable("B98_ANDROID_CLASSIC_SAF_STOCK")!;
+            const string consist = "8123456:410091:4";
+            const string configHash = "ba9a5ad27da29167e9376af9b2f6120160e1551abfbd816325cc3ebc9ac12520";
+            const string first = "8123456:403171:2", second = "8123456:403174:2";
+            string[] order = [first, second, second, first, second, first];
+            bool[] facing = [false, true, false, true, true, false];
+            string root = Path.Combine(output, "text-consist-folder");
+            string user = Path.Combine(root, "UserData");
+            string inbox = Path.Combine(user, "editing", "kuid-inbox");
+            var picker = new PickerActivity(root);
+            picker.Document(Path.Combine(providers, "8123456-403171-2.tlkuid"));
+            picker.Document(Path.Combine(providers, "8123456-403174-2.tlkuid"));
+            BakedStartup("Android", stock, user);
+            string source = Path.Combine(fixture, "formation");
+            string[] sourceBefore = BakedSnapshot(source);
+            picker.Folder(source);
+            string original = OriginalPrefix(consist) + "config.txt";
+            string manifest = Path.Combine("converted", consist.Replace(':', '-'), "consist.json");
+            var before = TrainzLab.Assets.ImportedContentInventory98.Read(stock, user).Rows;
+            Require(before.Count == 2 && before.All(row => row.Kuid == first || row.Kuid == second),
+                "The picker bypassed restart or the exact vehicle providers were missing.");
+            string pending = Directory.EnumerateFiles(inbox, "*.tlkuid").Single();
+            using (var zip = ZipFile.OpenRead(pending))
+            using (var stagedConfig = zip.GetEntry(original)!.Open())
+                Require(Hash(stagedConfig) == configHash && zip.GetEntry(OriginalPrefix(consist) + "config.chump") is null,
+                    "The queued folder changed the authored config or introduced a binary source.");
+            BakedStartup("Android", stock, user);
+            var rows = TrainzLab.Assets.ImportedContentInventory98.Read(stock, user).Rows;
+            var portable = rows.Single(row => row.Kuid == consist);
+            Require(rows.Count == 3 && portable.Kind == "consist" && portable.Name == "Copper Loop Transfer" &&
+                portable.Dependencies.Select(dependency => dependency.Kuid).SequenceEqual(new[] { first, second }) &&
+                portable.ThumbnailPath is { } image && FileHash(image) == FileHash(Path.Combine(source, "art", "plate.png")),
+                "The installed text consist differs in identity, dependencies or preview.");
+            string local = Path.Combine(user, "local");
+            var vehicles = JsonNode.Parse(File.ReadAllBytes(Path.Combine(local, manifest)))!["vehicles"]!.AsArray();
+            Require(vehicles.Select(car => car!["kuid"]!.GetValue<string>()).SequenceEqual(order) &&
+                vehicles.Select(car => car!["facing"]!.GetValue<bool>()).SequenceEqual(facing) &&
+                FileHash(Path.Combine(local, original)) == configHash && BakedSnapshot(source).SequenceEqual(sourceBefore),
+                "The installed text consist changed its source, car order or headings.");
         });
     }
 

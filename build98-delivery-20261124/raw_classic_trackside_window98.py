@@ -24,7 +24,8 @@ source = replace(source, '''            var passive = Environment.GetEnvironment
                 BindingFlags.NonPublic | BindingFlags.Static)!.Invoke(null, [assets, state]);''')
 source = replace(source, '''            var localMenu = (ShellMenuModel)Get(window, "_shellMenu")!;''',
 '''            string assetRoot = Environment.GetEnvironmentVariable("B98_RAW_TRACKSIDE_ASSETS")!;
-            var expectedKeys = new[] { "8123456:197171:2", "8123456:197172:2", "8123456:197173:2" };
+            uint speedRevision = Environment.GetEnvironmentVariable("B98_RAW_TRACKSIDE_SPEED_REVISION") == "0" ? 0u : 2u;
+            var expectedKeys = new[] { "8123456:197171:2", $"8123456:197172:{speedRevision}", "8123456:197173:2" };
             var installed = ImportedContentInventory98.Read(assetRoot, state).Rows;
             string sourceFile = Path.GetFileName(Environment.GetEnvironmentVariable("B98_RAW_TRACKSIDE_PACKAGE")!);
             bool startupAccepted = installed.Select(row => row.Kuid).Order(StringComparer.Ordinal).SequenceEqual(expectedKeys) &&
@@ -39,7 +40,7 @@ source = replace(source, '''            var keys = new[] { new SurveyorNativeKui
             check("Surveyor lists both exact resources in Track Objects", keys.All(key => palette.ContainsKey(key) && !marks.Contains(key)),
                 string.Join(", ", keys));''',
 '''            var keys = new[] { new SurveyorNativeKuid(197171, (2u << 25) | 8123456u),
-                               new SurveyorNativeKuid(197172, (2u << 25) | 8123456u),
+                               new SurveyorNativeKuid(197172, (speedRevision << 25) | 8123456u),
                                new SurveyorNativeKuid(197173, (2u << 25) | 8123456u) };
             string[] names = ["Test Rail Survey Post", "Test Yard Limit Board", "Test Offset Two-lamp Signal"];
             check("Surveyor lists exact recent KUIDs and names in Track Objects",

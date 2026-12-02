@@ -353,7 +353,7 @@ namespace TrainzLab.Engine.Surveyor.EditorIntegration
             foreach (var link in source.Links.Values)
             {
                 if (link.IsDetached98 || !assets.SplineAssets.TryGetValue(link.Kuid, out var asset) ||
-                    NativeTopologyGraph93.SourceClass93(assets, link, asset) != "rail" ||
+                    asset.VisibleOnMinimap98 == false || NativeTopologyGraph93.SourceClass93(assets, link, asset) != "rail" ||
                     !source.NativeCurves.TryGetValue(link.Id, out var state) || state.Curve is not { } curve || state.TraversalLength <= 0) continue;
                 int steps = Math.Clamp((int)MathF.Ceiling(state.TraversalLength / 40), 1, 32);
                 var points = new Vector2[steps + 1];

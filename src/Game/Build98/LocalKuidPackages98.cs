@@ -490,7 +490,7 @@ public static partial class AssetLoader
                 !consist && asset.Kind != "groundtexture" && !exactNames.Contains(asset.Converted + "/meshes.bin") ||
                 !result.Keys.Any(name => name.StartsWith(asset.Original + "/", StringComparison.Ordinal) &&
                     (name[(asset.Original.Length + 1)..].Equals("config.chump", StringComparison.OrdinalIgnoreCase) ||
-                     !consist && name[(asset.Original.Length + 1)..].Equals("config.txt", StringComparison.OrdinalIgnoreCase))))
+                     name[(asset.Original.Length + 1)..].Equals("config.txt", StringComparison.OrdinalIgnoreCase))))
                 throw new InvalidDataException($"Missing original config or converted payload for {asset.Key}.");
         }
         return result;

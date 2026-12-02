@@ -47,7 +47,7 @@ INVENTORY_AND_ROUTE = r'''
 '''
 
 
-def generate():
+def generate(verify_driver_audio=False):
     source = (HERE / "r713-raw-classic-consists-window.generated.cs").read_text(encoding="utf-8-sig")
     source = replace_span(source, '            check("Normal Windows startup imported',
                           '            TapHost("browser-edit");', INVENTORY_AND_ROUTE.lstrip("\n"))
@@ -60,6 +60,15 @@ def generate():
     source = replace(source, 'car.SourceGeometry is not null) == 2,', 'car.SourceGeometry is not null) == 3,')
     source = replace(source, '            Call(window, "StartDriverFromSurveyor96");',
                      '            TapHost("editor-host:sv93-driver");')
+    if verify_driver_audio:
+        source = replace(source, '            return;\n        }\n        if (Environment.GetEnvironmentVariable("B98_FIND_STOCK_WORLD_ORIGIN")', r'''            Pump(12);
+            var nativeFrameRefusals = DebugLog.Snapshot().Where(row =>
+                (row.Source + ": " + row.Message).Contains("native-world: frame refused", StringComparison.Ordinal)).ToArray();
+            check("Driver advances the expected roster without a native frame refusal", nativeFrameRefusals.Length == 0,
+                string.Join(" | ", nativeFrameRefusals.Select(row => row.Message)));
+            return;
+        }
+        if (Environment.GetEnvironmentVariable("B98_FIND_STOCK_WORLD_ORIGIN")''')
     source = replace(source, '                Call(window, "CaptureUiReference74", "raw-classic-consists-surveyor-list-" + picked.Count);\n', "")
     source = replace(source, ".Where(span => span.Length > 120f)", ".Where(span => span.Length > 160f)")
     source = replace(source, "    public static void Show(TrainzLabWindow window)",
@@ -84,6 +93,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("fixture", type=Path)
+    parser.add_argument("--verify-driver-audio", action="store_true")
     args = parser.parse_args()
     cars = [(403171, False), (403174, True), (403174, False),
             (403171, True), (403174, True), (403171, False)]
@@ -93,4 +103,4 @@ if __name__ == "__main__":
         "vehicles": [{"kuid": f"8123456:{content}:2", "facing": facing} for content, facing in cars],
     }]}
     (args.fixture / "fixture.json").write_text(json.dumps(expected, indent=2), encoding="utf-8")
-    args.output.write_text(generate(), encoding="utf-8")
+    args.output.write_text(generate(args.verify_driver_audio), encoding="utf-8")

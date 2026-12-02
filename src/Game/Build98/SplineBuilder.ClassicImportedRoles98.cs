@@ -91,11 +91,11 @@ public static partial class SplineBuilder
         return result;
     }
 
-    private static HashSet<int>? EmitImportedDriverRailDetails98(SceneAssets assets, SplineBuildStats stats,
-        IReadOnlySet<int> alreadyEmitted)
+    private static Dictionary<int, SplineAssetInfo>? EmitImportedDriverRailDetails98(SceneAssets assets, SplineBuildStats stats,
+        IReadOnlySet<int> alreadyEmitted, SmoothRailPath? railPath)
     {
         if (!assets.SplineAssets.Values.Any(asset => asset.Class == "rail" && UsesClassicImportedRoles98(asset))) return null;
-        var edgesWithDetails = new HashSet<int>();
+        var edgesWithDetails = new Dictionary<int, SplineAssetInfo>();
         var index = new SourceLinkEdgeIndex88(assets);
         foreach (var link in assets.LinkHandles)
         {
@@ -104,16 +104,24 @@ public static partial class SplineBuilder
                 !assets.SourceLinkPaths.TryGetValue(link.Handle, out var path) || path.Length < 2) continue;
             int[] edges = TrackNetwork.ResolveHandleSourceEdges(assets, link.Handle, out _, index);
             if (edges.Length == 0 || edges.Any(edge => alreadyEmitted.Contains(edge) || stats.DynamicDeckEdges.Contains(edge))) continue;
-            EmitImportedRailDetails98(assets, stats, asset, path.Select(assets.Track.Vertex).ToList());
-            edgesWithDetails.UnionWith(edges);
+            var points = path.Select(assets.Track.Vertex).ToList();
+            Vector3 authoredStart = new(link.A[0], link.A[1], link.A[2]);
+            bool reverseSource = (points[0] - authoredStart).Length >= .01f;
+            if (reverseSource) points.Reverse();
+            ClassicImportedRailPath98? curve = railPath is null ? null :
+                new(railPath, assets.Track, path, edges, reverseSource);
+            EmitImportedRailDetails98(assets, stats, asset, points, curve);
+            foreach (int edge in edges)
+                if (!edgesWithDetails.TryAdd(edge, asset))
+                    throw new InvalidDataException($"Rail edge {edge} has multiple imported spline owners.");
         }
         return edgesWithDetails;
     }
 
     private static void EmitImportedRailDetails98(SceneAssets assets, SplineBuildStats stats, SplineAssetInfo asset,
-        List<Vector3> points)
+        List<Vector3> points, ClassicImportedRailPath98? curve = null)
     {
-        float length = PolylineLength(points);
+        float length = curve?.Length ?? PolylineLength(points);
         if (length < 1e-4f) return;
         var start = ImportedSplineModule(assets, asset, "initiator");
         var divider = ImportedSplineModule(assets, asset, "divider");
@@ -130,7 +138,8 @@ public static partial class SplineBuilder
         {
             foreach (var piece in module.Meshes)
             {
-                BendModule(assets, stats, points, length, piece, seat, origin, 0f);
+                BendModule(assets, stats, points, length, piece, seat, origin, 0f,
+                    sampleCurve: curve is null ? null : curve.Sample);
                 stats.TrackPieces++;
             }
         }

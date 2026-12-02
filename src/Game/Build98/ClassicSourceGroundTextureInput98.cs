@@ -12,6 +12,8 @@ public static partial class ClassicSourceGroundTextures98
         RegexOptions.CultureInvariant);
     private static readonly Regex KuidTag = new(@"^<?kuid(2?):(-?[0-9]+):([0-9]+)(?::([0-9]+))?>?$",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    private static readonly Regex BareOwnerKey = new(@"\A(?:0|-?[1-9][0-9]{0,7}):(?:0|[1-9][0-9]{0,9})\z",
+        RegexOptions.CultureInvariant);
     private static readonly Regex UnknownArchive = new(@"\.tzarc(?:_[0-9]+)?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     private static Dictionary<string, object> BinaryConfig(byte[] bytes, int depth = 0)
@@ -121,6 +123,13 @@ public static partial class ClassicSourceGroundTextures98
 
     internal static SurveyorNativeKuid OwnerKuid(object? value, SurveyorNativeKuid? container)
     {
+        if (value is string bare && BareOwnerKey.IsMatch(bare))
+        {
+            var declared = Kuid("kuid:" + bare);
+            if (container is not { } owner || NormalizeKey(owner) != declared)
+                throw new InvalidDataException("Classic bare asset identity requires its exact containing KUID.");
+            return declared;
+        }
         if (value is not int content) return Kuid(value);
         if (content < 0 || container is not { } key || key.Content != (uint)content)
             throw new InvalidDataException("Classic integer asset identity requires its matching containing KUID.");
