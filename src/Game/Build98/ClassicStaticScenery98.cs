@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using TrainzLab.Engine.Surveyor.Native;
 
 namespace TrainzLab.Assets;
@@ -28,13 +27,13 @@ public static partial class ClassicSourceGroundTextures98
         ];
         private static readonly string[] UnsupportedMeshFields =
             ["anim", "animation-loop-speed", "att", "att-parent", "mesh-asset", "effects"];
-        private static readonly Regex SmokeField = new(@"^smoke[0-9]+$", RegexOptions.CultureInvariant);
 
         internal sealed record Owner(SurveyorNativeKuid Key, string Name, string[] Dependencies,
             double RotationRadians, IReadOnlyList<string> MeshReferences, string SourceKind, RawTrackside.Owner? Trackside)
         {
             internal RawSceneryNight98.Declaration Night98 { get; init; } = RawSceneryNight98.None;
             internal RawScenerySound98.Declaration? Sound98 { get; init; }
+            internal RawScenerySmoke98.Definition[] Smoke98 { get; init; } = [];
         }
 
         internal static Owner ReadOwner(string configName, byte[] bytes, SurveyorNativeKuid? expected = null)
@@ -56,7 +55,7 @@ public static partial class ClassicSourceGroundTextures98
                 trackside = RawTrackside.Read(config, kind, binary ? bytes : null);
             else
                 foreach (string field in config.Keys)
-                    if (UnsupportedFields.Contains(field) || SmokeField.IsMatch(field))
+                    if (UnsupportedFields.Contains(field))
                         throw new InvalidDataException("Classic scenery field requires its own runtime support: " + field);
 
             var key = OwnerKuid(config.GetValueOrDefault("kuid"), expected);
@@ -75,10 +74,18 @@ public static partial class ClassicSourceGroundTextures98
             double rotation = Degrees(config.GetValueOrDefault("rotstep", 1)) * (Math.PI / 180);
             if (!float.IsFinite((float)rotation) || rotation < 0)
                 throw new InvalidDataException("Invalid authored scenery rotation increment.");
+            var smoke = RawScenerySmoke98.Read(configName, bytes, config);
+#if !TRAINZLAB_SURVEYOR_90S1
+            if (smoke.Length > 0)
+                throw new InvalidDataException("Classic scenery smoke requires the placed scenery runtime.");
+#endif
+            if (trackside is not null && smoke.Length > 0)
+                throw new InvalidDataException("Classic Track Object smoke requires an attached emitter owner.");
             return new(key, name, dependencies, rotation, ReadMeshReferences(config, trackside is not null), kind, trackside)
             {
                 Night98 = trackside is null ? RawSceneryNight98.Read(config) : RawSceneryNight98.None,
-                Sound98 = trackside is null ? RawScenerySound98.Read(configName, bytes, config) : null
+                Sound98 = trackside is null ? RawScenerySound98.Read(configName, bytes, config) : null,
+                Smoke98 = smoke
             };
         }
 
@@ -104,6 +111,7 @@ public static partial class ClassicSourceGroundTextures98
 
             var materials = new ClassicSourceSceneryMaterials98(files, cancellation);
             List<ClassicStaticIm98.Attachment>? lamps = owner.Trackside?.Signal is { Lamps.Length: > 0 } ? [] : null;
+            List<ClassicStaticIm98.Attachment>? smokeAnchors = owner.Smoke98.Length > 0 ? [] : null;
             var meshFiles = new List<string>();
             string kind = owner.Trackside is null ? SceneryKind : "trackside";
             var parts = new List<(ClassicStaticIm98.Part Geometry, int MaterialIndex, string Name)>();
@@ -117,11 +125,12 @@ public static partial class ClassicSourceGroundTextures98
                 string member = ClassicStaticIm98.ResolveMember(files, reference, kind);
                 if (lamps is not null && Path.GetFileName(member).StartsWith("rail_end", StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("A Classic rail-end signal requires its own buffer runtime support.");
-                foreach (var geometry in ClassicStaticIm98.Read(files[member], member, cancellation, lamps))
+                var anchors = night98 ? null : smokeAnchors ?? lamps;
+                foreach (var geometry in ClassicStaticIm98.Read(files[member], member, cancellation, anchors))
                 {
                     var (materialIndex, materialName) = owner.Trackside is null
                         ? materials.Add(geometry.Material.Span, member)
-                        : materials.AddTrackside(geometry.Material.Span, member, owner.SourceKind == SceneryKind);
+                        : materials.AddTrackside(geometry.Material.Span, member);
                     if (owner.Trackside is not null) meshFiles.Add(member.ToLowerInvariant());
                     string name = owner.Name + "/" + materialName;
                     packedSize += 20L + geometry.Vertices.Length * 4L + geometry.Indices.Length * 4L + Utf8.GetByteCount(name);
@@ -152,6 +161,8 @@ public static partial class ClassicSourceGroundTextures98
                 }
                 if (owner.Sound98 is { } sound98)
                     description.Add("sound", RawScenerySound98.Definition(sound98, owner.Name, files));
+                if (smokeAnchors is not null)
+                    description.Add("smoke", RawScenerySmoke98.Bind(owner.Smoke98, smokeAnchors));
             }
             foreach (var (path, png) in materials.Textures)
                 Add(path, png);

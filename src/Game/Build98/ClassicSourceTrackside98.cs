@@ -28,7 +28,7 @@ public static partial class ClassicSourceGroundTextures98
             Dictionary<string, float> Options);
         internal sealed record Owner(float Offset, float? Speed, float? BufferSpeed, bool SurveyorOnly, Signal? Signal, NameStyle? Name)
         {
-            internal bool Unlit98 { get; init; }
+            internal bool AmbientOnly98 { get; init; }
         }
 
         internal static Owner Read(Dictionary<string, object> config, string kind, byte[]? binary)
@@ -37,14 +37,14 @@ public static partial class ClassicSourceGroundTextures98
             // The original MOTrackside spec sets the restriction flag on tag presence.
             bool hasSpeed = !isSignal && config.ContainsKey("speedlimit");
             bool buffer = isSignal && config.ContainsKey("buffer-speed");
-            bool unlit = false;
+            bool ambientOnly = false;
             if (config.TryGetValue("light", out var light))
             {
                 // ANG1 MapObjectSpec reads the light tag at native 0x4d9d1c.
                 float value = Number(light, "light");
                 if (value is not (0 or 1))
                     throw new InvalidDataException("Classic Track Object light must be 0 or 1.");
-                unlit = value == 0;
+                ambientOnly = value == 0;
             }
             foreach (var (field, value) in config)
             {
@@ -96,7 +96,7 @@ public static partial class ClassicSourceGroundTextures98
             }
             return new(offset, speed, bufferSpeed, surveyorOnly, isSignal ? ReadSignal(config, binary, buffer) : null, label)
             {
-                Unlit98 = unlit
+                AmbientOnly98 = ambientOnly
             };
         }
 
@@ -111,7 +111,7 @@ public static partial class ClassicSourceGroundTextures98
             if (owner.Speed is { } speed) result.Add("speedMps", speed);
             if (owner.BufferSpeed is { } buffer) result.Add("bufferSpeedMps", buffer);
             if (owner.SurveyorOnly) result.Add("surveyorOnly", true);
-            if (owner.Unlit98) result.Add("unlit", true);
+            if (owner.AmbientOnly98) result.Add("ambientOnly", true);
             if (owner.Signal is not { } signal) return result;
 
             var points = new Dictionary<int, ClassicStaticIm98.Attachment>();

@@ -13,10 +13,8 @@ public sealed partial class SurveyorAuthoring93
         var after = SurveyorSetHtmlPages98.Parse(edited);
         if (after[assetField] is { } asset)
         {
-            if (asset.AsObject().Count != 2 ||
-                !LegacyHtmlRule98.Sources.Any(row => row.Key == asset["kuid"]!.GetValue<string>() &&
-                    row.Version == asset["version"]!.GetValue<int>()) ||
-                after[pageField] is null)
+            ValidateOptionalHtmlAsset98(before, after, assetField);
+            if (after[pageField] is null)
                 throw new InvalidDataException("Display HTML requires an installed original HTML asset and page name.");
             Text(after[pageField]!.GetValue<string>(), 32768);
         }

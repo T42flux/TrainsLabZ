@@ -7,7 +7,11 @@ namespace TrainzLab.Assets;
 public static partial class AssetLoader
 {
     private static LocalBridgeDefinition98 ReadLocalBridge98(JsonElement spline, string root,
-        SurveyorNativeKuid key, string name)
+        SurveyorNativeKuid key, string name) =>
+        ReadLocalBridgeOwner98(spline, root, key, name).Bridge;
+
+    private static ClassicSourceGroundTextures98.RawBridge.Owner ReadLocalBridgeOwner98(JsonElement spline,
+        string root, SurveyorNativeKuid key, string name)
     {
         string directory = PortablePath98(root, PortableOriginalFolder98(key));
         string configName = File.Exists(Path.Combine(directory, "config.chump")) ? "config.chump" : "config.txt";
@@ -23,6 +27,7 @@ public static partial class AssetLoader
         var row = spline.GetProperty("bridge");
         if (row.GetProperty("sourceSha256").GetString() != expected.SourceSha256 ||
             PortableKey98(row.GetProperty("carried").GetString()) != expected.Carried ||
+            (row.TryGetProperty("alias", out var alias) ? PortableKey98(alias.GetString()) : (SurveyorNativeKuid?)null) != owner.Alias ||
             Bits(row.GetProperty("height").GetSingle()) != Bits(expected.Height) ||
             Bits(row.TryGetProperty("endLength", out var endLength) ? endLength.GetSingle() : 0f) != Bits(expected.EndLength) ||
             row.TryGetProperty("castsShadows", out _) && Flag("castsShadows") != expected.CastsShadows ||
@@ -36,7 +41,7 @@ public static partial class AssetLoader
             spline.GetProperty("silent").GetBoolean() != owner.Silent ||
             ReadGrounded() != owner.Grounded)
             throw new InvalidDataException("Prepared Classic bridge metadata differs from its original config: " + key);
-        return expected;
+        return owner;
 
         bool? Flag(string field) => row.GetProperty(field) is { ValueKind: not JsonValueKind.Null } flag ? flag.GetBoolean() : null;
         float? ReadGrounded() => spline.GetProperty("grounded") is { ValueKind: not JsonValueKind.Null } grounded

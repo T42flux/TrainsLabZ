@@ -18,7 +18,7 @@ public sealed class WorldRawSoundSystem : IDisposable
     public sealed record Observation(Request Request,string SampleSha256,string Tag,float Gain,
         float ReferenceDistance,float MaximumDistance,string? ResolvedAttachment);
     private sealed record Sample(string Id,string RelativePath,string Sha256,string PlaybackSha256,
-        byte[]? Prepared=null,string? RequiredAttachment=null);
+        byte[]? Prepared=null,string? RequiredAttachment=null,bool ClassicHtml=false);
     private readonly AudioEngine _audio;
     private readonly Func<string,string?,Binding> _resolve;
     private readonly Dictionary<(string Asset,string File),Sample> _samples=[];
@@ -40,6 +40,19 @@ public sealed class WorldRawSoundSystem : IDisposable
         ReadCatalogue(Path.Combine(assetsDir,"sounds","missions","catalog.json"),"missions","original-mission-sounds83/1");
         if(playWaveCatalogue is not null)ReadCatalogue(playWaveCatalogue,"missions",PlayWaveRule98.Schema);
     }
+    internal void PlayClassicHtml98(ClassicSourceGroundTextures98.HtmlAsset.Installed asset, string file)
+    {
+        string identity = asset.Source.Key.ToString();
+        string name = Filename(file);
+        if (!_samples.ContainsKey((identity, name)))
+        {
+            byte[] bytes = asset.Read(file, ClassicSourceImports98.MaximumMemberBytes);
+            string sha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)).ToLowerInvariant();
+            _samples.Add((identity, name), new("world-raw:" + identity + ":" + name, name, sha256, sha256, bytes, ClassicHtml: true));
+        }
+        Play(new(identity, name, 0x447a0000, 0x3f800000, 0x447a0000, null, null, 0));
+    }
+
     internal void IncludeGarrattCab98(GarrattCabNamedSound98 sound)
     {
         foreach (var (filename, sample) in sound.Samples)
@@ -139,7 +152,7 @@ public sealed class WorldRawSoundSystem : IDisposable
         if(position is {} p&&!Finite(p))throw new InvalidDataException("Non-finite original raw sound attachment frame.");
         if(!_audio.Enabled)throw new InvalidOperationException("Original raw sound has no active audio backend.");
         if (!(sample.Prepared is { } bytes
-            ? _audio.RegisterPreparedWorldSample98(sample.Id,bytes,sample.PlaybackSha256)
+            ? _audio.RegisterPreparedWorldSample98(sample.Id,bytes,sample.PlaybackSha256,sample.ClassicHtml)
             : _audio.RegisterOriginalSample(sample.Id,sample.RelativePath,sample.PlaybackSha256)))
             throw new InvalidDataException("Original raw sound recording is unavailable.");
         string tag="world-raw:"+(++_serial);

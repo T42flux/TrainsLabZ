@@ -52,8 +52,8 @@ internal sealed partial class ClassicSourceSceneryMaterials98(Dictionary<string,
     internal (int MaterialIndex, string Name) AddSpline(ReadOnlySpan<byte> material, string meshRelativePath, bool allowFinishes) =>
         AddMaterial(material, meshRelativePath, allowLighting: false, allowFinishes: allowFinishes);
 
-    internal (int MaterialIndex, string Name) AddTrackside(ReadOnlySpan<byte> material, string meshRelativePath, bool allowLighting) =>
-        AddMaterial(material, meshRelativePath, allowLighting, allowFinishes: false, plainTrackside: true);
+    internal (int MaterialIndex, string Name) AddTrackside(ReadOnlySpan<byte> material, string meshRelativePath) =>
+        AddMaterial(material, meshRelativePath, allowLighting: true, allowFinishes: false, plainTrackside: true);
 
     private (int MaterialIndex, string Name) AddMaterial(ReadOnlySpan<byte> material, string meshRelativePath,
         bool allowLighting, bool allowFinishes, bool plainTrackside = false)
@@ -91,8 +91,7 @@ internal sealed partial class ClassicSourceSceneryMaterials98(Dictionary<string,
             ? lighting with { Shininess = 0f } : lighting;
         ClassicSceneryLighting98? authoredLighting = diffuseLighting.IsDefault(diffuse) ? null : lighting;
         if (authoredLighting is not null && !allowLighting)
-            throw input.Invalid(plainTrackside ? "independent MATL lighting requires its own signal or speedboard renderer contract" :
-                "independent MATL lighting requires its own spline renderer contract");
+            throw input.Invalid("independent MATL lighting requires its own spline renderer contract");
         if (authoredLighting is not null && (!lighting.IsValid || !ClassicSceneryLighting98.ValidColor(diffuse)))
             throw input.Invalid("invalid authored MATL lighting values");
 

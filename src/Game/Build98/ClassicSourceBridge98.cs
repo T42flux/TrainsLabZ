@@ -30,15 +30,16 @@ public static partial class ClassicSourceGroundTextures98
             "kuid-table", "optional-kuid-table", "obsolete-table", "asset-filename", "type", "istrack", "isroad",
             "height", "length", "bridgetrack", "trackoffsets", "trackdirections", "istunnel", "endlength",
             "upright", "grounded", "is_silent", "initiator", "divider", "terminator", "bendy", "repeats",
-            "carrate", "light", "casts_shadows", "uncached_alphas", "script", "class", "width", "mesh-table",
+            "carrate", "light", "casts_shadows", "uncached_alphas", "script", "class", "width", "mesh-table", "alias",
         };
         private static readonly Regex ArchivalField = new(@"^(?:category-(?:era|region)-[0-9]+|name-[a-z]{2,3})$",
             RegexOptions.CultureInvariant);
         private static readonly Regex DownloadStationId = new(@"^[0-9]{1,10}:-?[0-9]{1,10}$", RegexOptions.CultureInvariant);
 
         internal sealed record Owner(SurveyorNativeKuid Key, string Name, string Type, float Length, int Upright,
-            bool Silent, float? Grounded, string Body, string? Initiator, string? Divider, string? Terminator,
-            string? Dsid, string[] Dependencies, LocalBridgeDefinition98 Bridge, float[] OffsetWords, float[] DirectionWords);
+            bool Silent, float? Grounded, string? Body, string? Initiator, string? Divider, string? Terminator,
+            string? Dsid, string[] Dependencies, LocalBridgeDefinition98 Bridge, float[] OffsetWords, float[] DirectionWords,
+            SurveyorNativeKuid? Alias, IReadOnlySet<string> AliasThumbnails);
 
         internal static Owner ReadOwner(string configName, byte[] bytes, SurveyorNativeKuid? expected = null)
         {
@@ -61,6 +62,12 @@ public static partial class ClassicSourceGroundTextures98
                 throw new InvalidDataException("Invalid Classic bridge name.");
             var dependencies = Dependencies(config, "kuid-table");
             _ = Dependencies(config, "optional-kuid-table");
+            SurveyorNativeKuid? alias = config.TryGetValue("alias", out var aliasValue) ? Kuid(aliasValue) : null;
+            if (alias == key)
+                throw new InvalidDataException("Classic bridge cannot alias its own geometry.");
+            if (alias is { } geometryOwner)
+                dependencies = dependencies.Append(geometryOwner.ToString()).Distinct(StringComparer.Ordinal)
+                    .OrderBy(value => value, StringComparer.Ordinal).ToArray();
             string? dsid = Text(config, "dsid");
             if (dsid is { Length: > 0 } && !DownloadStationId.IsMatch(dsid))
                 throw new InvalidDataException("Invalid Classic bridge download-station identity.");
@@ -101,6 +108,10 @@ public static partial class ClassicSourceGroundTextures98
             }
 
             var (body, initiator, divider, terminator) = RawSpline.ReadRigidRoles(config);
+            if (body is null && alias is null)
+                throw new InvalidDataException("Classic bridge has no authored body mesh reference.");
+            if (alias.HasValue && (castsShadows == false || divider is not null))
+                throw new InvalidDataException("Classic bridge alias has unsupported shadow or divider overrides.");
             if (endLength > 0f && (initiator is null || terminator is null || divider is not null))
                 throw new InvalidDataException("Classic bridge endlength needs both authored end roles and no divider.");
             var bridge = new LocalBridgeDefinition98(height, carried, offsets, Flag("istrack"), Flag("isroad"),
@@ -108,8 +119,8 @@ public static partial class ClassicSourceGroundTextures98
             float? grounded = config.TryGetValue("grounded", out var grounding) ? RawSpline.Number(grounding, "grounded") : null;
             return new(key, name, Text(config, "type") ?? "", length, RawSpline.Integer(config, "upright"),
                 RawSpline.Integer(config, "is_silent") != 0, grounded,
-                body ?? throw new InvalidDataException("Classic bridge has no authored body mesh reference."),
-                initiator, divider, terminator, dsid, dependencies, bridge, offsetWords, directionWords);
+                body, initiator, divider, terminator, dsid, dependencies, bridge, offsetWords, directionWords,
+                alias, alias.HasValue ? ReadAliasThumbnails(config) : new HashSet<string>());
 
             bool? Flag(string field) => config.ContainsKey(field) ? RawSpline.Integer(config, field) != 0 : null;
 
@@ -118,6 +129,38 @@ public static partial class ClassicSourceGroundTextures98
                 if (config.TryGetValue(field, out var value) && RawSpline.Number(value, field) != neutral)
                     throw new InvalidDataException("Classic bridge field requires its own runtime support: " + field);
             }
+        }
+
+        private static IReadOnlySet<string> ReadAliasThumbnails(Dictionary<string, object> config)
+        {
+            var images = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (RawSpline.Reference(config, "thumbnail") is { } legacy) Add(legacy);
+            if (config.TryGetValue("thumbnails", out var value))
+            {
+                if (value is not Dictionary<string, object> table)
+                    throw new InvalidDataException("Invalid Classic bridge alias thumbnail table.");
+                foreach (var entry in table.Values)
+                {
+                    if (entry is not Dictionary<string, object> row || RawSpline.Reference(row, "image") is not { } image)
+                        throw new InvalidDataException("Invalid Classic bridge alias thumbnail.");
+                    Add(image);
+                }
+            }
+            return images;
+
+            void Add(string image)
+            {
+                if (Path.GetExtension(image).ToLowerInvariant() is not (".jpg" or ".jpeg" or ".png"))
+                    throw new InvalidDataException("Unsupported Classic bridge alias thumbnail: " + image);
+                images.Add(image);
+            }
+        }
+
+        internal static void RequireAliasMembers(Owner owner, IEnumerable<string> members)
+        {
+            foreach (string member in members)
+                if (!IsConfig(member) && !owner.AliasThumbnails.Contains(member))
+                    throw new InvalidDataException("Classic bridge alias member requires its own override support: " + member);
         }
 
         private static SurveyorNativeKuid ReadCarried(object? value, IReadOnlyCollection<string> dependencies)
@@ -175,31 +218,36 @@ public static partial class ClassicSourceGroundTextures98
             var prepared = new Dictionary<string, byte[]>(StringComparer.Ordinal);
             int total = 0;
             foreach (var (path, bytes) in members) Add(original + "/" + SourcePath(path), bytes);
-            var geometry = ClassicSourceSplineGeometry98.Prepare(members, owner.Name, owner.Body,
+            if (owner.Alias.HasValue) RequireAliasMembers(owner, members.Keys);
+            var geometry = owner.Alias.HasValue ? null : ClassicSourceSplineGeometry98.Prepare(members, owner.Name, owner.Body!,
                 owner.Initiator, owner.Divider, owner.Terminator, MaximumPackageBytes - total, cancellation);
-            foreach (var (path, bytes) in geometry.Textures) Add(path, bytes);
+            if (geometry is not null)
+                foreach (var (path, bytes) in geometry.Textures) Add(path, bytes);
+            var bridge = new Dictionary<string, object?>
+            {
+                ["sourceSha256"] = owner.Bridge.SourceSha256, ["height"] = owner.Bridge.Height,
+                ["endLength"] = owner.Bridge.EndLength, ["castsShadows"] = owner.Bridge.CastsShadows,
+                ["carried"] = owner.Bridge.Carried.ToString(), ["trackoffsets"] = owner.OffsetWords,
+                ["trackdirections"] = owner.DirectionWords, ["istrack"] = owner.Bridge.IsTrack,
+                ["isroad"] = owner.Bridge.IsRoad, ["istunnel"] = owner.Bridge.IsTunnel,
+            };
+            if (owner.Alias is { } alias) bridge.Add("alias", alias.ToString());
             var description = new Dictionary<string, object>
             {
                 ["kind"] = PortableKind,
                 ["name"] = owner.Name,
-                ["materials"] = geometry.Materials,
+                ["materials"] = geometry?.Materials ?? [],
                 ["spline"] = new
                 {
                     @class = "bridge", type = owner.Type, length = owner.Length, upright = owner.Upright,
-                    silent = owner.Silent, grounded = owner.Grounded, roles = geometry.Roles,
-                    bridge = new
-                    {
-                        sourceSha256 = owner.Bridge.SourceSha256, height = owner.Bridge.Height,
-                        endLength = owner.Bridge.EndLength, castsShadows = owner.Bridge.CastsShadows,
-                        carried = owner.Bridge.Carried.ToString(), trackoffsets = owner.OffsetWords,
-                        trackdirections = owner.DirectionWords, istrack = owner.Bridge.IsTrack,
-                        isroad = owner.Bridge.IsRoad, istunnel = owner.Bridge.IsTunnel,
-                    },
+                    silent = owner.Silent, grounded = owner.Grounded,
+                    roles = geometry?.Roles ?? new Dictionary<string, List<ClassicSourceSplineGeometry98.Piece>>(),
+                    bridge,
                 },
             };
             if ((downloadStationId ?? owner.Dsid) is { Length: > 0 } dsid) description["downloadStationId"] = dsid;
             Add(target + "/asset.json", JsonSerializer.SerializeToUtf8Bytes(description));
-            Add(target + "/meshes.bin", geometry.Meshes);
+            Add(target + "/meshes.bin", geometry?.Meshes ?? AssetLoader.EmptyBridgeAliasMeshBank98.ToArray());
             return CreatePreparedPackage(prepared,
                 [new(owner.Key.User, owner.Key.Content, owner.Key.Version, owner.Name, PortableKind,
                     original, target, owner.Dependencies)]);

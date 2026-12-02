@@ -438,7 +438,10 @@ def prepare(vehicle, output, stock_physics=STOCK_PHYSICS, product_bindings=None,
             bogey_table = mesh_slots(bogey_cfg, bogey_sources[index][3])
             if set(bogey_table) - {"default", "shadow"} or int(float(scalar(bogey_table["default"], "auto-create", 0) or 0)) != 1:
                 raise ValueError("Additional bogey mesh slots require their own bindings")
-            parts, bogey_mesh, model_sha = cv.mesh(asset, PurePosixPath(f"bogey-{point}"), bogey_table["default"]["mesh"],
+            model_path = bogey_table["default"]["mesh"]
+            if model_path.casefold().endswith(".lm"):
+                raise ValueError(f"Bogey {label(bound_key)} requires authored LOD support for {model_path}")
+            parts, bogey_mesh, model_sha = cv.mesh(asset, PurePosixPath(f"bogey-{point}"), model_path,
                                                    f"{label(vehicle)}/bogey/{point}", True)
             contacts = {value["name"]: value["position"] for value in bogey_mesh["attachments"]}
             ground = []
@@ -461,8 +464,8 @@ def prepare(vehicle, output, stock_physics=STOCK_PHYSICS, product_bindings=None,
             attachment = body_attachments[f"a.bog{point}"]
             bogeys.append({"requested": list(entries[index][0]), "source": list(bound_key),
                            "attachmentGl": gl(attachment["position"]), "orientationTrainz": attachment["orientation"],
-                           "sourceMesh": bogey_table["default"]["mesh"], "sourceMeshSha256": model_sha,
-                           "bones": skeleton(asset.read(bogey_table["default"]["mesh"])), "groundTrainz": ground,
+                           "sourceMesh": model_path, "sourceMeshSha256": model_sha,
+                           "bones": skeleton(asset.read(model_path)), "groundTrainz": ground,
                            "parts": parts, "animation": clip["animation"],
                            "directDrive": int(float(scalar(bogey_cfg, "direct-drive", 0) or 0)),
                            "animationDistanceM": clip["animationDistanceM"], "animationFrames": clip["animationFrames"],

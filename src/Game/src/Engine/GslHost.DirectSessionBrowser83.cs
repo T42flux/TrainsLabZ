@@ -26,6 +26,28 @@ public sealed partial class GslHost
     private bool directBrowserSequenceScrollEnabled83=true;
     private string? directBrowserSourcePath83;
     private const string GeneralSessionHtmlAsset98="447264:1200";
+    internal string? ClassicHtmlStateDirectory98 { get; set; }
+    private IReadOnlyDictionary<TrainzLab.Engine.Surveyor.Native.SurveyorNativeKuid,
+        TrainzLab.Assets.ClassicSourceGroundTextures98.HtmlAsset.Installed>? directClassicHtmlAssets98;
+
+    private TrainzLab.Assets.ClassicSourceGroundTextures98.HtmlAsset.Installed? FindDirectClassicHtml98(string asset)
+    {
+        if (asset is "447264:100100" || directBrowserExtraAssets83.ContainsKey(asset)) return null;
+        directClassicHtmlAssets98 ??= TrainzLab.Assets.ClassicSourceGroundTextures98.HtmlAsset.ReadCatalogue(ClassicHtmlStateDirectory98);
+        return TrainzLab.Assets.ClassicSourceGroundTextures98.HtmlAsset.Select(directClassicHtmlAssets98.Values, asset);
+    }
+
+    private string DirectBrowserHtmlAsset98(JsonElement value, string key, string fallback="")
+    {
+        if (DirectBrowserFind83(value, key) is not { } field) return fallback;
+        string identity = CompiledSessionProperties83.Scalar(field);
+        return identity is "447264:100100" || directBrowserExtraAssets83.ContainsKey(identity) ? identity :
+            TrainzLab.Assets.ClassicSourceGroundTextures98.HtmlAsset.RuleIdentity(field, identity);
+    }
+
+    private Dictionary<string,string> DirectBrowserImagesForPage98(string asset, string file) =>
+        FindDirectClassicHtml98(asset) is { } local ? local.Images(file) :
+        directBrowserAssetImages83.GetValueOrDefault(asset,directBrowserImages83);
 
     private static string DirectBrowserPackageAssets98(string localRoot)
     {
@@ -117,6 +139,7 @@ public sealed partial class GslHost
     private string DirectBrowserString83(string asset,string key)
     {
         if(asset=="447264:100100"&&directBrowserStrings83.TryGetValue(key,out var text))return text;
+        if(FindDirectClassicHtml98(asset) is { } local && local.Source.Strings.TryGetValue(key, out var localText)) return localText;
         if(directBrowserExtraAssets83.TryGetValue(asset,out var row)&&row.GetProperty("config").TryGetProperty("string-table",out var strings)&&strings.TryGetProperty(key,out var value))return value.GetString()!;
         throw new InvalidDataException("Original session string is absent: "+asset+"/"+key);
     }
@@ -127,6 +150,7 @@ public sealed partial class GslHost
     {
         string? translated=null;
         if(asset=="447264:100100")directBrowserStrings83.TryGetValue(key,out translated);
+        else if(FindDirectClassicHtml98(asset) is { } local) local.Source.Strings.TryGetValue(key,out translated);
         else if(directBrowserExtraAssets83.TryGetValue(asset,out var row))
         {
             if(row.GetProperty("config").TryGetProperty("string-table",out var strings)&&strings.TryGetProperty(key,out var value))
@@ -141,7 +165,11 @@ public sealed partial class GslHost
         string? source=null;
         if(asset=="447264:100100")directBrowserPages83.TryGetValue(file,out source);
         else if(directBrowserExtraAssets83.TryGetValue(asset,out var extra)&&extra.GetProperty("pages").TryGetProperty(file,out var page))source=page.GetString();
-        if(Path.GetFileName(file)!=file||source is null)
+        if(FindDirectClassicHtml98(asset) is { } local)
+            source = local.Page(file);
+        else if(Path.GetFileName(file)!=file)
+            source = null;
+        if(source is null)
             throw new InvalidDataException("Original session HTML page is absent: "+file);
         string rendered=Regex.Replace(source,@"<font\s+locale\s*=\s*['"" ]*generic['"" ]*\s*>(.*?)</font>",m=>
             DirectBrowserFontLocale89(asset,m.Groups[1].Value.Trim()),RegexOptions.IgnoreCase|RegexOptions.Singleline);
@@ -159,7 +187,7 @@ public sealed partial class GslHost
             throw new InvalidDataException("Invalid direct original Browser publication.");
         int id=checked(++directBrowserNextId83);
         directBrowsers83.Add(id,new(){Checkpoint=checkpoint,View=new(id,true,rect.ToArray(),"",style,buttons.ToArray(),
-            closeEnabled,scrollEnabled,null,fitHeight,0,1,asset,file,html,directBrowserAssetImages83.GetValueOrDefault(asset,directBrowserImages83),owner)});
+            closeEnabled,scrollEnabled,null,fitHeight,0,1,asset,file,html,DirectBrowserImagesForPage98(asset,file),owner)});
         if(checkpoint is not null)directBrowserCompletions83.Remove(checkpoint);
         PublishDirectSessionBrowsers83();return id;
     }
@@ -189,7 +217,7 @@ public sealed partial class GslHost
         // Original UpdateSequenceBrowser explicitly empties all three obsolete
         // inline-navigation params and uses the native button overlay instead.
         var parameters=new Dictionary<int,string>{[0]="",[1]="",[2]=""};
-        ChangeDirectBrowser83(id,v=>v with{Asset=asset,Images=directBrowserAssetImages83.GetValueOrDefault(asset,directBrowserImages83),
+        ChangeDirectBrowser83(id,v=>v with{Asset=asset,Images=DirectBrowserImagesForPage98(asset,file),
             File=file,Html=RenderDirectPage83(file,parameters,asset),Buttons=[left,right],ScrollEnabled=(flags&4)==0&&directBrowserSequenceScrollEnabled83,ScrollRevision=v.ScrollRevision+1});
         uint actor=AdmitInProcessServiceActor83("script-library:-18:1245:0","DisplayHTMLPagesLib","ef70ebd10cf86a1af12e7215f235b7286bab7cbdd3f827d54101f544b85bac85");
         if(!(NativePostedRouter??throw new InvalidOperationException("Original page sequence has no actual posted queue.")).Post(actor,0,"DisplayHTMLPagesRule",Path.GetFileNameWithoutExtension(file),0))
@@ -245,12 +273,12 @@ public sealed partial class GslHost
             string asset,page,html;int width=400,height;
             if(popupMode==1)
             {
-                asset=CompiledSessionProperties83.Text(p,"html-page-asset");page=CompiledSessionProperties83.Text(p,"html-page-name","index")+".html";
+                asset=DirectBrowserHtmlAsset98(p,"html-page-asset");page=CompiledSessionProperties83.Text(p,"html-page-name","index")+".html";
                 html=RenderDirectPage83(page,null,asset);height=350;
             }
             else if(popupMode==2)
             {
-                string textAsset=CompiledSessionProperties83.Text(p,"html-text-asset");
+                string textAsset=DirectBrowserHtmlAsset98(p,"html-text-asset");
                 string text=DirectBrowserString83(textAsset,CompiledSessionProperties83.Text(p,"html-text-name"));
                 asset="-18:1263";page="msgbox.html";html=RenderDirectPage83(page,new Dictionary<int,string>{[0]="",[1]=text},asset);height=130;
             }
@@ -287,7 +315,7 @@ public sealed partial class GslHost
             var items=DirectBrowserFind83(pages,"genericlisthandler.listitems")??throw new InvalidDataException("Missing source page rows.");
             var ordered=items.EnumerateObject().Where(x=>int.TryParse(x.Name,out _)).OrderBy(x=>int.Parse(x.Name)).ToArray();
             directBrowserSequence83=ordered.Select(x=>DirectBrowserText83(x.Value,"htmlpagelistitem.pagename")+".html").ToArray();
-            directBrowserSequenceAssets83=ordered.Select(x=>DirectBrowserText83(x.Value,"htmlpagelistitem.htmlasset","447264:100100")).ToArray();
+            directBrowserSequenceAssets83=ordered.Select(x=>DirectBrowserHtmlAsset98(x.Value,"htmlpagelistitem.htmlasset","447264:100100")).ToArray();
             if(directBrowserSequence83.Length==0)return new(true);
             for(int i=0;i<directBrowserSequence83.Length;i++)_=RenderDirectPage83(directBrowserSequence83[i],null,directBrowserSequenceAssets83[i]);
             directBrowserPageIndex83=0;directBrowserHighestVisited83=0;directBrowserPageFlags83.Clear();directBrowserSequenceScrollEnabled83=true;
@@ -348,14 +376,14 @@ public sealed partial class GslHost
         if(mode==4)
         {
             var item=ReadDirectBrowserHandler98(p,"msgboxhtml/item/")??throw new InvalidDataException("Missing source message-box asset.");
-            string asset=DirectBrowserText83(item,"htmlmessageassetitem.htmlasset",DirectBrowserText83(item,"htmlpagelistitem.htmlasset","447264:100100"));
+            string asset=DirectBrowserHtmlAsset98(item,"htmlmessageassetitem.htmlasset",DirectBrowserHtmlAsset98(item,"htmlpagelistitem.htmlasset","447264:100100"));
             string page=DirectBrowserText83(item,"htmlmessageassetitem.pagename",DirectBrowserText83(item,"htmlpagelistitem.pagename"))+".html";
             OpenDirectSessionBrowser83(asset,page,RenderDirectPage83(page,null,asset),[66,87,566,437],1,[0,5]);return new(true);
         }
         if(mode==5)
         {
             var item=ReadDirectBrowserHandler98(p,"msgboxtext/item/")??throw new InvalidDataException("Missing source text message asset.");
-            string asset=DirectBrowserText83(item,"htmlpagelistitem.htmlasset"),token=DirectBrowserText83(item,"htmlpagelistitem.pagename");
+            string asset=DirectBrowserHtmlAsset98(item,"htmlpagelistitem.htmlasset"),token=DirectBrowserText83(item,"htmlpagelistitem.pagename");
             string html=RenderDirectPage83("default_msgbox.html",new Dictionary<int,string>{[0]=DirectBrowserString83(asset,token)},"-18:1245");
             OpenDirectSessionBrowser83("-18:1245","default_msgbox.html",html,[66,87,566,187],1,[0,5],scrollEnabled:false,fitHeight:true);return new(true);
         }

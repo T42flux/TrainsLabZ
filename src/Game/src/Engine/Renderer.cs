@@ -461,6 +461,15 @@ void main()
             c = mix(c, texture(uReflectionMap, vReflectionUv).rgb, amount);
         }
     }
+    else if (uShaded == 2 && uDebugFlat == 0)
+    {
+        // Classic light=0 uses ambient lighting with uniform colouring.
+        if (uClassicMaterialAmbient98.a != 0.0)
+            c = materialTexture * uAmbientSky * uClassicMaterialAmbient98.rgb;
+        else
+            c = base * uAmbientSky * uMaterialAmbientRatio;
+        c += materialTexture * uMaterialEmissive;
+    }
     // Signal lens paint stays paint: only the selected source ATCH corona
     // emits. Boosting all saturated lens texels illuminated every aspect.
     // Lamps (report 25): the lamp assets keep the lit bulb (saturated) or the
@@ -1437,7 +1446,8 @@ void main()
         MaterialColor89(ref submission,finalBaseColor??material.BaseColor);
         MaterialInt89(ref submission,0,"uHasTexture", material.Texture is not null ? 1 : 0);
         MaterialInt89(ref submission,1,"uTextureAlphaIsOpacity", material.TextureAlphaIsOpacity ? 1 : 0);
-        MaterialInt89(ref submission,2,"uShaded", material.AdditiveGlow || material.Unlit98 ? 0 : 1);
+        int shading = material.AdditiveGlow || material.Unlit98 ? 0 : material.AmbientOnly98 ? 2 : 1;
+        MaterialInt89(ref submission,2,"uShaded", shading);
         MaterialInt89(ref submission,3,"uSignalGlow", material.SignalGlow ? 1 : 0);
         MaterialInt89(ref submission,4,"uLampGlow", material.LampGlow ? 1 : 0);
         var finish = debugFlat || material.AdditiveGlow ? null : material.Finish97f12;

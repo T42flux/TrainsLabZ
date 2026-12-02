@@ -164,7 +164,7 @@ public static partial class ClassicSourceImports98
         {
             string kind = ClassicSourceGroundTextures98.ReadOwnerKind(configName, bytes);
             return kind is "groundtexture" or "consist" or "scenery" or "track" or "bridge" or "mospeedboard" or "mosignal" ||
-                RawVehicle.IsKind(kind) ? kind :
+                kind == ClassicSourceGroundTextures98.HtmlAsset.Kind || RawVehicle.IsKind(kind) ? kind :
                 throw new InvalidDataException("Unsupported authored Classic kind: " + kind);
         }
         catch (Exception error) when (error is NotSupportedException or ArgumentException or EndOfStreamException or OverflowException)
@@ -180,6 +180,7 @@ public static partial class ClassicSourceImports98
             "bridge" => ClassicSourceBridge98.ValidateOwnerMetadata(configName, config, expected),
             "scenery" or "mospeedboard" or "mosignal" => ClassicStaticScenery98.ValidateOwnerMetadata(configName, config, expected),
             "groundtexture" => ClassicSourceGroundTextures98.ValidateOwnerMetadata(configName, config, expected),
+            ClassicSourceGroundTextures98.HtmlAsset.Kind => ClassicSourceGroundTextures98.HtmlAsset.ReadOwner(configName, config, expected).Key,
             _ => throw new InvalidDataException("Unsupported Classic source kind: " + kind)
         };
 
@@ -191,6 +192,7 @@ public static partial class ClassicSourceImports98
             "bridge" => ClassicSourceBridge98.ConvertOwner(files, key, downloadStationId, cancellation),
             "scenery" or "mospeedboard" or "mosignal" => ClassicStaticScenery98.ConvertOwner(files, key, downloadStationId, cancellation),
             "groundtexture" => ClassicSourceGroundTextures98.ConvertOwner(files, key, downloadStationId, cancellation),
+            ClassicSourceGroundTextures98.HtmlAsset.Kind => ClassicSourceGroundTextures98.HtmlAsset.Prepare(files, key, downloadStationId, cancellation),
             _ => throw new InvalidDataException("Unsupported Classic source kind: " + kind)
         };
 

@@ -237,7 +237,8 @@ public sealed class ImportedContentInventory98
                 var key = AssetLoader.ImportedContentKey98(entry);
                 if (items.ContainsKey(key) || builtIn.Contains(key)) return;
                 string kind = Text(entry, "kind");
-                if (kind is not ("scenery" or "track" or "trackside" or "groundtexture" or "consist")) return;
+                if (kind is not ("scenery" or "track" or "trackside" or "groundtexture" or "consist" or
+                    ClassicSourceGroundTextures98.HtmlAsset.Kind)) return;
                 string original = Path.Combine(local, AssetLoader.ImportedContentOriginal98(key));
                 string converted = Path.Combine(local, "converted", FormattableString.Invariant($"{key.User}-{key.Content}-{key.Version}"));
                 string config = Path.Combine(original, "config.chump"), configText = Path.Combine(original, "config.txt");
@@ -254,6 +255,14 @@ public sealed class ImportedContentInventory98
                         Description = consist.Description, Author = consist.Author ?? "",
                         InstalledUtc = File.GetCreationTimeUtc(converted)
                     });
+                    return;
+                }
+                if (kind == ClassicSourceGroundTextures98.HtmlAsset.Kind)
+                {
+                    var html = ClassicSourceGroundTextures98.HtmlAsset.ReadInstalled(original, converted, key,
+                        Text(entry, "name"), refs.Keys.Select(reference => reference.ToString()));
+                    items.Add(key, new(key, html.Source.Name, kind, checked(TreeSize(original) + TreeSize(converted)),
+                        Thumbnail(original, null, html.Source.Thumbnails), null, refs) { InstalledUtc = File.GetCreationTimeUtc(converted) });
                     return;
                 }
                 using var asset = JsonDocument.Parse(PreparedLocalVehicleStore98.Read(Path.Combine(converted, "asset.json"), 4 * 1024 * 1024));

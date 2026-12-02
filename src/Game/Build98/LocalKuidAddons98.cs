@@ -16,6 +16,7 @@ internal sealed class LocalKuidAddons98
     internal readonly Dictionary<SurveyorNativeKuid, SurveyorGlobalPalette97f10.Entry> Scenery = new();
 #if TRAINZLAB_SURVEYOR_90S1
     internal readonly Dictionary<SurveyorNativeKuid, SurveyorS1Resource> NightScenery98 = new();
+    internal readonly Dictionary<SurveyorNativeKuid, TrainzLab.Engine.PlacedSceneryPfxCatalog27.Resource> Smoke98 = new();
     // Claude, 2 Dec 2026: imported scenery SoundScripts by the sound catalogue's version-less KUID.
     internal readonly Dictionary<string, LocalScenerySound98> Sounds98 = new(StringComparer.Ordinal);
     internal readonly Dictionary<SurveyorNativeKuid, TrainzLab.Engine.InstalledSignals98.Entry> Trackside = new();
@@ -60,14 +61,14 @@ public static partial class AssetLoader
             AdmitLocalKuidInbox98(assets, userData, legacyIndex, localIndex, loaded, textures, ground);
         var seen = new HashSet<SurveyorNativeKuid>();
         // Legacy rows keep their ordering and existing material/mesh IDs.
-        ReadLocalStore98(legacyIndex, legacy, loaded, seen, materials, meshes, textures, splines, ground);
-        ReadLocalStore98(localIndex, Path.Combine(userData, "local"), loaded, seen, materials, meshes, textures, splines, ground);
+        ReadLocalStore98(assets, legacyIndex, legacy, loaded, seen, materials, meshes, textures, splines, ground);
+        ReadLocalStore98(assets, localIndex, Path.Combine(userData, "local"), loaded, seen, materials, meshes, textures, splines, ground);
         LoadInstalledSurveyorScenery98(assets, loaded, materials, meshes, textures);
         LoadInstalledSurveyorPaint98(assets, loaded, materials, textures, ground);
         return loaded;
     }
 
-    private static void ReadLocalStore98(string index, string root,
+    private static void ReadLocalStore98(string assets, string index, string root,
         LocalKuidAddons98 loaded, HashSet<SurveyorNativeKuid> seen,
         List<MaterialData> materials, List<MeshData> meshes,
         Dictionary<string, TextureImage> textures, Dictionary<string, SplineAssetInfo> splines, GroundData? ground)
@@ -96,7 +97,7 @@ public static partial class AssetLoader
                     string folder = Path.Combine(root, "converted",
                         FormattableString.Invariant($"{user}-{content}-{version}"));
                     string? kind = row.TryGetProperty("kind", out var kindValue) ? kindValue.GetString() : null;
-                    if (kind == "traincar") continue;
+                    if (kind is "traincar" or ClassicSourceGroundTextures98.HtmlAsset.Kind) continue;
                     if (kind == "consist")
                     {
                         var dependencies = row.GetProperty("dependencies").EnumerateArray()
@@ -105,7 +106,8 @@ public static partial class AssetLoader
                             PreparedLocalVehicleStore98.Text(row, "name"), dependencies);
                         loaded.Consists.Add(key, consist);
                     }
-                    else LoadLocalAddon98(root, folder, key, materials, meshes, textures, splines, ground, loaded);
+                    else LoadLocalAddonCore98(root, folder, key, materials, meshes, textures, splines, ground, loaded,
+                        startup: false, assets, packagePreview: false);
                     seen.Add(key);
                 }
                 catch (Exception e) when (LocalAddonDataError98(e))
@@ -131,7 +133,14 @@ public static partial class AssetLoader
     private static void LoadLocalAddon98(string root, string folder, SurveyorNativeKuid key,
         List<MaterialData> materials, List<MeshData> meshes,
         Dictionary<string, TextureImage> textures, Dictionary<string, SplineAssetInfo> splines,
-        GroundData? ground, LocalKuidAddons98 loaded, bool startup = false)
+        GroundData? ground, LocalKuidAddons98 loaded, bool startup = false) =>
+        LoadLocalAddonCore98(root, folder, key, materials, meshes, textures, splines, ground, loaded, startup,
+            assets: null, packagePreview: false);
+
+    private static void LoadLocalAddonCore98(string root, string folder, SurveyorNativeKuid key,
+        List<MaterialData> materials, List<MeshData> meshes,
+        Dictionary<string, TextureImage> textures, Dictionary<string, SplineAssetInfo> splines,
+        GroundData? ground, LocalKuidAddons98 loaded, bool startup, string? assets, bool packagePreview)
     {
         string assetPath = Path.Combine(folder, "asset.json");
         TrainzLab.Engine.UserSessionRegistry93.NoLinks(assetPath);
@@ -145,6 +154,10 @@ public static partial class AssetLoader
         if (kind == "track" && splines.ContainsKey(wire) ||
             kind == "scenery" && SurveyorGlobalPalette97f10.TryGet(key, out _))
             throw new InvalidDataException("KUID is already present in installed content.");
+
+        if (kind == "track" && TryLoadClassicBridgeAlias98(row, root, folder, assets, key, name, wire,
+                meshes, splines, packagePreview))
+            return;
 
         bool skipBridgeSunShadow = false;
         var materialRows = row.GetProperty("materials");
@@ -166,15 +179,15 @@ public static partial class AssetLoader
 #if TRAINZLAB_SURVEYOR_90S1
         LocalTrackSignal98? localSignal = null;
 #endif
-        bool unlitTrackside = false;
+        bool ambientTrackside = false;
         if (kind == "trackside")
         {
             var trackside = row.GetProperty("trackside");
-            if (trackside.TryGetProperty("unlit", out var light))
+            if (trackside.TryGetProperty("ambientOnly", out var light) || trackside.TryGetProperty("unlit", out light))
             {
                 if (light.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
-                    throw new InvalidDataException("A local Track Object needs a Boolean unlit value.");
-                unlitTrackside = light.GetBoolean();
+                    throw new InvalidDataException("A local Track Object needs a Boolean ambient-only lighting value.");
+                ambientTrackside = light.GetBoolean();
             }
 #if TRAINZLAB_SURVEYOR_90S1
             if (trackside.TryGetProperty("signal", out var definition))
@@ -223,9 +236,13 @@ public static partial class AssetLoader
                 // Claude, 2 Dec 2026: validate imported night parts and SoundScripts before any shared state changes.
                 LocalNightParts98(row, localMeshes.Count);
                 ReadLocalScenerySound98(row, root, key);
+                var smoke = ClassicSourceGroundTextures98.RawScenerySmoke98.ReadInstalled(row, key);
 #endif
                 loaded.Scenery.Add(key, new(key, name, BitConverter.SingleToUInt32Bits(rotation),
                     Enumerable.Range(meshes.Count, localMeshes.Count).ToArray()));
+#if TRAINZLAB_SURVEYOR_90S1
+                if (smoke is not null) loaded.Smoke98.Add(key, smoke);
+#endif
             }
 #if TRAINZLAB_SURVEYOR_90S1
             else if (kind == "trackside")
@@ -268,7 +285,7 @@ public static partial class AssetLoader
                 Id = materials.Count, Name = material.Name, Texture = material.Texture,
                 BaseColor = material.BaseColor, DoubleSided = material.DoubleSided,
                 UnlitAlphaSurface98 = material.UnlitAlphaSurface98,
-                UnlitTrackside98 = unlitTrackside,
+                AmbientOnly98 = ambientTrackside,
                 SuppressSunShadow98 = skipBridgeSunShadow,
                 ClassicLighting98 = authoredLighting.TryGetValue(material.Id, out var lighting) ? lighting : null,
                 InstalledSceneryFinish98 = authoredFinishes.TryGetValue(material.Id, out var finish)

@@ -15,9 +15,15 @@ public sealed partial class TrainzLabWindow
     private SurveyorHtmlAsset98[] ReadSurveyorRuleHtmlAssets98()
     {
         using var catalog = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(_options.AssetsDir, "ui", "profile-rules", "html-assets.json")));
-        return catalog.RootElement.EnumerateArray().Select(asset => new SurveyorHtmlAsset98(
+        var installed = TrainzLab.Assets.ClassicSourceGroundTextures98.HtmlAsset.ReadCatalogue(_options.StateDir);
+        var stock = catalog.RootElement.EnumerateArray().Select(asset => new SurveyorHtmlAsset98(
             asset.GetProperty("name").GetString()!, Parse(asset.GetProperty("identity")),
             asset.TryGetProperty("orderedPages", out var pages) ? pages.EnumerateArray().Select(item => item.GetString()!).ToArray() : [])).ToArray();
+        var local = installed.Values.OrderBy(row => row.Source.Key.User).ThenBy(row => row.Source.Key.Content)
+            .ThenBy(row => row.Source.Key.Version).Select(row => new SurveyorHtmlAsset98(row.Source.Name,
+                new JsonObject { ["kuid"] = row.Identity, ["version"] = (int)row.Source.Key.Version }, row.OrderedPages()));
+        return stock.Concat(local)
+            .DistinctBy(row => (row.Identity["kuid"]!.GetValue<string>(), row.Identity["version"]!.GetValue<int>())).ToArray();
     }
 
     private void EditSurveyorSetHtmlPages98(SurveyorAuthoring93 draft, SurveyorRule93 rule, string title,

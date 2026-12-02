@@ -194,7 +194,9 @@ public sealed partial class TrainzLabWindow
 
                         {
 
-                            string path=SessionHtmlImageCatalog89.InstalledPath(Path.Combine(_options.AssetsDir,"local"),page.Images,key);
+                            string path=file.StartsWith(TrainzLab.Assets.ClassicSourceGroundTextures98.HtmlAsset.ImagePrefix,StringComparison.Ordinal)
+                                ? TrainzLab.Assets.ClassicSourceGroundTextures98.HtmlAsset.ImagePath(_options.StateDir, file)
+                                : SessionHtmlImageCatalog89.InstalledPath(Path.Combine(_options.AssetsDir,"local"),page.Images,key);
 
                             image=_ui.Load(path);_shellArt.Add(file,image);
 
