@@ -7,7 +7,7 @@ namespace TrainzLab.Assets;
 
 public static partial class ClassicSourceGroundTextures98
 {
-    internal static class RawTrackside
+    internal static partial class RawTrackside
     {
         private static readonly HashSet<string> Metadata = new(StringComparer.Ordinal)
         {
@@ -30,14 +30,21 @@ public static partial class ClassicSourceGroundTextures98
         {
             bool isSignal = kind == "mosignal", isSpeedboard = kind == "mospeedboard";
             // The original MOTrackside spec sets the restriction flag on tag presence.
-            bool hasSpeed = isSpeedboard || kind == "scenery" && config.ContainsKey("speedlimit");
+            bool hasSpeed = !isSignal && config.ContainsKey("speedlimit");
             bool buffer = isSignal && config.ContainsKey("buffer-speed");
             foreach (var (field, value) in config)
             {
                 if (Metadata.Contains(field) || LocalizedMetadata.IsMatch(field) || field == "trackside" ||
                     hasSpeed && field == "speedlimit" || buffer && field == "buffer-speed" ||
-                    isSignal && (field is "signals" or "lights" or "overlap" || SignalFlags.Contains(field)))
+                    isSignal && (field is "signals" or "lights" or "overlap" || SignalFlags.Contains(field) || IsSignalLabelField98(field)))
                     continue;
+                // Legacy CDP no-limit boards may carry a single zero-payload separator.
+                // Keep it in the original config. Explicit crossing triggers and visibility flags still need their owners.
+                if (isSpeedboard && !hasSpeed && field == "___" && binary is not null && value is byte[] { Length: 0 } &&
+                    new SurveyorNativeConfig(binary).Fields.Any(entry => entry.Name == "___" && entry.Kind == 5))
+                    continue;
+                if (isSpeedboard && field == "trigger")
+                    throw new InvalidDataException("An authored Classic crossing trigger needs its own runtime receiver.");
                 if (field == "light" && Number(value, field) == 1 ||
                     isSignal && field == "function" && value is string function &&
                     function.Equals("TrackSignal", StringComparison.OrdinalIgnoreCase))
@@ -45,6 +52,7 @@ public static partial class ClassicSourceGroundTextures98
                 throw new InvalidDataException("Classic Track Object field requires its own runtime support: " + field);
             }
 
+            if (isSignal) ValidateSignalLabelStyle98(config, binary);
             float offset = Number(config.GetValueOrDefault("trackside"), "trackside");
             float? speed = null;
             if (hasSpeed)
@@ -80,6 +88,7 @@ public static partial class ClassicSourceGroundTextures98
             var points = new Dictionary<int, ClassicStaticIm98.Attachment>();
             foreach (var point in attachments ?? [])
             {
+                RefuseActiveSignalName98(point.Name);
                 int index = point.Name.StartsWith("a.light", StringComparison.OrdinalIgnoreCase)
                     ? Index(point.Name[7..], 63, "lamp attachment") : -1;
                 if (index < 0 || !points.TryAdd(index, point))

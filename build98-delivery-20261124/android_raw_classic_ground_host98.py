@@ -94,4 +94,13 @@ def apply_android_raw_classic_ground_host98(output, desktop):
 
 '''
     text = text[:text.index(start)] + replacement + text[text.index(end):]
+    archive_owner = next((row for row in manifest["sources"]
+                          if row["logical"].endswith("/PreparedRuntimeScenes98.cs")), None)
+    if archive_owner and "public static bool TryQueueArchive(" in desktop.joinpath(
+            archive_owner["source"]).read_text(encoding="utf-8-sig"):
+        replace(
+            "TrainzLab.Engine.PreparedLegacyMapImports98.TryQueueArchive(userData, temporary, cancellation))",
+            "TrainzLab.Engine.PreparedLegacyMapImports98.TryQueueArchive(userData, temporary, cancellation) ||\n"
+            "                TrainzLab.Engine.PreparedRuntimeScenes98.TryQueueArchive(userData, temporary, cancellation))",
+        )
     path.write_text(text, encoding="utf-8")

@@ -28,6 +28,7 @@ internal static partial class Build98AndroidClassicSafProbe
             return 0;
         }
         if (args.Length == 2 && args[0] == "--cold-baked") return ColdBakedIntake(args[1]);
+        if (args.Length == 2 && args[0] == "--cold-route-pair") return ColdRoutePair(args[1]);
         string output = args[^1];
         string fixture = Environment.GetEnvironmentVariable("B98_ANDROID_CLASSIC_SAF_FIXTURE")
             ?? throw new InvalidDataException("B98_ANDROID_CLASSIC_SAF_FIXTURE is required.");
@@ -206,6 +207,14 @@ internal static partial class Build98AndroidClassicSafProbe
 
             if (Environment.GetEnvironmentVariable("B98_CLASSIC_PASSIVE_WAGON_FIXTURE") is { } wagonFixture)
                 PassiveWagonChecks(wagonFixture, output, Check);
+
+            if (Environment.GetEnvironmentVariable("B98_CLASSIC_BOARDS") is { } boards)
+                BoardFontChecks(boards, Environment.GetEnvironmentVariable("B98_CLASSIC_FONTS")!,
+                    Environment.GetEnvironmentVariable("B98_CLASSIC_BOARD_FONT_MIX")!, output, Check);
+
+            if (Environment.GetEnvironmentVariable("B98_CLASSIC_ROUTE_PAIR_FIXTURE") is { } routePair)
+                RoutePairChecks(routePair, Environment.GetEnvironmentVariable("B98_CLASSIC_ROUTE_PAIR_STATE")!,
+                    Environment.GetEnvironmentVariable("B98_CLASSIC_ROUTE_ARCHIVE_BASELINE") == "1", output, Check);
 
             if (Environment.GetEnvironmentVariable("B98_CLASSIC_CROSS_INTAKE_FIXTURE") is { } crossFixture)
                 CrossIntakeChecks(crossFixture, output, Check);
