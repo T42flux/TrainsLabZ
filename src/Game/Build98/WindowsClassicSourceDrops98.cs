@@ -4,7 +4,7 @@ namespace TrainzLab.Engine;
 
 internal static class WindowsClassicSourceDrops98
 {
-    internal static void Queue(string userData, string source)
+    internal static void Queue(string userData, string source, string? routeStock = null)
     {
         UserSessionRegistry93.NoLinks(source);
         string retained = Path.Combine(userData, "editing", "classic-source-imports");
@@ -22,10 +22,10 @@ internal static class WindowsClassicSourceDrops98
             Directory.Delete(pending);
             throw;
         }
-        Complete(userData, Path.GetDirectoryName(source)!, pending);
+        Complete(userData, Path.GetDirectoryName(source)!, pending, routeStock);
     }
 
-    internal static void Resume(string userData, string inbox)
+    internal static void Resume(string userData, string inbox, string? routeStock = null)
     {
         string retained = Path.Combine(userData, "editing", "classic-source-imports");
         if (!Directory.Exists(retained)) return;
@@ -36,7 +36,7 @@ internal static class WindowsClassicSourceDrops98
         foreach (string pending in pendingDrops)
         {
             if (!Guid.TryParseExact(Path.GetFileNameWithoutExtension(pending), "N", out _)) continue;
-            try { Complete(userData, inbox, pending); }
+            try { Complete(userData, inbox, pending, routeStock); }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
             {
                 DebugLog.Add(DebugSeverity.Warning, "local-asset-import", pending + ": " + error.Message);
@@ -86,7 +86,7 @@ internal static class WindowsClassicSourceDrops98
         }
     }
 
-    private static void Complete(string userData, string inbox, string pending)
+    private static void Complete(string userData, string inbox, string pending, string? routeStock)
     {
         UserSessionRegistry93.NoLinks(pending);
         var entries = Directory.EnumerateFileSystemEntries(pending).Take(2).ToArray();
@@ -109,11 +109,11 @@ internal static class WindowsClassicSourceDrops98
                     return File.Exists(path) ? File.OpenRead(path) : null;
                 }, CancellationToken.None);
             else if (Directory.Exists(source))
-                ClassicSourceImports98.QueueFolder(userData, name, FolderMembers(source));
+                ClassicSourceImports98.QueueFolder(userData, name, FolderMembers(source), routeStock: routeStock);
             else
             {
                 using var input = File.OpenRead(source);
-                if (!ClassicSourceImports98.TryQueue(userData, input))
+                if (!ClassicSourceImports98.TryQueue(userData, input, routeStock: routeStock))
                     throw new InvalidDataException(LocalKuidPackage98.PrepareClassicSource98);
             }
         }

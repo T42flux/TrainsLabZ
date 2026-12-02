@@ -60,14 +60,14 @@ public static partial class PartitionedNativeProfileImports98
         }
     }
 
-    internal static void QueueWindowsDropInputs(string state)
+    internal static void QueueWindowsDropInputs(string state, string? routeStock = null)
     {
         string inbox = Path.Combine(PlayerDataLayout98.Editing(state), "kuid-inbox");
         if (!Directory.Exists(inbox)) return;
         UserSessionRegistry93.NoLinks(inbox);
         var drops = Directory.EnumerateFileSystemEntries(inbox).Order(StringComparer.Ordinal).ToArray();
         string userData = PlayerDataLayout98.UserData(state);
-        try { WindowsClassicSourceDrops98.Resume(userData, inbox); }
+        try { WindowsClassicSourceDrops98.Resume(userData, inbox, routeStock); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
         {
             DebugLog.Add(DebugSeverity.Warning, "local-asset-import", "Classic source recovery: " + error.Message);
@@ -92,11 +92,11 @@ public static partial class PartitionedNativeProfileImports98
                 else if (Directory.Exists(source) && File.Exists(Path.Combine(source, "package.json")))
                 {
                     diagnostic = "local-asset-import";
-                    WindowsClassicSourceDrops98.Queue(userData, source);
+                    WindowsClassicSourceDrops98.Queue(userData, source, routeStock);
                 }
                 else if (IsClassicSourceDrop98(source))
                 {
-                    try { WindowsClassicSourceDrops98.Queue(userData, source); }
+                    try { WindowsClassicSourceDrops98.Queue(userData, source, routeStock); }
                     catch (InvalidDataException error)
                     {
                         string detail = error.Message.Contains(LocalKuidPackage98.PrepareClassicSource98, StringComparison.Ordinal)

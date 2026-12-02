@@ -187,6 +187,21 @@ internal static partial class Build98AndroidClassicSafProbe
             interior.CameraEntry == ProbeText(row, "camera") &&
             interior.Parts.Any(part => part.ControlName == "window" && part.Opacity == .2f),
             "The original cab controls, selected camera, exact indexed geometry or window opacity differ.");
+        int attachmentCount = 0;
+        if (row["cabAttachments"] is JsonObject authoredAttachments)
+            foreach (var (control, authoredFrame) in authoredAttachments)
+            {
+                var attached = interior.Parts.Where(part => part.ControlName == control).ToArray();
+                Require(attached.Length != 0, "Missing original RC4 cab attachment: " + control);
+                foreach (var part in attached)
+                {
+                    var m = part.Local;
+                    float[] actual = [m.M11, m.M12, m.M13, m.M21, m.M22, m.M23, m.M31, m.M32, m.M33, m.M41, m.M42, m.M43];
+                    Require(actual.SequenceEqual(authoredFrame!.AsArray().Select(value => value!.GetValue<float>())),
+                        "Original RC4 cab position or orientation differs: " + control);
+                }
+                attachmentCount++;
+            }
         var cabAudio = ReceiverValue(receiver, "ClassicElectricCabAudio98")
             ?? throw new InvalidDataException("The original cab sound table was lost.");
         var cabSounds = (TrainzLab.Assets.CabSoundSources.Interior)ReceiverValue(cabAudio, "Source")!;
@@ -215,6 +230,6 @@ internal static partial class Build98AndroidClassicSafProbe
             rigidParts[1].All(part => part.YawDeg == 180), "The original rigid truck ownership or reversal differs.");
         return new { key, samples = bank.Count, authored, hornSamples = hornSamples.Count, digits,
             cabControls = cabSource.Controls.Count, cabParts = interior.Parts.Count, interior.CameraEntry,
-            cabSoundRows = cabSounds.Rows.Count, cabWaves = waves.Count };
+            cabSoundRows = cabSounds.Rows.Count, cabWaves = waves.Count, cabAttachments = attachmentCount };
     }
 }

@@ -18,7 +18,8 @@ internal static class WindowsLocalImportSelection98
         {
             try
             {
-                string? selected = Pick(owner, folder);
+                string? startingFolder = folder ? PlayerDataLayout98.ClassicHashWorkspace98(state) : null;
+                string? selected = Pick(owner, folder, startingFolder);
                 completion.SetResult(selected is null ? null : StageSelection(state, selected));
             }
             catch (Exception error) { completion.SetException(error); }
@@ -29,7 +30,7 @@ internal static class WindowsLocalImportSelection98
     }
 
     [SupportedOSPlatform("windows")]
-    private static string? Pick(nint owner, bool folder)
+    private static string? Pick(nint owner, bool folder, string? startingFolder)
     {
         var dialog = (IFileDialog)Activator.CreateInstance(Type.GetTypeFromCLSID(FileOpenDialogClass, throwOnError: true)!)!;
         try
@@ -38,6 +39,16 @@ internal static class WindowsLocalImportSelection98
             dialog.SetOptions(options | ForceFileSystem | (folder ? PickFolders : 0));
             dialog.SetTitle(folder ? "Import asset folder" : "Import asset file");
             dialog.SetOkButtonLabel("Import");
+            if (startingFolder is not null)
+            {
+                Guid shellItem = typeof(IShellItem).GUID;
+                int hr = SHCreateItemFromParsingName(startingFolder, 0, in shellItem, out nint defaultFolder);
+                if (hr >= 0)
+                {
+                    try { dialog.SetDefaultFolder(defaultFolder); }
+                    finally { Marshal.Release(defaultFolder); }
+                }
+            }
             if (!folder)
                 dialog.SetFileTypes(1, [new() { Name = "Trainz asset files", Pattern = "*.cdp;*.cdp2;*.tlkuid;*.zip;*.chump" }]);
             int result = dialog.Show(owner);
@@ -141,6 +152,9 @@ internal static class WindowsLocalImportSelection98
 
     private static bool IsArchive(string path) => Path.GetExtension(path).ToLowerInvariant()
         is ".cdp" or ".cdp2" or ".tlkuid" or ".zip" or ".chump";
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern int SHCreateItemFromParsingName(string path, nint bindContext, in Guid type, out nint item);
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct FilterSpec

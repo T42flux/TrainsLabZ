@@ -20,6 +20,16 @@ public static partial class AssetLoader
     internal static void ApplyDesktopLocalContentAtStartup98(string assets, string? state)
         => ApplyLocalContentAtStartup98(assets, UserSessionSourceCoordinator93.StateRoot(state), windowsDrops: true);
 
+    internal static void PrepareDesktopLocalContentInputs98(string stock, string state)
+    {
+        try { PartitionedNativeProfileImports98.QueueWindowsDropInputs(state, stock); }
+        catch (Exception error) when (LocalAddonDataError98(error))
+        { DebugLog.Add(DebugSeverity.Warning, "local-content-startup", error.Message); }
+    }
+
+    internal static void ApplyDesktopPublishedLocalContentAtStartup98(string assets, string state)
+        => ApplyLocalContentAtStartup98(assets, state, windowsDrops: false);
+
     private static void ApplyLocalContentAtStartup98(string assets, string state, bool windowsDrops)
     {
         var result = new LocalKuidAddons98();

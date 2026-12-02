@@ -21,7 +21,7 @@ public static partial class ClassicSourceImports98
     public static string PreparationHint => ClassicSourceConsists98.PreparationHint;
 
     /// <summary>Queues a recognized ACS$ source. Only a different signature returns false.</summary>
-    public static bool TryQueue(string userData, Stream source, CancellationToken cancellation = default)
+    public static bool TryQueue(string userData, Stream source, CancellationToken cancellation = default, string? routeStock = null)
     {
         cancellation.ThrowIfCancellationRequested();
         Span<byte> header = stackalloc byte[16];
@@ -36,13 +36,13 @@ public static partial class ClassicSourceImports98
             throw new InvalidDataException("Classic ACS$ source extent differs from its header.");
         var body = ClassicSourceGroundTextures98.ReadBounded(source, declared, cancellation);
         if (body.Length != declared) throw new InvalidDataException("Truncated Classic ACS$ source.");
-        PrepareDocument(header, body, cancellation).Publish(userData, cancellation);
+        PrepareDocument(header, body, cancellation).Publish(userData, routeStock, cancellation);
         return true;
     }
 
     /// <summary>Receives all files in the selected source directory, named relative to that directory.</summary>
     public static void QueueFolder(string userData, string rootName, IEnumerable<(string Name, Func<Stream> Open)> members,
-        CancellationToken cancellation = default)
+        CancellationToken cancellation = default, string? routeStock = null)
     {
         string root = SourcePath(rootName);
         if (root.Contains('/')) throw new InvalidDataException("Expected one Classic selected directory name.");
@@ -97,7 +97,9 @@ public static partial class ClassicSourceImports98
 
             var expected = ClassicSourceConsists98.FolderOwnerKey(owner);
             var vehicle = RawVehicle.IsKind(kind) ? RawVehicle.ReadOwner(kind, configName, config, expected) : null;
-            var key = vehicle?.Key ?? ValidateCompanionOwner(kind, configName, config, expected);
+            var key = vehicle?.Key ?? (IsRouteOwner(kind)
+                ? ClassicSourceGroundTextures98.ReadRawRouteOwnerKey98(kind, configName, config, expected)
+                : ValidateCompanionOwner(kind, configName, config, expected));
             ClassicSourceConsists98.RequireConfigPathIdentity(provenance, key);
             if (RawVehicle.IsConfigOnlyKind(kind) && filesByName.Count != 1)
                 throw new InvalidDataException($"A raw Classic {kind} must contain only its original config.chump.");
@@ -109,9 +111,14 @@ public static partial class ClassicSourceImports98
                 source.Add(name, budget.Read(stream, IsConfig(name) ? MaximumConfigBytes : RawVehicle.MemberLimit(kind, name), cancellation));
             }
             if (vehicle is not null) batch.AddVehicleSource(new(vehicle, source, null), cancellation);
-            else batch.AddPrepared(ConvertCompanionOwner(kind, source, key, null, cancellation));
+            else if (IsRouteOwner(kind)) batch.AddRouteSource(kind, key, source);
+            else
+            {
+                batch.AddPrepared(ConvertCompanionOwner(kind, source, key, null, cancellation));
+                if (kind == "groundtexture") batch.AddRoutePaint(key, source);
+            }
         }
-        batch.Publish(userData, cancellation);
+        batch.Publish(userData, routeStock, cancellation);
     }
 
     private static Dictionary<string, Dictionary<string, Func<Stream>>> GroupFolder(string root,
@@ -158,12 +165,14 @@ public static partial class ClassicSourceImports98
     private static bool IsBinary(string name) => name.Equals("config.chump", StringComparison.OrdinalIgnoreCase);
     private static bool IsConfig(string name) => IsBinary(name) || name.Equals("config.txt", StringComparison.OrdinalIgnoreCase);
 
+    private static bool IsRouteOwner(string kind) => kind is "map" or "profile";
+
     private static string ReadKind(string configName, byte[] bytes)
     {
         try
         {
             string kind = ClassicSourceGroundTextures98.ReadOwnerKind(configName, bytes);
-            return kind is "groundtexture" or "consist" or "scenery" or "track" or "bridge" or "mospeedboard" or "mosignal" ||
+            return IsRouteOwner(kind) || kind is "groundtexture" or "consist" or "scenery" or "track" or "bridge" or "mospeedboard" or "mosignal" ||
                 kind is ClassicSourceGroundTextures98.HtmlAsset.Kind or ClassicSourceGroundTextures98.DriverCharacter.Kind or
                     ClassicSourceGroundTextures98.DriverMesh.Kind ||
                     RawVehicle.IsKind(kind) ? kind :
@@ -252,6 +261,16 @@ public static partial class ClassicSourceImports98
         private readonly Dictionary<SurveyorNativeKuid, RawVehicle.Source> vehicleSources = [];
         private int contentsBytes;
         private long decodedBytes;
+        private readonly Dictionary<SurveyorNativeKuid, (string Kind, ClassicRawRouteNative98.Owner Source)> routeSources = [];
+        private readonly Dictionary<string, Dictionary<string, byte[]>> routePaint = new(StringComparer.Ordinal);
+
+        internal void AddRouteSource(string kind, SurveyorNativeKuid key, Dictionary<string, byte[]> input)
+        {
+            if (!routeSources.TryAdd(key, (kind, ClassicRawRouteNative98.ReadOwner(kind, input, key))))
+                throw new InvalidDataException("Repeated exact Classic route/profile KUID: " + key);
+        }
+
+        internal void AddRoutePaint(SurveyorNativeKuid key, Dictionary<string, byte[]> input) => routePaint.Add(key.ToString(), input);
 
         internal void AddVehicleSource(RawVehicle.Source source, CancellationToken cancellation)
         {
@@ -295,16 +314,29 @@ public static partial class ClassicSourceImports98
         {
             var available = new HashSet<SurveyorNativeKuid>(keys);
             available.UnionWith(vehicleSources.Keys);
+            available.UnionWith(routeSources.Keys);
             if (declared is not null && !declared.SetEquals(available))
                 throw new InvalidDataException("The Classic CDP contents table differs from the included configs.");
             available.UnionWith(rows.SelectMany(row => row.Dependencies).Select(AssetLoader.ImportedContentKey98));
             foreach (var source in vehicleSources.Values) available.UnionWith(source.Owner.Dependencies());
+            foreach (var row in routeSources.Values)
+            {
+                available.UnionWith((row.Source.Dependencies ?? []).Select(AssetLoader.ImportedContentKey98));
+                if (row.Source.LinkedMap is { } map) available.Add(map);
+                if (row.Source.Water is { } water) available.Add(water);
+                if (row.Source.Region is { } region) available.Add(region);
+            }
             if (!references.IsSubsetOf(available))
                 throw new InvalidDataException("The Classic CDP declares package-only dependencies outside the asset configs.");
         }
 
-        internal void Publish(string userData, CancellationToken cancellation)
+        internal void Publish(string userData, string? routeStock, CancellationToken cancellation)
         {
+            if (routeSources.Count != 0)
+            {
+                PublishRoute(userData, routeStock, cancellation);
+                return;
+            }
             if (vehicleSources.Count != 0)
             {
                 RawVehicle.ValidateSelection(vehicleSources);
@@ -330,6 +362,29 @@ public static partial class ClassicSourceImports98
                     member => new { size = member.Bytes.Length, sha256 = member.Sha256 }, StringComparer.Ordinal),
             });
             ClassicSourceConsists98.QueuePreparedMembers(userData, "classic-source-", manifest, ordered, cancellation);
+        }
+
+        private void PublishRoute(string userData, string? stock, CancellationToken cancellation)
+        {
+            if (string.IsNullOrWhiteSpace(stock))
+                throw new InvalidDataException("Classic route and profile preparation needs the installed stock assets.");
+            var maps = routeSources.Values.Where(row => row.Kind == "map").Select(row => row.Source).ToArray();
+            var profiles = routeSources.Values.Where(row => row.Kind == "profile").Select(row => row.Source).ToArray();
+            if (maps.Length != 1 || profiles.Length == 0)
+                throw new InvalidDataException("Select one Classic map with its exact linked authored profile or profiles.");
+            if (vehicleSources.Count != 0 || rows.Any(row => row.Kind != "groundtexture" || routeSources.ContainsKey(Key(row))))
+                throw new InvalidDataException("A raw Classic route drop may only include its linked profiles and exact required paint providers.");
+            try
+            {
+                var scene = ClassicRawRouteNative98.Prepare(stock, maps[0], profiles,
+                    ClassicRawRouteNative98.InstalledTrackMaterials(stock), routePaint, cancellation);
+                scene.Queue(userData, cancellation);
+            }
+            catch (Exception error) when (error is NotSupportedException or ArgumentException or JsonException or
+                KeyNotFoundException or InvalidOperationException or OverflowException or FormatException)
+            {
+                throw new InvalidDataException("Classic route preparation could not complete: " + error.Message, error);
+            }
         }
 
         private void Add(ClassicSourceGroundTextures98.Registration row, bool preparedVehicle = false)

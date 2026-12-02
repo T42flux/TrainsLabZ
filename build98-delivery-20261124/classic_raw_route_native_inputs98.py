@@ -1,0 +1,16 @@
+"""Share native Classic map/profile validation and terrain/track preparation."""
+
+add("ClassicRawRouteNative98.cs")
+add("ClassicRawRouteTrack98.cs")
+add("ClassicRawRouteTerrain98.cs")
+add("ClassicRawRouteSceneWriter98.cs")
+add("ClassicRawRouteProfiles98.cs")
+add("ClassicRawRouteSplineRoles98.cs")
+add("ClassicRawRouteEditorBanks98.cs")
+add("ClassicRawRoutePaintAtlas98.cs")
+add("ClassicRawRouteRailGeometry98.cs")
+add("ClassicRawRouteGeometryMetadata98.cs")
+add("ClassicRawRouteEmptyScene98.cs")
+add("ClassicRawRouteWater98.cs")
+add("ClassicRawRoutePaintProviders98.cs")
+add("ClassicRawRoutePrepare98.cs")

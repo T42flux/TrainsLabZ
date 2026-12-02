@@ -86,6 +86,29 @@ internal static class PlayerDataLayout98
 
     internal static string Editing(string? stateDir) => Path.Combine(Open(stateDir).UserData, "editing");
 
+    internal static string ClassicHashWorkspace98(string? stateDir)
+    {
+        string editing = Editing(stateDir);
+        string root = Path.Combine(editing, "hash-buckets");
+        UserSessionRegistry93.NoLinks(root);
+        if (Directory.Exists(root)) return root;
+
+        string staging = Path.Combine(editing, ".hash-buckets-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(staging);
+        try
+        {
+            for (int bucket = 1; bucket <= 5; bucket++)
+                Directory.CreateDirectory(Path.Combine(staging, FormattableString.Invariant($"hash-{bucket:X2}")));
+            try { Directory.Move(staging, root); }
+            catch (IOException) when (Directory.Exists(root)) { UserSessionRegistry93.NoLinks(root); }
+        }
+        finally
+        {
+            if (Directory.Exists(staging)) Directory.Delete(staging, recursive: true);
+        }
+        return root;
+    }
+
     /// <summary>The user-session registry (formerly user-content93 at the state root).</summary>
     internal static string UserSessions(string? stateDir) => Tree(Open(stateDir), "local/sessions");
 

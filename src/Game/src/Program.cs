@@ -600,8 +600,19 @@ public static class Program
             DebugLog.StartFile(logDir);
             if (shellMode)
             {
+                string player = UserSessionSourceCoordinator93.StateRoot(stateDir);
+                if (OperatingSystem.IsWindows())
+                {
+                    try { PlayerDataLayout98.ClassicHashWorkspace98(player); }
+                    catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+                    { DebugLog.Add(DebugSeverity.Warning, "local-asset-import", error.Message); }
+                    Assets.AssetLoader.PrepareDesktopLocalContentInputs98(assetsDir, player);
+                }
                 assetsDir = PreparedRuntimeScenes98.Resolve(assetsDir, stateDir);
-                Assets.AssetLoader.ApplyDesktopLocalContentAtStartup98(assetsDir, stateDir);
+                if (OperatingSystem.IsWindows())
+                    Assets.AssetLoader.ApplyDesktopPublishedLocalContentAtStartup98(assetsDir, player);
+                else
+                    Assets.AssetLoader.ApplyDesktopLocalContentAtStartup98(assetsDir, stateDir);
             }
             using var window = new TrainzLabWindow(new EngineOptions
             {
