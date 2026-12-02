@@ -31,6 +31,7 @@ public sealed class TurntableRecord
 {
     public required string Kuid { get; init; }
     public required int RecordOffset { get; init; }
+    internal uint? SourceActorId98 { get; init; }
     public NativeDomainKey93? CompoundOwner98 { get; init; }
     public required Vector3 Pivot { get; init; }
     public required float SavedYawDeg { get; init; }
@@ -210,6 +211,7 @@ public sealed class TurntableRecord
         {
             Kuid = kuid,
             RecordOffset = offset,
+            SourceActorId98 = row.TryGetProperty("recordId", out var sourceId98) ? sourceId98.GetUInt32() : null,
             RouteSourceStopAngles98 = routeSourceStops,
             CompoundOwner98 = row.TryGetProperty("native_compound_fresh98", out var fresh) && fresh.GetBoolean()
                 ? new NativeDomainKey93(row.GetProperty("native_source_member").GetString()!, row.GetProperty("native_source_id").GetUInt32())

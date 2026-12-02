@@ -1,0 +1,121 @@
+            string mapFolder = Path.Combine(assets, "maps", Map);
+            using var preparedRoute = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(mapFolder, "surveyor", "route-only.json")));
+            using var sourceActors = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(mapFolder, "source_scenery.json")));
+            using var compoundParts = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(assets, "catalog", "driver-compound-models98", "entries.json")));
+            string sourceBundle = Path.Combine(assets, preparedRoute.RootElement.GetProperty("profiles")[0].GetProperty("bundle").GetString()!);
+            string[] preserved = ["route/mapfile.obs", "route/mapfile.trk", "route/mapfile.trc", "session/profile.obs", "session/profile.trk"];
+            var originals = preserved.ToDictionary(member => member, member => File.ReadAllBytes(Path.Combine(sourceBundle, member)));
+
+            void CheckBanks(string label, Func<string, byte[]> open)
+            {
+                foreach (var (member, bytes) in originals)
+                    Require(bytes.AsSpan().SequenceEqual(open(member)), $"{label} changed {member}.");
+                Pass(label, originals.ToDictionary(row => row.Key, row => Convert.ToHexString(SHA256.HashData(row.Value))));
+            }
+
+            string CheckParts(string label, Scene scene)
+            {
+                step = label;
+                var actors = sourceActors.RootElement.GetProperty("records").EnumerateArray()
+                    .Where(actor => actor.GetProperty("tag").GetString() == "bOtt").ToArray();
+                var mount = (int)Get(Get(scene.Assets, "LocalAddons98")!, "DriverCompoundMeshOffset98")!;
+                var owners = (IDictionary?)Get(scene.Assets, "ClassicTurntableParts98");
+                var occurrences = (IDictionary)Get(scene, "_surveyorOccurrences21")!;
+                var visualParts = ((IEnumerable)Get(scene, "_turntableVisuals")!).Cast<object>().ToArray();
+                Require(actors.Length == 2 && scene.Turntables.Tables.Count == 2 && owners?.Count == 13,
+                    $"Expected two live pits and 13 mounted parts. Actors={actors.Length}, tables={scene.Turntables.Tables.Count}, bindings={owners?.Count}.");
+                var result = new List<object>();
+                foreach (var actor in actors)
+                {
+                    uint id = actor.GetProperty("recordId").GetUInt32();
+                    string sourceKuid = actor.GetProperty("sourceKuid").GetString()!;
+                    var table = scene.Turntables.Tables.Single(item => Equals(Get(item.Record, "SourceActorId98"), id));
+                    var indices = actor.GetProperty("placementIndices").EnumerateArray().Select(value => value.GetInt32()).ToArray();
+                    var parts = compoundParts.RootElement.GetProperty("entries").GetProperty(sourceKuid).GetProperty("parts");
+                    Require(parts.GetArrayLength() == indices.Length, "The source actor and mounted part counts differ for " + sourceKuid);
+                    for (int ordinal = 0; ordinal < indices.Length; ordinal++)
+                    {
+                        int index = indices[ordinal];
+                        var part = parts[ordinal];
+                        int meshId = mount + part.GetProperty("mesh").GetInt32();
+                        bool spinner = part.GetProperty("spinner").GetBoolean();
+                        var placement = scene.Assets.Placements[index];
+                        var binding = owners![index];
+                        Require(binding is ValueTuple<uint, bool> owner && owner.Item1 == id && owner.Item2 == spinner &&
+                            placement.MeshId == meshId && (placement.Position - table.Record.Pivot).Length < .01f,
+                            $"{sourceKuid} part {ordinal} at placement {index} resolves to mesh {placement.MeshId}, expected {meshId}.");
+                        var expectedMesh = scene.Assets.Meshes[meshId];
+                        var occurrence = occurrences[index]!;
+                        var batch = (SceneryBatch)Get(occurrence, "Batch")!;
+                        int slot = (int)Get(occurrence, "Slot")!;
+                        Require(ReferenceEquals(expectedMesh, Get(occurrence, "Mesh")) && batch.MeshName == expectedMesh.Name &&
+                            batch.HiddenSlots89?[slot] != true, "The live renderer did not bind the expected visible mesh at " + index);
+                        var moving = visualParts.Where(value => ReferenceEquals(Get(value, "Item2"), batch) &&
+                            Equals(Get(value, "Item3"), slot)).ToArray();
+                        Require(spinner ? moving.Length == 1 && ReferenceEquals(Get(moving[0], "Item1"), table) : moving.Length == 0,
+                            "The renderer bound an incorrect moving-part owner at " + index);
+                        using var bytes = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+                        bytes.AppendData(MemoryMarshal.AsBytes(expectedMesh.Vertices.AsSpan()));
+                        bytes.AppendData(MemoryMarshal.AsBytes(expectedMesh.Indices.AsSpan()));
+                        result.Add(new { id, sourceKuid, ordinal, index, slot = part.GetProperty("mesh").GetInt32(),
+                            file = part.GetProperty("file").GetString(), spinner, expectedMesh.Name,
+                            geometry = Convert.ToHexString(bytes.GetHashAndReset()), expectedMesh.MaterialId, meshId });
+                    }
+                }
+                Pass(label, result);
+                return JsonSerializer.Serialize(result);
+            }
+
+            Click("main-routes");
+            Until("Imported Highland appears in Routes", () => State() == "Routes" && Control("route-" + Map) is not null);
+            Click("route-" + Map);
+            Click("browser-edit");
+            Until("Normal Highland Edit Route opens Surveyor", () => State() == "Surveyor");
+            Pump();
+            var editor = (SurveyorEditorSession)Get(window, "_surveyorEditor90")!;
+            var scene = (Scene)Get(window, "_scene")!;
+            var live = editor.SnapshotBundle();
+            string parts = CheckParts(phase == "write" ? "Both Surveyor turntables resolve their original parts" :
+                "Cold Surveyor binds both exact turntables", scene);
+            var files = live.EncodeFiles();
+            CheckBanks("Surveyor provides the original source banks", member => files[member]);
+            Require(editor.AllowsRouteEditing && !editor.AllowsSessionEditing && !files.ContainsKey("session/profile.dat"),
+                "Expected Highland's map-only editor.");
+            string saves = Path.Combine(state, "UserData", "local", "routes", "surveyor");
+            string locator = Path.Combine(saves, Locator);
+            if (phase == "write")
+            {
+                step = "Save an unrelated route layer rename";
+                editor.RenameLayer(live.RouteLayers.Layers.Single().Slot, Encoding.UTF8.GetBytes(Layer));
+                Click("editor-host:sv93-menu");
+                Click("editor-host:sv93-menu:save");
+                Require(Message() == "Highland Valley Industries route saved." && File.Exists(locator), Message());
+                string[] pointer = File.ReadAllLines(locator);
+                Require(pointer.Length == 2 && pointer[1].Length == 64, "Expected a verified save locator.");
+                string envelope = Path.Combine(saves, pointer[0]);
+                byte[] Saved(string member) => File.ReadAllBytes(Path.Combine(envelope, "native", member));
+                Require(!Saved("route/mapfile.lyr").AsSpan().SequenceEqual(files["route/mapfile.lyr"]), "Route layer rename was not saved.");
+                CheckBanks("Save preserves unrelated OBS, TRK and TRC bytes", Saved);
+                Require(CheckParts("Both Surveyor turntables survive Save", scene) == parts, "Save changed the resolved parts.");
+                File.WriteAllBytes(evidencePath, JsonSerializer.SerializeToUtf8Bytes(
+                    new Evidence(Environment.ProcessId, assembly, descriptor, envelope, pointer[1], parts)));
+            }
+            else
+            {
+                step = "Verify the preceding writer and exact saved layer";
+                var writer = JsonSerializer.Deserialize<Evidence>(File.ReadAllBytes(evidencePath))!;
+                string[] pointer = File.ReadAllLines(locator);
+                Require(writer.Process != Environment.ProcessId && writer.Assembly == assembly && writer.Descriptor == descriptor &&
+                    Path.GetFileName(writer.Envelope) == pointer[0] && writer.Manifest == pointer[1] && writer.Parts == parts &&
+                    live.RouteLayers.Layers.Single().NameBytes.AsSpan().SequenceEqual(Encoding.UTF8.GetBytes(Layer)),
+                    "Cold reopen differs from the exact writer or renamed layer.");
+                Pass(step, new { writer.Process, reader = Environment.ProcessId, writer.Envelope, writer.Manifest });
+                Click("editor-host:sv93-driver");
+                Until("F2 opens the edited Highland map in Driver", () => State() is "Driver" or "Paused");
+                var driver = (Scene)Get(window, "_scene")!;
+                Require(driver.Assets.MapId == Map && driver.Assets.AuthoredSession is null &&
+                    Get(driver.Assets, "RoutePlaytest98") is not null, "F2 did not open the edited Highland route.");
+                var domains = (NativeRemainingScenePlan93)Get(driver.Assets, "NativeRemainingPlan93")!;
+                CheckBanks("F2 publishes the exact original OBS, TRK and TRC bytes", member => domains.Source.Member(member));
+                Require(CheckParts("F2 Driver binds both exact turntables", driver) == parts, "F2 changed the resolved parts.");
+            }

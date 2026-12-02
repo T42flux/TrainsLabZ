@@ -26,6 +26,16 @@ public sealed partial class Scene
             AddVisual(table);
             return;
         }
+        if (assets.ClassicTurntableParts98?.TryGetValue(placement, out var prepared) == true)
+        {
+            if (prepared.Spinner)
+            {
+                var owner = Turntables.Tables.SingleOrDefault(candidate => candidate.Record.CompoundOwner98 is null &&
+                    candidate.Record.SourceActorId98 == prepared.Actor);
+                if (owner is not null) AddVisual(owner);
+            }
+            return;
+        }
 #endif
         if (assets.HighlandTurntableVisuals98 is { } highland)
         {
@@ -47,6 +57,8 @@ public sealed partial class Scene
 #if TRAINZLAB_SURVEYOR_90S1
                 if (table.Record.CompoundOwner98 is { } owner &&
                     assets.NativeRemainingPlan93?.Scenery.DriverCompoundSpinners98.Values.Contains(owner) == true)
+                    continue;
+                if (assets.ClassicTurntableParts98?.Values.Any(part => part.Actor == table.Record.SourceActorId98) == true)
                     continue;
 #endif
                 var asset=assemblyAssets.GetProperty(table.Record.Kuid);

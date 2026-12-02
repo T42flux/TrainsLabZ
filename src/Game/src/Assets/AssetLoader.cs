@@ -673,6 +673,10 @@ public static partial class AssetLoader
                 SplineAssets = splineAssets.Count,
             },
         };
+#if TRAINZLAB_SURVEYOR_90S1
+        if (mapMan.TryGetProperty("routePreparationOnly98", out var preparedRoute) && preparedRoute.GetBoolean())
+            BindClassicTurntableParts98(scene, mapDir, placements);
+#endif
         if(scene.NativeVehicleInitialInputs is {} vehicleInputs)
             TrainzLab.Engine.NativeProductionVehicleInputs.BindSidecarContacts(scene,vehicleInputs);
         if(routeQuickDrive115)scene.BindRouteQuickDrive115(exportedModels115);

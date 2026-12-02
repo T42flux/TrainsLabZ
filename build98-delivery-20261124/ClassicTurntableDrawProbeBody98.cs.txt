@@ -1,0 +1,78 @@
+    private static void CheckTurntableDraws(TrainzLabWindow window, Scene scene, string output, Action render)
+    {
+        string directory = Path.Combine(scene.Assets.AssetsDir, "maps", scene.Assets.MapId);
+        using var authored = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(directory, "source_scenery.json")));
+        using var special = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(directory, "special_records.json")));
+        var records = authored.RootElement.GetProperty("records").EnumerateArray()
+            .Where(row => row.GetProperty("tag").GetString() == "bOtt")
+            .ToDictionary(row => row.GetProperty("recordId").GetUInt32());
+        var compound = typeof(Scene).Assembly.GetType("TrainzLab.Engine.DriverCompoundModels98", throwOnError: true)!;
+        var mounted = (IDictionary)compound.GetMethod("Read", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, [scene.Assets])!;
+        var results = new List<object>();
+        var before = new List<(SceneryBatch Batch, int Slot, Matrix4 Model, bool Spinner)>();
+        bool passed = true;
+        int pits = 0;
+        foreach (var table in scene.Turntables.Tables)
+        {
+            var original = special.RootElement.EnumerateArray().Single(row => row.GetProperty("classification").GetString() == "turntable" &&
+                row.GetProperty("kuid").GetString() == table.Record.Kuid);
+            uint actor = original.GetProperty("recordId").GetUInt32();
+            string kuid = original.GetProperty("sourceKuid").GetString()!;
+            var parts = ((IEnumerable)Get(mounted[kuid]!, "Parts")!).Cast<object>().ToArray();
+            var indices = records[actor].GetProperty("placementIndices").EnumerateArray().Select(row => row.GetInt32()).ToArray();
+            if (parts.Length != indices.Length) throw new InvalidDataException("Placed parts disagree with the installed model.");
+            int tableIndex = scene.Turntables.Tables.ToList().IndexOf(table);
+            do Call(window, "SelectTurntablePresentation");
+            while ((int)Get(window, "_turntableIndex")! != tableIndex);
+            render();
+            if (Environment.GetEnvironmentVariable("B98_TURNTABLE_DRAW_FRAMES") == "1")
+            {
+                GL.ReadBuffer(ReadBufferMode.Front);
+                try { Call(window, "SaveScreenshot", Path.Combine(output, $"pit-{actor}.png")); }
+                finally { GL.ReadBuffer(ReadBufferMode.Back); }
+            }
+
+            before.Clear();
+            int spinners = 0;
+            var details = new List<object>();
+            bool pitPassed = true;
+            for (int i = 0; i < parts.Length; i++)
+            {
+                int expected = (int)Get(parts[i], "MeshId")!;
+                bool spinner = (bool)Get(parts[i], "Spinner")!;
+                if (spinner) spinners++;
+                var place = scene.Assets.Placements[indices[i]];
+                var mesh = scene.Assets.Meshes[place.MeshId];
+                var slots = scene.SceneryBatches.Where(batch => batch.MeshName == mesh.Name &&
+                    ReferenceEquals(batch.Material, scene.Materials[mesh.MaterialId]))
+                    .SelectMany(batch => batch.Models.Select((matrix, slot) => (Batch: batch, Slot: slot, Model: matrix)))
+                    .Where(part => (part.Model.Row3.Xyz - table.Record.Pivot).Length < .015f).ToArray();
+                pitPassed &= expected == place.MeshId && slots.Length == 1;
+                foreach (var slot in slots) before.Add((slot.Batch, slot.Slot, slot.Model, spinner));
+                details.Add(new { placement = indices[i], expected, actual = place.MeshId, spinner,
+                    mesh = mesh.Name, expectedMesh = scene.Assets.Meshes[expected].Name,
+                    material = scene.Materials[mesh.MaterialId].Name, file = Get(parts[i], "File"), batchesAtPivot = slots.Length });
+            }
+
+            float yaw = table.DeltaDeg;
+            table.DeltaDeg += 15f;
+            scene.UpdateTurntables(0f);
+            bool rotatesOnlySpinner = spinners == 1 && before.Count == parts.Length && before.All(item =>
+                (item.Batch.Models[item.Slot] != item.Model) == item.Spinner);
+            table.DeltaDeg = yaw;
+            scene.UpdateTurntables(0f);
+            passed &= pitPassed && rotatesOnlySpinner;
+            pits++;
+            results.Add(new { actor, kuid, table.Record.RecordOffset, table.Record.DeckHandle,
+                pivot = new[] { table.Record.Pivot.X, table.Record.Pivot.Y, table.Record.Pivot.Z },
+                pitPassed, rotatesOnlySpinner, details });
+        }
+
+        bool both = pits == 2 && passed;
+        File.WriteAllText(Path.Combine(output, "turntable-draw.json"), JsonSerializer.Serialize(new
+        {
+            passed = both, assembly = Hash(typeof(Scene).Assembly.Location), scene.Assets.MapId, results,
+        }, new JsonSerializerOptions { WriteIndented = true }));
+        Require(both, "Both Classic turntable pivots must draw only the installed authored parts and rotate only the spinner.");
+    }
+
