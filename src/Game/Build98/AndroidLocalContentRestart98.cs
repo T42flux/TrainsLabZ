@@ -27,6 +27,8 @@ public static partial class AssetLoader
             string userData = PlayerDataLayout98.UserData(state);
             string? removals = applyAndroidRemovals ? AndroidRemovalsDirectory98(userData) : null;
             if (!Directory.Exists(Path.Combine(userData, "editing", "kuid-inbox")) && !Directory.Exists(removals)) return;
+            if (!applyAndroidRemovals)
+                PartitionedNativeProfileImports98.QueueWindowsDropInputs(state);
             string legacy = Path.Combine(PlayerDataLayout98.LocalAddons(state), "index.json");
             string index = PlayerDataLayout98.LocalIndex(state);
             AdmitLocalKuidInbox98(assets, userData, legacy, index, result, new(StringComparer.Ordinal), null, startup: true);

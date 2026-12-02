@@ -94,6 +94,15 @@ public sealed partial class TrainzLabWindow
         byte[] sourceProfile=routeOnly98 ? Array.Empty<byte>() : File.ReadAllBytes(original.SceneProfile);
         byte[] desiredProfile=routeOnly98 ? Array.Empty<byte>() : files["session/profile.dat"];
         bool highland = HighlandProfile4Session98.Matches(session.RouteId, session.AuthoredProfileId ?? "");
+        bool northbayFirstSave98 = NorthbayFirstSaveEditor98.Matches(session);
+        if (northbayFirstSave98)
+        {
+            NorthbayFirstSaveEditor98.RequireDat(sourceProfile);
+            NorthbayFirstSaveEditor98.RequireDat(desiredProfile);
+            if (sessionScope == false || !NorthbayFirstSaveEditor98.Matches(authoring93) ||
+                authoring93!.TrainAuthoring93 is not null || authoring93.ProfileJunctions98 is { Length: > 0 })
+                throw new InvalidDataException("The original Northbay first save belongs to its exact session editor.");
+        }
         var profilePoints98=authoring93?.ProfileJunctions98;
         if (profilePoints98 is { Length: >0 })
             NativeProfileJunctions98.RequireStockOwners(File.ReadAllBytes(original.SceneObs),files["route/mapfile.obs"],profilePoints98);
@@ -123,7 +132,7 @@ public sealed partial class TrainzLabWindow
             sourceTrains.ValidateSave(sourceProfile,NativeProfileJunctions98.RequireAndStrip(sourceProfile,desiredProfile,profilePoints98));
         }
         _=new SurveyorTrackBanks20(files["route/mapfile.trk"],files["session/profile.trk"]);
-        bool scope=!routeOnly98 && (sessionScope??_surveyorCurrentContent90?.SessionScope??false);
+        bool scope=northbayFirstSave98 || (!routeOnly98 && (sessionScope??_surveyorCurrentContent90?.SessionScope??false));
         var layers=new SurveyorLayerDocument(files["route/mapfile.lyr"],files["session/profile.lyr"]);var rows=layers.Rows(scope?2:1);
         byte layer=(rows.FirstOrDefault(l=>(layers.EffectiveFlags(l.Slot)&6)==0)??rows.FirstOrDefault())?.Slot
             ??throw new InvalidOperationException("The saved native bank has no actual layer; the current editor has not been discarded.");

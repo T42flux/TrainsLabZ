@@ -147,6 +147,8 @@ namespace TrainzLab.Engine.Surveyor.EditorIntegration
         private IReadOnlyDictionary<uint,sbyte> OriginalProfileBranches98()
         {
             if (_originalProfileBranches98 is not null) return _originalProfileBranches98;
+            if (_actualScene18.Assets.NorthbayFirstSave98 is { } firstSave)
+                return _originalProfileBranches98 = firstSave.Points.ToDictionary(pair => pair.Key, pair => pair.Value.Branch);
             try { return _originalProfileBranches98=NativeProfileJunctions98.Read(_originalTrainProfile93); }
             catch (Exception e) when (e is InvalidDataException or NotSupportedException or OverflowException)
             { return _originalProfileBranches98=new Dictionary<uint,sbyte>(); }
@@ -158,6 +160,7 @@ namespace TrainzLab.Engine.Surveyor.EditorIntegration
             if (HighlandJunctionTarget98(key) is { } target)
                 return layer == target.Layer && (AllowsRouteEditing || AllowsSessionEditing) &&
                     _highlandJunctions98!.CanEdit(key.Id, HighlandJunctionScope98());
+            if (_actualScene18.Assets.NorthbayFirstSave98 is not null) return false;
             if (key.Session ? AllowsSessionEditing : AllowsRouteEditing) return true;
             return !key.Session && AllowsSessionEditing && OriginalProfileBranches98().ContainsKey(key.Id) &&
                 _route.HasDirectStockJunctionIdentity98(key.Id);

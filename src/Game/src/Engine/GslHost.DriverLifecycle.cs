@@ -109,6 +109,7 @@ public sealed partial class GslHost
         _nativeDriverOwner.BeforeDriverLocationChange13=IsInProcess83?EndInProcessDriverQueue83:null;
         if(!ReferenceEquals(NativeServiceWorld,world))
         {
+            ResetNorthbayFirstSaveRules98();
             NativeServiceWorld?.UnbindInProcessTrainCleanup98(CleanupInProcessTrain83);
             if(directDeferredJunctions20261104.Count!=0)
                 foreach(var pair in directDeferredJunctions20261104.ToArray())

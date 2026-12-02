@@ -1003,6 +1003,14 @@ public SurveyorLocalContent18.Registration SaveAs18(SurveyorLocalContent18 actua
             InitializeCore18(actualScene,sceneOriginalTrack,sceneOriginalGround);
             Console.WriteLine("surveyor: native track ready");
             InitializeAuthoring93(actualScene,authoring93);
+            if (actualScene.Assets.NorthbayFirstSave98 is { } firstSave)
+            {
+                var originalObs = _baseline.OriginalFile("route/mapfile.obs");
+                var junctions = new NativeJunctionBank93(originalObs, originalObs, false);
+                _ = NativeProfileJunctions98.Bind(firstSave.Points.Values.Select(point =>
+                    new SurveyorProfileJunctionEdit98(point.ActorId, point.LegacyKnotId, point.Branch)).ToArray(),
+                    junctions, CurrentSource20);
+            }
             if (_baseline.Track.IsPartitioned)
                 BindHighlandJunctionEditor98(sceneOriginalTrack);
             _expected=Capture();_savedStateFingerprint=_expected.Fingerprint;_save=new(_baseline,actualOriginalCatalog,CurrentBundle);
@@ -1475,6 +1483,11 @@ public SurveyorLocalContent18.Registration SaveAs18(SurveyorLocalContent18 actua
     public SurveyorSavePlan PrepareSave()
     {
         Ready();var current=CurrentFiles();var baseline=_baseline.EncodeFiles();
+        if (_actualScene18.Assets.NorthbayFirstSave98 is { } firstSave)
+        {
+            NorthbayFirstSaveEditor98.RequireDat(current["session/profile.dat"]);
+            _ = NorthbayFirstSaveEditor98.Authoring(firstSave, _baseline, Authoring93.Snapshot());
+        }
         if (HasHighlandEndpointTrack98 && !CurrentSource20.MatchesHighlandEndpoints98(Authoring93.HighlandEndpoints98))
             throw new InvalidDataException("The published Highland refit differs from its saved endpoint journal.");
         ValidateHighlandObs98(current);

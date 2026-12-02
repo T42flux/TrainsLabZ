@@ -1,0 +1,97 @@
+using System.IO.Compression;
+using System.Text.Json;
+using TrainzLab.Assets;
+
+namespace TrainzLab.Engine;
+
+public static partial class PartitionedNativeProfileImports98
+{
+    public static bool TryQueueArchive(string state, string filename, CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        UserSessionRegistry93.NoLinks(filename);
+        using var stream = File.OpenRead(filename);
+        if (stream.Length > LocalKuidPackage98.MaximumArchiveBytes)
+            throw new InvalidDataException("The prepared profile ZIP exceeds the 256 MiB limit.");
+        ZipArchive? archive = null;
+        ZipArchiveEntry? receipt;
+        try
+        {
+            archive = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: true);
+            receipt = archive.GetEntry(CaptureName);
+        }
+        catch (InvalidDataException)
+        {
+            archive?.Dispose();
+            return false;
+        }
+
+        using (archive)
+        {
+            if (receipt is null) return false;
+            if (archive.Entries.Count > 4100)
+                throw new InvalidDataException("The prepared profile ZIP has too many members.");
+            var entries = new Dictionary<string, ZipArchiveEntry>(StringComparer.OrdinalIgnoreCase);
+            foreach (var entry in archive.Entries)
+                if (!entries.TryAdd(entry.FullName, entry))
+                    throw new InvalidDataException("Duplicate native capture archive member " + entry.FullName);
+
+            byte[] bytes;
+            using (var input = receipt.Open()) bytes = ReadCaptureStream(input, cancellation);
+            Capture capture;
+            try { capture = ReadCapture(bytes); }
+            catch (Exception error) when (error is JsonException or InvalidOperationException or KeyNotFoundException or FormatException)
+            { throw new InvalidDataException("Malformed native profile capture receipt in the ZIP.", error); }
+            var expected = capture.Members.Select(member => member.File).ToHashSet(StringComparer.Ordinal);
+            expected.Add(CaptureName);
+            string optional = Auxiliary + "/" + CaptureName;
+            if (entries.TryGetValue(optional, out var auxiliaryEntry))
+            {
+                expected.Add(optional);
+                using var input = auxiliaryEntry.Open();
+                var sidecars = ReadAuxiliary(ReadCaptureStream(input, cancellation), capture);
+                foreach (var member in sidecars.Members) expected.Add(Auxiliary + "/" + member.File);
+            }
+            if (!expected.SetEquals(entries.Keys))
+                throw new InvalidDataException("The prepared profile ZIP differs from its declared member set.");
+            using var manifest = new MemoryStream(bytes, writable: false);
+            QueueFolder(state, manifest, relative => entries.GetValueOrDefault(relative)?.Open(), cancellation);
+            return true;
+        }
+    }
+
+    internal static void QueueWindowsDropInputs(string state)
+    {
+        string inbox = Path.Combine(PlayerDataLayout98.Editing(state), "kuid-inbox");
+        if (!Directory.Exists(inbox)) return;
+        UserSessionRegistry93.NoLinks(inbox);
+        foreach (string source in Directory.EnumerateFileSystemEntries(inbox).Order(StringComparer.Ordinal))
+        {
+            try
+            {
+                if (File.Exists(source) && Path.GetExtension(source).Equals(".zip", StringComparison.OrdinalIgnoreCase))
+                    _ = TryQueueArchive(state, source, CancellationToken.None);
+                else if (Directory.Exists(source) && File.Exists(Path.Combine(source, CaptureName)))
+                    QueueWindowsFolder(state, source);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+            {
+                DebugLog.Add(DebugSeverity.Warning, "partitioned-profile-import", Path.GetFileName(source) + ": " + error.Message);
+            }
+        }
+    }
+
+    private static void QueueWindowsFolder(string state, string source)
+    {
+        UserSessionRegistry93.NoLinks(source);
+        using var receipt = Open(CaptureName) ?? throw new InvalidDataException("The prepared folder capture receipt moved.");
+        QueueFolder(state, receipt, Open, CancellationToken.None);
+
+        Stream? Open(string relative)
+        {
+            string path = Path.Combine(source, relative);
+            UserSessionRegistry93.NoLinks(path);
+            return File.Exists(path) ? File.OpenRead(path) : null;
+        }
+    }
+}

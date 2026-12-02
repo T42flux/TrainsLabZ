@@ -167,7 +167,9 @@ public sealed partial class TrainzLabWindow
         verifiedBundle = null;
         string assets=Path.GetFullPath(_options.AssetsDir),map=Path.Combine(assets,"maps",session.RouteId);
         bool routeOnly98 = SurveyorNorthbayRouteOnly98.Matches(session);
+        bool firstSave98 = NorthbayFirstSaveEditor98.Matches(session);
         string descriptor=SurveyorMember90(map,routeOnly98 ? SurveyorNorthbayRouteOnly98.Descriptor :
+            firstSave98 ? NorthbayFirstSaveEditor98.Descriptor :
             NativeRouteContent111.EditorDescriptor97f11(session.RouteId,session.AuthoredProfileId));
         string cacheKey=descriptor+"/"+session.SourceIdentity;var info=new FileInfo(descriptor);
         long stamp=info.Exists?info.LastWriteTimeUtc.Ticks:0,length=info.Exists?info.Length:-1;
@@ -206,6 +208,16 @@ public sealed partial class TrainzLabWindow
             if (pins[sceneProfile] != SurveyorNorthbayRouteOnly98.EvidenceSha ||
                 pins[pointSource] != SurveyorNorthbayRouteOnly98.PointsSha)
                 throw new InvalidDataException("The Northbay map-only source or original point evidence differs.");
+        }
+        if (firstSave98)
+        {
+            string stateLedger = Required(root, "northbayFirstSaveState98");
+            if (profile.GetProperty("runtimeSessionId").GetString() != NorthbayFirstSaveEditor98.Runtime ||
+                profile.GetProperty("profileSha256").GetString() != NorthbayFirstSaveState98.ProfileSha ||
+                pins[sceneProfile] != NorthbayFirstSaveState98.ProfileSha ||
+                pins[stateLedger] != NorthbayFirstSaveState98.StateSha ||
+                stateLedger != SurveyorMember90(map, NorthbayFirstSaveEditor98.Ledger))
+                throw new InvalidDataException("The Northbay editor descriptor names a different first-save cohort.");
         }
         string sceneAssets=assets;
         if(root.TryGetProperty("sceneAssetsRoot",out var contextField))
@@ -267,6 +279,8 @@ public sealed partial class TrainzLabWindow
         {
             if(_shellState is not(ShellStateKind.Routes or ShellStateKind.Sessions)||_shellLoad is not null)throw new InvalidOperationException("Select content in the route/session browser first.");
             var session=explicitSource??SurveyorBrowserSession90(routes)??throw new InvalidOperationException("No selected source profile.");
+            if (NorthbayFirstSaveEditor98.Matches(session) && (routes || !editSession))
+                throw new InvalidOperationException("Use Edit Session for this exact original Northbay save.");
             if (routes && SurveyorNorthbayRouteOnly98.Matches(session) &&
                 NorthbayRouteEditorResume98.Read(_options.StateDir) is { } saved)
             {
@@ -427,10 +441,15 @@ public sealed partial class TrainzLabWindow
             }
             finally{constructingJunction28=false;}
             if(unavailableJunction28 is not null)editor.SetJunctionProviderUnavailable27(unavailableJunction28);
-            using (new LoadTiming("Surveyor initial train preview"))
-                editor.InitializeNativeTrainUi93();
-            visibility=new SurveyorTrainVisibility90(_scene,editor,content.RouteOnly98
-                ? Array.Empty<byte>() : File.ReadAllBytes(content.SceneProfile));
+            if (_scene.Assets.NorthbayFirstSave98 is null)
+            {
+                using (new LoadTiming("Surveyor initial train preview"))
+                    editor.InitializeNativeTrainUi93();
+                visibility=new SurveyorTrainVisibility90(_scene,editor,content.RouteOnly98
+                    ? Array.Empty<byte>() : File.ReadAllBytes(content.SceneProfile));
+            }
+            else if (_scene.Consists.Count != 0)
+                throw new InvalidDataException("The exact Northbay first save has no serialized train population.");
             environment28=CreateSurveyorEnvironment28(editor,content,out createdEnvironmentAudio28,dormant26);
             _surveyorRandom98 ??= new NativeSessionRandom(unchecked((uint)Environment.TickCount));
             var desktop=new SurveyorEditorDesktop(editor,content.SessionScope,content.Layer,_surveyorRandom98);

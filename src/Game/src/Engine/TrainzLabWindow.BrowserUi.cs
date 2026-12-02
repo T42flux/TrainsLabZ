@@ -326,11 +326,12 @@ public sealed partial class TrainzLabWindow
             bool userRoute97f1=IsUserRoute97f1(_shellRoute)&&!_browserTutorials121;
             bool retainedNativeProfile = !routes && _browserSession is
                 { Kind: PartitionedNativeProfileImports98.SessionKind, State: "unavailable" };
-            bool canOpenPackaged93 = !userRoute97f1 && !retainedNativeProfile && CanOpenSurveyor90(routes);
+            bool northbayFirstSave = !routes && NorthbayFirstSaveEditor98.Matches(_browserSession);
+            bool canOpenPackaged93 = !userRoute97f1 && (!retainedNativeProfile || northbayFirstSave) && CanOpenSurveyor90(routes);
             bool canEdit93 = SelectedInlineSave93 is { } saveToEdit98
                 ? CanEditInlineSavedSession98(saveToEdit98)
                 : publishedSession98 || canOpenPackaged93 || (userRoute97f1 && routes);
-            bool canCreateSession93 = userRoute97f1 ? _shellRoute is { SessionCount:>0 } : canOpenPackaged93;
+            bool canCreateSession93 = userRoute97f1 ? _shellRoute is { SessionCount:>0 } : canOpenPackaged93 && !northbayFirstSave;
             bool canCreateFromRoute98 = !userRoute97f1 && !routes && _shellRoute is { } createRoute && HasPackagedFreshSession98(createRoute.Id);
             if(!routes)
                 BrowserButton("browser-create","Create Session","browser_newsession.png",39*s,h*.192f,300*s,size,()=>QueueBrowserSurveyorEntry98("create-session", ()=>

@@ -157,6 +157,15 @@ public sealed partial class SurveyorEditorSession
             BindAuthoringWorld93(scene, SurveyorNorthbayRouteOnly98.EvidenceSha);
             return;
         }
+        if (scene.Assets.NorthbayFirstSave98 is { } firstSave)
+        {
+            var origin = NorthbayFirstSaveEditor98.Authoring(firstSave, _baseline, saved);
+            _sourceAuthoringFingerprint93 = SurveyorAuthoring93.Hash(JsonSerializer.SerializeToUtf8Bytes(origin, SurveyorAuthoring93.Json));
+            Authoring93 = new(origin, allowRoute: false, allowSession: true) { GlobalHistoryAttached = true };
+            BindAuthoringWorld93(scene, NorthbayFirstSaveState98.ProfileSha);
+            RuleMetadataStatus93 = NorthbayFirstSaveEditor98.LaunchRefusal;
+            return;
+        }
         bool highlandProfile = scene.Assets.AuthoredSession is { } profile &&
             HighlandProfile4Session98.Matches(scene.Assets.MapId, profile.Id);
         byte[] sourceBytes = highlandProfile

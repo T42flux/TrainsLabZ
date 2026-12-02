@@ -374,6 +374,11 @@ public sealed partial class TrainzLabWindow
     {
         if (_surveyorEditor90 is not { } editor || _surveyorDesktop90 is null) return;
         if (editor.HasFault) { _shellMessage = "Repair or discard the failed edit before driving."; return; }
+        if (_scene?.Assets.NorthbayFirstSave98 is not null)
+        {
+            _shellMessage = NorthbayFirstSaveEditor98.LaunchRefusal;
+            return;
+        }
         if (_surveyorCurrentContent90 is { RouteOnly98: true })
         {
             _shellMessage = "Select an initialized Northbay session to start Driver.";

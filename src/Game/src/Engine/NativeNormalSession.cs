@@ -523,6 +523,16 @@ public sealed partial class NativeNormalSession : IDisposable
                     p => ((int)(p.Key >> 32), (int)(p.Key & 0xffffffff)), p => p.Value));
             junctionController.RestoreState(pointState,synchroniseFitted:!request.DetachedPublication86);
         }
+        else if (assets.NorthbayFirstSave98 is { } northbayFirstSave)
+        {
+            var sourcePoints = northbayFirstSave.Points.Values.ToDictionary(row => row.LegacyKnotId);
+            var livePoints = junctionController.CaptureState();
+            if (livePoints.Branches.Count != sourcePoints.Count ||
+                livePoints.Branches.Any(point => !sourcePoints.ContainsKey(point.Knot)))
+                throw new InvalidDataException("The original Northbay first-save points do not cover the live junction owners.");
+            foreach (var point in livePoints.Branches) point.Branch = sourcePoints[point.Knot].Branch;
+            junctionController.RestoreState(livePoints);
+        }
         else if ((assets.HighlandSavedJunctions98 ?? assets.HighlandProfile498?.JunctionBranches ??
             assets.NativeRemainingPlan93?.ProfileJunctionBranches98) is { Count: >0 } points98)
         {

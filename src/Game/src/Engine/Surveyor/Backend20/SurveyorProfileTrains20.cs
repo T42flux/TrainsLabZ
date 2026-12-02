@@ -30,6 +30,12 @@ public sealed class SurveyorProfileTrains20
             _trains = new(Array.Empty<byte>(), profileBlock: true);
             return;
         }
+        if (NorthbayFirstSaveEditor98.ExactDat(_original))
+        {
+            // The pinned DAT4's train block has extent zero.
+            _trains = new(Array.Empty<byte>(), profileBlock: true);
+            return;
+        }
         try
         {
             if(NativeBytes.U32(_original,0)!=3)throw new NotSupportedException("Unknown original profile leading version.");

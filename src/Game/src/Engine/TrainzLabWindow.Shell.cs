@@ -896,19 +896,21 @@ public sealed partial class TrainzLabWindow
     private void BeginShellLoadWithReview98(ShellSession session,UserSessionSaveIdentity93? publishedIdentity,
         BrowserRestorePage98? browserRestorePage,UserNativeEnvelopeResult93? f2Review)
     {
-        if (session.Kind == PartitionedNativeProfileImports98.SessionKind && session.State == "unavailable")
-        {
-            _shellMessage = session.Reason;
-            return;
-        }
-        if (_shellLoad is not null)
-            return;
-        RequireUserSessionBackend93(session);
 #if TRAINZLAB_SURVEYOR_90S1
         bool editorLoad94=_surveyorPending90 is not null;
 #else
         bool editorLoad94=false;
 #endif
+        bool northbayFirstSave94 = NorthbayFirstSaveEditor98.Matches(session);
+        if ((northbayFirstSave94 && !editorLoad94) ||
+            (!northbayFirstSave94 && session.Kind == PartitionedNativeProfileImports98.SessionKind && session.State == "unavailable"))
+        {
+            _shellMessage = northbayFirstSave94 ? NorthbayFirstSaveEditor98.LaunchRefusal : session.Reason;
+            return;
+        }
+        if (_shellLoad is not null)
+            return;
+        RequireUserSessionBackend93(session);
         bool userLoad93=UserSessionSourceCoordinator93.IsUser(session);
         if (userLoad93 && _scene is null && session.RouteId == NativeRouteContent111.Rosworth)
             GpuUploadQueue.CollectCompletedBuildPhase();
@@ -981,10 +983,13 @@ public sealed partial class TrainzLabWindow
                 using var cache926=RoutePreparation926.Scope(_options.StateDir,
                     allowPreparedCache93 && (userPlan93 is null || originalRosworth));
                 var timer=Stopwatch.StartNew();
-                var assets=AssetLoader.Load(actualAssets93,session.RouteId,session.RouteQuickDrive115,
-                    UserSessionSourceCoordinator93.StateRoot(_options.StateDir));
+                string stateRoot93 = UserSessionSourceCoordinator93.StateRoot(_options.StateDir);
+                var assets=AssetLoader.Load(actualAssets93,session.RouteId,session.RouteQuickDrive115 || northbayFirstSave94,
+                    stateRoot93);
                 string? actualProfile93=userPlan93?.Row.Base.RuntimeSessionId??session.AuthoredProfileId;
-                if(actualProfile93 is{}profileId)
+                if (northbayFirstSave94)
+                    assets=NorthbayFirstSaveEditor98.Bind(assets,stateRoot93);
+                else if(actualProfile93 is{}profileId)
                 {
                     if(OperatingSystem.IsAndroid())Console.WriteLine("shell-load: applying authored profile.");
                     assets=AuthoredSessionPopulation.Apply(assets,profileId);

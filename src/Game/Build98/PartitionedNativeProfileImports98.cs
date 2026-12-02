@@ -7,7 +7,7 @@ using System.Text.RegularExpressions;
 
 namespace TrainzLab.Engine;
 
-public static class PartitionedNativeProfileImports98
+public static partial class PartitionedNativeProfileImports98
 {
     public const string CaptureName = "capture-receipt.json";
     private const string Auxiliary = "auxiliary";
@@ -54,7 +54,9 @@ public static class PartitionedNativeProfileImports98
         using var auxiliarySource = openMember(Auxiliary + "/" + CaptureName);
         Sidecars? sidecars = auxiliarySource is null ? null : ReadAuxiliary(ReadCaptureStream(auxiliarySource, cancellation), capture);
         string digest = Hash(receipt);
-        string installed = Path.Combine(LocalStore(state), digest);
+        string local = LocalStore(state);
+        if (TryReuseStoredAlias(local, digest, sidecars, cancellation)) return;
+        string installed = Path.Combine(local, digest);
         UserSessionRegistry93.NoLinks(installed);
         if (Directory.Exists(installed))
         {
@@ -121,10 +123,20 @@ public static class PartitionedNativeProfileImports98
                 if (!installedRoutes.Contains(capture.Route))
                     throw new InvalidDataException("Native profile requires installed route " + capture.Route);
                 var result = ReadProfile(folder, digest, capture, rehash: true);
-                if (profiles.Any(row => row.Identity == result.Identity))
+                int priorIndex = profiles.FindIndex(row => row.Identity == result.Identity);
+                if (priorIndex >= 0)
                 {
-                    if (profiles.Any(row => row.Identity == result.Identity && row.Digest == digest)) return;
-                    throw new InvalidDataException("A different native source already owns profile " + result.Identity);
+                    var prior = profiles[priorIndex];
+                    if (prior.Digest == digest) return;
+                    Capture original = ReadVerifiedReceipt(prior.Folder, prior.Digest);
+                    if (!SameCoreMembers(original, capture))
+                        throw new InvalidDataException("A different native source already owns profile " + result.Identity);
+                    if (publish)
+                    {
+                        PublishCaptureAlias(local, inbox, folder, prior, result, capture);
+                        profiles[priorIndex] = ReadProfile(prior.Folder, prior.Digest, original, rehash: true);
+                    }
+                    return;
                 }
                 if (publish)
                 {
@@ -147,8 +159,7 @@ public static class PartitionedNativeProfileImports98
     internal static Profile OpenInstalled(string state, string captureReceiptSha256, string exactRouteKuid, string exactProfileKuid)
     {
         if (!Digest(captureReceiptSha256)) throw new InvalidDataException("Invalid native profile capture digest.");
-        string folder = Path.Combine(LocalStore(state), captureReceiptSha256);
-        Capture capture = ReadVerifiedReceipt(folder, captureReceiptSha256);
+        var (folder, _, capture) = ResolveStoredCapture(LocalStore(state), captureReceiptSha256);
         if (capture.Route != exactRouteKuid || capture.Profile != exactProfileKuid)
             throw new InvalidDataException("The installed native capture does not match the requested exact route/profile.");
         return ReadProfile(folder, captureReceiptSha256, capture, rehash: true);

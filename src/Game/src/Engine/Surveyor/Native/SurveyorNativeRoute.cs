@@ -70,7 +70,11 @@ public sealed class SurveyorNativeRoute
         if (SessionTrack.IsPartitioned ||
             (Track.IsPartitioned && RouteId != new SurveyorNativeKuid(100184, 852338)))
             throw new InvalidDataException("Partitioned Highland track belongs to its original route bank.");
-        if ((RouteLayers.Version == 4 || SessionLayers.Version == 4 || Trains.IsHighlandEmptyTrc98) &&
+        bool firstSave98 = !routeOnly98 && RouteId == SurveyorNorthbayRouteOnly98.NativeMap &&
+            SessionId == NorthbayFirstSaveEditor98.NativeProfile && RouteLayers.Version is 1 or 2 &&
+            SessionLayers.Version == 4 && !Trains.IsHighlandEmptyTrc98;
+        if (firstSave98) NorthbayFirstSaveEditor98.RequireDat(FileAt("session/profile.dat"));
+        if (!firstSave98 && (RouteLayers.Version == 4 || SessionLayers.Version == 4 || Trains.IsHighlandEmptyTrc98) &&
             (RouteId != new SurveyorNativeKuid(100184, 852338) || SessionId != new SurveyorNativeKuid(100185, 852338) ||
              RouteLayers.Version != 4 || SessionLayers.Version != 4 || !Trains.IsHighlandEmptyTrc98 || !Track.IsPartitioned))
             throw new InvalidDataException("Native Highland layers and empty route trains belong to the exact paired profile.");
