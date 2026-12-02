@@ -310,7 +310,7 @@ public IReadOnlyList<SurveyorNativeKuid> GroundPalette18=>_groundTextures18.Pale
 public string? GroundTexturePath94(SurveyorNativeKuid key)=>_groundTextures18.TexturePath94(key);
 internal string? LocalGroundName98(SurveyorNativeKuid key)=>_actualScene18.Assets.LocalAddons98.GroundNames.GetValueOrDefault(key);
 public IReadOnlyList<SurveyorNativeKuid> TrackPalette18=>_actualScene18.Assets.SplineAssets
-    .Where(p=>p.Value.ChunkyTrack is not null || p.Value.Meshes.Count > 0 &&
+    .Where(p=>p.Value.ChunkyTrack is not null || _actualScene18.Assets.HasSplineGeometry98(p.Value) &&
         (p.Value.Class is "rail" or "road" or "fence" or "wire" or "trees" or "other" ||
          BridgeGuideGeometry97f11.AuthoringPlan(_actualScene18.Assets, p.Value) is not null)).Select(p=>
     {var words=p.Key.Split(':');if(words.Length!=2)throw new InvalidDataException("Actual track resource key is not its original wire pair.");return new SurveyorNativeKuid(uint.Parse(words[1],System.Globalization.CultureInfo.InvariantCulture),unchecked((uint)int.Parse(words[0],System.Globalization.CultureInfo.InvariantCulture)));}).ToArray();
@@ -528,7 +528,8 @@ private SurveyorBridgePlan97f11? BridgeAuthoringPlan97f11(SurveyorNativeKuid res
 private void RequireSplineResource97f11(SurveyorNativeKuid resource)
 {
     string key=$"{unchecked((int)resource.PackedUser)}:{resource.Content}";
-    if (!_actualScene18.Assets.SplineAssets.TryGetValue(key,out var asset) || asset.ChunkyTrack is null && asset.Meshes.Count==0)
+    if (!_actualScene18.Assets.SplineAssets.TryGetValue(key,out var asset) || !_actualScene18.Assets.HasSplineGeometry98(asset) ||
+        asset.Class is ("bridge" or "road-bridge") && BridgeGuideGeometry97f11.AuthoringPlan(_actualScene18.Assets, asset) is null)
         throw new NotSupportedException("The selected spline resource is unavailable in this route.");
 }
 

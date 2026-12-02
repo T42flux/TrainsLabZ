@@ -32,21 +32,31 @@ internal static partial class BridgeGuideGeometry97f11
             if (local.Offsets.Length != 0 &&
                 (!assets.SplineAssets.TryGetValue(LocalBridgeDefinition98.Wire(local.Carried), out var carriedAsset) ||
                  carriedAsset.Class is not ("rail" or "road" or "wire" or "other") ||
-                 carriedAsset.ChunkyTrack is null && carriedAsset.Meshes.Count == 0))
+                 !assets.HasSplineGeometry98(carriedAsset)))
                 return null;
             return new(local.Carried, local.Offsets, local.Flags) { LaneDirections98 = asset.BridgeLaneDirections98 };
         }
         if (asset.Class is not ("bridge" or "road-bridge") ||
-            !AuthoredChildOffsets.TryGetValue(asset.Kuid, out var offsets) ||
-            !AuthoredChildResources.TryGetValue(asset.Kuid, out var carried) ||
             assets.SourceBridgeSpecifications is not { } definitions ||
             !definitions.Specifications.TryGetValue(asset.Kuid, out var spec) || spec.Kind != "bridge")
             return null;
 
+        if (spec.Construction98 is { } route)
+        {
+            if (route.Offsets.Length != 0 &&
+                (!assets.SplineAssets.TryGetValue(LocalBridgeDefinition98.Wire(route.Carried), out var carriedAsset) ||
+                 carriedAsset.Class is not ("rail" or "road" or "wire" or "other") ||
+                 !assets.HasSplineGeometry98(carriedAsset)))
+                return null;
+            return new(route.Carried, route.Offsets, spec.Height > 0f ? 8u : 0u) { LaneDirections98 = route.Directions };
+        }
+
+        if (!AuthoredChildOffsets.TryGetValue(asset.Kuid, out var offsets) ||
+            !AuthoredChildResources.TryGetValue(asset.Kuid, out var carried)) return null;
         if (offsets.Length == 0) return new(default, offsets, spec.Height > 0f ? 8u : 0u);
         if (!assets.SplineAssets.TryGetValue(carried, out var child) ||
             child.Class is not ("rail" or "road" or "wire" or "other") ||
-            child.ChunkyTrack is null && child.Meshes.Count == 0)
+            !assets.HasSplineGeometry98(child))
             return null;
         var key = carried.Split(':');
         var resource = new SurveyorNativeKuid(uint.Parse(key[1], System.Globalization.CultureInfo.InvariantCulture),

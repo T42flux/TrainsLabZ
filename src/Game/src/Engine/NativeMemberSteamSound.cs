@@ -45,6 +45,27 @@ public sealed class NativeMemberSteamSound
 
     public readonly record struct Engine(int F1f8,int F1fc,int F200);
 
+    private NativeNumberedSteamSound98? _numbered;
+
+    internal bool TriggerNumbered98(byte soundActive, double fuel, float speed,
+        Engine? engine, IReadOnlyList<NativeMemberBogeyList.Item> bogeys, NativeAudioSeam? seam,
+        TrainVehicle car, NativeSteamControlOwner? controls)
+    {
+        if (car.Spec.NumberedSteamAudio98 is not { } bank) return false;
+        if (soundActive == 0 || !(fuel > 0d)) return true;
+        var bogie = bogeys.FirstOrDefault(item => item.SteamChuff != 0) ??
+            bogeys.FirstOrDefault(item => item.Animation is not null);
+        if (bogie is null) return true;
+        if (engine is not { } spec || controls is null || seam is null)
+            throw new InvalidDataException("Numbered steam sound is missing its native steam control owner.");
+        int strokes = checked(spec.F1f8 * spec.F1fc - spec.F200);
+        float rpm = NativeNumberedSteamSound98.WheelRpm(speed, bogie.AnimationDistance, controls.Wheels.State[2]);
+        float strength = NativeNumberedSteamSound98.ExhaustStrength(controls.Mechanical.Cutoff,
+            controls.Thermal.ChestPressure(), controls.Specification[0x288]);
+        (_numbered ??= new(bank)).Update(rpm, bogie.AnimationPhase, strokes, strength, seam, car);
+        return true;
+    }
+
     /// <summary>Decoded 0x525f90 trigger: first steam-chuff bogie drives the updater once.</summary>
     public bool Trigger(byte soundActive,double fuel,float speedMps,float dt,int managerMode,
         bool hasManagerDemand,double managerDemand,Engine? engine,
@@ -199,6 +220,7 @@ public sealed class NativeMemberSteamSound
     public void ReleaseLoop(NativeAudioSeam? seam,TrainVehicle car)
     {
         ArgumentNullException.ThrowIfNull(car);
+        if (_numbered is not null && seam is not null) _numbered.ReleaseLoop(seam, car, 1000f);
         if(SteamKey is null)return;
         if(seam?.ReleaseSteamVoice is null)
             throw new NotSupportedException(

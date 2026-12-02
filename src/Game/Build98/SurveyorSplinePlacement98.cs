@@ -167,11 +167,15 @@ namespace TrainzLab.Engine.Surveyor.EditorIntegration
 
 namespace TrainzLab.Engine.Surveyor.Backend20
 {
-    internal sealed record SurveyorDraftMesh98(NativePortCurveState Guide, IReadOnlyList<SurveyorSourceMesh20> Meshes);
+    internal sealed record SurveyorDraftMesh98(NativePortCurveState Guide, IReadOnlyList<SurveyorSourceMesh20> Meshes,
+        IReadOnlyList<ExternalSplineLodModule98> ExternalLod);
 
     public sealed partial class SurveyorSourceGeometry20
     {
-        internal float[]? LocalBridgeOffsets98(string key) => _actual.SplineAssets.GetValueOrDefault(key)?.LocalBridge98?.Offsets;
+        internal float[]? LocalBridgeOffsets98(AuthoredRouteLink link) =>
+            _actual.SplineAssets.GetValueOrDefault(link.Kuid)?.LocalBridge98?.Offsets ??
+            (_actual.AuthoredRoute?.Links.ContainsKey(link.Id) == true ? null :
+                _actual.RouteBridgeConstruction98(link.Kuid)?.Offsets);
 
         // AuthoredRouteData accepts signed 32-bit identities. These local-only values
         // cannot alias a committed handle or knot.
@@ -188,6 +192,7 @@ namespace TrainzLab.Engine.Surveyor.Backend20
             float? parentHeight = plan is null ? null : asset.LocalBridge98?.Height ??
                 _actual.SourceBridgeSpecifications!.Specifications[asset.Kuid].Height;
             var meshes = new List<SurveyorSourceMesh20>();
+            var externalLod = new List<ExternalSplineLodModule98>();
             var split = plan is null && asset.Class == "rail" ? PendingPlainSplitBranch98(packet,draft) : null;
             // A snap guide may point to the highlighted target. The source
             // refit above uses the pending span's still unjoined free endpoint.
@@ -208,12 +213,11 @@ namespace TrainzLab.Engine.Surveyor.Backend20
                     Emit(part.Curve,draft,resource,part.Owner.AssetHeight,part.Owner.CompositeHeight,roadDeck,
                         part.Installed ? part.Link : null);
                 }
-                return new(main,meshes);
+                return new(main, meshes, externalLod);
             }
             SplineAssetInfo? carried = null;
             if (plan is { Offsets.Length: > 0 })
-                _actual.SplineAssets.TryGetValue(asset.LocalBridge98 is null ? plan.Carried.User + ":" + plan.Carried.Content :
-                    LocalBridgeDefinition98.Wire(plan.Carried), out carried);
+                _actual.SplineAssets.TryGetValue(LocalBridgeDefinition98.Wire(plan.Carried), out carried);
             // The production class routes a Rails composite's surface through its carried rail.
             if (!(asset.SourceType.Equals("Rails", StringComparison.OrdinalIgnoreCase) &&
                 carried?.Class == "rail" && asset.CarriedTrackContent is int content && (uint)content == plan!.Carried.Content))
@@ -243,7 +247,7 @@ namespace TrainzLab.Engine.Surveyor.Backend20
             if (split is { } preview)
                 foreach (var piece in preview.Neighbours)
                     Emit(piece.Curve,draft,_actual.SplineAssets[piece.Link.Kuid],null,null,false,piece.Link);
-            return new(main, meshes);
+            return new(main, meshes, externalLod);
 
             (uint? Id, SurveyorNativeCoordinate Position, byte Side) ChildEndpoint(uint? parentId, bool atStart,
                 SurveyorNativeCoordinate parent, Vector2 offset, int lane, SurveyorBridgePlan97f11 bridge,
@@ -301,6 +305,18 @@ namespace TrainzLab.Engine.Surveyor.Backend20
                     uint sector = state.Sector;
                     return Project(ref sector, point).Z;
                 }
+                if (_actual.ExternalSplineLod98?.Styles.TryGetValue(selected.Kuid, out var lod) == true)
+                {
+                    // The committed renderer still owns existing neighbours during a draft.
+                    if (original is null)
+                        SplineBuilder.EmitExternalRouteLodModules98(lod, _terrain, state, arc =>
+                        {
+                            uint sector = state.Sector;
+                            var local = Project(ref sector, curve.PositionAt(arc));
+                            return PlacementWorld98(sector, local);
+                        }, externalLod);
+                    return;
+                }
                 var link = original ?? new AuthoredRouteLink(0, 0, 1, 0, bridge ? "rBkt" : "tSkt", selected.Kuid, 0, []);
                 if (!bridge && selected.ChunkyTrack is { } profile)
                 {
@@ -323,7 +339,35 @@ namespace TrainzLab.Engine.Surveyor.Backend20
                 if (path.Count < 2) return;
                 var view = View(original is null ? null : packet.Source, link, selected, path,
                     original is null ? null : NativeTerrain(packet.TrkSha256));
-                var parts = SplineBuilder.BuildSurveyorSource20(view, link, path, projectionOwner.PreservesCurve, roadDeck);
+                bool capStart98 = true, capEnd98 = true;
+                if (selected.Class == "other" && packet.Source is { } graph98)
+                {
+                    bool Open(uint? endpoint, sbyte branch)
+                    {
+                        if (endpoint is not uint id || !graph98.Knots.TryGetValue(id, out var knot)) return true;
+                        // Use the draft's authored slot and side, as PlacementCurve98 does for the live refit.
+                        if (span.StartKnot == id || span.EndKnot == id)
+                        {
+                            var handles = knot.Handles.ToArray();
+                            int free = Array.IndexOf(handles, uint.MaxValue);
+                            if (free >= 0)
+                            {
+                                var groups = knot.Groups.ToArray();
+                                handles[free] = DraftHandle98;
+                                groups[free] = span.StartKnot == id ? span.StartSide : span.EndSide;
+                                knot = knot with { Handles = handles, Groups = groups };
+                            }
+                        }
+                        uint current = original?.Id ?? DraftHandle98;
+                        return !knot.Handles.Contains(current) ||
+                            NativeJunctionController.SelectExit(knot, branch, current) is not uint replacement ||
+                            replacement != DraftHandle98 && !graph98.Links.ContainsKey(replacement);
+                    }
+                    capStart98 = Open(original is null ? span.StartKnot : original.Start, state.PlacementStartBranch98);
+                    capEnd98 = Open(original is null ? span.EndKnot : original.End, state.PlacementEndBranch98);
+                }
+                var parts = SplineBuilder.BuildSurveyorSource20(view, link, path, projectionOwner.PreservesCurve, roadDeck,
+                    capStart98, capEnd98);
                 meshes.AddRange(parts.Select(part => part with { Handle = original?.Id }));
             }
 
@@ -431,6 +475,7 @@ namespace TrainzLab.Engine
         private long _placementGeometryRevision98 = -1;
         private bool _placementDraftVisible98;
         private SurveyorPlacementNeighbourWorld98? _placementNeighbourWorld98;
+        private ExternalSplineLodDraw98? _placementExternalLod98;
 
         private void ClearSurveyorPlacementPiece97f11()
         {
@@ -443,6 +488,8 @@ namespace TrainzLab.Engine
             _placementDraftVisible98 = false;
             _placementNeighbourWorld98?.Dispose();
             _placementNeighbourWorld98 = null;
+            _placementExternalLod98?.Dispose();
+            _placementExternalLod98 = null;
             _placementPick98 = default;
             _placementPickResult98 = null;
         }
@@ -470,7 +517,7 @@ namespace TrainzLab.Engine
             }
             if (_placementPickResult98 is not { } draft) return;
             if (_placementDraft98 == draft && _placementGeometryRevision98 == editor.Revision &&
-                (prepareWorld || _placementMeshes98.Count == 0))
+                (prepareWorld || (_placementMeshes98.Count == 0 && _placementExternalLod98 is null)))
             {
                 _placementDraftVisible98 = _placementGeometry98 is not null;
                 if (prepareWorld)
@@ -495,6 +542,8 @@ namespace TrainzLab.Engine
                     _placementGeometry98 = null;
                     _placementNeighbourWorld98?.Dispose();
                     _placementNeighbourWorld98 = null;
+                    _placementExternalLod98?.Dispose();
+                    _placementExternalLod98 = null;
                     try
                     {
                         _placementGeometry98 = editor.BuildPlacementDraft98(draft);
@@ -503,11 +552,18 @@ namespace TrainzLab.Engine
                                 _placementMeshes98.Add((Mesh.Create(part.Vertices, part.Indices,
                                     MeshData.VertexStrideFloats, PrimitiveType.Triangles), part.Material));
                         _placementNeighbourWorld98 = editor.BuildPlacementNeighbourWorld98(_placementGeometry98);
+                        if (_placementGeometry98.ExternalLod.Count != 0)
+                            _placementExternalLod98 = scene.CreateExternalSplineLodDraw98(_placementGeometry98.ExternalLod);
                     }
                     catch (Exception error) when (SurveyorInputFailure90(error))
                     {
                         foreach (var item in _placementMeshes98) item.Mesh.Dispose();
                         _placementMeshes98.Clear();
+                        _placementNeighbourWorld98?.Dispose();
+                        _placementNeighbourWorld98 = null;
+                        _placementExternalLod98?.Dispose();
+                        _placementExternalLod98 = null;
+                        _placementGeometry98 = null;
                         DebugLog.Add(DebugSeverity.Warning, "surveyor98", "Spline draft unavailable: " + error.Message);
                     }
                 }
@@ -517,15 +573,19 @@ namespace TrainzLab.Engine
                     renderer.SurveyorPlacementWorld98 = _placementNeighbourWorld98?.DrawList;
                     return;
                 }
-                if (_placementMeshes98.Count == 0) return;
+                if (_placementMeshes98.Count == 0 && _placementExternalLod98 is null) return;
                 var sourceRgb = (BlendingFactorSrc)GL.GetInteger(GetPName.BlendSrcRgb);
                 var destinationRgb = (BlendingFactorDest)GL.GetInteger(GetPName.BlendDstRgb);
                 var sourceAlpha = (BlendingFactorSrc)GL.GetInteger(GetPName.BlendSrcAlpha);
                 var destinationAlpha = (BlendingFactorDest)GL.GetInteger(GetPName.BlendDstAlpha);
                 try
                 {
-                    renderer.DrawSurveyorSplineDraft98(scene, _placementMeshes98,
-                        _camera.ViewMatrix * _camera.ProjectionMatrix(aspect), depthWrite);
+                    var viewProjection = _camera.ViewMatrix * _camera.ProjectionMatrix(aspect);
+                    renderer.DrawSurveyorSplineDraft98(scene, _placementMeshes98, viewProjection, depthWrite);
+                    if (_placementExternalLod98 is { } external && scene.Assets.ExternalSplineLod98 is { } lod)
+                        renderer.DrawExternalSplineLod98(external,
+                            ExternalSplineLodView98.FromObserver(_camera.Position, 0, Renderer.TrackDetail94 * .5f, 0),
+                            Frustum.FromViewProj(viewProjection), false, lod.Climate);
                 }
                 finally { GL.BlendFuncSeparate(sourceRgb, destinationRgb, sourceAlpha, destinationAlpha); }
             }

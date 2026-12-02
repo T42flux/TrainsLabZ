@@ -38,7 +38,7 @@ public sealed class NativeSteamRuntimeCatalog
     internal void IncludePrepared98(IEnumerable<TrainzLab.Assets.PreparedLocalVehicle98> prepared)
     {
         foreach (var vehicle in prepared.Where(vehicle => vehicle.Template.Spec.PreparedSteam98 is not null ||
-            vehicle.HighlandC41Audio98 is not null))
+            vehicle.HighlandC41Audio98 is not null || vehicle.Template.Spec.NumberedSteamAudio98 is not null))
         {
             var parts = new Dictionary<string, Bogie>(StringComparer.Ordinal);
             var directDrive = vehicle.Animation.Bogies.Single(bogey => bogey.DirectDrive != 0);

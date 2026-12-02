@@ -380,7 +380,9 @@ public static partial class AssetLoader
             throw new InvalidDataException("Prepared vehicle requires its exact authored enginespec and mass.");
         var dieselAudio = diesel ? PreparedDieselAudio98.Read(directory, row, config, key) : null;
         var hornAudio = diesel ? PreparedHornAudio98.Read(directory, row, config, key) : null;
+        var numberedSteam = PreparedSteamRpmAudio98.Read(directory, row, config, engine?.Kind == "steam-engine");
         var spec = new VehiclePhysicsSpec { Name = name, Traincar = key, EngineKuid = engineKey,
+            NumberedSteamAudio98 = numberedSteam,
             Engine = engine, PreparedSteam98 = steam, MassKg = mass, Powered = powered, Source = "prepared-local-vehicle",
             VerifiedNoEngineSoundSpec98 = !powered || (diesel && dieselAudio is null),
             OriginalDccDisabledByte = garratt || classicSteam || diesel

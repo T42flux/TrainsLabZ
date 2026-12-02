@@ -155,7 +155,8 @@ public sealed class NativeTrackBank93
         foreach (var row in installedBridges98)
         {
             string key = TrainzLab.Assets.LocalBridgeDefinition98.Wire(row.Asset);
-            if (!assets.SplineAssets.TryGetValue(key, out var asset) || asset.LocalBridge98 is null ||
+            if (!assets.SplineAssets.TryGetValue(key, out var asset) ||
+                (asset.LocalBridge98 is null && assets.RouteBridgeConstruction98(key) is null) ||
                 BridgeGuideGeometry97f11.AuthoringPlan(assets, asset) is not { } plan ||
                 plan.Flags != row.Flags || plan.Offsets.Length != row.Children.Length ||
                 row.Children.Any(child => child != plan.Carried))

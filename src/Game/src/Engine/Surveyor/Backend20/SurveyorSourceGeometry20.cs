@@ -121,10 +121,10 @@ public sealed partial class SurveyorSourceGeometry20
     private sealed record PlainMesh97f11(SplineAssetInfo Asset, List<Vector3> Path, bool PreservesCurve,
         NativeRailCurve Curve, uint Sector, IReadOnlyDictionary<uint, AuthoredTerrainGrid> NativeGrids,
         bool Bridge, bool RoadDeck, MeshProof98 Proof, IReadOnlyList<SurveyorSourceMesh20> Meshes,
-        SectionInfo[]? SampledSections);
+        SectionInfo[]? SampledSections, bool CapStart98 = true, bool CapEnd98 = true);
     private readonly record struct PlainSplineEmission98(AuthoredRouteLink Link, SplineAssetInfo Asset,
         List<Vector3> Path, NativeRailCurve Curve, uint Sector, bool PreservesCurve, bool Bridge,
-        bool RoadDeck, bool Memoize, bool ObserveSections);
+        bool RoadDeck, bool Memoize, bool ObserveSections, bool CapStart98 = true, bool CapEnd98 = true);
     private readonly record struct PlainSplineOutput98(IReadOnlyList<SurveyorSourceMesh20> Meshes,
         MeshProof98? Proof, SectionInfo[]? SampledSections);
 
@@ -667,7 +667,8 @@ public sealed partial class SurveyorSourceGeometry20
                 {
                     using (sampledSections is null ? null : view.Terrain.ObserveSplineSections98(sampledSections))
                         produced=SplineBuilder.BuildSurveyorSourceWithShades98(view,input.Link,input.Path,
-                            input.PreservesCurve,input.RoadDeck,readAuthoredShades,indexPaths98);
+                            input.PreservesCurve,input.RoadDeck,readAuthoredShades,indexPaths98,
+                            input.CapStart98,input.CapEnd98);
                 }
                 if(produced.Count==0)
                     throw new InvalidDataException("Production source emitter did not reconstruct the current spline: "+input.Link.Id);
@@ -679,7 +680,7 @@ public sealed partial class SurveyorSourceGeometry20
             {
                 if (input.Memoize) nextPlain97f11.Add(input.Link.Id, new(input.Asset,input.Path,input.PreservesCurve,
                     input.Curve,input.Sector,terrain.Grids,input.Bridge,input.RoadDeck,output.Proof!,
-                    output.Meshes,output.SampledSections));
+                    output.Meshes,output.SampledSections,input.CapStart98,input.CapEnd98));
                 meshes.AddRange(output.Meshes);
             }
 
@@ -699,6 +700,9 @@ public sealed partial class SurveyorSourceGeometry20
                 }
                 pending.Clear();
             }
+            // Native stretch 0x606a2c queries endpoint continuation through 0x5ff754/0x5ff7d4.
+            bool OpenOtherEnd98(uint knot, AuthoredRouteLink owner) =>
+                catalog.Neighbour(knot, owner.Id) is null;
             foreach(var link in source.Links.Values.OrderBy(l=>l.Id))
             {
                 var state=catalog.Build(link.Id);var curve=state.Curve??throw new InvalidDataException("Current native source curve did not initialize.");
@@ -801,8 +805,11 @@ public sealed partial class SurveyorSourceGeometry20
                 bool reusePlain = memoizePlain && (bridgeShape || sameTerrainOther ||
                     link.Kind == "tSkt" && asset.Class is "rail" or "road" or "fence" or "wire" or "trees");
                 PlainMesh97f11? previous = reusePlain ? _plainMeshes97f11.GetValueOrDefault(link.Id) : null;
+                bool capStart98 = asset.Class != "other" || OpenOtherEnd98(link.Start, link);
+                bool capEnd98 = asset.Class != "other" || OpenOtherEnd98(link.End, link);
                 bool sameStyle = previous is not null && ReferenceEquals(asset, previous.Asset) &&
-                    preservesCurve == previous.PreservesCurve && bridgeShape == previous.Bridge && roadDeck == previous.RoadDeck;
+                    preservesCurve == previous.PreservesCurve && bridgeShape == previous.Bridge && roadDeck == previous.RoadDeck &&
+                    capStart98 == previous.CapStart98 && capEnd98 == previous.CapEnd98;
                 if (sameStyle && samePlainTerrain && ReferenceEquals(curve, previous!.Curve) &&
                     previous.Sector == state.Sector && (preservesCurve || ReferenceEquals(terrain.Grids, previous.NativeGrids)))
                 {
@@ -833,7 +840,7 @@ public sealed partial class SurveyorSourceGeometry20
                     meshes.AddRange(input.Meshes);
                 }
                 var input = new PlainSplineEmission98(link,asset,path,curve,state.Sector,preservesCurve,bridgeShape,
-                    roadDeck,reusePlain,reusePlain && !sameTerrainOther && LocalPlainIndices());
+                    roadDeck,reusePlain,reusePlain && !sameTerrainOther && LocalPlainIndices(),capStart98,capEnd98);
                 emitterCount++;
                 if (pending is null) AdoptPlain(input,EmitPlain(input));
                 else

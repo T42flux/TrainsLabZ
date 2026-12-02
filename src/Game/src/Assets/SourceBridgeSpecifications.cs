@@ -8,7 +8,13 @@ namespace TrainzLab.Assets;
 /// Shape resource acquisition and later asynchronous readiness are separate.</summary>
 public sealed class SourceBridgeSpecifications
 {
-    public sealed record Specification(float Height,string Kind,string ConfigSha256);
+    public sealed record Specification(float Height,string Kind,string ConfigSha256)
+    {
+        internal ExternalBridgeConstruction98? Construction98 { get; init; }
+    }
+
+    internal sealed record ExternalBridgeConstruction98(
+        TrainzLab.Engine.Surveyor.Native.SurveyorNativeKuid Carried, float[] Offsets, bool[] Directions);
     private readonly IReadOnlyDictionary<string,string> routes;
     public IReadOnlyDictionary<string,Specification> Specifications { get; }
     private SourceBridgeSpecifications(Dictionary<string,string> routes,Dictionary<string,Specification> specs)
@@ -24,7 +30,32 @@ public sealed class SourceBridgeSpecifications
             float height=BitConverter.UInt32BitsToSingle(p.Value.GetProperty("heightBits").GetUInt32());
             string hash=p.Value.GetProperty("sourceSha256").GetString()!,kind=p.Value.GetProperty("kind").GetString()!;
             if(!float.IsFinite(height)||hash.Length!=64||hash.Any(c=>!Uri.IsHexDigit(c)))throw new InvalidDataException("Invalid source specification input.");
-            return new Specification(height,kind,hash);
+            var specification = new Specification(height, kind, hash);
+            if (!p.Value.TryGetProperty("construction", out var construction)) return specification;
+            if (kind != "bridge") throw new InvalidDataException("Construction requires a source bridge specification.");
+            float[] offsets = construction.GetProperty("offsetBits").EnumerateArray()
+                .Select(value => BitConverter.UInt32BitsToSingle(value.GetUInt32())).ToArray();
+            bool[] directions = construction.GetProperty("directions").EnumerateArray()
+                .Select(value => value.GetBoolean()).ToArray();
+            var carried = construction.GetProperty("carriedWire");
+            string? key = carried.GetString();
+            TrainzLab.Engine.Surveyor.Native.SurveyorNativeKuid resource = default;
+            if (key is not null)
+            {
+                var words = key.Split(':');
+                if (words.Length != 2 || !int.TryParse(words[0], System.Globalization.NumberStyles.Integer,
+                        System.Globalization.CultureInfo.InvariantCulture, out int packed) ||
+                    !uint.TryParse(words[1], System.Globalization.NumberStyles.None,
+                        System.Globalization.CultureInfo.InvariantCulture, out uint content))
+                    throw new InvalidDataException("Invalid source bridge carried wire.");
+                resource = new(content, unchecked((uint)packed));
+                if (LocalBridgeDefinition98.Wire(resource) != key || key == p.Name)
+                    throw new InvalidDataException("Invalid source bridge carried resource.");
+            }
+            if (offsets.Length > byte.MaxValue || offsets.Any(offset => !float.IsFinite(offset)) ||
+                (key is null) != (offsets.Length == 0) || directions.Length > offsets.Length)
+                throw new InvalidDataException("Invalid source bridge lane construction.");
+            return specification with { Construction98 = new(resource, offsets, directions) };
         });
         return new(routes,specs);
     }

@@ -52,6 +52,13 @@ internal sealed record ExternalRouteSplineLods98(IReadOnlyDictionary<string, Ext
 public sealed partial class SceneAssets
 {
     internal ExternalRouteSplineLods98? ExternalSplineLod98 { get; init; }
+
+    internal bool HasSplineGeometry98(SplineAssetInfo asset) =>
+        asset.ChunkyTrack is not null || asset.Meshes.Count != 0 ||
+        ExternalSplineLod98?.Styles.ContainsKey(asset.Kuid) == true;
+
+    internal SourceBridgeSpecifications.ExternalBridgeConstruction98? RouteBridgeConstruction98(string key) =>
+        SourceBridgeSpecifications?.Specifications.GetValueOrDefault(key)?.Construction98;
 }
 
 public static partial class AssetLoader

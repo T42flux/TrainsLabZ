@@ -1740,11 +1740,14 @@ public static partial class SplineBuilder
 
     // Stretch the cable between upright supports. A rigid 250 m cable seat
     // cannot follow hills or reach the next support on a curved spline.
+    // capStart98/capEnd98 (Claude, 2 Dec 2026): Surveyor emits one link per call. A link end that continues into the
+    // same "other" style draws no initiator/terminator there, as Driver's welded chains never do.
     private static void BuildOtherSplines(SceneAssets assets,
-        List<SplinePlacement> placements, SplineBuildStats stats)
+        List<SplinePlacement> placements, SplineBuildStats stats, bool capStart98 = true, bool capEnd98 = true)
     {
         if (assets.Other is not { } spline) return;
         int[] runAt = RunLookup(spline.VertexCount, assets.OtherStyles);
+        var sourceEnds = OtherSplineSourceEnds98(assets, spline);
         foreach (List<int> chain in Chains(spline))
         {
             // Split mixed chains at the actual authored style boundary.
@@ -1752,10 +1755,13 @@ public static partial class SplineBuilder
             while (first + 1 < chain.Count)
             {
                 int run = runAt[chain[first]], last = first + 1;
-                while (last + 1 < chain.Count && runAt[chain[last]] == run) last++;
+                string kuid = assets.OtherStyles[run].Kuid;
+                while (last + 1 < chain.Count && runAt[chain[last]] == run &&
+                    sourceEnds.GetValueOrDefault((kuid, chain[last], chain[last - 1]))?.HasNeighbour != false &&
+                    sourceEnds.GetValueOrDefault((kuid, chain[last], chain[last + 1]))?.HasNeighbour != false)
+                    last++;
                 List<int> section = chain.GetRange(first, last-first+1);
                 first = last;
-                string kuid = assets.OtherStyles[run].Kuid;
                 SplineAssetInfo asset = assets.SplineAssets[kuid];
                 if (asset.Roles.Count == 0)
                     throw new InvalidDataException($"Unrendered other spline {kuid}: no authored file roles");
@@ -1766,12 +1772,20 @@ public static partial class SplineBuilder
                     BuildWireChain(assets, spline, assets.OtherStyles, runAt,
                         section, placements, stats, "other")) continue;
                 List<Vector3> path = section.Select(spline.Vertex).ToList();
-                var owners = assets.LinkHandles.Where(h => h.Class == "other" && h.Kuid == kuid &&
-                    (new Vector3(h.A[0],h.A[1],h.A[2])-path[0]).Length < .01f &&
-                    (new Vector3(h.B[0],h.B[1],h.B[2])-path[^1]).Length < .01f).ToList();
-                if (owners.Count == 0 && assets.LinkHandles.Any(h => h.Class == "other" && h.Kuid == kuid &&
-                    (new Vector3(h.B[0],h.B[1],h.B[2])-path[0]).Length < .01f &&
-                    (new Vector3(h.A[0],h.A[1],h.A[2])-path[^1]).Length < .01f)) {path.Reverse();_sampleIndices20261106?.Remove(path);}
+                var firstSource = sourceEnds.GetValueOrDefault((kuid, section[0], section[1]));
+                var lastSource = sourceEnds.GetValueOrDefault((kuid, section[^1], section[^2]));
+                bool reversed98 = (firstSource?.AtStart, lastSource?.AtStart) switch
+                {
+                    (false, true or null) or (null, true) => true,
+                    (null, null) => LegacyOtherSplineReversed98(assets.LinkHandles, kuid, path),
+                    _ => false,
+                };
+                if (reversed98)
+                {
+                    path.Reverse();
+                    (firstSource, lastSource) = (lastSource, firstSource);
+                }
+                bool? firstIsSourceStart = firstSource?.AtStart, lastIsSourceStart = lastSource?.AtStart;
                 float length = PolylineLength(path), seat = 0;
                 if (length < .01f) continue;
                 void Module(List<SplineAssetMeshInfo> meshes, float at, float span, bool outwardEnd = false)
@@ -1786,12 +1800,28 @@ public static partial class SplineBuilder
                     }
                 }
                 List<SplineAssetMeshInfo> body = asset.Roles.GetValueOrDefault("body") ?? new();
-                var start = asset.Roles.GetValueOrDefault("initiator");
-                var end = asset.Roles.GetValueOrDefault("terminator");
+                // A style without a repeating body keeps both authored ends.
+                bool openStart98 = body.Count == 0 ||
+                    (reversed98 ? capEnd98 : capStart98) && firstSource?.HasNeighbour != true;
+                bool openEnd98 = body.Count == 0 ||
+                    (reversed98 ? capStart98 : capEnd98) && lastSource?.HasNeighbour != true;
+                var initiator = asset.Roles.GetValueOrDefault("initiator");
+                var terminator = asset.Roles.GetValueOrDefault("terminator");
+                var start = openStart98 ? (firstIsSourceStart == false ? terminator : initiator) : null;
+                var end = openEnd98 ? (lastIsSourceStart == true ? initiator : terminator) : null;
+                // A terminator authored behind its origin points outward from the positive-run body.
+                var endBasis = ModuleFitBasis(assets, terminator ?? []);
+                var bodyBasis = ModuleFitBasis(assets, body);
+                bool terminatorOutward = endBasis.Anchor + endBasis.Span * .5f < 0 &&
+                                         bodyBasis.Anchor + bodyBasis.Span * .5f > 0;
                 float period = MathF.Max(asset.SegmentLengthM,.1f);
                 float startCap = start is { Count: > 0 } ? MathF.Min(ModuleFitBasis(assets,start).Span,length*.5f) : 0;
                 float endCap = end is { Count: > 0 } ? MathF.Min(ModuleFitBasis(assets,end).Span,length*.5f) : 0;
-                if (start is { Count: > 0 }) { Module(start,0,startCap); seat=startCap; }
+                if (start is { Count: > 0 })
+                {
+                    Module(start, 0, startCap, firstIsSourceStart == false && !terminatorOutward);
+                    seat = startCap;
+                }
                 float endAt = MathF.Max(seat,length-endCap);
                 if (body.Count == 0 && endAt > seat+.01f)
                     throw new InvalidDataException($"Other spline {kuid}: missing repeating body");
@@ -1799,18 +1829,67 @@ public static partial class SplineBuilder
                 float step = (endAt-seat)/count;
                 for (int i=0; i<count && step>.001f; i++) Module(body,seat+i*step,step);
                 if (end is { Count: > 0 })
-                {
-                    var endBasis = ModuleFitBasis(assets,end);
-                    var bodyBasis = ModuleFitBasis(assets,body);
-                    // A terminator authored behind its origin must point outward
-                    // from the positive-run body. Rotate its whole frame, not only Z.
-                    bool reverse = endBasis.Anchor + endBasis.Span*.5f < 0 &&
-                                   bodyBasis.Anchor + bodyBasis.Span*.5f > 0;
-                    Module(end,endAt,length-endAt,reverse);
-                }
+                    Module(end, endAt, length - endAt, lastIsSourceStart == true || terminatorOutward);
                 stats.Notes.Add($"other {kuid}: authored roles, full {length:F1} m section");
             }
         }
+    }
+
+    private readonly record struct OtherSplineSourceEnd98(bool AtStart, bool? HasNeighbour);
+
+    private static Dictionary<(string Style, int End, int Neighbour), OtherSplineSourceEnd98?> OtherSplineSourceEnds98(
+        SceneAssets assets, TrackData bank)
+    {
+        var ends = new Dictionary<(string, int, int), OtherSplineSourceEnd98?>();
+        var route = assets.AuthoredRoute;
+        foreach (var link in assets.LinkHandles)
+        {
+            if (link.Class != "other" || !assets.SplineAssets.TryGetValue(link.Kuid, out var asset) ||
+                !(asset.Roles.ContainsKey("initiator") || asset.Roles.ContainsKey("terminator")) ||
+                !assets.SourceLinkPaths.TryGetValue(link.Handle, out var path) || path.Length < 2 ||
+                (uint)path[0] >= (uint)bank.VertexCount || (uint)path[1] >= (uint)bank.VertexCount ||
+                (uint)path[^1] >= (uint)bank.VertexCount || (uint)path[^2] >= (uint)bank.VertexCount)
+                continue;
+            var first = bank.Vertex(path[0]);
+            var last = bank.Vertex(path[^1]);
+            var a = new Vector3(link.A[0], link.A[1], link.A[2]);
+            var b = new Vector3(link.B[0], link.B[1], link.B[2]);
+            bool forward = (first - a).Length < .01f && (last - b).Length < .01f;
+            bool backward = (first - b).Length < .01f && (last - a).Length < .01f;
+            if (forward == backward) continue;
+            bool hasExactOwner = route is not null && route.Links.TryGetValue(link.Handle, out var native) &&
+                native.Kuid == link.Kuid && native.Start == link.KnotA && native.End == link.KnotB;
+            bool? before = hasExactOwner ? HasNeighbour((uint)link.KnotA, link.Handle) : null;
+            bool? after = hasExactOwner ? HasNeighbour((uint)link.KnotB, link.Handle) : null;
+            Add((link.Kuid, path[0], path[1]), new(forward, forward ? before : after));
+            Add((link.Kuid, path[^1], path[^2]), new(backward, backward ? before : after));
+        }
+        return ends;
+
+        bool HasNeighbour(uint knotId, uint handle) =>
+            route!.Knots.TryGetValue(knotId, out var knot) && knot.Handles.Contains(handle) &&
+            NativeJunctionController.SelectExit(knot, knot.SelectedBranch, handle) is uint selected &&
+            route.Links.TryGetValue(selected, out var neighbour) &&
+            (neighbour.Start == knotId || neighbour.End == knotId);
+
+        void Add((string, int, int) key, OtherSplineSourceEnd98 end)
+        {
+            if (!ends.TryAdd(key, end) && ends[key] != end) ends[key] = null;
+        }
+    }
+
+    private static bool LegacyOtherSplineReversed98(List<LinkHandle> handles, string style, List<Vector3> path)
+    {
+        bool backward = false;
+        foreach (var handle in handles)
+        {
+            if (handle.Class != "other" || handle.Kuid != style) continue;
+            var a = new Vector3(handle.A[0], handle.A[1], handle.A[2]);
+            var b = new Vector3(handle.B[0], handle.B[1], handle.B[2]);
+            if ((a - path[0]).Length < .01f && (b - path[^1]).Length < .01f) return false;
+            backward |= (b - path[0]).Length < .01f && (a - path[^1]).Length < .01f;
+        }
+        return backward;
     }
 
     // Fit the repeating surface to its cell. A minority of parts can overhang
