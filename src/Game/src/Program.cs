@@ -9,7 +9,7 @@ public static class Program
 
     private static string ResolveAssetsDir(string? overridePath)
     {
-        return RuntimePaths.Assets(overridePath);
+        return AppLinkPolicy95.FromOwnerRoot(RuntimePaths.Assets(overridePath));
     }
 
     /// <summary>repo/ja-lab resolved from the assets dir (report 33).</summary>

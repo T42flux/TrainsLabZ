@@ -172,7 +172,7 @@ public sealed partial class TrainzLabWindow
         float top = frame.Y + 48 * d, height = frameBottom - 5 * d - top;
         var list = new ImportedRect98(left, top, split - left - (_importedSelected98 is null ? 0 : 10 * d), height);
         var details = new ImportedRect98(split + d, top, MathF.Max(0, right - split - d), height);
-        float actionWidth = (WindowsLocalKuidPicker98 ? 590 : (LocalKuidImportAvailable98 ? 3 : 2) * 87) * d;
+        float actionWidth = (WindowsLocalKuidPicker98 ? 480 : LocalKuidImportAvailable98 ? 300 : 174) * d;
         var search = new ImportedRect98(left, frame.Y + 11 * d, right - left - actionWidth, 29 * d);
         float footerTop = frameBottom + 11 * d;
         var footer = new ImportedRect98(frame.X + 6 * d, footerTop, frame.W - 12 * d,
@@ -202,17 +202,15 @@ public sealed partial class TrainzLabWindow
         if (WindowsLocalKuidPicker98)
         {
             bool ready = _importedWindowsImport98 is null;
-            Button("import", "Import file", new(actionLeft + 174 * d, search.Y, 103 * d, search.H),
+            Button("import-folder", "Import folder", new(actionLeft + 174 * d, search.Y, 113 * d, search.H),
                 OpenLocalKuidImport98, enabled: ready);
-            Button("import-folder", "Import folder", new(actionLeft + 284 * d, search.Y, 113 * d, search.H),
-                () => StageWindowsLocalImport98(folder: true), enabled: ready);
-            Button("hash-folders", "Hash folders", new(actionLeft + 404 * d, search.Y, 106 * d, search.H),
+            Button("hash-folders", "Hash folders", new(actionLeft + 294 * d, search.Y, 106 * d, search.H),
                 () => OpenLocalKuidStorage98(hashes: true));
-            Button("inbox", "Inbox", new(actionLeft + 517 * d, search.Y, 66 * d, search.H),
+            Button("inbox", "Inbox", new(actionLeft + 407 * d, search.Y, 66 * d, search.H),
                 () => OpenLocalKuidStorage98(hashes: false));
         }
         else if (LocalKuidImportAvailable98)
-            Button("import", "Import", new(actionLeft + 174 * d, search.Y, 80 * d, search.H), OpenLocalKuidImport98);
+            Button("import-folder", "Import folder", new(actionLeft + 174 * d, search.Y, 119 * d, search.H), OpenLocalKuidImport98);
 
         int visible = ImportedVisibleRows98(list, row);
         int maximum = Math.Max(0, _importedRows98.Count - visible);

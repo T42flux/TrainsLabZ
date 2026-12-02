@@ -23,16 +23,11 @@ public sealed partial class TrainzLabWindow
     private void OpenLocalKuidImport98()
     {
         if (_options.PickLocalKuidPackage98 is { } pick) { pick(); return; }
-        StageWindowsLocalImport98(folder: false);
-    }
-
-    private void StageWindowsLocalImport98(bool folder)
-    {
         if (!OperatingSystem.IsWindows() || _importedWindowsImport98 is not null) return;
         using var process = System.Diagnostics.Process.GetCurrentProcess();
-        _importedStatus98 = folder ? "Choose an asset or hash folder." : "Choose an asset file.";
+        _importedStatus98 = "Choose a KUID folder or a Trainz hash folder.";
         _importedWindowsImport98 = WindowsLocalImportSelection98.PickAndStage(
-            _options.StateDir, process.MainWindowHandle, folder);
+            _options.StateDir, process.MainWindowHandle);
     }
 
     private void OpenLocalKuidStorage98(bool hashes)
@@ -49,12 +44,9 @@ public sealed partial class TrainzLabWindow
             string inbox = Path.Combine(PlayerDataLayout98.Editing(_options.StateDir), "kuid-inbox");
             Directory.CreateDirectory(Path.Combine(inbox, "prepared-scenes"));
             using var folder = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(inbox) { UseShellExecute = true });
-            _importedStatus98 = "Copy Classic asset folders, CDP files or prepared content here, then restart TrainzLab.";
-            DebugLog.Add(DebugSeverity.Info, "local-asset-import",
-                "Use the inbox for .tlkuid packages and prepared maps or profiles. Put prepared runtime scene folders in prepared-scenes. " +
-                global::TrainzLab.Assets.LocalKuidPackage98.PrepareClassicSource98);
+            _importedStatus98 = "Copy KUID or Trainz hash folders here, then restart TrainzLab.";
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or System.ComponentModel.Win32Exception)
         {
             DebugLog.Add(DebugSeverity.Error, "local-asset-import", error.ToString());
             _importedStatus98 = "Could not open the local asset folders. " + error.Message;
@@ -68,7 +60,7 @@ public sealed partial class TrainzLabWindow
         BrowserButton("placeholder93-back","Back to Menu","browser_exit.png",22*d,h-82*d,280*d,64*d,CloseExtraContent78);
         if (LocalKuidImportAvailable98)
         {
-            string label = _options.PickLocalKuidPackage98 is not null ? "Import local assets" : "Open asset inbox";
+            string label = "Import folder";
             AddControl(new UiControl { Id = "extra98-local-import", Text = label, HitOnly = true,
                 X = (w - 244 * d) / 2, Y = 164 * d, W = 244 * d, H = 48 * d, OnClick = OpenLocalKuidImport98 });
         }
@@ -82,13 +74,13 @@ public sealed partial class TrainzLabWindow
         NativeWell(22*d,132*d,w-44*d,MathF.Max(0,h-272*d),d);
         if (!LocalKuidImportAvailable98) return;
         var button = _shellControls.FirstOrDefault(control => control.Id == "extra98-local-import");
-        string label = _options.PickLocalKuidPackage98 is not null ? "Import local assets" : "Open asset inbox";
+        string label = "Import folder";
         NativePill((w - 244 * d) / 2, 164 * d, 244 * d, 48 * d, d, button is not null && UiDown(button) ? 2 : 1);
         float width = _ui!.AndroidTextWidth(label, d);
         _ui.AndroidText((w - width) / 2, 177 * d, label, Vector4.One, d);
         if (_options.PickLocalKuidPackage98 is null)
         {
-            string hint = "Place .tlkuid packages in this folder, then open a route or session.";
+            string hint = "Choose a KUID folder or a Trainz hash folder.";
             _ui.AndroidText((w - _ui.AndroidTextWidth(hint, d)) / 2, 223 * d, hint, Vector4.One, d);
         }
     }
