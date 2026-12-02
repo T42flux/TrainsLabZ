@@ -129,6 +129,7 @@ public sealed partial class AudioEngine
             if (vehicle.GarrattAudio is { } garratt) BindPreparedGarrattAudio98(garratt);
             if (vehicle.HighlandC41Audio98 is { } c41) BindPreparedHighlandC41Audio98(c41);
             if (vehicle.DieselAudio is { } diesel) BindPreparedDiesel98(diesel);
+            if (vehicle.HornAudio is { } horn) BindPreparedHorn98(horn);
             if (vehicle.ElectricAudio is not { } audio || _horns.ContainsKey(audio.HornId)) continue;
             foreach (var (role, bytes) in audio.Samples)
                 BindPreparedSample98(audio.Voice(role), bytes);

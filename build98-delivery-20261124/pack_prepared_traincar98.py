@@ -14,6 +14,7 @@ from stage_inherited_candidate98 import walk_stage
 
 MIB = 1024 * 1024
 VEHICLE_SCHEMAS = {f"trainzlab-local-vehicle-preparation/{version}" for version in (2, 3, 4)}
+BUMP_TANGENTS = "bump_tangents.bin"
 
 
 def describe_vehicle(root):
@@ -53,7 +54,7 @@ def describe_vehicle(root):
                 decoded += width * height * 4
                 if not (1 <= width <= 4096 and 1 <= height <= 4096) or decoded > 128 * MIB:
                     raise ValueError("Prepared texture dimensions or decoded byte budget exceeded")
-            elif (member not in {"vehicle.json", "meshes.bin", "donor.trc", "cab-sidecar/cab.json",
+            elif (member not in {"vehicle.json", "meshes.bin", BUMP_TANGENTS, "donor.trc", "cab-sidecar/cab.json",
                                   "cab-sidecar/meshes.bin"}
                   and not member.startswith(("original/", "cab-sidecar/original/"))):
                 raise ValueError(f"Unexpected prepared traincar member {member}")
@@ -65,6 +66,13 @@ def describe_vehicle(root):
         required |= {"cab-sidecar/cab.json", "cab-sidecar/meshes.bin", "cab-sidecar/original/interior/config.chump"}
     if not {owner + "/" + name for name in required} <= files.keys():
         raise ValueError("Incomplete prepared traincar or cab sidecar")
+    tangent = members.get(owner + "/" + BUMP_TANGENTS)
+    if "bumpTangentsSha256" in metadata:
+        if (tangent is None or tangent["size"] == 0 or tangent["size"] % 12 or
+                tangent["sha256"] != metadata["bumpTangentsSha256"]):
+            raise ValueError("Prepared traincar tangent bank differs from its manifest pin")
+    elif tangent is not None:
+        raise ValueError("Prepared traincar includes an unclaimed tangent bank")
     row = dict(user=user, content=content, version=version, name=metadata["name"], kind="traincar",
                folder=owner, converted=owner, dependencies=[])
     return dict(schema="trainzlab-prepared-kuid/1", assets=[row], members=members), files

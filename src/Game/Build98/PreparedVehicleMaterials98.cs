@@ -19,13 +19,14 @@ internal static class PreparedVehicleMaterials98
             .SelectMany(level => level.GetProperty("parts").EnumerateArray()).ToArray();
         var materials = row.GetProperty("materials");
         bool expected = NormalMaps(materials).Any();
+        string bank = Path.Combine(directory, "bump_tangents.bin");
         if (!row.TryGetProperty("bumpTangentsSha256", out var fingerprint))
         {
-            if (expected || parts.Any(part => part.TryGetProperty("bumpTangents", out _)))
-                throw new InvalidDataException("A prepared bump-mapped vehicle has no pinned tangents.");
+            if (expected || parts.Any(part => part.TryGetProperty("bumpTangents", out _)) || File.Exists(bank))
+                throw new InvalidDataException("A prepared vehicle has unpinned bump tangents or normal maps.");
             return [];
         }
-        byte[] tangents = PreparedLocalVehicleStore98.Read(Path.Combine(directory, "bump_tangents.bin"),
+        byte[] tangents = PreparedLocalVehicleStore98.Read(bank,
             64 * 1024 * 1024, fingerprint.GetString()!);
         var result = new List<PreparedVehicleBumpPart98>();
         var seen = new HashSet<int>();

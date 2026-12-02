@@ -70,6 +70,8 @@ public sealed class NativeRailyardVehicleControls78
     internal void AddPreparedVehicle98(PreparedLocalVehicle98 vehicle)
     {
         AddPreparedWagon98(vehicle.Template.Kuid);
+        if (vehicle.HornAudio is { } horn)
+            _vehicles[horn.Traincar] = _vehicles[horn.Traincar] with { Horn = horn.HornId };
         if (vehicle.GarrattAudio is not null)
             _vehicles[vehicle.Template.Kuid] = _vehicles[vehicle.Template.Kuid] with
                 { Horn = PreparedGarrattAudio98.HornId, HasPantograph = vehicle.MeshSlots.Length != 0 };

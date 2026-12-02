@@ -37,13 +37,13 @@ from import_local_kuid98 import (SOURCE_ERRORS, JaArchive, checked_key, config_k
                                  parse_jirf, safe_member, scan_cdp, scan_folder, scan_ja)
 from classic_vehicle_materials98 import material_gap, material_kind  # noqa: E402
 from classic_engine_sound98 import ramping_samples  # noqa: E402
+from classic_horn_sound98 import horn_samples  # noqa: E402
 
 MOBILE = Path("C:/Users/tracy/Downloads/Trainz mobile/files (main trainz assets)/TrainzResources")
 INDEX = WORKSPACE / "wq-index" / "wq.sqlite"
 STOCK_PHYSICS = LAB / "artifacts/build93-validation-20261109/stage-r98-528/TrainzResources/physics/physics_catalog.json"
 # Installed Trainz 12 builtin archives, when present. The wq.py index covers only the mobile archives.
 TS12_BUILTIN = Path("D:/SteamLibrary/steamapps/common/TS2012/Builtin")
-DEFAULT_ARCHIVES = sorted(TS12_BUILTIN.glob("ts12*.ja")) if TS12_BUILTIN.is_dir() else []
 CLASSIC_MAX_BUILD = Decimal("3.8")
 NAMED = ("enginespec", "enginesound", "hornsound", "interior", "soundscript-kuid", "smoke-kuid")
 BOGEY_FIELD = re.compile(r"^bogey(?:-\d+)?$")
@@ -61,7 +61,7 @@ FORMATS = {
     "steam": ("one-off", "PreparedGarrattVehicle98 /4, pinned to the Garratt manifest"),
     "electric": ("format", "PreparedElectricVehicle98 /3 (--powered-vehicle)"),
     "diesel": ("generic", "prepare_fresh_vehicle98.py donor-free /2 with a supported Classic enginespec"),
-    "hornsound": ("one-off", "Garratt, C-41 and electric audio types"),
+    "hornsound": ("one-off", "basic diesel one-shot and two-part horn admission is reported separately; Garratt, C-41 and electric types also bind authored horns"),
     "enginesound": ("one-off", "basic diesel ramping-bank admission is reported separately; Garratt, C-41 and electric formats also bind exact banks"),
     "interior": ("one-off", "Garratt cab source only"),
     "smoke": ("one-off", "Garratt steam only"),
@@ -86,7 +86,7 @@ def incompatible_build(config, maximum):
 
 
 DIESEL_BODY_COMPONENTS = {
-    "class", "engine-sound", "hornsound", "interior", "light", "pantograph",
+    "class", "engine-sound", "interior", "light", "pantograph",
     "queue", "queues", "script", "smoke-kuid", "soundscript", "soundscript-kuid",
 }
 
@@ -149,17 +149,17 @@ def basic_diesel_engine_gaps(config):
     return gaps
 
 
-def diesel_sound_gap(locator, source):
+def diesel_sound_gap(locator, source, parser):
     cache = locator.__dict__.setdefault("diesel_sound_gaps", {})
-    key = source.key, source.origin
+    key = source.key, source.origin, parser
     if key not in cache:
         try:
-            with TemporaryDirectory(prefix=".diesel-engine-sound-") as work:
+            with TemporaryDirectory(prefix=".diesel-sound-") as work:
                 folder = Path(work) / "source"
                 source.extract(folder)
                 files = {path.relative_to(folder).as_posix().casefold(): path
                          for path in folder.rglob("*") if path.is_file()}
-                ramping_samples(source.config, files, lambda name: files[name].read_bytes())
+                parser(source.config, files, lambda name: files[name].read_bytes())
         except SOURCE_ERRORS as error:
             cache[key] = str(error) or type(error).__name__
         else:
@@ -167,17 +167,68 @@ def diesel_sound_gap(locator, source):
     return cache[key]
 
 
-class Locator:
+class VehicleSourceSelection:
+    """Classic revision and obsolete-table selection over available source records."""
+
+    def resolve(self, key, *, maximum_build=None):
+        """Choose the exact eligible revision, then the highest eligible same-asset revision."""
+        found, rejected = {}, {}
+        for source, origin, path in self.matching_sources(key):
+            if maximum_build is not None and (reason := incompatible_build(source.config, maximum_build)):
+                rejected.setdefault(source.key, reason)
+            else:
+                found.setdefault(source.key[2], (source, origin, path))
+        if not found:
+            if rejected:
+                summary = ", ".join(f"{label(key)} ({reason})" for key, reason in sorted(rejected.items()))
+                return None, "incompatible source: " + summary, None
+            return None, "missing", None
+        if key[2] in found:
+            source, origin, path = found[key[2]]
+            return source, "exact", f"{origin}:{Path(path).name}"
+        revision = max(found)
+        source, origin, path = found[revision]
+        return source, f"provider revision {revision}", f"{origin}:{Path(path).name}"
+
+
+    def obsolete_bindings(self, providers):
+        """Index only obsolete-table entries from explicitly selected exact Classic providers."""
+        result = {}
+        for key in dict.fromkeys(providers):
+            source, rule, origin = self.resolve(key, maximum_build=CLASSIC_MAX_BUILD)
+            if source is None or source.key != key:
+                raise ValueError(f"Obsolete provider {label(key)} is unavailable at its exact revision ({rule})")
+            table = source.config.get("obsolete-table")
+            if not isinstance(table, dict):
+                raise ValueError(f"Obsolete provider {label(key)} has no authored obsolete-table")
+            for value in table.values():
+                if (request := kuid_of(value)) is not None:
+                    result.setdefault(request, {})[key] = (source, origin)
+        return result
+
+    def resolve_dependency(self, key, obsolete_bindings):
+        direct = self.resolve(key, maximum_build=CLASSIC_MAX_BUILD)
+        if direct[0] is not None or not (matches := obsolete_bindings.get(key)):
+            return direct
+        if len(matches) != 1:
+            candidates = ", ".join(label(key) for key in sorted(matches))
+            return None, "ambiguous obsolete providers: " + candidates, None
+        (source, origin), = matches.values()
+        return source, "provider obsolete-table", origin
+
+
+class Locator(VehicleSourceSelection):
     """Find every installed revision of an asset through the wq.py index, then load only those sources."""
 
     def __init__(self, scope, archives=None):
         self.scope = scope
         self.db = sqlite3.connect(f"file:{INDEX.as_posix()}?mode=ro", uri=True)
+        scope.callback(self.db.close)
         self.loaded = {}
         self.errors = []
         # Extra JA archives (Trainz 12 builtins by default): index their KUID folders by member name only.
         self.extra = {}
-        for path in (DEFAULT_ARCHIVES if archives is None else archives):
+        for path in (sorted(TS12_BUILTIN.glob("ts12*.ja")) if archives is None else archives):
             archive = scope.enter_context(JaArchive(path))
             for row in archive.idx:
                 parts = row["name"].replace("\\", "/").split("/")
@@ -226,54 +277,28 @@ class Locator:
             self.loaded[cache] = sources
         return self.loaded[cache]
 
-    def resolve(self, key, *, maximum_build=None):
-        """Choose the exact eligible revision, then the highest eligible same-asset revision."""
-        found, rejected = {}, {}
+    def matching_sources(self, key):
         for origin, path, _, member in self.candidates(*key[:2]):
             for source_key, source in self.load(origin, path, member).items():
-                if source_key[:2] != key[:2]:
-                    continue
-                if maximum_build is not None and (reason := incompatible_build(source.config, maximum_build)):
-                    rejected.setdefault(source_key, reason)
-                else:
-                    found.setdefault(source_key[2], (source, origin, path))
-        if not found:
-            if rejected:
-                summary = ", ".join(f"{label(key)} ({reason})" for key, reason in sorted(rejected.items()))
-                return None, "incompatible source: " + summary, None
-            return None, "missing", None
-        if key[2] in found:
-            source, origin, path = found[key[2]]
-            return source, "exact", f"{origin}:{Path(path).name}"
-        revision = max(found)
-        source, origin, path = found[revision]
-        return source, f"provider revision {revision}", f"{origin}:{Path(path).name}"
+                if source_key[:2] == key[:2]:
+                    yield source, origin, path
 
 
-    def obsolete_bindings(self, providers):
-        """Index only obsolete-table entries from explicitly selected exact Classic providers."""
-        result = {}
-        for key in dict.fromkeys(providers):
-            source, rule, origin = self.resolve(key, maximum_build=CLASSIC_MAX_BUILD)
-            if source is None or source.key != key:
-                raise ValueError(f"Obsolete provider {label(key)} is unavailable at its exact revision ({rule})")
-            table = source.config.get("obsolete-table")
-            if not isinstance(table, dict):
-                raise ValueError(f"Obsolete provider {label(key)} has no authored obsolete-table")
-            for value in table.values():
-                if (request := kuid_of(value)) is not None:
-                    result.setdefault(request, {})[key] = (source, origin)
-        return result
+class SuppliedVehicleSources(VehicleSourceSelection):
+    """Resolve only assets from the folders and archives supplied to this import."""
+    def __init__(self, sources):
+        self.by_asset = {}
+        for source in sources.values():
+            if source.archive_path is not None:
+                origin, path = "ja", source.archive_path
+            elif source.config_member and source.config_member.endswith("/config.chump"):
+                origin, path = "cdp", source.origin
+            else:
+                origin, path = "folder", source.origin
+            self.by_asset.setdefault(source.key[:2], []).append((source, origin, path))
 
-    def resolve_dependency(self, key, obsolete_bindings):
-        direct = self.resolve(key, maximum_build=CLASSIC_MAX_BUILD)
-        if direct[0] is not None or not (matches := obsolete_bindings.get(key)):
-            return direct
-        if len(matches) != 1:
-            candidates = ", ".join(label(key) for key in sorted(matches))
-            return None, "ambiguous obsolete providers: " + candidates, None
-        (source, origin), = matches.values()
-        return source, "provider obsolete-table", origin
+    def matching_sources(self, key):
+        return self.by_asset.get(key[:2], ())
 
 
 def kuid_of(value):
@@ -543,7 +568,8 @@ def inspect(locator, key, stock_engines, obsolete_bindings=None):
     cfg = source.config
     row.update(provider=label(source.key), name=source.name, kind=source.kind)
     dependencies, kinds, product_sources = [], {}, {}
-    diesel_engine = diesel_sound = None
+    diesel_engine = None
+    diesel_sounds = {}
     material_sources = {source.key: source}
     for field, ref in references(cfg):
         dep, dep_how, dep_where = locator.resolve_dependency(ref, obsolete_bindings or {})
@@ -553,8 +579,8 @@ def inspect(locator, key, stock_engines, obsolete_bindings=None):
             kinds[field] = dep.kind
             if field == "enginespec":
                 diesel_engine = dep, ref
-            elif field == "enginesound":
-                diesel_sound = dep, ref
+            elif field in ("enginesound", "hornsound"):
+                diesel_sounds[field] = dep, ref
             if field.startswith("queues.") and (field.endswith(".product-kuid") or field.endswith(".allowed-products.0")):
                 product_sources[field] = dep
             if dep.kind in ("bogey", "mesh", "mesh-library"):
@@ -572,13 +598,16 @@ def inspect(locator, key, stock_engines, obsolete_bindings=None):
             gaps.append("requires the exact authored enginespec")
         else:
             gaps.extend(basic_diesel_engine_gaps(diesel_engine[0].config))
-        if "enginesound" in cfg:
-            if diesel_sound is None or diesel_sound[0].key != diesel_sound[1]:
-                gaps.append("requires the exact authored enginesound")
-            elif reason := diesel_sound_gap(locator, diesel_sound[0]):
+        for field, parser in (("enginesound", ramping_samples), ("hornsound", horn_samples)):
+            if field not in cfg:
+                continue
+            dependency = diesel_sounds.get(field)
+            if dependency is None or dependency[0].key != dependency[1]:
+                gaps.append("requires the exact authored " + field)
+            elif reason := diesel_sound_gap(locator, dependency[0], parser):
                 gaps.append(reason)
-            elif "enginesound" in row["blocking"]:
-                row["blocking"].remove("enginesound")
+            elif field in row["blocking"]:
+                row["blocking"].remove(field)
         row["dieselAdmission"] = {"status": "unsupported" if gaps else "supported", "gaps": gaps}
         row["blocking"].extend("diesel: " + gap for gap in gaps)
         if not gaps and "enginespecNew" in row["blocking"]:

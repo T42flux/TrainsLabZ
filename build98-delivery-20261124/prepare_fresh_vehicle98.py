@@ -18,8 +18,9 @@ other count are refused until traced.
 
 Scope: unpowered traincars and basic diesels with static or animated trucks. Passive cars support empty and
 initially loaded queues with one accepted Product each. A basic diesel uses its powered Engine's nine-notch
-traction table and may declare an exact Classic ramping style 0 EngineSoundSpec. Other sound types, scripted
-receivers, cabs and extra mesh slots require separate support. Each refusal identifies the unsupported source data.
+traction table and may declare an exact Classic ramping style 0 EngineSoundSpec and a one-shot or two-part
+HornSoundSpec with an optional bell. Other sound types, scripted receivers, cabs and extra mesh slots require
+separate support. Each refusal identifies the unsupported source data.
 
   python -B prepare_fresh_vehicle98.py --vehicle 58422:10107:5 --out <UserData>/local/vehicles/58422-10107-5
 """
@@ -46,6 +47,7 @@ from check_vehicle_import98 import (  # noqa: E402
 from import_local_kuid98 import SOURCE_ERRORS, checked_key, label, rights_restricted, safe_member, scalar, write_json  # noqa: E402
 from classic_vehicle_materials98 import ClassicVehicleConversion  # noqa: E402
 from classic_engine_sound98 import ramping_samples  # noqa: E402
+from classic_horn_sound98 import horn_samples  # noqa: E402
 from prepare_local_vehicle98 import gl, levels  # noqa: E402
 from prepare_powered_vehicle98 import PreparedSource  # noqa: E402
 
@@ -167,16 +169,18 @@ def saved_queue_variants(raw, capacity, product, category, mesh_count):
     return choices
 
 
-def prepare(vehicle, output, stock_physics=STOCK_PHYSICS, product_bindings=None, engine_providers=(), queue_states=None):
+def prepare(vehicle, output, stock_physics=STOCK_PHYSICS, product_bindings=None, engine_providers=(), queue_states=None,
+            *, source_locator=None):
     from build55_crossing_anim import Kin
     from build_vehicle_animation_resources74 import skeleton
 
     if output.exists():
         raise FileExistsError(f"{output} exists; choose a fresh package folder")
-    engines = json.loads(stock_physics.read_bytes())["engines"]
+    engines = json.loads(stock_physics.read_bytes())["engines"] if stock_physics is not None else {}
     receipt = {"vehicle": label(vehicle), "resolutions": {}}
-    with ExitStack() as scope, tempfile.TemporaryDirectory(prefix=".fresh-vehicle-") as scratch:
-        locator = Locator(scope)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with ExitStack() as scope, tempfile.TemporaryDirectory(dir=output.parent, prefix=".fresh-vehicle-") as scratch:
+        locator = Locator(scope) if source_locator is None else source_locator
         obsolete_engines = locator.obsolete_bindings(engine_providers)
         scratch = Path(scratch)
 
@@ -184,7 +188,9 @@ def prepare(vehicle, output, stock_physics=STOCK_PHYSICS, product_bindings=None,
             found, how, where = locator.resolve_dependency(key, obsolete_engines) if role == "engine" else (
                 locator.resolve(key, maximum_build=CLASSIC_MAX_BUILD))
             if found is None:
-                detail = "is in no indexed source" if how == "missing" else how
+                detail = how
+                if how == "missing":
+                    detail = "was not found in the supplied sources" if source_locator is not None else "is in no indexed source"
                 raise ValueError(f"{role} {label(key)} {detail}")
             prepared = PreparedSource(found, scratch / role)
             if str(scalar(prepared.config, "kind", "")).lower() != kind:
@@ -305,6 +311,16 @@ def prepare(vehicle, output, stock_physics=STOCK_PHYSICS, product_bindings=None,
             if sound_key != sound_ref:
                 raise ValueError("Basic diesel admission requires the exact authored enginesound")
             diesel_sound = {"kuid": list(sound_key), "samples": ramping_samples(sound_cfg, sound_prepared.files, sound.read)}
+        horn_ref = None
+        horn_sound = None
+        if diesel and "hornsound" in cfg:
+            horn_ref = kuid_of(cfg["hornsound"])
+            if horn_ref is None:
+                raise ValueError("The authored hornsound is not an exact KUID")
+            horn, horn_cfg, horn_key, horn_prepared = source("hornsound", horn_ref, "hornsound")
+            if horn_key != horn_ref:
+                raise ValueError("Basic diesel admission requires the exact authored hornsound")
+            horn_sound = {"kuid": list(horn_key), "samples": horn_samples(horn_cfg, horn_prepared.files, horn.read)}
 
         entries = bogey_entries(cfg)
         if not entries:
@@ -316,7 +332,7 @@ def prepare(vehicle, output, stock_physics=STOCK_PHYSICS, product_bindings=None,
         icons = {kuid_of(value) for field, value in cfg.items()
                  if field.startswith("icon") and field[4:].isdigit()} - {None}
         declared_extra = declared - {key for key, _ in entries} - {engine_ref} - queue_references - icons
-        declared_extra.discard(sound_ref)
+        declared_extra -= {sound_ref, horn_ref}
         if declared_extra:
             raise ValueError("The traincar declares dependencies beyond its bogeys and enginespec: " +
                              ", ".join(label(key) for key in sorted(declared_extra)))
@@ -333,6 +349,8 @@ def prepare(vehicle, output, stock_physics=STOCK_PHYSICS, product_bindings=None,
         engine.unpack(raw / "engine")
         if diesel_sound is not None:
             sound.unpack(raw / "enginesound")
+        if horn_sound is not None:
+            horn.unpack(raw / "hornsound")
         for role, (product, _) in queue_sources.items():
             if role in queue_models:
                 product.read("config.chump")
@@ -457,6 +475,8 @@ def prepare(vehicle, output, stock_physics=STOCK_PHYSICS, product_bindings=None,
         sources = {"body": body_prepared.provenance(), "engine": engine_prepared.provenance()}
         if diesel_sound is not None:
             sources["enginesound"] = sound_prepared.provenance()
+        if horn_sound is not None:
+            sources["hornsound"] = horn_prepared.provenance()
         for point, index in enumerate(mounts):
             sources[f"bogey-{point}"] = bogey_sources[index][3].provenance()
         for role, (product, owner) in queue_sources.items():
@@ -479,6 +499,8 @@ def prepare(vehicle, output, stock_physics=STOCK_PHYSICS, product_bindings=None,
             spec["powered"] = True
             if diesel_sound is not None:
                 spec["engineSound"] = diesel_sound
+            if horn_sound is not None:
+                spec["hornSound"] = horn_sound
         elif prepared_engine:
             spec["engineProvider"] = list(engine_key)
         if cv.bump_bank:
@@ -487,8 +509,7 @@ def prepare(vehicle, output, stock_physics=STOCK_PHYSICS, product_bindings=None,
         if queue_rows:
             spec["productQueues"] = queue_rows
         write_json(stage / "vehicle.json", spec)
-        output.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copytree(stage, output)
+        stage.rename(output)
         return spec
 
 

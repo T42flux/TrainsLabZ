@@ -139,8 +139,14 @@ internal sealed class StockBumpMaterials98 : IDisposable
                 throw new InvalidDataException("The prepared bump tangent stream differs from its mesh.");
             var part = new Part(0, source.Normal, null, source.Ambient, source.Diffuse, source.Specular, source.Emissive, 0)
                 { PreparedTangents = source.Tangents, PullmanParameters98 = source.PullmanParameters98 };
-            if (!result._meshes.TryAdd(source.MeshId, part) || !result._materials.TryAdd(mesh.MaterialId, part))
-                throw new InvalidDataException("Duplicate prepared bump mesh or scoped material.");
+            if (!result._meshes.TryAdd(source.MeshId, part))
+                throw new InvalidDataException("Duplicate prepared bump mesh.");
+            if (!result._materials.TryAdd(mesh.MaterialId, part))
+            {
+                var shared = result._materials[mesh.MaterialId] with { PreparedTangents = source.Tangents };
+                if (shared != part)
+                    throw new InvalidDataException("Conflicting parameters for a shared prepared bump material.");
+            }
         }
         // Scene material uniforms are shared. Refuse an unverified use of an
         // admitted material rather than drawing it with a disabled tangent attribute.

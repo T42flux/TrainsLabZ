@@ -3,7 +3,6 @@
 from contextlib import ExitStack
 from pathlib import Path, PurePosixPath
 import argparse
-import hashlib
 import json
 import math
 import os
@@ -11,8 +10,8 @@ import re
 import struct
 import tempfile
 
-from import_local_kuid98 import (MIB, SOURCE_ERRORS, Source, checked_key, chunks, config_key, data_root, make_source,
-                                 reparse, safe_member, same_tree, scalar, scan_inputs, write_json)
+from import_local_kuid98 import (MIB, SOURCE_ERRORS, Source, checked_key, chunks, config_key, data_root, file_sha256, make_source,
+                                 reparse, rights_restricted, safe_member, same_tree, scalar, scan_inputs, write_json)
 from import_local_stock98 import reject_link
 from prepare_local_pantograph98 import attachment_frames, pantograph_files, select_asset
 from prepare_local_vehicle98 import WagonConversion, asset_label, digest, gl, levels
@@ -92,8 +91,7 @@ class PreparedSource:
                     "kuid": list(self.source.key), "members": members}
         result = {"archive": package.name, "kuid": list(self.source.key), "members": members}
         if self.archive_asset is None:
-            with package.open("rb") as stream:
-                result["archiveSha256"] = hashlib.file_digest(stream, "sha256").hexdigest()
+            result["archiveSha256"] = file_sha256(package)
             if self.source.archive_directory is not None:
                 result["directory"] = self.source.archive_directory
         else:
@@ -141,6 +139,8 @@ def resolve(sources, requested, expected_kind, *, legacy_latest=False):
             exact = max(choices, key=lambda value: value.key[2])
     if exact is None or exact.kind != expected_kind:
         raise ValueError(f"Missing authored {expected_kind} source {asset_label(requested)}")
+    if rights_restricted(exact.config):
+        raise ValueError(f"Restricted source asset {asset_label(exact.key)}")
     return exact
 
 
@@ -288,17 +288,34 @@ def authored_lamps(body, attachments, white, conversion, red=None):
             "scriptProperties": ["oto", "left", "right"]}
 
 
-def prepare(inputs, key, output, red_archive=None):
+def prepare(inputs, key, output, red_archive=None, *, allow_passive=False, assets=None, source_records=None,
+            source_locator=None):
     reject_link(output.parent)
     reject_link(output)
     with ExitStack() as scope:
-        sources = load_sources(inputs, scope, output=output)
+        sources = load_sources(inputs, scope, output=output) if source_records is None else source_records
         body_source = resolve(sources, key, "traincar")
-        if str(scalar(body_source.config, "engine")) != "1" or body_source.config.get("queues"):
-            raise ValueError("The powered preparation accepts legacy locomotives without vehicle queues")
+        powered = str(scalar(body_source.config, "engine", 0)) == "1"
+        if not powered and not allow_passive:
+            raise ValueError("The selected traincar is unpowered; use --vehicle to prepare it")
         output.parent.mkdir(parents=True, exist_ok=True)
         work = scope.enter_context(tempfile.TemporaryDirectory(dir=output.parent, prefix=".prepare-powered-vehicle-"))
         stage = Path(work) / "prepared"
+        if not body_source.config.get("pantograph"):
+            from check_vehicle_import98 import SuppliedVehicleSources
+            from prepare_fresh_vehicle98 import STOCK_PHYSICS, prepare as prepare_fresh
+
+            physics = assets / "physics/physics_catalog.json" if assets is not None else STOCK_PHYSICS
+            locator = SuppliedVehicleSources(sources) if source_locator is None else source_locator
+            manifest = prepare_fresh(key, stage, physics if physics.is_file() else None, source_locator=locator)
+            if output.exists():
+                if not same_tree(stage, output):
+                    raise ValueError("A different prepared vehicle already owns the destination")
+            else:
+                stage.rename(output)
+            return manifest
+        if not powered or body_source.config.get("queues"):
+            raise ValueError("The electric preparation requires a powered locomotive without vehicle queues")
         original = stage / "original"
         original.mkdir(parents=True)
         body = PreparedSource(body_source, original / "body")
@@ -408,10 +425,10 @@ def prepare(inputs, key, output, red_archive=None):
         return manifest
 
 
-def install(inputs, key, state, red_archive=None):
+def install(inputs, key, state, red_archive=None, *, allow_passive=False, assets=None):
     leaf = f"{key[0]}-{key[1]}-{key[2]}"
     output = data_root(state) / "local" / "vehicles" / leaf
-    return prepare(inputs, key, output, red_archive), output
+    return prepare(inputs, key, output, red_archive, allow_passive=allow_passive, assets=assets), output
 
 
 def main():
@@ -436,7 +453,8 @@ def main():
     except SOURCE_ERRORS as error:
         parser.exit(2, f"Powered vehicle preparation failed: {error}\n")
     print(json.dumps({"kuid": row["kuid"], "name": row["name"], "manifest": str(output / "vehicle.json"),
-                      "sourceBodies": len(row["bodyLevels"]), "pantographMounts": len(row["pantograph"]["attachments"])}))
+                      "sourceBodies": len(row["bodyLevels"]),
+                      "pantographMounts": len(row.get("pantograph", {}).get("attachments", []))}))
 
 
 if __name__ == "__main__":

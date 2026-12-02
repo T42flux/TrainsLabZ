@@ -28,6 +28,7 @@ internal sealed record PreparedLocalVehicle98(
     internal VehicleRenderAttachments.Vehicle? RenderAttachment { get; init; }
     internal PreparedElectricAudio98? ElectricAudio { get; init; }
     internal PreparedDieselAudio98? DieselAudio { get; init; }
+    internal PreparedHornAudio98? HornAudio { get; init; }
     internal PreparedGarrattAudio98? GarrattAudio { get; init; }
     internal PreparedHighlandC41Audio98? HighlandC41Audio98 { get; init; }
     internal NativeProductInventory.Snapshot? PreparedProducts98 { get; init; }
@@ -372,6 +373,7 @@ public static partial class AssetLoader
             mass <= 0 || powered && mass != PreparedElectricVehicle98.Number(config, "mass"))
             throw new InvalidDataException("Prepared vehicle requires its exact authored enginespec and mass.");
         var dieselAudio = diesel ? PreparedDieselAudio98.Read(directory, row, config, key) : null;
+        var hornAudio = diesel ? PreparedHornAudio98.Read(directory, row, config, key) : null;
         var spec = new VehiclePhysicsSpec { Name = name, Traincar = key, EngineKuid = engineKey,
             Engine = engine, PreparedSteam98 = steam, MassKg = mass, Powered = powered, Source = "prepared-local-vehicle",
             VerifiedNoEngineSoundSpec98 = diesel && dieselAudio is null,
@@ -651,6 +653,7 @@ public static partial class AssetLoader
             RenderAttachment = electric ? PreparedElectricVehicle98.CabMounts(directory, config, key, sourceBody, bodySha) : null,
             ElectricAudio = electric ? PreparedElectricAudio98.Read(directory, row, config) : null,
             DieselAudio = dieselAudio,
+            HornAudio = hornAudio,
             GarrattAudio = garratt ? PreparedGarrattAudio98.Read(directory, row, config) : null,
             ElectricLamps98 = electric ? PreparedElectricLamps98.Load(directory, row.GetProperty("lamps")) : null,
         };

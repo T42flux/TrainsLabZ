@@ -17,20 +17,26 @@ RAMP_WAVS = {
 OPTIONAL_WAVS = {"start": "start.wav", "stop": "stop.wav"}
 MAX_WAV_BYTES = 16 * 1024 * 1024
 MAX_BANK_BYTES = 128 * 1024 * 1024
+AUDIO_EXTENSIONS = {".wav", ".ogg", ".mp3", ".flac", ".aac", ".aiff", ".aif", ".wma"}
 
 
 def pcm_sample(raw, member, directory):
+    sample, _ = read_pcm_sample(raw, member, directory, widths=(2,))
+    return sample
+
+
+def read_pcm_sample(raw, member, directory, *, widths):
     try:
         with wave.open(BytesIO(raw)) as wav:
             params = wav.getparams()
-            if params.comptype != "NONE" or params.nchannels not in (1, 2) or params.sampwidth != 2:
+            if params.comptype != "NONE" or params.nchannels not in (1, 2) or params.sampwidth not in widths:
                 raise ValueError(f"Unsupported authored WAV encoding {member}")
             if len(wav.readframes(params.nframes)) != params.nframes * params.nchannels * params.sampwidth:
                 raise ValueError(f"Truncated authored WAV sample {member}")
     except (wave.Error, EOFError) as error:
         raise ValueError(f"Invalid authored WAV sample {member}: {error}") from error
-    return {"file": f"original/{directory}/{member}", "sha256": sha256(raw).hexdigest(),
-            "frames": params.nframes, "channels": params.nchannels, "sampleRate": params.framerate}
+    return ({"file": f"original/{directory}/{member}", "sha256": sha256(raw).hexdigest(),
+             "frames": params.nframes, "channels": params.nchannels, "sampleRate": params.framerate}, params.sampwidth)
 
 
 def ramping_samples(config, members, read):
@@ -47,8 +53,7 @@ def ramping_samples(config, members, read):
         raise ValueError("Invalid authored EngineSoundSpec fading or speedup")
     if set(config) & {"class", "script", "soundscript"} or config.get("kuid-table", {}) != {}:
         raise ValueError("EngineSoundSpec declares additional scripted or KUID-owned sound data")
-    authored = {name for name in members if PurePosixPath(name).suffix.casefold() in
-                {".wav", ".ogg", ".mp3", ".flac", ".aac", ".aiff", ".aif", ".wma"}}
+    authored = {name for name in members if PurePosixPath(name).suffix.casefold() in AUDIO_EXTENSIONS}
     missing = set(RAMP_WAVS.values()) - authored
     extra = authored - set(RAMP_WAVS.values()) - set(OPTIONAL_WAVS.values())
     if missing or extra:

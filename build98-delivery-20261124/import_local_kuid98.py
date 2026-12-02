@@ -1187,6 +1187,55 @@ def prepared_vehicle_dependency_keys(user_data):
     return keys
 
 
+def prepare_imported_traincars(candidates, sources, reports, assets, local, temporary):
+    """Convert traincars with their supplied dependencies, sharing one source lookup per batch."""
+    if not candidates:
+        return set()
+    from collections import ChainMap
+    from check_vehicle_import98 import SuppliedVehicleSources
+    from pack_prepared_traincar98 import describe_vehicle
+    from prepare_powered_vehicle98 import prepare
+
+    locator = SuppliedVehicleSources(sources)
+    vehicles = local / "vehicles"
+    vehicles.mkdir(exist_ok=True)
+    installed = set()
+    for source, record in candidates:
+        key = source.key
+        leaf = "-".join(map(str, key))
+        target = vehicles / leaf
+        if key in installed:
+            record.update(status="duplicate", reason="This traincar was already prepared in the import")
+            continue
+        try:
+            lookup = sources if sources[key] is source else ChainMap({key: source}, sources)
+            with tempfile.TemporaryDirectory(dir=temporary) as scratch:
+                stage = Path(scratch) / leaf
+                manifest = prepare([], key, stage, allow_passive=True, assets=assets, source_records=lookup,
+                                   source_locator=locator if lookup is sources else None)
+                describe_vehicle(stage)
+                used_keys = {tuple(owner["kuid"]) for owner in manifest["sources"].values()} - {key}
+                provider_reports = [reports[id(lookup[item])] for item in sorted(used_keys) if item in lookup]
+                if target.exists():
+                    if reparse(target) or not same_tree(stage, target):
+                        raise ValueError("A different prepared vehicle already owns the destination")
+                    record.update(status="duplicate", reason="This prepared traincar is already present")
+                else:
+                    stage.rename(target)
+                    record.update(status="installed", converted="vehicles/" + leaf)
+                installed.add(key)
+                for provider in provider_reports:
+                    used_by = provider.setdefault("includedInVehicles", [])
+                    if record["kuid"] not in used_by:
+                        used_by.append(record["kuid"])
+                    if provider.get("status") == "unsupported":
+                        provider.pop("reason", None)
+                        provider["status"] = "included-with-vehicle"
+        except SOURCE_ERRORS as error:
+            record.update(status="conversion-failed", reason=str(error) or type(error).__name__)
+    return installed
+
+
 def add_sources(paths, state, assets, *, include_legacy=True, dependency_state=None):
     known = installed_keys(assets)
     aliases = {(-1, 100614, 127)} if has_bridge_road_alias(assets, known) else set()
@@ -1210,13 +1259,21 @@ def add_sources(paths, state, assets, *, include_legacy=True, dependency_state=N
             if legacy_path.is_file():
                 known.update(stored_addon_keys(json.loads(legacy_path.read_bytes())))
         batch = {}
+        sources = {}
+        reports = {}
+        vehicles = []
         for source in selected_sources(paths, scope, result, skip_directory=Path(os.path.abspath(user_data))):
+            sources.setdefault(source.key, source)
             record = {"source": source.origin, "kuid": label(source.key)}
+            reports[id(source)] = record
             result.append(record)
             try:
                 record.update(name=source.name, kind=conversion_kind(source))
                 if source.key in known:
                     record.update(status="duplicate", reason="This KUID is already present")
+                elif (source.kind == "traincar" and source.config_member and
+                      source.config_member.casefold().endswith("config.chump") and not rights_restricted(source.config)):
+                    vehicles.append((source, record))
                 elif reason := unsupported(source):
                     record.update(status="unsupported", reason=reason)
                 else:
@@ -1246,9 +1303,10 @@ def add_sources(paths, state, assets, *, include_legacy=True, dependency_state=N
                 if not changed:
                     return candidates
 
+        temporary = Path(scope.enter_context(tempfile.TemporaryDirectory(dir=user_data, prefix="import-")))
+        provided.update(prepare_imported_traincars(vehicles, sources, reports, assets, addons, temporary))
         selected = exclude_missing(batch.copy())
         converted = {}
-        temporary = Path(scope.enter_context(tempfile.TemporaryDirectory(dir=user_data, prefix="import-")))
         texture_dir = addons / "textures"
         texture_dir.mkdir(exist_ok=True)
         pending_textures = temporary / "textures"
@@ -1389,9 +1447,14 @@ def package_sources(paths, assets, target, *, directory=False, dependency_state=
         rows = add_sources(paths, work, assets, include_legacy=False, dependency_state=dependency_state)
         userdata = data_root(work)
         index = userdata / "assets-index.json"
-        if not index.is_file():
+        records = json.loads(index.read_bytes())["assets"] if index.is_file() else []
+        for row in rows:
+            if row.get("status") == "installed" and row.get("kind") == "traincar":
+                from pack_prepared_traincar98 import describe_vehicle
+                descriptor, _ = describe_vehicle(userdata / "local" / row["converted"])
+                records.extend(descriptor["assets"])
+        if not records:
             return rows
-        records = json.loads(index.read_bytes())["assets"]
         for record in records:
             record.pop("source", None)  # The portable package does not need the converter's local path.
         publish_package(userdata / "local", records, work, target, directory)
@@ -1416,14 +1479,14 @@ def file_sha256(path):
     return digest.hexdigest()
 
 
-def package_powered_sources(paths, key, target, red_archive=None, *, directory=False):
+def package_powered_sources(paths, key, target, red_archive=None, *, directory=False, allow_passive=False, assets=None):
     from pack_prepared_traincar98 import describe_vehicle
     from prepare_powered_vehicle98 import install
 
     check_package_target(target, directory)
     with tempfile.TemporaryDirectory(dir=target.parent, prefix=".prepare-kuid-") as scratch:
         work = Path(scratch)
-        _, path = install(paths, key, work, red_archive)
+        _, path = install(paths, key, work, red_archive, allow_passive=allow_passive, assets=assets)
         descriptor, _ = describe_vehicle(path)
         return publish_traincar_package(descriptor, data_root(work) / "local", work, target, directory)
 
@@ -1482,6 +1545,7 @@ def main():
                           help="Prepare a new folder for the Android importer, with package.json at its root")
     vehicle = parser.add_mutually_exclusive_group()
     vehicle.add_argument("--powered-vehicle", help="Prepare a supported powered traincar's exact user:content:revision")
+    vehicle.add_argument("--vehicle", help="Prepare a supported locomotive or unpowered traincar by exact user:content:revision")
     vehicle.add_argument("--prepared-traincar", action="store_true", help="Package one existing native prepared traincar directory")
     parser.add_argument("--red-corona-archive", type=Path, help="Local original ts12h.ja for the legacy red corona")
     parser.add_argument("sources", nargs="+", type=Path, help="Local folders, .cdp/.cdp2 files or .ja archives")
@@ -1489,8 +1553,9 @@ def main():
     destination = args.package or args.package_folder
     if args.prepared_traincar and (destination is None or len(args.sources) != 1):
         parser.error("--prepared-traincar requires one vehicle directory and --package or --package-folder")
-    if args.red_corona_archive and not args.powered_vehicle:
-        parser.error("--red-corona-archive requires --powered-vehicle")
+    selected_vehicle = args.vehicle or args.powered_vehicle
+    if args.red_corona_archive and not selected_vehicle:
+        parser.error("--red-corona-archive requires a selected vehicle")
     if not args.prepared_traincar:
         try:
             import numpy
@@ -1503,14 +1568,16 @@ def main():
         state = (args.state_dir or Path(os.environ.get("LOCALAPPDATA", Path.home())) / "TrainzLab").resolve()
         if args.prepared_traincar:
             rows = [package_prepared_traincar(paths[0], destination.absolute(), directory=args.package_folder is not None)]
-        elif args.powered_vehicle:
-            key = checked_key(*map(int, args.powered_vehicle.split(":")))
+        elif selected_vehicle:
+            key = checked_key(*map(int, selected_vehicle.split(":")))
             if destination:
                 rows = [package_powered_sources(paths, key, destination.absolute(), args.red_corona_archive,
-                                                directory=args.package_folder is not None)]
+                                                directory=args.package_folder is not None,
+                                                allow_passive=args.vehicle is not None, assets=assets)]
             else:
                 from prepare_powered_vehicle98 import install
-                row, path = install(paths, key, state, args.red_corona_archive)
+                row, path = install(paths, key, state, args.red_corona_archive,
+                                    allow_passive=args.vehicle is not None, assets=assets)
                 rows = [{"kuid": label(key), "name": row["name"], "kind": "traincar",
                          "status": "installed", "manifest": str(path / "vehicle.json")}]
         else:
