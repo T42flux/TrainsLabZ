@@ -35,7 +35,7 @@ internal static class IndustryPolicies922
         "lumber_mill"=>c.Command==IndustryCommand922.Load&&c.Trigger=="woodchips_t",
         "CoalMine"=>c.Command==IndustryCommand922.Load&&IsOne(c.Trigger,"out_load0","out_load1","out_load2","out_load3"),
         "steam_filling_station"=>c.Command==IndustryCommand922.Unload&&c.Trigger=="in_load0",
-        "forestry" or "MultipleIndustry" or "MultipleIndustryNew"=>false,
+        "forestry" or "MultipleIndustry" or "MultipleIndustryNew" or "watertank"=>false,
         _=>throw new InvalidDataException("No moving-load source policy for "+cls)
     };
     internal static bool SupportsStopped(string cls,IndustryVehicleContext922 c)
@@ -53,7 +53,7 @@ internal static class IndustryPolicies922
             "lumber_mill"=>c.Command==IndustryCommand922.Load&&c.Trigger=="lumber_t"||
                 c.Command==IndustryCommand922.Unload&&c.Trigger=="logs_t",
             "forestry"=>c.Command==IndustryCommand922.Load&&c.Trigger=="out_load0",
-            "steam_filling_station"=>c.Command==IndustryCommand922.Load&&c.Trigger=="out_load0",
+            "steam_filling_station" or "watertank"=>c.Command==IndustryCommand922.Load&&c.Trigger=="out_load0",
             "MultipleIndustry"=>direction==-1&&c.Trigger=="trig3"||direction==1&&c.Trigger=="trig0"||
                 c.Stopped&&IsOne(c.Trigger,"trig0","trig1","trig2","trig3"),
             "MultipleIndustryNew"=>GeneratedIndustryStopPolicy83.Evaluate(c.FacingRelativeToTrain,c.Relation,c.Trigger,c.Stopped),
@@ -64,7 +64,7 @@ internal static class IndustryPolicies922
     internal static string RelationTrack(string cls,bool moving)=>cls switch
     {
         "PulpMill"=>moving?"in_track":"out_track","CoalMine"=>moving?"":"in_track0",
-        "steam_filling_station" or "MultipleIndustry" or "MultipleIndustryNew" or "forestry"=>"out_track0",
+        "steam_filling_station" or "MultipleIndustry" or "MultipleIndustryNew" or "forestry" or "watertank"=>"out_track0",
         "PowerStation"=>"in_track","lumber_mill"=>"",
         _=>throw new InvalidDataException("No original relation-track policy for "+cls)
     };
@@ -98,6 +98,9 @@ internal static class IndustryPolicies922
             case "forestry":return [new("logs_out",true,"out_track0",IndustrySide922.Default)];
             case "lumber_mill":return c.Trigger=="lumber_t"?[new("lumber_q",true,"lumber_depot",IndustrySide922.Default)]:
                 c.Trigger=="logs_t"?[new("logs_q",false,"log_depot",IndustrySide922.Default)]:[];
+            case "watertank":
+                return c.Command==IndustryCommand922.Load&&c.Trigger=="out_load0"
+                    ? [new("water_out",true,"out_track0",IndustrySide922.Default)] : [];
             case "steam_filling_station":
                 side=c.Relation==1?IndustrySide922.Right:c.Relation==-1?IndustrySide922.Left:IndustrySide922.Default;
                 return [new("coal_in_out",true,"out_track0",side),new("water_out",true,"out_track0",side)];
@@ -185,7 +188,13 @@ internal sealed class IndustryScriptState922
             host.Output(process);host.Finished(process);host.Post("GenericIndustry","ProcessComplete");host.ReplayStopped();return;
         }
         Processing=false;
-        if(!Animating){host.Output(process);host.Finished(process);host.Post("GenericIndustry","ProcessComplete");}
+        if(!Animating)
+        {
+            host.Output(process);
+            host.Finished(process);
+            // The retained GenericIndustry derives directly from Industry, not BaseIndustry.
+            if(ClassName!="watertank")host.Post("GenericIndustry","ProcessComplete");
+        }
     }
     internal void Message(string major,string minor,IIndustryEffects922 host)
     {

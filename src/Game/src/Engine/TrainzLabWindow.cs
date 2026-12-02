@@ -1099,6 +1099,8 @@ public sealed partial class TrainzLabWindow : GameWindow
                 BindCompiledPresentation83(directHost);
                 _sim.BindIndustryIdentityOwner83(_nativeSession.ObjectIdentities);
                 directHost.InitializeInProcessIndustries83();
+                if (_scene is { } scene && _sim?.IndustrySource83?.Industries.Any(row => row.NorthbayWaterFilling98) == true)
+                    scene.IndustryRuntimeProvider922 = directHost.IndustryRuntimeFor922;
             }
             InitScenerySounds();
         }

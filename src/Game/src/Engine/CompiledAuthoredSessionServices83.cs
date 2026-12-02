@@ -12,7 +12,10 @@ public enum CompiledSessionEffectKind83
 
 public sealed record CompiledSessionEffectRequest83(
     string SessionId, int RuleIndex, string ClassName, string MethodSignature,
-    JsonElement Properties, CompiledSessionEffectKind83 Kind, SourceCameraCall89? CameraCall = null);
+    JsonElement Properties, CompiledSessionEffectKind83 Kind, SourceCameraCall89? CameraCall = null)
+{
+    internal string? SourceProgramSha25698 { get; init; }
+}
 
 public sealed record CompiledSessionEffectResult83(
     bool Applied, double WaitSeconds = 0, string? AwaitCheckpoint = null, string? Error = null, SourceCameraReply89? CameraReply = null, bool RemainsActive = false);

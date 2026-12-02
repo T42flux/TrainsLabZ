@@ -1498,6 +1498,11 @@ public sealed partial class Scene : IDisposable
             }
 #endif
             BindIndustryVisual922(assets,i,batch,slot,src,model);
+            if (p.IndustryIdlePose98 is { } idle)
+            {
+                model = idle * model;
+                usePrepared = false;
+            }
 #if TRAINZLAB_SURVEYOR_90S1
             if (EditorLoad94)
                 _surveyedSceneryParts97f11.Add(i, assembly.TryGetValue(i, out var surveyed)

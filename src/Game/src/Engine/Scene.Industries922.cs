@@ -33,6 +33,11 @@ public sealed partial class Scene
     }
     private void BindIndustryVisual922(SceneAssets assets,int index,SceneryBatch batch,int slot,MeshData source,Matrix4 placement)
     {
+        if(assets.Placements[index] is { IndustryRecordOffset98: int offset, IndustryBone98: string bone })
+        {
+            industryDraws922.Add(new(new(offset,"default",bone,Matrix4.Identity),batch,slot,source,placement));
+            return;
+        }
         if(industryParts922 is null)
         {
             industryParts922=[];string path=Path.Combine(assets.AssetsDir,"maps",assets.MapId,"industry_visuals922.json");if(!File.Exists(path))return;

@@ -35,6 +35,7 @@ public sealed class SurveyorLayerMembership18
     private void Write(int bank,IReadOnlyList<SurveyorLayerRow> rows,IReadOnlyList<SurveyorNativeLayerOverride>? overrides=null,uint? version=null)
     {
         var before=Codec(bank);uint format=version??before.Version;var visibility=overrides??before.Overrides;
+        if(before.Version==4)throw new NotSupportedException("Highland LYR4 layer membership requires its original row extension contract.");
         if(format is not (1 or 2)||rows.Count>64||rows.Select(r=>r.Slot).Distinct().Count()!=rows.Count)throw new InvalidDataException("Invalid original layer table extent/version.");
         if(rows.Any(r=>Bank(r.Slot)!=bank)||visibility.Count>64||visibility.Select(r=>r.Slot).Distinct().Count()!=visibility.Count||visibility.Any(r=>r.Slot>=64||(r.Flags&~4)!=0))throw new InvalidDataException("Invalid layer bank/override membership.");
         if((bank!=2||format!=2)&&visibility.Count!=0)throw new InvalidDataException("This original layer version/bank has no visibility prefix.");
@@ -58,6 +59,13 @@ public sealed class SurveyorLayerMembership18
     {
         Name(originalName);int bank=Bank(slot);var rows=Rows(bank).ToList();int at=rows.FindIndex(r=>r.Slot==slot);
         if(at<0)throw new InvalidDataException("Missing layer slot.");if(rows[at].NameBytes.AsSpan().SequenceEqual(originalName))return false;
+        var codec=Codec(bank);
+        if(codec.Version==4)
+        {
+            codec.Rename(slot,originalName);
+            if(bank==1)_route=codec.Encode();else _session=codec.Encode();
+            return true;
+        }
         rows[at]=rows[at] with{NameBytes=(byte[])originalName.Clone()};Write(bank,rows);return true;
     }
     public bool SetRawFlags(byte slot,uint argument)
@@ -65,6 +73,13 @@ public sealed class SurveyorLayerMembership18
         int bank=Bank(slot);var rows=Rows(bank).ToList();int at=rows.FindIndex(r=>r.Slot==slot);if(at<0)throw new InvalidDataException("Missing layer slot.");
         if(argument==rows[at].Flags)return false;byte next=unchecked((byte)argument);
         if(((rows[at].Flags^next)&~6)!=0)throw new NotSupportedException("Unknown original layer flag mutation.");
+        var codec=Codec(bank);
+        if(codec.Version==4)
+        {
+            codec.SetHighlandRowFlags98(slot,next);
+            if(bank==1)_route=codec.Encode();else _session=codec.Encode();
+            return true;
+        }
         rows[at]=rows[at] with{Flags=next};Write(bank,rows);return true;
     }
     public bool Reorder(byte slot,int newIndex)
@@ -171,6 +186,13 @@ public sealed class SurveyorLayerMembership18
     {
         if(Bank(routeSlot)!=1)throw new ArgumentException("Route visibility override requires a route slot.");_=Row(routeSlot);
         var codec=Codec(2);uint version=codec.Version;
+        if(version==4)
+        {
+            if(hidden is null)throw new NotSupportedException("Highland LYR4 retains the existing profile visibility entry.");
+            if(!codec.SetHighlandRouteVisibility98(routeSlot,hidden.Value))return false;
+            _session=codec.Encode();
+            return true;
+        }
         if(version==1)
         {
             if(hidden is null)return false;

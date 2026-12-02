@@ -16,12 +16,22 @@ internal static class SurveyorHighlandProfileRetention98
             NativeBytes.Hash(original[profile]) != HighlandProfile4Placement98.ProfileSha)
             return false;
 
-        // Keep the original layer owner while the saved v4 train records remain
-        // opaque to the legacy layer editor. The authoring journal is separate.
-        foreach (string member in new[] { routeTrack, profile, routeLayers, profileLayers })
+        foreach (string member in new[] { routeTrack, profile })
             if (!original[member].AsSpan().SequenceEqual(saved[member]))
                 throw new InvalidDataException("Highland's saved profile has a changed member outside its current writer: " + member);
 
+        // Both v4 bank layouts hold membership, identity and the opaque tail
+        // fixed, including when the editor baseline came from an earlier edit.
+        RequireHighlandLayerShape(original[routeLayers], 1);
+        RequireHighlandLayerShape(original[profileLayers], 2);
+        RequireHighlandLayerShape(saved[routeLayers], 1);
+        RequireHighlandLayerShape(saved[profileLayers], 2);
         return true;
+    }
+
+    private static void RequireHighlandLayerShape(byte[] bytes, int bank)
+    {
+        if (new SurveyorNativeLayers(bytes, bank).Version != 4)
+            throw new InvalidDataException("Highland's saved layers require the original LYR4 bank shape.");
     }
 }

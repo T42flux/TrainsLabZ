@@ -52,12 +52,21 @@ public sealed class SurveyorLayerDocument
         if(!TryRow(slot,out var row))return false;if(originalArgument==row!.Flags)return false;int bank=slot<64?1:2;
         var codec=new SurveyorNativeLayers(Encode(bank),bank);byte value=unchecked((byte)originalArgument);
         if(((row.Flags^value)&~6)!=0)throw new NotSupportedException("Unknown original layer flag mutation needs its actual source owner; preserve existing bits.");
-        codec.SetFlags(slot,255,false);codec.SetFlags(slot,value,true);if(bank==1)_route=codec.Encode();else _session=codec.Encode();return true;
+        if(codec.Version==4)codec.SetHighlandRowFlags98(slot,value);
+        else {codec.SetFlags(slot,255,false);codec.SetFlags(slot,value,true);}
+        if(bank==1)_route=codec.Encode();else _session=codec.Encode();return true;
     }
     public bool SetExistingRouteVisibilityOverride(byte routeSlot,bool hidden)
     {
         if(routeSlot>=64)throw new ArgumentException("Original route slot required.");_=Row(routeSlot);
-        if(SessionVersion!=2)throw new NotSupportedException("Version1has no override prefix; no implicit original writer-version migration.");
+        var codec=new SurveyorNativeLayers(_session,2);
+        if(codec.Version==4)
+        {
+            if(!codec.SetHighlandRouteVisibility98(routeSlot,hidden))return false;
+            _session=codec.Encode();
+            return true;
+        }
+        if(codec.Version!=2)throw new NotSupportedException("Version1has no override prefix; no implicit original writer-version migration.");
         byte[] candidate=(byte[])_session.Clone();int count=candidate[4],at=5;bool found=false,changed=false;
         for(int i=0;i<count;i++,at+=2)if(candidate[at]==routeSlot)
         {byte flags=hidden?(byte)4:(byte)0;changed=candidate[at+1]!=flags;candidate[at+1]=flags;found=true;break;}

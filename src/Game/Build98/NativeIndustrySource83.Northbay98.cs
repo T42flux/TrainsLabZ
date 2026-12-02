@@ -35,6 +35,7 @@ internal sealed partial class NativeIndustrySource83
         bool waterProcess = !portals && File.Exists(waterFile);
         if (waterProcess)
             _ = PreparedLocalVehicleStore98.Read(waterFile, 1024 * 1024, NorthbayWaterAnimationSha98);
+        using var waterFilling = waterProcess ? NorthbayWaterFilling98.Open(mapDirectory) : null;
         var records = root.GetProperty("records").EnumerateArray().ToArray();
         var original = AuthoredRouteData.LoadOptional(mapDirectory)
             ?? throw new InvalidDataException("Northbay industries require the original track source.");
@@ -62,7 +63,7 @@ internal sealed partial class NativeIndustrySource83
             if ((runtime == "portal-tunnel") == portals)
             {
                 var asset = assets.GetProperty(row.GetProperty("sourceKuid").GetString()!);
-                rows.Add(ReadNorthbayIndustry98(row, asset, spans, id, offset, portals, waterProcess));
+                rows.Add(ReadNorthbayIndustry98(row, asset, spans, id, offset, portals, waterProcess, waterFilling));
             }
         }
         if (records.Length != 38 || handles.Count != 142 || rows.Count != (portals ? 1 : 37) ||
@@ -74,7 +75,7 @@ internal sealed partial class NativeIndustrySource83
     }
 
     private static Industry ReadNorthbayIndustry98(JsonElement row, JsonElement asset,
-        IReadOnlyDictionary<uint,(uint Start,uint End)> spans, int id, int offset, bool portal, bool waterProcess)
+        IReadOnlyDictionary<uint,(uint Start,uint End)> spans, int id, int offset, bool portal, bool waterProcess, JsonDocument? waterFilling)
     {
         const string PortalKuid = "30501:22006:0";
         string wireKuid = row.GetProperty("wireKuid").GetString()!;
@@ -95,6 +96,12 @@ internal sealed partial class NativeIndustrySource83
                 item.GetProperty("position").EnumerateArray().Select(value => value.GetSingle()).ToArray(),
                 item.GetProperty("orientation").EnumerateArray().Select(value => value.GetSingle()).ToArray()),
             StringComparer.Ordinal);
+        bool filling = water && waterFilling is not null;
+        if (filling)
+        {
+            var sound = NorthbayWaterFilling98.SoundAttachment(waterFilling!.RootElement);
+            byName.Add(sound.Name, sound);
+        }
         var expected = config.GetProperty("attached-trigger").EnumerateObject().Select(item => new Trigger(item.Name,
             item.Value.GetProperty("att").GetString()!, Number(item.Value.GetProperty("radius")))).ToArray();
         var windows = expected.Where(window => byName.ContainsKey(window.Attachment)).ToArray();
@@ -146,12 +153,12 @@ internal sealed partial class NativeIndustrySource83
         // input. Native constructors own initial queue and Portal settings.
         var emptyPlacedProperties = JsonSerializer.SerializeToElement(new Dictionary<string, int>());
         var primary = tracks[0];
-        string? unavailable = portal ? null : $"Original Northbay {className} script {script} needs its compatible runtime";
+        string? unavailable = portal || filling ? null : $"Original Northbay {className} script {script} needs its compatible runtime";
         return new Industry(id, offset, wireKuid[..wireKuid.LastIndexOf(':')], className,
             row.GetProperty("name").GetString()!, pose, orientation[0].GetDouble(), primary.Name, primary.Handles, primary.Knots,
             byName, windows, emptyPlacedProperties, config.Clone())
         {
-            Tracks922 = tracks.AsReadOnly(), NorthbayScriptUnavailable98 = unavailable, NorthbayWaterProcess98 = water
+            Tracks922 = tracks.AsReadOnly(), NorthbayScriptUnavailable98 = unavailable, NorthbayWaterProcess98 = water, NorthbayWaterFilling98 = filling
         };
     }
 }

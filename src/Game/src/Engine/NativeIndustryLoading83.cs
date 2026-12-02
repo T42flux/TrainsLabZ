@@ -122,13 +122,23 @@ internal sealed class NativeIndustryLoading83
         var car=vehicle(carId)??throw new InvalidDataException("Loading report vehicle was retired.");
         if(car.NativeIdentity!=carId||car.Dynamics?.Products is not{}products)throw new InvalidDataException("Loading report has no canonical physical product inventory.");
         var queue=queues[(industryOffset,request.Queue)];string product=queue.Product??throw new InvalidDataException("Industry queue lost source product identity.");
-        if(!accepts(car,product)||!products.Queues.Any(q=>q.ProductKuid==product&&(request.Loading?q.Quantity<q.Capacity:q.Quantity>0)))return false;
+        var owner=source.Industries.Single(i=>i.RecordOffset==industryOffset);
+        var waterProfile=NorthbayWaterFilling98.ValidateReport(owner,car,request.Loading,request.Queue,request.Side);
+        if(owner.NorthbayWaterFilling98 && (waterProfile is null || product!=NorthbayWaterFilling98.Water))return false;
+        if((waterProfile is null&&!accepts(car,product))||!products.Queues.Any(q=>q.ProductKuid==product&&(request.Loading?q.Quantity<q.Capacity:q.Quantity>0)))return false;
         var highland = HighlandCallback(car);
-        string profile = highland?.Class ?? profiles.GetValueOrDefault(car.Spec.Traincar) ??
+        string profile = waterProfile ?? highland?.Class ?? profiles.GetValueOrDefault(car.Spec.Traincar) ??
             throw new InvalidDataException("Vehicle has no original loading callback source: " + car.Spec.Traincar);
         uint requested=request.Loading?queue.Quantity:QueueSpace922(industryOffset,queue.Name);
         if(requested==0)return false;
         float delay=!request.Loading&&profile is "Hopper" or "Gondola"?1:0;
+        if(waterProfile is not null)
+        {
+            var tank=Runtime(industryOffset) ?? throw new InvalidOperationException("Water report lost its animation owner.");
+            tank.Frame("default",1);
+            tank.Loop("default");
+            delay=0.1f;
+        }
         if(!request.Loading&&profile=="Hopper")
         {effect(new(carId,"animation","left-door",true));post(carId,carId,"pfx","+0+1");effect(new(carId,"animation","right-door",true));post(carId,carId,"pfx","+2+3");}
         if (request.Loading && highland is not null) effect(new(carId, "sound", "coal_load1.wav"));
@@ -155,7 +165,7 @@ internal sealed class NativeIndustryLoading83
                 var q=queues[(r.Industry,r.QueueName)];uint total=0,remaining=Math.Min(r.Requested,r.Loading?q.Quantity:QueueSpace922(r.Industry,q.Name));
                 foreach(var physical in inventory.Queues)
                 {
-                    if(physical.ProductKuid!=q.Product||!accepts(car,q.Product!))continue;
+                    if(physical.ProductKuid!=q.Product||(r.Profile!=NorthbayWaterFilling98.Profile&&!accepts(car,q.Product!)))continue;
                     if(physical.Quantity>physical.Capacity)throw new InvalidDataException("Vehicle product quantity exceeds its physical capacity.");
                     uint take=Math.Min(r.Loading?physical.Capacity-physical.Quantity:physical.Quantity,remaining);
                     physical.Quantity=r.Loading?checked(physical.Quantity+take):physical.Quantity-take;remaining-=take;total=checked(total+take);
@@ -168,7 +178,10 @@ internal sealed class NativeIndustryLoading83
                 // Original Gondola/Hopper.EndUnload sleeps1 before its body,
                 // then returns1 for Vehicle's final max(callback) sleep.
                 bool scripted=!r.Loading&&r.Profile is "Hopper" or "Gondola";
-                reports[r.Id]=r with{Stage=3,Due=clock+(scripted?1:0),EarliestFrame=checked(frame+1)};
+                // The sourced tank and Garratt both inherit EndLoad with zero delay.
+                // Their max(EndLoad) sleep is represented by the next-frame release.
+                reports[r.Id]=r with{Stage=r.Profile==NorthbayWaterFilling98.Profile?4:3,
+                    Due=clock+(scripted?1:0),EarliestFrame=checked(frame+1)};
             }
             else if(r.Stage==3)
             {
@@ -204,10 +217,14 @@ internal sealed class NativeIndustryLoading83
         foreach(var r in saved.Reports)
         {
             var car=vehicle(r.Vehicle);
+            var owner=source.Industries.SingleOrDefault(i=>i.RecordOffset==r.Industry);
+            string? expectedProfile=car is null||owner is null ? null : owner.NorthbayWaterFilling98
+                ? NorthbayWaterFilling98.ValidateReport(owner,car,r.Loading,r.QueueName,r.Side)
+                : HighlandCallback(car)?.Class ?? profiles.GetValueOrDefault(car.Spec.Traincar);
             if(r.Id==0||r.Id>saved.Next||r.Stage is <1 or >4||!float.IsFinite(r.Due)||r.EarliestFrame<0||r.Transferred>r.Requested||!Enum.IsDefined(r.Side)||
                 car is null||car.NativeIdentity!=r.Vehicle||
-                (HighlandCallback(car)?.Class ?? profiles.GetValueOrDefault(car.Spec.Traincar)) != r.Profile||
-                source.Industries.Any(industry=>industry.RecordOffset==r.Industry&&industry.RuntimeUnavailable98 is not null)||
+                expectedProfile is null||expectedProfile!=r.Profile||owner is null||owner.RuntimeUnavailable98 is not null||
+                r.Profile==NorthbayWaterFilling98.Profile&&(r.Stage==3||r.Following922?.Length!=0)||
                 !candidate.ContainsKey((r.Industry,r.QueueName)))
                 throw new InvalidDataException("Saved loading report has a foreign vehicle/source continuation.");
         }

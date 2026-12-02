@@ -705,6 +705,9 @@ public sealed class SceneryPlacementData
     public bool SourceAttached { get; init; }
 
     internal Quaternion? NativeSceneryOrientation98 { get; init; }
+    internal int? IndustryRecordOffset98 { get; init; }
+    internal string? IndustryBone98 { get; init; }
+    internal Matrix4? IndustryIdlePose98 { get; init; }
 
 }
 

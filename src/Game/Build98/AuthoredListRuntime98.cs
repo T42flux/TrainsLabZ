@@ -25,7 +25,7 @@ public sealed partial class CompiledSessionRuntime83
             }) && HasDirectNativeRule98(descriptor.ScriptClass, descriptor.LibrarySha256);
 
     internal static bool HasAuthoredDirectSource98(CompiledSessionRuleDescriptor83 descriptor)
-        => HasAdditionalListSource98(descriptor) ||
+        => HighlandAuthoredRules98.SourceRule(descriptor) || HasAdditionalListSource98(descriptor) ||
             (descriptor.ScriptClass, descriptor.ResolvedScriptAsset) is
                 ("SetCouplerMasksRule", "-18:1255:0") or
                 (ObjectiveRules98.NewClass, ObjectiveRules98.NewAsset) or

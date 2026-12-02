@@ -26,6 +26,7 @@ public sealed partial class CompiledSessionRuntime83
     }
 
     internal static bool HasDirectNativeRule98(string className, string? librarySha256) =>
+        HighlandAuthoredRules98.SourceLibrary(className, librarySha256) ||
         (NavigationRules98.Owns(className) || (className is DriverCommandRules98.CheckClass or DriverCommandRules98.FilterClass or "SetSignalExtendedRule" or "SetCouplerMasksRule" or SessionModeRules98.ControlClass or SessionModeRules98.RealismClass or ObjectiveRules98.NewClass or ObjectiveRules98.ClearClass or ObjectiveRules98.RemoveClass or HelperIconScaleRule98.Class or WaitCameraRule98.Class or CouplerBreakageHudRule98.Class or CouplerBreakageCheck98.Class or DriverHudRules98.MainMenuClass or DriverHudRules98.IconClass or WaitHudClickRule98.Class or DisabledHudNotifyRule98.Class or WaitDriverRules98.DriverClass or WaitWaybillRule98.Class or MultiResourceRule98.Class or LegacyHtmlRule98.Class or StationVisitRule98.Class or TriggerRule98.Class or LoadSessionRule98.Class or TimetableRule98.Class or InputTableRule98.Class or PowerStationRule98.Class or DeveloperRules98.CustomClass or DeveloperRules98.InspectorClass or MultiplayerRule98.Class or LegacyHtmlRule98.VideoClass or MapViewTransitionRule98.Class) ||
             AdditionalListKind98(className) is not null) &&
         CompiledAuthoredClassContracts83.TryGet(className, out var contract) &&
@@ -92,13 +93,18 @@ public sealed partial class CompiledSessionRuntime83
             if(!dormant&&existing.State==CompiledSessionRuleState83.Ended&&TryResumeKnownList89(session,existing))return;
             if (existing.State is not (CompiledSessionRuleState83.Ended or CompiledSessionRuleState83.Refused)) return;
         }
+        bool highlandSource = HighlandAuthoredRules98.SourceRule(descriptor);
+        if (HighlandAuthoredRules98.SourceLibrary(descriptor.ScriptClass, descriptor.LibrarySha256) &&
+            (!highlandSource || descriptor.ProgramKey is not null || descriptor.ProgramSha256 is not null))
+            throw new InvalidDataException("The original Highland rule requires its exact typed source binding.");
         if (descriptor.ProgramKey is null && !HasDirectNativeRule98(descriptor.ScriptClass, descriptor.LibrarySha256))
             throw new InvalidDataException("No compiled authored program for " + descriptor.ScriptClass + ": " + descriptor.Refusal);
         var rule = new CompiledSessionRuleInstance83
         {
             Id = id, RuleIndex = descriptor.RuleIndex, NativeManagerIndex = descriptor.NativeManagerIndex ?? -1,
             ClassName = descriptor.ScriptClass, ProgramKey = descriptor.ProgramKey ?? "typed-native:"+descriptor.ScriptClass,
-            ProgramSha256 = descriptor.ProgramSha256 ?? contract.LibrarySha256, Method = contract.ActivationMethod,
+            ProgramSha256 = highlandSource ? descriptor.LibrarySha256! : descriptor.ProgramSha256 ?? contract.LibrarySha256,
+            Method = contract.ActivationMethod,
             State = dormant ? CompiledSessionRuleState83.Dormant : CompiledSessionRuleState83.Ready, Pc = 0, StateFlags = descriptor.StateFlags,
             PropertiesJson = JsonSerializer.Serialize(descriptor.Properties ?? new Dictionary<string, JsonElement>()),
             ParentId = descriptor.Parent is { } parent ? DirectRuleId83(session.Id, parent) : null,
@@ -285,8 +291,9 @@ public sealed partial class CompiledSessionRuntime83
                 return;
             }
             if(rule.ClassName=="DriverScheduleRule"){SetDirectTime83(rule,clock,.5,DirectEffectDelay83);return;}
-            // This rule posts completion before the original world setter.
-            if (rule.ClassName == SessionModeRules98.RealismClass)
+            // The exact Highland Time and Rate source also completes before its setters.
+            if (rule.ClassName == SessionModeRules98.RealismClass ||
+                (rule.ClassName == HighlandAuthoredRules98.TimeClass && rule.ProgramSha256 == HighlandAuthoredRules98.TimeSha))
                 SetDirectComplete83(rule, true);
             ApplyDirectEffect83(session, rule, properties, clock);
         }
@@ -375,7 +382,8 @@ public sealed partial class CompiledSessionRuntime83
             "ConsistDataHandler" or PowerStationRule98.Class or MultiplayerRule98.Class => CompiledSessionEffectKind83.ConsistData,
             _ => throw new InvalidDataException("No direct authored class handler: " + rule.ClassName),
         };
-        var result = TypedHost83.ApplyAuthoredEffect(new(session.Id, rule.RuleIndex, rule.ClassName, rule.Method, properties, kind));
+        var result = TypedHost83.ApplyAuthoredEffect(new(session.Id, rule.RuleIndex, rule.ClassName, rule.Method, properties, kind)
+            { SourceProgramSha25698 = rule.ProgramSha256 });
         if (!result.Applied) throw new InvalidDataException(result.Error ?? "Effect owner refused " + rule.ClassName);
         if (!double.IsFinite(result.WaitSeconds) || result.WaitSeconds < 0) throw new InvalidDataException("Invalid authored effect wait duration.");
         TypedEffects83++;

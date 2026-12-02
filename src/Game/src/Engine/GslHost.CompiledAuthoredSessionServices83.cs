@@ -34,7 +34,10 @@ public sealed partial class GslHost
                 var setter = NativeWorldService ?? throw new InvalidOperationException("No authoritative world setter is bound.");
                 double fraction = (hour * 60 + minutes) / 1440 - .5;
                 fraction -= Math.Floor(fraction);
-                setter("world-time", JsonSerializer.SerializeToElement(new { value = (float)fraction }));
+                float value = request.SourceProgramSha25698 == HighlandAuthoredRules98.TimeSha
+                    ? HighlandAuthoredRules98.TimeFraction(checked((int)hour), checked((int)minutes))
+                    : (float)fraction;
+                setter("world-time", JsonSerializer.SerializeToElement(new { value }));
                 setter("world-time-rate", JsonSerializer.SerializeToElement(new { index = rate > 0 ? rate - 1 : rate }));
                 compiledSessionsBaseCalls83++;
                 return new(true);

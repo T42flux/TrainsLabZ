@@ -192,7 +192,7 @@ public sealed partial class GslHost
             if(!directIndustryLoading83.StartReports922(command.Industry,identity,reports,(float)world.FrameTime.Seconds,unchecked((int)world.FrameCountOwner!.Value)))FinishDirectIndustryVehicle83(command,identity);
         }
     }
-    private static bool loadingRuntimeClass922(string cls)=>cls is "PulpMill" or "lumber_mill" or "CoalMine" or "forestry" or "steam_filling_station" or "MultipleIndustry";
+    private static bool loadingRuntimeClass922(string cls)=>cls is "PulpMill" or "lumber_mill" or "CoalMine" or "forestry" or "steam_filling_station" or "MultipleIndustry" or "watertank";
     private IndustryVehicleContext922 IndustryContext922(DirectIndustryCommand83 command,TrainVehicle car,NativeIndustrySource83.Industry owner,string trigger,bool moving)
     {
         string track=IndustryPolicies922.RelationTrack(owner.ClassName,moving);int relation=track.Length==0?0:NativeServiceWorld!.IndustryRelationToTrack922(car,owner,track);
@@ -259,6 +259,8 @@ public sealed partial class GslHost
             }
             if (owner.RuntimeUnavailable98 is { } reason)
                 return new(InProcessDriverEffectState83.Failed, reason);
+            if (owner.NorthbayWaterFilling98 && (command.Kuid != "-3:10076" || !manager.Members.Any(NorthbayWaterFilling98.CanFill)))
+                return new(InProcessDriverEffectState83.Failed,"This tank loads water into the original Northbay Garratt.");
             var props=command.Properties.ValueKind==JsonValueKind.Object?command.Properties.EnumerateObject().ToDictionary(p=>p.Name,p=>p.Value.Clone()):new Dictionary<string,JsonElement>();
             props["industryName"]=JsonSerializer.SerializeToElement(owner.Name);command.Properties=JsonSerializer.SerializeToElement(props);
             var active=new DirectIndustryCommand83{Driver=driver.IdentityKey,Kuid=command.Kuid,Manager=id,Industry=owner.RecordOffset,

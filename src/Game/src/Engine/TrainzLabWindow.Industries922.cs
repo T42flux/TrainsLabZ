@@ -26,6 +26,8 @@ public sealed partial class TrainzLabWindow
             _scene.SetIndustryPfx922(source,payload);return new{applied=true,offset};
         }
         if(op!="sound"&&op!="sound-initialize")throw new InvalidDataException("Unknown original industry effect operation.");
+        if (source.NorthbayWaterFilling98)
+            return new{played=op=="sound"?ApplyNorthbayTankSound98(source,payload):0,sourceKuid=source.Kuid};
         if(industrySounds922 is null)
         {
             byte[] raw=File.ReadAllBytes(Path.Combine(_scene.Assets.AssetsDir,"catalog/industry-sounds922.json"));
