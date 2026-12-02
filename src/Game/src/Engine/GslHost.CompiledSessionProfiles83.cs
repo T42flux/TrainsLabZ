@@ -42,19 +42,7 @@ public sealed partial class GslHost
             !entry.SourceSha256.Equals(selected.SourceSha256, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("Compiled session differs from the actual selected source profile.");
         string catalogPath = ResolveCompiledSessionsCatalogue() ?? throw new InvalidDataException("No compiled session path.");
-        string localRoot = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(catalogPath)!, "..", ".."));
-        if (!string.IsNullOrWhiteSpace(compiledSignalMapDir83))
-        {
-            string map = Path.GetFileName(Path.TrimEndingDirectorySeparator(compiledSignalMapDir83));
-            string actualRoot = Path.GetFullPath(Path.Combine(compiledSignalMapDir83, "..", ".."));
-            if (RouteCatalogues98.AuthoredProfiles98(actualRoot, map) is { } files &&
-                string.Equals(catalogPath, files.Programs, OperatingSystem.IsWindows()
-                    ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
-            {
-                RouteCatalogues98.RequireAuthoredProfileMember98(map, entry.DataPath);
-                localRoot = actualRoot;
-            }
-        }
+        string localRoot = CompiledSessionAssetRoot98(catalogPath, entry.DataPath);
         if(userSessionLaunch93 is{}userData)
         {
             userData.VerifyCurrentInputs();

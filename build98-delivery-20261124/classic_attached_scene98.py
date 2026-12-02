@@ -55,7 +55,10 @@ def prepare_attached_scene(assets, directory, actors, config_paths, resolve_conf
     if any(not (directory / name).is_file() for name in RAIL_FILES):
         return {}, dict(pending="Prepared rail coordinates are needed to place undrawn Trackside actors", actors=len(todo))
 
-    manifest = json.loads((assets / "manifest.json").read_bytes())
+    manifest_path = assets / "manifest.json"
+    manifest = json.loads(manifest_path.read_bytes()) if manifest_path.is_file() else {}
+    if "catalog" not in manifest:
+        return {}, dict(pending="An installed mesh catalogue is needed to render undrawn Trackside actors", actors=len(todo))
     catalogue = (assets / manifest["catalog"]).resolve()
     stock = catalogue.parent.parent
     stock_manifest = json.loads((stock / "manifest.json").read_bytes())
@@ -72,12 +75,11 @@ def prepare_attached_scene(assets, directory, actors, config_paths, resolve_conf
     configs, archives, errors = resolve_configs(config_paths, by_key.keys(), source_bytes=source_bytes,
         accept=lambda key, origin: any(same_provider(asset, origin) for asset in by_key[key])) if by_key else ({}, {}, [])
 
-    import numpy as np
-
     track = data("track.bin")
-    if struct.unpack_from("<4sI", track) != (b"TLTR", 4):
+    magic, version, vertex_count = struct.unpack_from("<4sII", track)
+    if (magic, version) != (b"TLTR", 4) or len(track) < 12 + 12 * vertex_count:
         raise ValueError("Classic mount projection requires a prepared TLTR v4 graph")
-    vertices = np.frombuffer(track, dtype="<f4", count=3 * struct.unpack_from("<I", track, 8)[0], offset=12).reshape(-1, 3)
+    vertices = None
     links = {link["handle"]: link for link in json.loads(data("link_handles.json"))["links"]}
     paths = json.loads(data("curve_geometry.json"))["paths"]
     raw = data(PLACEMENTS) if PLACEMENTS in scene_changes or (directory / PLACEMENTS).is_file() else struct.pack("<4sIII", b"TLSP", 2, 0, 0)
@@ -128,10 +130,18 @@ def prepare_attached_scene(assets, directory, actors, config_paths, resolve_conf
                 raise ValueError("Prepared Junction projection differs from its original coordinate and asset offset")
             pose = witness["position"], witness["yaw"], witness["centre"]
             position_source = "original saved track coordinate and native span traversal"
-        elif mount["handle"] not in links or str(mount["handle"]) not in paths or not (
-                pose := fitted_mount(actor, {"trackside": side}, vertices, links, paths)):
-            unresolved[(wire, actor["tag"], "original attachment does not fit a prepared rail path")] += 1
-            continue
+        else:
+            pose = None
+            handle = mount["handle"]
+            if handle in links and str(handle) in paths:
+                if vertices is None:
+                    import numpy as np
+
+                    vertices = np.frombuffer(track, dtype="<f4", count=3 * vertex_count, offset=12).reshape(-1, 3)
+                pose = fitted_mount(actor, {"trackside": side}, vertices, links, paths)
+            if pose is None:
+                unresolved[(wire, actor["tag"], "original attachment does not fit a prepared rail path")] += 1
+                continue
         position, yaw, center = pose
         name = model["assetName"]
         if name not in named:

@@ -230,15 +230,16 @@ public sealed partial class TrainzLabWindow
     }
     // FIRST operation in the LoadShellSession try block, before ReclaimColdSource,
     // source/VM synchronization, Poll, command application or candidate creation.
-    private void RequireUserSnapshotBeforeRestore93(UserSessionSaveIdentity93? saved,string path)
+    private OpenedUserSession93? RequireUserSnapshotBeforeRestore93(UserSessionSaveIdentity93? saved,string path)
     {
         var plan=_activeUserSession93;
         UserSessionSaveIdentity93.RequireMatches(saved,plan?.Opened?.SaveIdentity);
-        if(plan is null)return;
+        if(plan is null)return null;
         if(plan.RestorePath is null||plan.RestoreLaunch is null||Path.GetFullPath(path)!=Path.GetFullPath(plan.RestorePath)||
             UserSessionSourceCoordinator93.HashFile(path,256*1024*1024)!=plan.RestoreSha256)
             throw new InvalidOperationException("User restore must use the prevalidated cold Loading route; reopen this save through Saved Sessions before restoring.");
         plan.RestoreLaunch.RequireFreshLease93();
+        return plan.Opened;
     }
     private void BindUserRestoredWorld93(UserSessionSaveIdentity93? saved,TrainSim restored)
     {

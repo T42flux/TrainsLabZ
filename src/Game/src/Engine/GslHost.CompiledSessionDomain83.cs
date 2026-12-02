@@ -49,7 +49,7 @@ public sealed partial class GslHost
         if(request.ClassName=="ConsistDataHandler")
         {
             string path=ResolveCompiledSessionsCatalogue()??throw new InvalidDataException("No source session catalogue.");
-            string root=Path.GetFullPath(Path.Combine(Path.GetDirectoryName(path)!,"..",".."));
+            string root=userSessionLaunch93?.OriginalRoot ?? CompiledSessionAssetRoot98(path);
             byte[] raw=File.ReadAllBytes(Path.Combine(root,"catalog","quickdrive_consists.json"));
             using var document=JsonDocument.Parse(raw);
             int x=checked((int)CompiledSessionProperties83.Number(p,"xpos",50)),y=checked((int)CompiledSessionProperties83.Number(p,"ypos",100)),

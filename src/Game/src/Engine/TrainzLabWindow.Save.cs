@@ -328,7 +328,7 @@ public sealed partial class TrainzLabWindow
         {
             if(RouteUserHotRestoreThroughLoading93(ShellSavePath))return;
             var doc=SnapshotStore.Load(ShellSavePath,out string error)??throw new InvalidDataException(error);
-            RequireUserSnapshotBeforeRestore93(doc.UserSession93,ShellSavePath);
+            var verifiedUserSession93=RequireUserSnapshotBeforeRestore93(doc.UserSession93,ShellSavePath);
             if (doc.RoutePlaytest98 != _scene?.Assets.RoutePlaytest98)
                 throw new InvalidDataException("Saved Driver state requires its exact edited route envelope.");
             var continuousAdmission93=ValidateContinuousMapSave93(doc.Ui);
@@ -355,7 +355,7 @@ public sealed partial class TrainzLabWindow
             _gslHost?.Poll();
             ProcessGsl();
             if(_gslHost is {} currentHost)currentHost.ApplyDriverCommandAssetRequests(_sim);
-            var candidateState=NormalSessionCandidateService.Build(_scene,_network,doc,UserScenerySoundPlan93);
+            var candidateState=NormalSessionCandidateService.Build(_scene,_network,doc,UserScenerySoundPlan93,verifiedUserSession93);
             var restoredSelection149=RestoredCameraSelection149.Prepare(candidateState.Candidate,candidateState.Candidate.Trains,doc);
             legacyOrdinaryInput85?.ValidateDetachedDocument(doc);
             sceneRoster=_scene.PrepareQuickDriveRestoreActors(candidateState.Candidate);

@@ -51,9 +51,13 @@ public static class NormalSessionCandidateService
         =>Build(scene,network,doc,null);
     public static Result Build(Scene scene, TrackNetwork network,
         SessionSnapshotDoc doc,UserScenerySoundPosePlan93? soundPose93)
+        => Build(scene,network,doc,soundPose93,null);
+
+    internal static Result Build(Scene scene, TrackNetwork network,
+        SessionSnapshotDoc doc,UserScenerySoundPosePlan93? soundPose93,OpenedUserSession93? verifiedUserSession93)
         => BuildCore98(scene.Assets, network, scene.Turntables.Tables, scene.CrossingVisuals, doc,
             crossing => scene.SetCrossingVisual(crossing.Kuid, crossing.Position, crossing.Closed, 0, crossing.NativeOwner98),
-            soundPose93);
+            soundPose93, verifiedUserSession93);
 
     /// <summary>Headless-capable overload: the same candidate construction from the loaded
     /// assets, the live network and the renderer-owned turntable/crossing lists. The window
@@ -74,7 +78,8 @@ public static class NormalSessionCandidateService
 
     private static Result BuildCore98(SceneAssets assets, TrackNetwork network,
         IReadOnlyList<TurntableNetwork.Table> tables, IReadOnlyList<CrossingVisual> crossings,
-        SessionSnapshotDoc doc, Action<CrossingVisual>? publishCrossing, UserScenerySoundPosePlan93? soundPose93)
+        SessionSnapshotDoc doc, Action<CrossingVisual>? publishCrossing, UserScenerySoundPosePlan93? soundPose93,
+        OpenedUserSession93? verifiedUserSession93 = null)
     {
         ArgumentNullException.ThrowIfNull(assets);
         ArgumentNullException.ThrowIfNull(network);
@@ -160,6 +165,14 @@ public static class NormalSessionCandidateService
                 sidecar.ValidateScene(assets);
                 if(migration.RouteSha256!=assets.AuthoredRoute?.Sha256 || migration.VehicleInputsSha256!=sidecar.Sha256)
                     throw new InvalidDataException("Native save migration source fingerprints differ");
+                if (migration.EditedDomains93 is null && verifiedUserSession93?.SaveIdentity == doc.UserSession93 &&
+                    verifiedUserSession93?.SaveIdentity.Base is { } verifiedBase && assets.AuthoredSession is { } profile)
+                {
+                    verifiedEditedUserSource = verifiedBase.RuntimeRouteId == assets.MapId &&
+                        verifiedBase.NativeRouteKuid == doc.Identity.RouteKuid &&
+                        verifiedBase.RuntimeSessionId == profile.Id && verifiedBase.NativeProfileKuid == profile.Kuid &&
+                        verifiedBase.SourceSha256 == profile.SourceSha256;
+                }
             }
             nativeRows=new(StringComparer.Ordinal);
             foreach(var row in migration.Vehicles)

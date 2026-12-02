@@ -317,6 +317,23 @@ public sealed partial class GslHost
         finally { RetireUserSessionLaunch93(); }
     }
 
+    private string CompiledSessionAssetRoot98(string cataloguePath, string? dataPath = null)
+    {
+        if (!string.IsNullOrWhiteSpace(compiledSignalMapDir83))
+        {
+            string map = Path.GetFileName(Path.TrimEndingDirectorySeparator(compiledSignalMapDir83));
+            string actualRoot = Path.GetFullPath(Path.Combine(compiledSignalMapDir83, "..", ".."));
+            if (RouteCatalogues98.AuthoredProfiles98(actualRoot, map) is { } files &&
+                string.Equals(cataloguePath, files.Programs, OperatingSystem.IsWindows()
+                    ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+            {
+                if (dataPath is not null) RouteCatalogues98.RequireAuthoredProfileMember98(map, dataPath);
+                return actualRoot;
+            }
+        }
+        return Path.GetFullPath(Path.Combine(Path.GetDirectoryName(cataloguePath)!, "..", ".."));
+    }
+
     private string? BoundCompiledSessionsCatalogue83(string? profile = null)
     {
         if (string.IsNullOrWhiteSpace(compiledSignalMapDir83)) return null;
