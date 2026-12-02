@@ -93,7 +93,7 @@ public static partial class ClassicSourceGroundTextures98
                     path += ".txt";
                 if (!source.Members.ContainsKey(path))
                     throw new InvalidDataException($"Missing authored Classic Product {tag}: {texture}");
-                _ = ReadTexture(source.Members, path, cancellation);
+                _ = ReadTexture(source.Members, path, cancellation, allowNoTiling: true);
             }
         }
 

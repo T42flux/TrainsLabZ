@@ -295,7 +295,7 @@ public static partial class ClassicSourceGroundTextures98
     }
 
     private static Image ReadTexture(Dictionary<string, byte[]> files, string path, CancellationToken cancellation,
-        bool reportMissingImages = false)
+        bool reportMissingImages = false, bool allowNoTiling = false)
     {
         if (path.EndsWith(".texture", StringComparison.OrdinalIgnoreCase))
             return DecodeBakedTexture(path, files[path], cancellation);
@@ -313,7 +313,8 @@ public static partial class ClassicSourceGroundTextures98
                 throw new InvalidDataException("Invalid or duplicate Classic texture declaration setting.");
         }
         settings.Remove("Tile", out string? tile);
-        if (tile is not null && !tile.Equals("st", StringComparison.OrdinalIgnoreCase) ||
+        if (tile is not null && !tile.Equals("st", StringComparison.OrdinalIgnoreCase) &&
+            !(allowNoTiling && tile.Equals("none", StringComparison.OrdinalIgnoreCase)) ||
             !settings.Remove("Primary", out string? color))
             throw new InvalidDataException("Classic ground texture requires a repeating primary image.");
         settings.Remove("Alpha", out var alpha);

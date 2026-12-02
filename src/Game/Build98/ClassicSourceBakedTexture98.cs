@@ -68,10 +68,10 @@ public static partial class ClassicSourceGroundTextures98
 
         ReadOnlySpan<byte> info = data.Slice(InfoOffset, InfoSize);
         uint format = BinaryPrimitives.ReadUInt32LittleEndian(info[16..]);
-        // TS12's baked MMAP blocks use hint 10 for BC1 and hint 12 for BC3.
-        // BC2 has the same block length as BC3, so length cannot select the alpha decoder.
+        // The stored hint determines the pixel layout, independently of mip lengths.
+        bool bgra = format is 1 or 3;
         bool bc3 = format == 12;
-        if (format != 10 && !bc3)
+        if (!bgra && format != 10 && !bc3)
             throw BakedTextureError(path, "unsupported JIRF baked texture codec");
         if (BinaryPrimitives.ReadUInt32LittleEndian(info) != 0x108 ||
             BinaryPrimitives.ReadUInt32LittleEndian(info[4..]) != 0 ||
@@ -100,7 +100,9 @@ public static partial class ClassicSourceGroundTextures98
                 throw BakedTextureError(path, $"missing JIRF baked texture mip {level}");
             uint declared = BinaryPrimitives.ReadUInt32LittleEndian(data[(position + 4)..]);
             position += 8;
-            int extent = Blocks(Math.Max(1, width >> level)) * Blocks(Math.Max(1, height >> level)) * blockSize;
+            int mipWidth = Math.Max(1, width >> level);
+            int mipHeight = Math.Max(1, height >> level);
+            int extent = bgra ? mipWidth * mipHeight * 4 : Blocks(mipWidth) * Blocks(mipHeight) * blockSize;
             if (declared != extent || extent > data.Length - position)
                 throw BakedTextureError(path, $"invalid JIRF baked texture mip {level} extent");
             if (level == 0) baseMip = data.Slice(position, extent);
@@ -109,7 +111,24 @@ public static partial class ClassicSourceGroundTextures98
         if (position != data.Length)
             throw BakedTextureError(path, "unexpected JIRF baked texture tail");
 
-        return new(width, height, DecodeBakedBlocks(baseMip, width, height, bc3, blockSize, cancellation), true);
+        byte[] pixels = bgra
+            ? DecodeJirfBgra(baseMip, width, height, cancellation)
+            : DecodeBakedBlocks(baseMip, width, height, bc3, blockSize, cancellation);
+        return new(width, height, pixels, true);
+    }
+
+    private static byte[] DecodeJirfBgra(ReadOnlySpan<byte> baseMip, int width, int height, CancellationToken cancellation)
+    {
+        var pixels = baseMip.ToArray();
+        int stride = width * 4;
+        for (int row = 0; row < height; row++)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            int end = (row + 1) * stride;
+            for (int index = row * stride; index < end; index += 4)
+                (pixels[index], pixels[index + 2]) = (pixels[index + 2], pixels[index]);
+        }
+        return pixels;
     }
 
     private static int Blocks(int pixels) => (pixels + 3) / 4;

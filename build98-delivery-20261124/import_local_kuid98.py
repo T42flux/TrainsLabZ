@@ -747,7 +747,14 @@ def unsupported(source, *, scenery_smoke_runtime=True):
                   "category-region", "category-keyword", "region", "type", "dsid", "folder-icon", "thumbnail",
                   "thumbnails", "trackside", "mesh-table", "kuid-table", "optional-kuid-table", "obsolete-table",
                   "extensions", "__chump_version", "__declared_len"}
-        if source.kind != "mosignal":
+        if source.kind == "mojunction":
+            fields.update({"mode0", "mode1", "soundscript"})
+            try:
+                legacy_junction_modes(cfg)
+                legacy_junction_sound(source)
+            except (ValueError, TypeError, AttributeError) as error:
+                return str(error)
+        elif source.kind != "mosignal":
             # The original MOTrackside spec sets the restriction flag on tag presence (RawTrackside.Read).
             fields.update({"speedlimit", "surveyor-only"})
         if source.kind == "mosignal":
@@ -768,7 +775,7 @@ def unsupported(source, *, scenery_smoke_runtime=True):
                 "for an exact native donor when its model is already installed")
     if source.kind in ("map", "profile"):
         return "Use import_local_route98.py with a complete TrainzLab New Route export, including its paired profile"
-    if source.kind not in ("groundtexture", "scenery", "track", "bridge", "consist", "mospeedboard", "mosignal"):
+    if source.kind not in ("groundtexture", "scenery", "track", "bridge", "consist", "mospeedboard", "mosignal", "mojunction"):
         return f"Kind {source.kind or '(unspecified)'} needs a dedicated importer"
     if source.kind == "track":
         try:
@@ -781,7 +788,8 @@ def unsupported(source, *, scenery_smoke_runtime=True):
     active = [name for name in fields if name in cfg and (name != "track" or simple_track is None)
               and (name != "bridgetrack" or source.kind != "bridge")
               and (name != "nightmode" or source.kind != "scenery" or not supported_scenery_night(cfg))
-              and (name != "soundscript" or source.kind != "scenery" or not supported_scenery_sound(source))]
+              and (name != "soundscript" or source.kind != "mojunction" and
+                   (source.kind != "scenery" or not supported_scenery_sound(source)))]
     if source.kind == "scenery" and (not scenery_smoke_runtime or "trackside" in cfg):
         active.extend(sorted(name for name in cfg if SCENERY_SMOKE_FIELD.fullmatch(name)))
     elif source.kind == "scenery":
@@ -795,7 +803,7 @@ def unsupported(source, *, scenery_smoke_runtime=True):
 
 
 def conversion_kind(source):
-    if source.kind in ("mospeedboard", "mosignal") or (source.kind == "scenery" and "trackside" in source.config):
+    if source.kind in ("mospeedboard", "mosignal", "mojunction") or (source.kind == "scenery" and "trackside" in source.config):
         return "trackside"
     if source.kind == "bridge":
         return "track"
@@ -1361,6 +1369,37 @@ def scenery_sound(source, payload=None):
                 members[relative] = (path.read_bytes, {"member": relative})
     provider = SoundProvider(label(source.key), b"", {}, members)
     return sound_definition(label(source.key), source.config, provider, {})
+
+
+def legacy_junction_modes(cfg):
+    if "mesh-table" in cfg:
+        raise ValueError("A Classic junction mesh table needs its own mode reader")
+    modes = []
+    for field in ("mode0", "mode1"):
+        directory = scalar(cfg, field)
+        if not isinstance(directory, str) or not directory.strip() or "/" in directory or "\\" in directory:
+            raise ValueError(f"Classic legacy junction needs an authored mode directory: {field}")
+        modes.append(safe_member(f"{directory}/{directory}.im").as_posix())
+    if modes[0].casefold() == modes[1].casefold():
+        raise ValueError("Classic junction modes must have distinct authored members")
+    return modes
+
+
+def legacy_junction_sound(source, payload=None):
+    if "soundscript" not in source.config:
+        return None
+    definition = scenery_sound(source, payload)
+    group = definition["groups"].get("toggle")
+    if group is None or len(definition["groups"]) != 1:
+        raise ValueError("Classic junction needs one authored positional toggle WAV group")
+    parameters = group["parameters"]
+    samples = group["samples"]
+    if (parameters.get("trigger") != "toggle" or len(samples) != 1 or not samples[0].endswith(".wav") or
+            set(parameters) - {"trigger", "distance", "nostartdelay", "repeat-delay", "sound"}):
+        raise ValueError("Classic junction needs one authored positional toggle WAV group")
+    if payload is not None and definition["missingSamples"]:
+        raise ValueError("Classic junction is missing its authored toggle recording")
+    return definition
 
 
 def supported_scenery_sound(source):
@@ -1965,19 +2004,30 @@ def convert(source, payload, output):
             if trackside and table is not None and (not isinstance(table, dict) or any(
                     not isinstance(entry, dict) or entry.keys() - {"mesh", "auto-create"} for entry in table.values())):
                 raise ValueError("Track Object mesh-table needs passive mesh slots")
-            refs = scenery_meshes(cfg)
+            junction = source.kind == "mojunction"
+            refs = legacy_junction_modes(cfg) if junction else scenery_meshes(cfg)
             if not refs or any(not ref for ref in refs):
                 raise ValueError("No authored scenery mesh reference")
             buffer = source.kind == "mosignal" and "buffer-speed" in cfg
             lamps = [] if source.kind == "mosignal" and not buffer else None
             smoke = [] if trackside else scenery_smoke(cfg)
             smoke_anchors = [] if smoke else None
-            parts = [part for ref in refs for part in c.add_mesh(
-                ref, source.name, plain_trackside=trackside, signal_lamps=lamps, typed_finishes=not trackside,
-                typed_scenery_lighting=True, smoke_anchors=smoke_anchors, allow_missing_texture=not trackside)]
+            mesh_groups = [c.add_mesh(ref, source.name, plain_trackside=trackside, signal_lamps=lamps,
+                                      typed_finishes=not trackside, typed_scenery_lighting=True,
+                                      smoke_anchors=smoke_anchors, allow_missing_texture=not trackside)
+                           for ref in refs]
+            parts = [part for group in mesh_groups for part in group]
             if trackside:
                 row["trackside"] = {"offset": trackside_number(source, "trackside"),
                                     "meshFiles": [part["file"] for part in parts]}
+                if junction:
+                    mode_width = len(mesh_groups[0])
+                    if not 1 <= mode_width <= 256 or len(mesh_groups[1]) != mode_width:
+                        raise ValueError("Classic junction needs equal draw-part counts in both authored modes")
+                    row["trackside"]["junctionPartsPerMode"] = mode_width
+                    sound = legacy_junction_sound(source, payload)
+                    if sound is not None:
+                        row["sound"] = sound
                 if "light" in cfg:
                     light = trackside_number(source, "light")
                     if light not in (0, 1):
