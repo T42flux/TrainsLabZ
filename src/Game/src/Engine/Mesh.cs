@@ -606,12 +606,14 @@ public sealed class InstancedMesh : IDisposable
             count * 16 * sizeof(float), Scratch);
     }
 
-    public void Draw(int count)
+    public void Draw(int count) => Draw(count, PrimitiveType.Triangles);
+
+    internal void Draw(int count, PrimitiveType primitive)
     {
         if (count <= 0)
             return;
         GL.BindVertexArray(_vao);
-        GL.DrawElementsInstanced(PrimitiveType.Triangles, IndexCount,
+        GL.DrawElementsInstanced(primitive, IndexCount,
             DrawElementsType.UnsignedInt, IntPtr.Zero, count);
     }
 

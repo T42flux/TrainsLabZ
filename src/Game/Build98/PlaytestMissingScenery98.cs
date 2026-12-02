@@ -48,8 +48,11 @@ namespace TrainzLab.Engine
                         MissingSceneryOccurrence98.IsFinite(row.RenderPosition))
                     .Select(row => new MissingSceneryOccurrence98(row.Actor.Resource, row.RenderPosition)).ToArray();
             if (RouteCatalogues98.Find(Assets.MapId) is null) return [];
+            return ReadOriginalMissingScenery98(NativeEffectiveMetadata93.DirectoryFor(Assets), Assets.MapId);
+        }
 
-            string directory = NativeEffectiveMetadata93.DirectoryFor(Assets);
+        internal static IReadOnlyList<MissingSceneryOccurrence98> ReadOriginalMissingScenery98(string directory, string map)
+        {
             string obsPath = Path.Combine(directory, "native-source", "route", "mapfile.obs");
             string drawPath = Path.Combine(directory, "source_scenery.json");
             if (!File.Exists(obsPath) || !File.Exists(drawPath)) return [];
@@ -61,11 +64,26 @@ namespace TrainzLab.Engine
                     new FileInfo(drawPath).Length > 32 * 1024 * 1024)
                     throw new InvalidDataException("Missing scenery source exceeds the route read budget.");
                 byte[] bytes = File.ReadAllBytes(obsPath);
-                using var manifest = JsonDocument.Parse(File.ReadAllBytes(drawPath));
+                byte[] ledger = File.ReadAllBytes(drawPath);
+                using var manifest = JsonDocument.Parse(ledger);
                 var root = manifest.RootElement;
-                if (root.GetProperty("schema").GetString() != "source-scenery/1" ||
-                    root.GetProperty("sourceObsSha256").GetString() != NativeDomainBytes93.Hash(bytes))
-                    throw new InvalidDataException("Missing scenery source does not match the route OBS.");
+                if (root.GetProperty("schema").GetString() != "source-scenery/1")
+                    throw new InvalidDataException("Missing scenery source has the wrong scene ledger schema.");
+                string obsHash = NativeDomainBytes93.Hash(bytes);
+                if (root.TryGetProperty("sourceObsSha256", out var pinned))
+                {
+                    if (pinned.GetString() != obsHash)
+                        throw new InvalidDataException("Missing scenery source does not match the route OBS.");
+                }
+                else
+                {
+                    // The generic route preparer pins both files through the same
+                    // native map authority that the existing junction reader uses.
+                    var hashes = NativeMapNameSource.Load(directory).SourceHashes;
+                    if (hashes.GetValueOrDefault("mapfile.obs") != obsHash ||
+                        hashes.GetValueOrDefault("source_scenery.json") != NativeDomainBytes93.Hash(ledger))
+                        throw new InvalidDataException("Missing scenery source has no verified original OBS and scene ledger pair.");
+                }
                 var drawn = root.GetProperty("records").EnumerateArray()
                     .Where(row => (!row.TryGetProperty("bank", out var bank) || bank.GetString() != "session") &&
                         row.GetProperty("placementIndices").GetArrayLength() > 0)
@@ -75,14 +93,14 @@ namespace TrainzLab.Engine
                     if (!drawn.Contains(row.Id) && MissingSceneryOccurrence98.TryRead(bytes, row, out var marker, out _))
                         missing.Add(marker);
                 if (missing.Count > 0)
-                    Console.Error.WriteLine($"Missing scenery in {Assets.MapId}: {missing.Count} placed actors, " +
+                    Console.Error.WriteLine($"Missing scenery in {map}: {missing.Count} placed actors, " +
                         $"{missing.Select(marker => marker.Resource).Distinct().Count()} requested KUIDs.");
                 return missing;
             }
             catch (Exception error) when (error is IOException or InvalidDataException or JsonException or
                 KeyNotFoundException or InvalidOperationException)
             {
-                Console.Error.WriteLine($"Missing scenery markers for {Assets.MapId}: {error.Message}");
+                Console.Error.WriteLine($"Missing scenery markers for {map}: {error.Message}");
                 return [];
             }
         }
@@ -90,7 +108,8 @@ namespace TrainzLab.Engine
 
     public sealed partial class Renderer
     {
-        private Mesh? _missingSceneryBox98, _missingSceneryLabel98;
+        private const int MissingSceneryBatchSize98 = 256;
+        private InstancedMesh? _missingSceneryBox98, _missingSceneryLabel98;
         private static readonly SceneMaterial MissingSceneryRed98 = new()
         {
             Id = 0, Name = "Missing", BaseColor = new(1, .04f, .03f, 1), Unlit98 = true
@@ -98,6 +117,7 @@ namespace TrainzLab.Engine
 
         private void DrawMissingScenery98(Scene scene, Camera camera, Matrix4 viewProj, Frustum frustum)
         {
+            int count = 0;
             bool started = false;
             Vector3 up = Vector3.Cross(camera.Right, camera.Forward);
             foreach (var occurrence in scene.MissingScenery98())
@@ -111,26 +131,36 @@ namespace TrainzLab.Engine
                     _missingSceneryLabel98 ??= MakeMissingSceneryLabel98();
                     _shader.Use();
                     _shader.SetMatrix("uViewProj", viewProj);
-                    _shader.SetInt("uInstanced", 0);
+                    _shader.SetInt("uInstanced", 1);
                     _shader.SetInt("uUseVertexColor", 0);
                     _shader.SetInt("uDebugFlat", 0);
                     ApplyMaterial(MissingSceneryRed98, false, true);
                     GL.Disable(EnableCap.CullFace);
                     started = true;
                 }
-                _shader.SetMatrix("uModel", Matrix4.CreateTranslation(point));
-                _missingSceneryBox98!.Draw();
-                Count(_missingSceneryBox98.IndexCount, 1);
-                var face = new Matrix4(new(camera.Right, 0), new(up, 0),
+                _missingSceneryBox98!.Scratch[count] = Matrix4.CreateTranslation(point);
+                _missingSceneryLabel98!.Scratch[count] = new Matrix4(new(camera.Right, 0), new(up, 0),
                     new(-camera.Forward, 0), new(point + new Vector3(0, 2.2f, 0), 1));
-                _shader.SetMatrix("uModel", face);
-                _missingSceneryLabel98!.Draw();
-                Count(_missingSceneryLabel98.IndexCount, 1);
+                if (++count == MissingSceneryBatchSize98) Flush();
             }
-            if (started) GL.Enable(EnableCap.CullFace);
+            if (!started) return;
+            if (count != 0) Flush();
+            _shader.SetInt("uInstanced", 0);
+            GL.Enable(EnableCap.CullFace);
+
+            void Flush()
+            {
+                _missingSceneryBox98!.Upload(count);
+                _missingSceneryBox98.Draw(count, PrimitiveType.Lines);
+                Count(0, count);
+                _missingSceneryLabel98!.Upload(count);
+                _missingSceneryLabel98.Draw(count);
+                Count(_missingSceneryLabel98.IndexCount, count);
+                count = 0;
+            }
         }
 
-        private static Mesh MakeMissingSceneryBox98()
+        private static InstancedMesh MakeMissingSceneryBox98()
         {
             float[] vertices =
             [
@@ -145,10 +175,10 @@ namespace TrainzLab.Engine
                 0, 4, 1, 5, 2, 6, 3, 7, 0, 2, 1, 3, 4, 6, 5, 7,
                 0, 7, 3, 4, 1, 6, 2, 5
             ];
-            return Mesh.Create(vertices, lines, 6, PrimitiveType.Lines);
+            return new(vertices, lines, 6, MissingSceneryBatchSize98);
         }
 
-        private static Mesh MakeMissingSceneryLabel98()
+        private static InstancedMesh MakeMissingSceneryLabel98()
         {
             var glyphs = TracksideWorldName98.Geometry(TracksideWorldName98.Display("Missing"));
             float center = (glyphs.Min.X + glyphs.Max.X) * .5f;
@@ -158,7 +188,7 @@ namespace TrainzLab.Engine
                 glyphs.Vertices[index] = (glyphs.Vertices[index] - center) * scale;
                 glyphs.Vertices[index + 1] = (glyphs.Vertices[index + 1] - glyphs.Min.Y) * scale;
             }
-            return Mesh.Create(glyphs.Vertices, glyphs.Indices, 6, PrimitiveType.Triangles);
+            return new(glyphs.Vertices, glyphs.Indices, 6, MissingSceneryBatchSize98);
         }
     }
 }

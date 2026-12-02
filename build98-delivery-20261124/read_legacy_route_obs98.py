@@ -12,7 +12,7 @@ TRAILER = struct.pack("<6I", 0xffffffff, 16, 0xfeedceeb, 5, 8, 0xffffffff)
 HEADER7 = struct.pack("<2I", 7, 4)
 TRAILER7 = struct.pack("<5I", 0xffffffff, 12, 0xfeedceeb, 1, 0xffffffff)
 ATTACHED = {b"bOnj", b"bOgs", b"2Ost"}
-COMPOUND = {b"DNIm", b"IUBm", b"bOtt"}
+COMPOUND = {b"DNIm", b"IUBm", b"bOtt", b"rCbo"}
 MAP_OBJECTS = ATTACHED | COMPOUND | {b"bOmc", b"JBOm"}
 
 
@@ -82,7 +82,7 @@ class LegacyActor:
                 raise ValueError(f"Invalid camera target for actor {self.id}")
             return LegacyCamera(target, kind)
         if self.tag in COMPOUND:
-            return read_compound(suffix, self.id, self.tag in {b"DNIm", b"IUBm"})
+            return read_compound(suffix, self.id, self.tag)
         if suffix:
             raise ValueError(f"Unowned subclass bytes for actor {self.id}")
         return None
@@ -112,7 +112,7 @@ def read_trackside(suffix, identity):
     return LegacyTrackside(handle, distance, bool(facing), window, tuple(suffix[-2:]))
 
 
-def read_compound(suffix, identity, industry):
+def read_compound(suffix, identity, tag):
     # MOTurntable0 0x4c6178/0x4c9e94 reads counted vertex, stretch,
     # and (knot, use count) arrays. DNIm and IUBm share the industry
     # extension reader/writer 0x4fd550/0x4fcf64.
@@ -132,7 +132,10 @@ def read_compound(suffix, identity, industry):
     stretches, at = array(at, 4)
     references, at = array(at, 8)
     extension = suffix[at:]
-    if industry:
+    if tag == b"rCbo":
+        if extension != b"\xff" * 4 or any(state != 1 for state in references[1::2]):
+            raise ValueError(f"Unexpected crossing trigger words for actor {identity}")
+    elif tag in {b"DNIm", b"IUBm"}:
         size_by_version = {0: 12, 1: 19}
         if len(extension) < 4 or size_by_version.get(struct.unpack_from("<I", extension)[0]) != len(extension):
             raise ValueError(f"Unknown industry field version for actor {identity}")
@@ -143,7 +146,8 @@ def read_compound(suffix, identity, industry):
             raise ValueError(f"Unknown Industry1 fields for actor {identity}")
     elif extension:
         raise ValueError(f"Unowned turntable bytes for actor {identity}")
-    return LegacyCompound(vertices, stretches, tuple(zip(references[::2], references[1::2])), extension)
+    industry = extension if tag in {b"DNIm", b"IUBm"} else b""
+    return LegacyCompound(vertices, stretches, tuple(zip(references[::2], references[1::2])), industry)
 
 
 def read_legacy_obs(data):

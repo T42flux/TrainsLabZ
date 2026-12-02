@@ -9,7 +9,7 @@ import struct
 from classic_map_names98 import HEADER8, HEADER9, TRAILER9, records
 from normalize_local_route_obs98 import packed_kuid
 from normalize_local_route_track98 import validate_trk
-from read_legacy_route_obs98 import LegacyCompound, read_legacy_obs
+from read_legacy_route_obs98 import LegacyCompound, read_compound, read_legacy_obs
 from source_semantics62 import _array, _base, decode_special
 
 
@@ -56,14 +56,14 @@ def outlets_from_arrays(indices, handles, states, links):
 def crossing_source(obs, offset, end, links):
     body = obs[offset + 16:end]
     pose, at = _base(body)
-    if at + 4 > len(body) or struct.unpack_from("<I", body, at)[0] != 0:
-        raise ValueError(f"Unexpected crossing header at OBS offset {offset}")
-    indices, at = _array(body, at + 4)
-    handles, at = _array(body, at)
-    states, at = _array(body, at, 2)
-    if body[at:] != b"\xff" * 4 or any(state[1] != 1 for state in states):
-        raise ValueError(f"Unexpected crossing trigger words at OBS offset {offset}")
-    return dict(pose, outlets=outlets_from_arrays(indices, handles, states, links), knotStates=states)
+    identity, = struct.unpack_from("<I", obs, offset - 4)
+    compound = read_compound(body[at:], identity, b"rCbo")
+    return dict(pose, **compound_outlets(compound, links))
+
+
+def compound_outlets(compound, links):
+    states = [list(row) for row in compound.knot_uses]
+    return dict(outlets=outlets_from_arrays(compound.vertices, compound.stretches, states, links), knotStates=states)
 
 
 def fixed_track_source(obs, offset, end, links):
@@ -111,20 +111,21 @@ def compound_source(obs, links):
         count = 0
         for (offset, tag, _), actor in zip(records(obs), read_legacy_obs(obs), strict=True):
             count += 1
-            if tag != b"bOtt":
+            if tag not in (b"bOtt", b"rCbo"):
                 continue
             compound = actor.subclass
             if not isinstance(compound, LegacyCompound):
-                raise ValueError("Expected an original OBS8 turntable compound")
-            states = [list(row) for row in compound.knot_uses]
-            outlets = outlets_from_arrays(compound.vertices, compound.stretches, states, links)
+                raise ValueError("Expected an original OBS8 compound")
             h, v, x, y, z, yaw, *_ = struct.unpack_from("<hh6f", actor.actor_wire, 1)
             wire = packed_kuid(actor.content, actor.packed_user)
-            output.append(dict(classification="turntable", offset=offset, recordId=actor.id, tag="bOtt",
-                               sourceKuid=wire, kuid=wire.rsplit(":", 1)[0], name=actor.name,
-                               position=[h * 720.0 + x, z, -(v * 720.0 + y)], rotationRad=yaw,
-                               yawDeg=math.degrees(yaw) % 360, outlets=outlets, knotStates=states,
-                               runtimeSupported=False))
+            row = dict(classification="turntable") if tag == b"bOtt" else {}
+            row.update(offset=offset, recordId=actor.id, tag=tag.decode("ascii"),
+                       sourceKuid=wire, kuid=wire.rsplit(":", 1)[0], name=actor.name,
+                       position=[h * 720.0 + x, z, -(v * 720.0 + y)], rotationRad=yaw,
+                       yawDeg=math.degrees(yaw) % 360, **compound_outlets(compound, links))
+            if tag == b"bOtt":
+                row["runtimeSupported"] = False
+            output.append(row)
     else:
         raise ValueError("Expected an original Classic OBS8 or OBS9")
     seen = set()

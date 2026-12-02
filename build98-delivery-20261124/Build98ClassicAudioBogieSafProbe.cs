@@ -187,11 +187,34 @@ internal static partial class Build98AndroidClassicSafProbe
             interior.CameraEntry == ProbeText(row, "camera") &&
             interior.Parts.Any(part => part.ControlName == "window" && part.Opacity == .2f),
             "The original cab controls, selected camera, exact indexed geometry or window opacity differ.");
+        var cabAudio = ReceiverValue(receiver, "ClassicElectricCabAudio98")
+            ?? throw new InvalidDataException("The original cab sound table was lost.");
+        var cabSounds = (TrainzLab.Assets.CabSoundSources.Interior)ReceiverValue(cabAudio, "Source")!;
+        var waves = (IReadOnlyDictionary<string, byte[]>)ReceiverValue(cabAudio, "Waves")!;
+        var expectedRows = row["cabinRows"]!.AsArray();
+        var expectedWaves = row["cabinWaves"]!.AsObject();
+        Require((string)ReceiverValue(cabAudio, "Digest")! == ProbeText(row, "cabinTable") &&
+            cabSounds.ConfigSha256 == cabSource.ConfigSha256 && cabSounds.Rows.Count == expectedRows.Count &&
+            waves.Count == expectedWaves.Count, "The authored RC4 sound ownership or file order differs.");
+        for (int index = 0; index < cabSounds.Rows.Count; index++)
+        {
+            var sound = cabSounds.Rows[index];
+            var expected = expectedRows[index]!.AsArray();
+            string member = expected[2]!.GetValue<string>();
+            Require(sound.Control == expected[0]!.GetValue<string>() && sound.Event == expected[1]!.GetValue<string>() &&
+                sound.Sample.EndsWith(":" + member, StringComparison.Ordinal) &&
+                Convert.ToHexString(SHA256.HashData(waves[sound.Sample])).ToLowerInvariant() ==
+                    expectedWaves[member]!.GetValue<string>(), "An authored cab event or its original PCM differs.");
+        }
+        Require(cabSounds.Match("throttle_lever", "change-notch")?.Sample.EndsWith(":lever_5.wav", StringComparison.Ordinal) == true &&
+            cabSounds.Match("switch_1", "switch")?.Sample.EndsWith(":switch_6.wav", StringComparison.Ordinal) == true,
+            "The original exact and wildcard cab event selection differs.");
         var rigidParts = rig.Bogies.Select(truck => truck.Parts.Select(index => template.Parts[index]).ToArray()).ToArray();
         Require(rigidParts.All(parts => parts.Count(part => part.BoneBinding is not null) ==
             row["animatedPartsPerTruck"]!.GetValue<int>()) && rigidParts[0].All(part => part.YawDeg == 0) &&
             rigidParts[1].All(part => part.YawDeg == 180), "The original rigid truck ownership or reversal differs.");
         return new { key, samples = bank.Count, authored, hornSamples = hornSamples.Count, digits,
-            cabControls = cabSource.Controls.Count, cabParts = interior.Parts.Count, interior.CameraEntry };
+            cabControls = cabSource.Controls.Count, cabParts = interior.Parts.Count, interior.CameraEntry,
+            cabSoundRows = cabSounds.Rows.Count, cabWaves = waves.Count };
     }
 }
