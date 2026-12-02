@@ -1212,8 +1212,9 @@ public sealed partial class TrainzLabWindow
         {
             string name = Text96(d, "NAME").Trim();
             int chosen = d.Choice.GetValueOrDefault("LYRS", 0);
-            if (moveLayer is not null && chosen >= 0 && chosen < rows.Length && rows[chosen].Slot != currentLayer)
-                moveLayer(rows[chosen].Slot);
+            if (moveLayer is { } applyLayer && chosen >= 0 && chosen < rows.Length && rows[chosen].Slot != currentLayer &&
+                !ApplySurveyorPropertiesEdit98(d, editor, () => applyLayer(rows[chosen].Slot)))
+                return;
             desktop.CommitToolNames98(names =>
             {
                 if (name.Length > 0) names[nameKey] = name;
@@ -1223,6 +1224,17 @@ public sealed partial class TrainzLabWindow
         if (moveLayer is null) d.Hidden.Add("LYRS");
         ShowSurveyorDialog96(d);
     }
+    private bool ApplySurveyorPropertiesEdit98(SvDialog96 dialog, SurveyorEditorSession editor, Action apply)
+    {
+        try { apply(); return true; }
+        catch (Exception error) when (!editor.HasFault && SurveyorInputFailure90(error))
+        {
+            dialog.Status = error.Message;
+            ShowSurveyorDialog96(dialog);
+            return false;
+        }
+    }
+
     private void OpenSurveyorTracksideProperties98(SurveyorEditorSession editor, SurveyorEditorActor actor)
     {
         var current = editor.TracksideProperties98(actor);
@@ -1248,13 +1260,14 @@ public sealed partial class TrainzLabWindow
                     StringComparison.Ordinal),() => ShowSurveyorDialog96(d));
                 return;
             }
+            void Apply() => ApplySurveyorPropertiesEdit98(d, editor, () => editor.SetTracksideProperties98(actor,name,selected));
             if (editor.TracksideNameConflict98(actor,name))
             {
                 string source = NativeDriverMessageText.Load(_options.AssetsDir).InterfaceText98("$svyr_warn_dup_object_name");
-                ShowTracksideWarning98(d,source,() => editor.SetTracksideProperties98(actor,name,selected));
+                ShowTracksideWarning98(d,source,Apply);
                 return;
             }
-            editor.SetTracksideProperties98(actor,name,selected);
+            Apply();
         };
         ShowSurveyorDialog96(d);
     }

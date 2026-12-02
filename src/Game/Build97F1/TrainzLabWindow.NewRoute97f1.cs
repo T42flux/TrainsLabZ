@@ -147,8 +147,19 @@ public sealed partial class TrainzLabWindow
         {
             var refreshed = _userRoutes97f1.FirstOrDefault(r => r.UserRouteName97f1 == current);
             if (refreshed is null && _shellState == ShellStateKind.Routes) _shellRoute = null;
-            else if (refreshed is not null && _shellState == ShellStateKind.Sessions)
-                PublishRefreshedSessionRows98(UserRouteSessions97f1(current));
+            else if (_shellState == ShellStateKind.Sessions)
+            {
+                if (refreshed is not null)
+                    PublishRefreshedSessionRows98(UserRouteSessions97f1(current));
+                else
+                {
+                    CloseBrowserDelete93();
+                    _uiPressedControl = _uiPressActivatedControl = null;
+                    ResetUiArrowRepeat93();
+                    OpenBrowserRoutes98();
+                    _shellMessage = "The selected route is no longer available.";
+                }
+            }
         }
     }
     private static string RouteNameOf97f1(UserSessionPublishedRow93 row)

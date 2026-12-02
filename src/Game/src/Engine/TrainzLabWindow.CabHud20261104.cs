@@ -29,18 +29,29 @@ public sealed partial class TrainzLabWindow
         return (w-CabHudW*s,h-CabHudH*s,s);
     }
 
-    /// <summary>The driven locomotive: the first active member whose native engine owner answers.</summary>
+    /// <summary>The current locomotive, with the authored frontmost locomotive fallback.</summary>
     private TrainVehicle? CabHudVehicle()
     {
-        if(_sim is not {} world)return null;
-        // A multi-loco consist can have a different selected physical cab.
-        // Read the same vehicle as the currently bound interior, not always loco 1.
-        var members92=ActiveUiMembers().ToArray();
-        if(InteriorCameraActive&&_scene?.CurrentCabView?.Controls?.Vehicle is {} cab92&&
-            members92.Contains(cab92)&&world.GetNativeEngineSetting(cab92,"throttle").HasValue)return cab92;
-        foreach(var car in members92)
-            if(world.GetNativeEngineSetting(car,"throttle").HasValue)return car;
-        return null;
+        if (_sim is not { } world) return null;
+        var members = ActiveUiMembers();
+        // All members share a throttle register, including unpowered wagons.
+        bool HasCabControls(TrainVehicle car) =>
+            world.GetNativeEngineType(car) is { HasValue: true, Value: > 0f } &&
+            world.GetNativeEngineSetting(car, "throttle").HasValue;
+
+        if (InteriorCameraActive && _scene?.CurrentCabView?.Controls?.Vehicle is { } cab &&
+            members.Contains(cab) && world.GetNativeEngineSetting(cab, "throttle").HasValue) return cab;
+
+        // TrainControlsHUDlib uses the camera target's Locomotive, then
+        // Train.GetFrontmostLocomotive when the target is a wagon.
+        TrainVehicle? frontmost = null;
+        foreach (var car in members)
+        {
+            if (!HasCabControls(car)) continue;
+            if (car.SourceKey == _activeSelectedVehicleKey) return car;
+            frontmost ??= car;
+        }
+        return frontmost;
     }
 
     private bool CabHudSteam(TrainVehicle car)=>_sim!.GetNativeEngineSetting(car,"regulator").HasValue;
@@ -138,7 +149,11 @@ public sealed partial class TrainzLabWindow
     /// <summary>One write through the native setter; unchanged values are not re-sent every drag frame.</summary>
     private void SetCabHudLever20261104(TrainVehicle car,CabHudLever lever,float value)
     {
-        if(!PlayerDrivingInputAllowed93||!ActiveUiMembers().Contains(car)){_cabHudDrag=-1;return;}
+        if (!PlayerDrivingInputAllowed93 || !ActiveUiMembers().Contains(car) || !SelectedDriverAllowsUserControl115)
+        {
+            _cabHudDrag = -1;
+            return;
+        }
         var current=_sim!.GetNativeEngineSetting(car,lever.Setting);
         if(current.HasValue&&MathF.Abs(current.Value-value)<.0001f)return;
         var status=_sim.SetNativeEngineSetting(car,lever.Setting,value);
@@ -239,14 +254,16 @@ public sealed partial class TrainzLabWindow
         if(!CabHudActive){_cabHudKeyUp=_cabHudKeyDown=false;return false;}
         bool up=!FreeCameraActive&&(KeyboardState.IsKeyDown(Keys.W)||KeyboardState.IsKeyDown(Keys.Up));
         bool down=!FreeCameraActive&&(KeyboardState.IsKeyDown(Keys.S)||KeyboardState.IsKeyDown(Keys.Down));
-        if(((up&&!_cabHudKeyUp)||(down&&!_cabHudKeyDown))&&CabHudVehicle() is {} car)
+        bool upPressed = up && !_cabHudKeyUp;
+        bool downPressed = down && !_cabHudKeyDown;
+        if ((upPressed || downPressed) && CabHudVehicle() is { } car)
         {
             var lever=CabHudLevers(car)[1];
             var current=_sim!.GetNativeEngineSetting(car,lever.Setting);
             if(current.HasValue)
             {
                 float step=lever.Discrete?1f:(lever.Max-lever.Min)/10f;
-                SetCabHudLever20261104(car,lever,Math.Clamp(current.Value+(up?step:-step),lever.Min,lever.Max));
+                SetCabHudLever20261104(car,lever,Math.Clamp(current.Value+(upPressed?step:-step),lever.Min,lever.Max));
             }
         }
         _cabHudKeyUp=up;_cabHudKeyDown=down;

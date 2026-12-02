@@ -729,7 +729,7 @@ public sealed partial class SurveyorEditorDesktop
         SelectPaintAsset18(key);
         TextureDirection96 = ((rotation & 15) - 4) & 15;
         TextureScale96 = Math.Min(14, rotation >> 4);
-        _tool96 = null; SetTool(SurveyorEditorTool.Paint);
+        SetTool(TerrainAllowed93 ? SurveyorEditorTool.Paint : SurveyorEditorTool.None);
         _catalogueGetReveal98 = ("TXTL", key.ToString());
         Status = "Texture: " + GroundName96(key);
     }

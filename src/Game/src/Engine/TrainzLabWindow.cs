@@ -1275,12 +1275,17 @@ public sealed partial class TrainzLabWindow : GameWindow
         return true;
     }
 
-    private bool ToggleNextJunction(Train train, out string reason)
+    private bool ToggleNextJunction(Train? train, out string reason)
     {
         reason = "";
         if (_network is null || _sim is null)
         {
             reason = "no live track network";
+            return false;
+        }
+        if (train is not { Consumed: false, Vehicles.Count: > 0 } || !_sim.Trains.Contains(train))
+        {
+            reason = "no live train selected";
             return false;
         }
         float distance = train.NextJunctionDistance(out int vertex,
@@ -1299,7 +1304,7 @@ public sealed partial class TrainzLabWindow : GameWindow
         return true;
     }
 
-    private void ToggleNextJunction(Train train)
+    private void ToggleNextJunction(Train? train)
     {
         bool ok = ToggleNextJunction(train, out string reason);
         Console.WriteLine($"J: {(ok ? reason : "refused: " + reason)}");
@@ -1886,8 +1891,12 @@ public sealed partial class TrainzLabWindow : GameWindow
                 CyclePantographs98();
             if ((!DriverKeyboardBlocked && (!ShellActive||PlayerDrivingInputAllowed93) && KeyboardState.IsKeyPressed(Keys.V)))
                 ReverseTrainCommand();
-            if ((!HasSelectedNativeRouteManager&&!DriverKeyboardBlocked && KeyboardState.IsKeyPressed(Keys.J)))
-                ToggleNextJunction(active);
+            if (!DriverKeyboardBlocked && KeyboardState.IsKeyPressed(Keys.J))
+            {
+                // Resolve physical ownership before choosing the next switch.
+                var junctionTrain = ShellActive ? ActiveShellTrain() : active;
+                if (!HasSelectedNativeRouteManager) ToggleNextJunction(junctionTrain);
+            }
             // PC H remains hold/release. The original mobile HUD click calls
             // Train.SoundHorn(), owned by its native pulse receiver instead.
             bool hornKey = !DriverKeyboardBlocked && (!ShellActive||PlayerDrivingInputAllowed93) && IsFocused &&

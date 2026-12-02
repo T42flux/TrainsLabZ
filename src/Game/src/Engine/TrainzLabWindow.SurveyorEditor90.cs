@@ -610,6 +610,25 @@ public sealed partial class TrainzLabWindow
         {_surveyorDiscard90=true;desktop.SetModal(true);_shellMessage=editor.HasFault?"Repair publication or explicitly discard the failed edit.":"Save a copy, continue editing, or explicitly discard changes.";return;}
         if (!HoldSurveyorExitForManualSave98(editor,false)) CompleteCleanSurveyorExit98(editor,false);
     }
+    private void RetireSurveyorDialogs98(SurveyorOwnedResources21 retired)
+    {
+        // Modeless dialogs can still be open when F2 replaces the editor.
+        // Retire their state without invoking callbacks bound to the old scene.
+        if (_svDialog96 is { RouteThumbnailView97f11: { } thumbnail } dialog)
+        {
+            retired.Own(thumbnail);
+            dialog.RouteThumbnailView97f11 = null;
+        }
+        _svDialog96 = _svMiniMapMinimized98 = null;
+        _svMiniMapMinimizedDesktop98 = null;
+        _svDialogDrag96 = null;
+        _svDialogHits96.Clear();
+        _svDialogScroll97f12.Clear();
+        ResetSurveyorMiniMapTouch350();
+        foreach (var tile in _svMinimapTiles96.Values) retired.Own(tile.Image);
+        _svMinimapTiles96.Clear();
+    }
+
     private void CloseSurveyorEditor90(bool applicationTeardown=false)
     {
         var editor=_surveyorEditor90;
@@ -622,6 +641,7 @@ public sealed partial class TrainzLabWindow
         try
         {
             using var retired=new SurveyorOwnedResources21();
+            RetireSurveyorDialogs98(retired);
             if(_surveyorDormantResources26 is{}dormant26)retired.Own(dormant26);
             if(_surveyorResources90 is{}resources)retired.Own(resources);
             if(editor is not null)retired.Own(new SurveyorDiscardOwner90(editor));
@@ -637,6 +657,7 @@ public sealed partial class TrainzLabWindow
             // A failed retirement cannot leave an already-disposed controller
             // reachable as a live editor. All errors still propagate to Error.
             _surveyorEnvironment28=null;_surveyorTrainVisibility90=null;_surveyorResources90=null;_surveyorDormantResources26=null;_surveyorEditor90=null;_surveyorDesktop90=null;
+            _svBound96 = null;
             _surveyorPointer90=_surveyorCamera90=_surveyorDiscard90=_surveyorDiscardAuthorized90=false;
             _surveyorHostCapture90=null;_surveyorRuleTapDialog98=null;_surveyorOrderDrag98=null;_surveyorOrderScroll98=null;_surveyorPending90=null;_surveyorWindowClose90=false;
             _surveyorCurrentContent90=null;_surveyorSceneSession90=null;_surveyorReopen90=null;
@@ -899,7 +920,12 @@ public sealed partial class TrainzLabWindow
             (editor.HasFault||editor.HasUnsavedChanges||_surveyorDesktop90?.HasUnpublishedEditorTools97f11==true))
         {
             args.Cancel=true;
-            if(!_surveyorDiscard90){_surveyorDesktop90!.EndTextEntry90();RequestCloseSurveyor90();_surveyorWindowClose90=true;}
+            if (!_surveyorDiscard90)
+            {
+                _surveyorDesktop90!.EndTextEntry90();
+                RequestCloseSurveyor90();
+                if (_surveyorDiscard90) _surveyorWindowClose90 = true;
+            }
             return;
         }
         base.OnClosing(args);
