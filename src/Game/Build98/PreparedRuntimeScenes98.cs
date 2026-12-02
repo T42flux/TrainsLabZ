@@ -102,6 +102,7 @@ public static partial class PreparedRuntimeScenes98
         string digest = Hash(bytes);
         string target = windowsPending ?? Path.Combine(inbox, ".queued", digest);
         UserSessionRegistry93.NoLinks(target);
+        bool inputVerified = false;
         if (!Directory.Exists(target))
         {
             try
@@ -127,13 +128,32 @@ public static partial class PreparedRuntimeScenes98
                     File.WriteAllBytes(Member(pending, ReceiptName), bytes);
                     _ = ReadPackage(pending);
                     cancellation.ThrowIfCancellationRequested();
+                    inputVerified = true;
                 });
             }
-            catch (IOException) when (Directory.Exists(target)) { }
+            catch (IOException) when (inputVerified && Directory.Exists(target)) { }
         }
         var queued = ReadPackage(target);
         if (queued.Digest != digest || queued.Files.Any(file => HashFile(Member(target, file.Key)) != file.Value))
             throw new InvalidDataException("Queued prepared scene differs from its original receipt.");
+        if (!inputVerified)
+        {
+            // An explicit selection must authenticate its own bytes before it can reactivate the cache.
+            long remaining = archiveMembers is null ? MemberLimit : MemberLimit - bytes.LongLength;
+            foreach (var file in queued.Files)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                long limit = Math.Min(remaining, new FileInfo(Member(target, file.Key)).Length);
+                using var input = openMember(file.Key) ?? throw new InvalidDataException("Missing prepared scene member: " + file.Key);
+                using var hash = SHA256.Create();
+                using var sink = new CryptoStream(Stream.Null, hash, CryptoStreamMode.Write);
+                long count = CopyBounded(input, sink, limit, cancellation);
+                sink.FlushFinalBlock();
+                if (!Convert.ToHexString(hash.Hash!).Equals(file.Value, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("Prepared scene file differs from its receipt: " + file.Key);
+                if (archiveMembers is not null) remaining -= count;
+            }
+        }
         cancellation.ThrowIfCancellationRequested();
         if (windowsPending is not null) return true;
         using var gate = OpenStartupLock98(Store98(state), cancellation);
@@ -758,7 +778,7 @@ public static partial class PreparedRuntimeScenes98
         ? HardLink(target, source, IntPtr.Zero)
         : UnixLink(source, target) == 0;
 
-    private static void CopyBounded(Stream source, Stream destination, long limit, CancellationToken cancellation)
+    private static long CopyBounded(Stream source, Stream destination, long limit, CancellationToken cancellation)
     {
         byte[] buffer = new byte[64 * 1024];
         long bytes = 0;
@@ -771,6 +791,7 @@ public static partial class PreparedRuntimeScenes98
             destination.Write(buffer, 0, read);
         }
         cancellation.ThrowIfCancellationRequested();
+        return bytes;
     }
 
     private static byte[] ReadReceipt(string path)
