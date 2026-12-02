@@ -136,6 +136,7 @@ namespace TrainzLab.Engine
 
         private void OpenOrRestoreSurveyorMiniMap98()
         {
+            if (_svDialog96 is { Def.Name: "MiniMap" }) return;
             if (MinimizedSurveyorMiniMap98 is not null) RestoreSurveyorMiniMap98();
             else OpenSurveyorDialog96("MiniMap", null);
         }
@@ -153,7 +154,7 @@ namespace TrainzLab.Engine
 
         private void RestoreSurveyorMiniMap98()
         {
-            if (MinimizedSurveyorMiniMap98 is not { } dialog || _svDialog96 is not null) return;
+            if (MinimizedSurveyorMiniMap98 is not { } dialog || SurveyorDialogBlocksWorld97f11) return;
             _svMiniMapMinimized98 = null;
             _svMiniMapMinimizedDesktop98 = null;
             ShowSurveyorDialog96(dialog);

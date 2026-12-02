@@ -1777,6 +1777,7 @@ public sealed partial class TrainzLabWindow : GameWindow
                 if (_shellState == ShellStateKind.Paused)
                 {
                     UpdateFindInput();
+                    if (_shellFocus) TickDriverCommandMenuInput();
                     UpdatePausedDriverCamera98((float)args.Time);
                 }
                 FlushFrameAudio98();

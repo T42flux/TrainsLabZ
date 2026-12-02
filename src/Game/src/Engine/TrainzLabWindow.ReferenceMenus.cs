@@ -11,6 +11,7 @@ public sealed partial class TrainzLabWindow
     private bool _driverHelpOpen;
     private string _driverFindType="All",_driverFindName="",_driverFindQuery="";
     private string? _driverFindSelected;
+    private WeakReference<TrainSim>? _driverFindSelectionWorld98;
     private bool _driverFindTyping,_driverFindSelectAll,_driverFindMinimized;
     private bool _driverFindTypeOpen93;
     private bool _findScrollCapture93;
@@ -18,6 +19,9 @@ public sealed partial class TrainzLabWindow
     private float _findScrollGrab93;
     private static readonly string[] FindTypes={"All","Trains","Junctions","Signals","Trackmarks","Industries","Crossings","Trackside objects"};
     private sealed record FindEntry(string Key,string Name,string Type,Vector3 Position);
+    private static string FindSplitKey98(uint managerIdentity)
+        => "split:" + managerIdentity.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
     private List<FindEntry> FindEntries()
     {
         static bool Named(string name,string kuid)
@@ -38,8 +42,7 @@ public sealed partial class TrainzLabWindow
             {
                 var target=new NativeQuickDriveRouteTarget(sim,clone,clone.ManagerIdentity);
                 if(sim.TryQuickDriveRouteMembers(target,out var members))
-                    rows.Add(new("split:"+clone.ManagerIdentity.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                        clone.Name,"Trains",MapCarPosition(members[0])));
+                    rows.Add(new(FindSplitKey98(clone.ManagerIdentity), clone.Name, "Trains", MapCarPosition(members[0])));
             }
         }
         if(_gslHost is not null)foreach(var obj in _gslHost.RouteObjects)
@@ -49,8 +52,11 @@ public sealed partial class TrainzLabWindow
             string type=obj.Kind switch {"junction_lever"=>"Junctions","signal"=>"Signals","trackmark"=>"Trackmarks","industry"=>"Industries","crossing"=>"Crossings",_=>"Trackside objects"};
             rows.Add(new("object:"+obj.Index,name97,type,obj.Position));
         }
-        if(_gslHost is not null)foreach(var signal in _gslHost.Signals)
-            if(Named(signal.Name,signal.Kuid))rows.Add(new("signal:"+signal.Index,signal.Name,"Signals",signal.Position));
+        if (_gslHost is not null) foreach (var signal in _gslHost.Signals)
+        {
+            string name = string.IsNullOrWhiteSpace(signal.MapName) ? signal.Name : signal.MapName;
+            if (Named(name, signal.Kuid)) rows.Add(new("signal:" + signal.Index, name, "Signals", signal.Position));
+        }
         return rows.Where(r=>(_driverFindType=="All"||r.Type==_driverFindType) &&
             (_driverFindQuery.Length==0||r.Name.Contains(_driverFindQuery,StringComparison.OrdinalIgnoreCase)))
             .OrderBy(r=>r.Name,StringComparer.OrdinalIgnoreCase).ToList();
@@ -62,6 +68,14 @@ public sealed partial class TrainzLabWindow
     }
     private void OpenFindObject()
     {
+        if (_sim is { } world && (_driverFindSelectionWorld98 is null ||
+            !_driverFindSelectionWorld98.TryGetTarget(out var preceding) || !ReferenceEquals(preceding, world)))
+        {
+            // A retained key may name a different actor in a replacement world.
+            _driverFindSelectionWorld98 = new(world);
+            _driverFindSelected = null;
+            _driverFindMinimized = false;
+        }
         if (_driverFindOpen && _driverFindMinimized)
         {
             RestoreFindObject98();
@@ -71,8 +85,10 @@ public sealed partial class TrainzLabWindow
         _driverFindPage=0;_driverFindQuery="";_driverFindTyping=false;_driverFindMinimized=false;
         _driverFindTypeOpen93=false;_driverFindSelectAll=true; // build97
         var rows=FindEntries();
+        string currentTrainKey = HasSelectedNativeRouteManager && _quickDriveNativeSelection is { } split
+            ? FindSplitKey98(split.ManagerIdentity) : "train:" + _consistIndex;
         var selected=rows.FirstOrDefault(r=>r.Key==_driverFindSelected)
-            ??rows.FirstOrDefault(r=>r.Key=="train:"+_consistIndex)??rows.FirstOrDefault();
+            ??rows.FirstOrDefault(r=>r.Key==currentTrainKey)??rows.FirstOrDefault();
         _driverFindSelected=selected?.Key;_driverFindName=selected?.Name??"";
         KeepFindSelectionVisible98(rows);
     }

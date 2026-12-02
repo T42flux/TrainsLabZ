@@ -103,8 +103,13 @@ public sealed partial class TrainzLabWindow
     private static string Text96(SvDialog96 d, string key) => d.Edit.TryGetValue(key, out var e) ? e.Text : "";
     private static float Number96(SvDialog96 d, string key, float fallback)
         => float.TryParse(Text96(d, key).Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out float v) && float.IsFinite(v) ? v : fallback;
-    private void ShowSurveyorDialog96(SvDialog96 dialog)
+    private void ShowSurveyorDialog96(SvDialog96 dialog, bool environmentChild = false)
     {
+        if (!ReferenceEquals(_svDialog96, dialog))
+        {
+            if (!environmentChild && _svDialog96 is { Def.Name: "EditWorld" }) MinimizeSurveyorEnvironment97f4();
+            else if (_svDialog96 is { Def.Name: "MiniMap" }) MinimizeSurveyorMiniMap98();
+        }
         _svDialog96 = dialog; _svDialogDrag96 = null;
         try { _surveyorDesktop90?.EndTextEntry90(); _surveyorDesktop90?.SetModal(SurveyorDialogBlocksWorld97f11); } catch (Exception error) when (SurveyorInputFailure90(error)) { _shellMessage = error.Message; }
         if (dialog.Focus is null) foreach (var e in dialog.Def.Elements) if (e.Kind == "editbox" && e.Has("setfocus") && !_pointerRouter.IsTouch) { dialog.Focus = e.Val; break; }
@@ -494,6 +499,12 @@ public sealed partial class TrainzLabWindow
         string key = e.Key;
         if (e.Has("toggle")) { if (!dialog.On.Remove(key)) dialog.On.Add(key); }
         else if (key is "CL_A" or "CL_M" or "CL_D" && dialog.On.Remove(key)) { }
+        else if (dialog.Def.Name == "Origin" && key is ("NRTH" or "SOTH" or "EAST" or "WEST"))
+        {
+            // Origin.txt declares two independent merges that both use bookmarks 0 and 1.
+            dialog.On.Remove(key switch { "NRTH" => "SOTH", "SOTH" => "NRTH", "EAST" => "WEST", _ => "EAST" });
+            dialog.On.Add(key);
+        }
         else if (e.Bookmark >= 0 && dialog.Def.Merges.FirstOrDefault(m => m.Contains(e.Bookmark)) is { } group)
         {
             foreach (var other in dialog.Def.Elements.Where(o => o.Bookmark >= 0 && group.Contains(o.Bookmark) && o.Pane == e.Pane)) dialog.On.Remove(other.Key);
@@ -1492,7 +1503,7 @@ public sealed partial class TrainzLabWindow
                 d.Commands["TIME:change"]();
                 ShowSurveyorDialog96(d);
             };
-            ShowSurveyorDialog96(warning);
+            ShowSurveyorDialog96(warning, environmentChild: true);
         };
         d.Commands["WOAD"] = () => { CloseSurveyorDialog96(false); OpenSurveyorDialog96("Origin", null); };
         d.Commands["WOED"] = () => { CloseSurveyorDialog96(false); OpenSurveyorDialog96("Origin", null); };
@@ -1599,22 +1610,54 @@ public sealed partial class TrainzLabWindow
     {
         var d = NewSurveyorDialog96("Origin");
         string Get(string k, string f) => desktop.Extras96.Names.GetValueOrDefault("origin:" + k, f);
-        SetText96(d, "LATD", Get("latd", "0")); SetText96(d, "LATM", Get("latm", "0")); SetText96(d, "LNGD", Get("lngd", "0")); SetText96(d, "LNGM", Get("lngm", "0")); SetText96(d, "ALTD", Get("alt", "0"));
+        (string Field, string Stored)[] fields = [("LATD", "latd"), ("LATM", "latm"), ("LNGD", "lngd"), ("LNGM", "lngm"), ("ALTD", "alt")];
+        var original = fields.Select(field => Get(field.Stored, "0")).ToArray();
+        for (int i = 0; i < fields.Length; i++) SetText96(d, fields[i].Field, original[i]);
+        var displayed = fields.Select(field => Text96(d, field.Field)).ToArray();
         d.On.Add(Get("ns", "N") == "N" ? "NRTH" : "SOTH"); d.On.Add(Get("ew", "E") == "E" ? "EAST" : "WEST");
-        d.Commands["RSET"] = () => { foreach (var k in new[] { "LATD", "LATM", "LNGD", "LNGM", "ALTD" }) SetText96(d, k, "0"); };
+        d.Commands["RSET"] = () => { foreach (var field in fields) SetText96(d, field.Field, "0"); };
         d.Commands["OKAY"] = () => CloseSurveyorDialog96(true);
         d.Commands["CNCL"] = () => CloseSurveyorDialog96(false);
-        d.Ok = () => desktop.CommitToolNames98(names =>
+        d.Ok = () =>
         {
-            names["origin:latd"] = Number96(d, "LATD", 0).ToString(CultureInfo.InvariantCulture);
-            names["origin:latm"] = Number96(d, "LATM", 0).ToString(CultureInfo.InvariantCulture);
-            names["origin:lngd"] = Number96(d, "LNGD", 0).ToString(CultureInfo.InvariantCulture);
-            names["origin:lngm"] = Number96(d, "LNGM", 0).ToString(CultureInfo.InvariantCulture);
-            names["origin:alt"] = Number96(d, "ALTD", 0).ToString(CultureInfo.InvariantCulture);
-            names["origin:ns"] = d.On.Contains("SOTH") ? "S" : "N";
-            names["origin:ew"] = d.On.Contains("WEST") ? "W" : "E";
-        });
+            string[] values;
+            try
+            {
+                // A legacy value can be outside the original widget's range. Preserve it until edited.
+                values = fields.Select((field, i) => Text96(d, field.Field) == displayed[i]
+                    ? original[i] : SurveyorOriginCoordinate98(d, field.Field)).ToArray();
+            }
+            catch (FormatException error)
+            {
+                d.Status = error.Message;
+                ShowSurveyorDialog96(d);
+                return;
+            }
+            desktop.CommitToolNames98(names =>
+            {
+                for (int i = 0; i < fields.Length; i++) names["origin:" + fields[i].Stored] = values[i];
+                names["origin:ns"] = d.On.Contains("SOTH") ? "S" : "N";
+                names["origin:ew"] = d.On.Contains("WEST") ? "W" : "E";
+            });
+        };
         ShowSurveyorDialog96(d);
+    }
+
+    private static string SurveyorOriginCoordinate98(SvDialog96 dialog, string field)
+    {
+        var element = dialog.Def.Elements.Single(item => item.Val == field);
+        var limits = element.Limit!;
+        string value = Text96(dialog, field).Trim();
+        if (value.Length == 0) value = "0";
+        if (element.Has("integer"))
+        {
+            if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int degrees))
+                return Math.Clamp(degrees, (int)limits[1], (int)limits[2]).ToString(CultureInfo.InvariantCulture);
+            throw new FormatException("Enter whole degrees in World Origin.");
+        }
+        if (float.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out float coordinate) && float.IsFinite(coordinate))
+            return Math.Clamp(coordinate, limits[1], limits[2]).ToString(CultureInfo.InvariantCulture);
+        throw new FormatException("Enter a valid minute or altitude value in World Origin.");
     }
 
     private void OpenSurveyorEditRoute96(SurveyorEditorDesktop desktop, SurveyorEditorSession editor)

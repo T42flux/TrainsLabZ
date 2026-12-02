@@ -36,7 +36,7 @@ public sealed partial class TrainzLabWindow
 
     private void RestoreSurveyorEnvironment97f4()
     {
-        if (MinimizedSurveyorEnvironment97f4 is not { } dialog || _svDialog96 is not null) return;
+        if (MinimizedSurveyorEnvironment97f4 is not { } dialog || SurveyorDialogBlocksWorld97f11) return;
         _svEnvironmentMinimized97f4 = null; _svEnvironmentMinimizedDesktop97f4 = null;
         ShowSurveyorDialog96(dialog);
     }
@@ -44,6 +44,7 @@ public sealed partial class TrainzLabWindow
     /// <summary>Main menu > Edit Environment: restore the minimized window instead of opening a second one.</summary>
     private void OpenOrRestoreSurveyorEnvironment97f4()
     {
+        if (_svDialog96 is { Def.Name: "EditWorld" }) return;
         if (MinimizedSurveyorEnvironment97f4 is not null) RestoreSurveyorEnvironment97f4();
         else OpenSurveyorDialog96("EditWorld", null);
     }

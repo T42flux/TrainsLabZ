@@ -619,8 +619,8 @@ public sealed partial class TrainzLabWindow
             retired.Own(thumbnail);
             dialog.RouteThumbnailView97f11 = null;
         }
-        _svDialog96 = _svMiniMapMinimized98 = null;
-        _svMiniMapMinimizedDesktop98 = null;
+        _svDialog96 = _svMiniMapMinimized98 = _svEnvironmentMinimized97f4 = null;
+        _svMiniMapMinimizedDesktop98 = _svEnvironmentMinimizedDesktop97f4 = null;
         _svDialogDrag96 = null;
         _svDialogHits96.Clear();
         _svDialogScroll97f12.Clear();
