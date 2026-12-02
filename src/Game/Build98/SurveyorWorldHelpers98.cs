@@ -178,8 +178,12 @@ internal sealed class SurveyorWorldHelpers98 : IDisposable
         {
             var start=SurveyorExtras96.V(ruler.A);
             var end=SurveyorExtras96.V(ruler.B);
-            if((end-start).Length<.01f)end+=.005f*Vector3.UnitX;
-            var direction=end-start;
+            var direction=SurveyorExtras96.RulerRun96(start,end);
+            if(direction.Length<.01f)
+            {
+                end+=.005f*Vector3.UnitX;
+                direction=SurveyorExtras96.RulerRun96(start,end);
+            }
             float length=direction.Length;
             if(!(length>0)||!float.IsFinite(length))continue;
             var side=new Vector3(direction.Z,0,-direction.X)/length;

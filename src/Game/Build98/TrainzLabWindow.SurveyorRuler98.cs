@@ -1,5 +1,6 @@
 #if TRAINZLAB_SURVEYOR_90S1
 using OpenTK.Mathematics;
+using TrainzLab.Engine.Surveyor.EditorIntegration;
 
 namespace TrainzLab.Engine;
 
@@ -13,12 +14,12 @@ public sealed partial class TrainzLabWindow
         // ANG1 0x158520 divides the endpoint distance into floor(length/5)+1
         // quads, uses 2.5 m at the handles and .5 m on the body, and lifts
         // each edge 1 m above the higher of the centre and edge terrain.
-        var direction = end - start;
+        var direction = SurveyorExtras96.RulerRun96(start, end);
         float length = direction.Length;
         if (length < .01f)
         {
             end = start + .005f * Vector3.UnitX;
-            direction = end - start;
+            direction = SurveyorExtras96.RulerRun96(start, end);
             length = .005f;
         }
         var side = new Vector3(direction.Z, 0, -direction.X) / length;

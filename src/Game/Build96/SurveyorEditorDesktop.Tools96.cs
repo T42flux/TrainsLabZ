@@ -518,6 +518,8 @@ public sealed partial class SurveyorEditorDesktop
             {
                 if (!moved && _tool96 == "MRUL") return;
                 var hit = Hit96(ray); if (hit is null || _rulerDraft96 is not { } ruler) return;
+                if (_tool96 == "MRUL" && !SurveyorExtras96.CanMoveRulerEnd96(
+                    SurveyorExtras96.V(_rulerEnd96 == 0 ? ruler.B : ruler.A), hit.Position)) return;
                 if (_rulerEnd96 == 0) ruler.A = SurveyorExtras96.A(hit.Position);
                 else ruler.B = SurveyorExtras96.A(hit.Position);
                 _rulerDraftRevision96++;
@@ -570,7 +572,9 @@ public sealed partial class SurveyorEditorDesktop
         {
             if (_rulerDrag96 == Extras96.Rulers.Count)
             {
-                CommitCameraRulerEdit96(candidate => candidate.Rulers.Add(ruler));
+                // ANG1 0x483f08 removes new rulers shorter than a metre.
+                if (SurveyorExtras96.RulerRun96(SurveyorExtras96.V(ruler.A), SurveyorExtras96.V(ruler.B)).LengthSquared >= 1f)
+                    CommitCameraRulerEdit96(candidate => candidate.Rulers.Add(ruler));
             }
             else
             {

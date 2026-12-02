@@ -62,19 +62,20 @@ public sealed partial class ScenerySoundSystem
         UserSessionRegistry93.NoLinks(originalMap);
         byte[] originalBytes = File.ReadAllBytes(originalMap);
         string originalHash = NativeBytes.Hash(originalBytes);
+        bool shared = RouteCatalogues98.DeclaredFile(source.MapId, "scenerySounds") is not null;
         if (originalHash != "754c3db3b134aaf439f31937ba76f3ab0a440805e4b64b541069aa311c04ccbc" &&
-            (RouteCatalogues98.DeclaredFile(source.MapId, "scenerySounds") is null ||
+            (!shared ||
              !NativeMapNameSource.Load(map).SourceHashes.TryGetValue("source_scenery.json", out var verified) ||
              originalHash != verified))
             throw new InvalidDataException("Northbay sounds require the exact original OBS8 placement mapping.");
         using var original = JsonDocument.Parse(originalBytes);
         var originalOwners = original.RootElement.GetProperty("records").EnumerateArray()
             .ToDictionary(row => row.GetProperty("recordId").GetUInt32());
-        return AdoptEditorSidecar26(actualSidecar, null, originalOwners);
+        return AdoptEditorSidecar26(actualSidecar, null, originalOwners, remapEditorPlacements: shared);
     }
 
     private int AdoptEditorSidecar26(byte[] actualSidecar, IReadOnlyDictionary<uint, SurveyorNativeRecord>? highlandOwners,
-        IReadOnlyDictionary<uint, JsonElement>? originalOwners = null)
+        IReadOnlyDictionary<uint, JsonElement>? originalOwners = null, bool remapEditorPlacements = false)
     {
         if(_editorOwnerRetired26)throw new ObjectDisposedException(nameof(ScenerySoundSystem));
         if(_editorLayers26 is not null)throw new InvalidOperationException("Adopt the editor sidecar before binding visibility.");
@@ -110,9 +111,16 @@ public sealed partial class ScenerySoundSystem
                     original.GetProperty("kuid").GetString() != catalogue.GetProperty("kuid").GetString() ||
                     original.GetProperty("tag").GetString() != sidecar.GetProperty("tag").GetString() ||
                     original.GetProperty("kuid").GetString() != sidecar.GetProperty("kuid").GetString() ||
-                    !original.GetProperty("placementIndices").EnumerateArray().Select(value => value.GetInt32()).SequenceEqual(instance.Indices) ||
-                    !sidecar.GetProperty("placementIndices").EnumerateArray().Select(value => value.GetInt32()).SequenceEqual(instance.Indices))
+                    !original.GetProperty("placementIndices").EnumerateArray().Select(value => value.GetInt32()).SequenceEqual(instance.Indices))
                     throw new InvalidDataException("Northbay sound has a different original or editor actor: " + id);
+                int[] editorPlacements = sidecar.GetProperty("placementIndices").EnumerateArray().Select(value => value.GetInt32()).ToArray();
+                if (!editorPlacements.SequenceEqual(instance.Indices))
+                {
+                    if (!remapEditorPlacements)
+                        throw new InvalidDataException("Northbay sound has a different editor occurrence set: " + id);
+                    instance.Indices = editorPlacements;
+                    changed++;
+                }
                 instance.OriginalRow26 = sidecar;
                 continue;
             }

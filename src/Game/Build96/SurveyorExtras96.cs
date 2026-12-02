@@ -70,6 +70,13 @@ public sealed class SurveyorExtras96
     public bool Empty => Rulers.Count == 0 && Cameras.Count == 0 && Names.Count == 0;
     public static Vector3 V(float[] a) => a.Length >= 3 ? new(a[0], a[1], a[2]) : Vector3.Zero;
     public static float[] A(Vector3 v) => new[] { v.X, v.Y, v.Z };
+
+    internal static Vector3 RulerRun96(Vector3 start, Vector3 end) => new(end.X - start.X, 0f, end.Z - start.Z);
+
+    // ANG1 0x483738 compares the raw hit to the opposite ruler end at its
+    // stored zero height. Both ends are rendered against the terrain later.
+    internal static bool CanMoveRulerEnd96(Vector3 opposite, Vector3 hit) =>
+        RulerRun96(opposite, hit).LengthSquared + hit.Y * hit.Y > 1f;
 }
 
 /// <summary>A displacement map: heights relative to the plane through the corners of the area it was taken from,
