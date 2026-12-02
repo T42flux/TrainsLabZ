@@ -54,6 +54,10 @@ public sealed partial class SceneAssets
 internal static class PreparedLocalVehicleStore98
 {
     private const string Store = "UserData/local/vehicles";
+    internal const string PortableDirectory98 = ".portable";
+
+    internal static bool IsIndexedPortableDirectory98(string directory) =>
+        Path.GetFileName(Path.GetDirectoryName(directory)) == PortableDirectory98;
 
     internal static IEnumerable<string> Directories(string? state)
     {
@@ -61,8 +65,9 @@ internal static class PreparedLocalVehicleStore98
         string root = PlayerDataLayout98.StatePath(state, Store);
         if (!Directory.Exists(root)) yield break;
         UserSessionRegistry93.NoLinks(root);
-        foreach (string directory in Directory.EnumerateDirectories(root).Order(StringComparer.Ordinal))
-            if (!Path.GetFileName(directory).StartsWith('.') && File.Exists(Path.Combine(directory, "vehicle.json")))
+        var direct = Directory.EnumerateDirectories(root).Where(directory => !Path.GetFileName(directory).StartsWith('.'));
+        foreach (string directory in direct.Concat(AssetLoader.IndexedPortableTraincarDirectories98(state)).Order(StringComparer.Ordinal))
+            if (File.Exists(Path.Combine(directory, "vehicle.json")))
                 yield return directory;
     }
 
@@ -122,25 +127,26 @@ internal static class PreparedLocalVehicleStore98
     internal static NativeTrainStockSource93 ReadDonor(string directory, JsonElement row, SurveyorNativeKuid resource)
     {
         NativeTrainStockSource93 source;
+        string owner = IsIndexedPortableDirectory98(directory) ? Store + "/" + PortableDirectory98 : Store;
         bool authoredQueues = false;
         if (Text(row, "schema") == PreparedElectricVehicle98.Schema)
         {
             if (row.TryGetProperty("donor", out _) || Text(row, "nativePlacement") != PreparedElectricNativeStock98.Placement)
                 throw new InvalidDataException("Invalid prepared electric train placement source.");
-            source = PreparedElectricNativeStock98.Create(directory, row, resource, Store);
+            source = PreparedElectricNativeStock98.Create(directory, row, resource, owner);
         }
         else if (!row.TryGetProperty("donor", out _) &&
                  Text(row, "nativePlacement") == PreparedFreshNativeStock98.Placement)
         {
             // Imported car without an original train bank: write its fresh record from its own configs.
-            source = PreparedFreshNativeStock98.Create(directory, row, resource, Store);
+            source = PreparedFreshNativeStock98.Create(directory, row, resource, owner);
             authoredQueues = row.TryGetProperty("productQueues", out var queues) && queues.GetArrayLength() != 0;
         }
         else
         {
             var proof = row.GetProperty("donor");
             byte[] bank = Read(Path.Combine(directory, "donor.trc"), 8 * 1024 * 1024, Text(proof, "bankSha256"));
-            source = new NativeTrainStockSource93(Store + "/" + Path.GetFileName(directory) + "/donor.trc", false, bank)
+            source = new NativeTrainStockSource93(owner + "/" + Path.GetFileName(directory) + "/donor.trc", false, bank)
             {
                 LocalSelection98 = (proof.GetProperty("train").GetUInt32(), proof.GetProperty("ordinal").GetInt32(), resource)
             };

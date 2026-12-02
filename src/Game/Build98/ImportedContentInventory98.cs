@@ -23,6 +23,7 @@ public sealed record ImportedContentRow98(string Kuid, string Name, string Kind,
     public string? DownloadStationId { get; init; }
     public string? CategoryArt { get; init; }
     public string? RailyardManifestSha256 { get; init; }
+    internal bool RemovablePreparedTraincar98 { get; init; }
     internal PreparedRuntimeScenes98.LibraryRoute? RuntimeRoute { get; init; }
 }
 
@@ -40,6 +41,7 @@ public sealed class ImportedContentInventory98
         internal SurveyorNativeKuid? ExactProfileMap { get; init; }
         internal bool Powered { get; init; }
         internal string? RailyardManifestSha256 { get; init; }
+        internal bool RemovablePreparedTraincar98 { get; init; }
         internal PreparedRuntimeScenes98.LibraryRoute? RuntimeRoute { get; init; }
         internal HashSet<SurveyorNativeKuid> EmbeddedReferences { get; init; } = [];
     }
@@ -86,8 +88,11 @@ public sealed class ImportedContentInventory98
         string local = Path.Combine(userData, "local");
         ReadAddons(Path.Combine(local, "addons", "index.json"), Path.Combine(local, "addons"), items, builtIn);
         ReadAddons(Path.Combine(userData, "assets-index.json"), local, items, builtIn);
-        foreach (string directory in Directories(Path.Combine(local, "vehicles")))
-            if (File.Exists(Path.Combine(directory, "vehicle.json"))) TryRead(() => AddVehicle(directory, items));
+        TryRead(() =>
+        {
+            foreach (string directory in PreparedLocalVehicleStore98.Directories(userData))
+                TryRead(() => AddVehicle(directory, items));
+        });
         string registry = PlayerDataLayout98.ReadOnlyUserSessions98(stateDirectory);
         foreach (string directory in Directories(Path.Combine(userData, "editing", "route-inbox")))
             if (File.Exists(Path.Combine(directory, "receipt.json"))) TryRead(() => AddRoute(directory, local, registry, items));
@@ -159,6 +164,7 @@ public sealed class ImportedContentInventory98
             item.Thumbnail, item.Model)
             {
                 Description = item.Description, RailyardManifestSha256 = item.RailyardManifestSha256,
+                RemovablePreparedTraincar98 = item.RemovablePreparedTraincar98,
                 Author = item.Author.Length > 0 ? item.Author : item.Key.User > 0 ? $"#{item.Key.User}" : "Unknown",
                 InstalledUtc = item.InstalledUtc, PreparedMap = item.PreparedMap, DownloadStationId = item.DownloadStationId,
                 CategoryArt = item.CategoryArt, RuntimeRoute = item.RuntimeRoute
@@ -323,6 +329,7 @@ public sealed class ImportedContentInventory98
             {
                 EmbeddedReferences = privateRefs, Description = Description(body), Powered = powered,
                 RailyardManifestSha256 = manifestSha256, Author = Creator98(body),
+                RemovablePreparedTraincar98 = PreparedLocalVehicleStore98.IsIndexedPortableDirectory98(directory),
                 InstalledUtc = File.GetCreationTimeUtc(Path.Combine(directory, "vehicle.json"))
             });
     }

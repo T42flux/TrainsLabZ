@@ -93,7 +93,9 @@ public static partial class AssetLoader
                         throw new InvalidDataException("Duplicate or null local add-on KUID.");
                     string folder = Path.Combine(root, "converted",
                         FormattableString.Invariant($"{user}-{content}-{version}"));
-                    if (row.TryGetProperty("kind", out var kind) && kind.GetString() == "consist")
+                    string? kind = row.TryGetProperty("kind", out var kindValue) ? kindValue.GetString() : null;
+                    if (kind == "traincar") continue;
+                    if (kind == "consist")
                     {
                         var dependencies = row.GetProperty("dependencies").EnumerateArray()
                             .Select(reference => PortableKey98(reference.GetString()));

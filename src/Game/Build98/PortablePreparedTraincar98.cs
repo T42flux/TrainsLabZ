@@ -1,4 +1,6 @@
+using System.Text.Json.Nodes;
 using TrainzLab.Engine;
+using TrainzLab.Engine.Surveyor.Native;
 
 namespace TrainzLab.Assets;
 
@@ -32,26 +34,63 @@ public static partial class AssetLoader
             throw new InvalidDataException("Prepared traincar cab sidecar is incomplete.");
     }
 
-    private static void PublishPortableTraincar98(string scratch, string local, string assets, PortableKuid98 row, bool startup)
+    private static void CheckPortableTraincarFamily98(string local, PortableKuid98 row)
     {
         string store = Path.Combine(local, "vehicles");
-        string directory = PortablePath98(scratch, row.Original);
-        string leaf = Path.GetFileName(directory);
+        string leaf = Path.GetFileName(row.Original);
         string family = FormattableString.Invariant($"{row.Key.User}-{row.Key.Content}-");
         UserSessionRegistry93.NoLinks(store);
         if (Directory.Exists(store) && Directory.EnumerateFileSystemEntries(store).Any(path =>
             Path.GetFileName(path).StartsWith(family, StringComparison.OrdinalIgnoreCase) &&
             Path.GetFileName(path) != leaf))
             throw new InvalidDataException($"Another prepared revision owns traincar {row.Key.User}:{row.Key.Content}.");
-        CheckPortableDestination98(scratch, local, row.Original);
+    }
 
-        if (startup) TrainPhysicsCatalog.Load(assets);
+    private static void PublishPortableTraincar98(string scratch, string local, string assets, PortableKuid98 row)
+    {
+        CheckPortableTraincarFamily98(local, row);
+        CheckPortableDestination98(scratch, local, row.Original);
+        ValidatePortableTraincar98(scratch, assets, row);
+        PublishPortableMember98(scratch, local, row.Original);
+    }
+
+    private static void ValidatePortableTraincar98(string scratch, string assets, PortableKuid98 row)
+    {
         var vehicle = LoadPreparedVehicles98(null, assets, [], [], new(StringComparer.Ordinal),
-            preparedDirectory: directory).Single();
+            preparedDirectory: PortablePath98(scratch, row.Original)).Single();
         if (vehicle.Resource != row.Key)
             throw new InvalidDataException("Prepared traincar differs from its exact portable KUID.");
+    }
 
-        // The directory itself registers the vehicle. One same-volume move publishes the complete car.
-        PublishPortableMember98(scratch, local, row.Original);
+    internal static string IndexedPortableTraincarFolder98(SurveyorNativeKuid key) =>
+        FormattableString.Invariant($"vehicles/{PreparedLocalVehicleStore98.PortableDirectory98}/{key.User}-{key.Content}-{key.Version}");
+
+    private static IEnumerable<SurveyorNativeKuid> IndexedPortableTraincars98(JsonObject index)
+    {
+        foreach (var row in index["assets"]!.AsArray().OfType<JsonObject>())
+        {
+            if (row["kind"] is not JsonValue kind || !kind.TryGetValue<string>(out string? value) || value != "traincar") continue;
+            var key = IndexedKuid98(row);
+            string folder = IndexedPortableTraincarFolder98(key);
+            if (row["folder"]?.GetValue<string>() != folder || row["converted"]?.GetValue<string>() != folder ||
+                row["dependencies"] is not JsonArray { Count: 0 })
+                throw new InvalidDataException($"Invalid indexed traincar paths or dependencies for {key}.");
+            yield return key;
+        }
+    }
+
+    internal static string[] IndexedPortableTraincarDirectories98(string state)
+    {
+        try
+        {
+            string local = Path.Combine(PlayerDataLayout98.UserData(state), "local");
+            return IndexedPortableTraincars98(ReadPortableIndex98(PlayerDataLayout98.LocalIndex(state)))
+                .Distinct().Select(key => PortablePath98(local, IndexedPortableTraincarFolder98(key))).ToArray();
+        }
+        catch (Exception error) when (LocalAddonDataError98(error))
+        {
+            Console.Error.WriteLine($"Prepared traincar index: {error.Message}");
+            return [];
+        }
     }
 }

@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using TrainzLab.Engine;
 using TrainzLab.Engine.Surveyor.Native;
+using TrainzLab.Engine.Surveyor.TrainAuthoring;
 
 namespace TrainzLab.Assets;
 
@@ -165,8 +166,10 @@ public static partial class AssetLoader
             }
         }
         string kind = row["kind"]?.GetValue<string>() ?? "";
-        if (kind is not ("scenery" or "track" or "trackside" or "groundtexture" or "consist"))
+        if (kind is not ("scenery" or "track" or "trackside" or "groundtexture" or "consist" or "traincar"))
             throw new InvalidDataException("This asset kind does not use the portable add-on store.");
+        if (kind == "traincar" && !IndexedPortableTraincars98(index).Contains(key))
+            throw new InvalidDataException("This traincar does not use the portable add-on store.");
         CheckAndroidRetainedWorlds98(state, key, kind, RemovalLosesReference98);
         return row;
 
@@ -234,6 +237,10 @@ public static partial class AssetLoader
                 string extension = Path.GetExtension(member);
                 used = name == "config.chump" ? ConfigUses(member) : (kind, extension) switch
                 {
+                    ("traincar", _) when name == "mapfile.trc" => TrainsUse(member, session: false),
+                    ("traincar", _) when name == "profile.dat" => TrainsUse(member, session: true),
+                    ("traincar", _) when name == Path.GetFileName(NativeVehiclePopulation93.LocalSessionMember98) =>
+                        TrainsUse(member, session: true, localSession: true),
                     ("groundtexture", ".gnd") => GroundUses(member),
                     ("scenery" or "trackside", ".obs") => ObjectsUse(member),
                     ("track", ".trk") => TrackUses(member),
@@ -266,6 +273,14 @@ public static partial class AssetLoader
             var records = new SurveyorNativeRecords(bytes, 0, 9);
             if (records.EndOffset != bytes.Length) throw new InvalidDataException("Unsupported trailing OBS container.");
             return records.Records.Any(row => row.Asset == key);
+        }
+
+        bool TrainsUse(string member, bool session, bool localSession = false)
+        {
+            if (localSession && new FileInfo(member).Length == 0) return false;
+            byte[] bytes = PreparedLocalVehicleStore98.Read(member, 128 * KuidMiB98);
+            return new NativeTrainAuthoringBank93(bytes, session, absentProfile98: false, localSessionTrains98: localSession)
+                .Read().Any(train => train.Vehicles.Any(vehicle => vehicle.Resource == key));
         }
 
         bool TrackUses(string member)
