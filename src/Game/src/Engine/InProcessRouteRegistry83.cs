@@ -327,11 +327,15 @@ public sealed class InProcessRouteRegistry83
             {
                 var actor = source.Object;
                 string key = "route:" + actor.Id;
-                if (objects.Any(item => item.VmKey == key))
+                int existing = objects.FindIndex(item => item.VmKey == key);
+                if (existing >= 0 && (RouteCatalogues98.DeclaredFile(mapId, "trackTriggerRanges") is null ||
+                    objects[existing].Kind != actor.Kind || objects[existing].Kuid != actor.AssetKuid))
                     throw new InvalidDataException("Northbay Trackside script registry has two providers for " + key);
                 graph.ValidateCoordinate(source.FittedEdge, source.FittedT);
-                objects.Add(new(objects.Count, actor.Kind, actor.AssetKuid, actor.AssetUsername, key,
-                    source.SavedPosition, source.FittedEdge, SourceRound(source.FittedT, 4), null, null));
+                var value = new RouteObject(existing >= 0 ? existing : objects.Count, actor.Kind, actor.AssetKuid,
+                    actor.AssetUsername, key, source.SavedPosition, source.FittedEdge, SourceRound(source.FittedT, 4), null, null);
+                if (existing < 0) objects.Add(value);
+                else objects[existing] = value;
             }
             hashes["../../backend/" + NorthbayTrackTargets98.FileName] = NorthbayTrackTargets98.ManifestSha256;
         }

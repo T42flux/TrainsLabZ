@@ -170,10 +170,17 @@ public static class TracksideObjectSource
         {
             foreach (var source in NorthbayTrackTargets98.Load(mapDirectory, route, names))
             {
-                if (loaded.Any(actor => actor.Id == source.Object.Id))
+                int existing = loaded.FindIndex(actor => actor.Id == source.Object.Id);
+                if (existing < 0)
+                {
+                    loaded.Add(source.Object);
+                    total++;
+                }
+                else if (RouteCatalogues98.DeclaredFile(NorthbayFreeDrive98.MapId, "trackTriggerRanges") is not null &&
+                         loaded[existing].Kind == source.Object.Kind && loaded[existing].AssetKuid == source.Object.AssetKuid)
+                    loaded[existing] = source.Object;
+                else
                     throw new InvalidDataException("Northbay Trackside has two providers for " + source.Object.Id);
-                loaded.Add(source.Object);
-                total++;
             }
         }
         if(includeMissingTriggers118)loaded.AddRange(NativeMissingMapTriggers118.Load(mapDirectory,route).Select(row=>row.Object));

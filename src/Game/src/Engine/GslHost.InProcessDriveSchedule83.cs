@@ -137,8 +137,10 @@ public sealed partial class GslHost
             // PauseCustom body has not reached its restore statement.
             return new(InProcessDriverEffectState83.Completed);
         }
-        if(driver.VehicleKey is null)return new(phase=="begin"?InProcessDriverEffectState83.Failed:InProcessDriverEffectState83.Completed,"Source DriverCharacter.GetTrain is null.");
-        var manager=NativeServiceWorld!.DirectDriverManager83(driver);uint identity=manager.Clone?.ManagerIdentity??manager.Train.NativeIdentity;
+        var world=NativeServiceWorld!;
+        if(driver.VehicleKey is not { } vehicle || !world.TryCurrentQuickDriveVehicle(vehicle,out _,out _))
+            return new(phase=="begin"?InProcessDriverEffectState83.NotStarted:InProcessDriverEffectState83.Completed);
+        var manager=world.DirectDriverManager83(driver);uint identity=manager.Clone?.ManagerIdentity??manager.Train.NativeIdentity;
         bool begin=!directDriveSchedules83.TryGetValue(driver.IdentityKey,out var state);
         if(begin)
         {
@@ -167,6 +169,10 @@ public sealed partial class GslHost
         if(!begin)state.CommandState++;
         bool running=ExecuteInProcessDriveTimetable83(driver,state);
         SaveInProcessDriveScheduleProperties83(state,command);
-        return running?new(InProcessDriverEffectState83.Running):new(begin?InProcessDriverEffectState83.Failed:InProcessDriverEffectState83.Completed,begin?"No schedule specified.":"Source timetable command ended.");
+        if(running)return new(InProcessDriverEffectState83.Running);
+        if(!begin)return new(InProcessDriverEffectState83.Completed,"Source timetable command ended.");
+        directDriveSchedules83.Remove(driver.IdentityKey);
+        WindowInProcess83("driver-notify83",ArgumentsInProcess83(new{driver=driver.IdentityKey,text="No schedule specified."}));
+        return new(InProcessDriverEffectState83.NotStarted);
     }
 }

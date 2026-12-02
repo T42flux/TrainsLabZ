@@ -15,6 +15,31 @@ internal static class NorthbayTrackTargets98
     internal static bool IsNorthbay(string directory)
         => Path.GetFileName(Path.TrimEndingDirectorySeparator(directory)) == NorthbayFreeDrive98.MapId;
 
+    private static void CompareSharedTargets98(string directory, (string File, string Sha256) source, JsonElement original)
+    {
+        string path = Path.Combine(directory, "..", "..", "backend", source.File);
+        using var document = JsonDocument.Parse(PreparedLocalVehicleStore98.Read(path, 4 * 1024 * 1024, source.Sha256));
+        var map = document.RootElement.GetProperty("maps").GetProperty(NorthbayFreeDrive98.MapId);
+        foreach (var input in map.GetProperty("inputs").EnumerateObject())
+            _ = PreparedLocalVehicleStore98.Read(Path.Combine(directory, input.Name), 64 * 1024 * 1024, input.Value.GetString());
+        var rows = map.GetProperty("rows").EnumerateArray().ToDictionary(row => row.GetProperty("routeId").GetString()!, StringComparer.Ordinal);
+        if (rows.Count != original.GetArrayLength())
+            throw new InvalidDataException("The shared Trackside catalogue omits original Northbay targets.");
+        foreach (var expected in original.EnumerateArray())
+        {
+            string key = expected.GetProperty("routeId").GetString()!;
+            if (!rows.TryGetValue(key, out var current) ||
+                current.GetProperty("kuid").GetString() != expected.GetProperty("kuid").GetString() ||
+                current.GetProperty("recordOffset").GetUInt32() != expected.GetProperty("recordOffset").GetUInt32() ||
+                current.GetProperty("sourceHandle").GetUInt32() != expected.GetProperty("sourceHandle").GetUInt32() ||
+                current.GetProperty("sourceDistanceBits").GetUInt32() != expected.GetProperty("sourceDistanceBits").GetUInt32() ||
+                current.GetProperty("facing").GetInt32() != expected.GetProperty("facing").GetInt32() ||
+                !current.GetProperty("rangeWords").EnumerateArray().Select(value => value.GetUInt32())
+                    .SequenceEqual(expected.GetProperty("rangeWords").EnumerateArray().Select(value => value.GetUInt32())))
+                throw new InvalidDataException("The shared target differs from the original Northbay source: " + key);
+        }
+    }
+
     internal static IReadOnlyList<Source> Load(string directory, AuthoredRouteData? route = null,
         NativeMapNameSource? names = null)
     {
@@ -32,11 +57,15 @@ internal static class NorthbayTrackTargets98
             throw new InvalidDataException("Northbay's original Trackside window source identity differs.");
 
         names ??= NativeMapNameSource.Load(directory);
-        var input = map.GetProperty("inputs");
-        foreach (string member in new[] { "source_attachments.json", "source_scenery.json", "external-map-names.json", "trackside_scripts.json" })
+        RouteCatalogues98.EnsureRegistered(directory);
+        if (RouteCatalogues98.DeclaredSource(NorthbayFreeDrive98.MapId, "trackTriggerRanges") is { } shared)
+            CompareSharedTargets98(directory, shared, map.GetProperty("rows"));
+        else
         {
-            if (!names.SourceHashes.TryGetValue(member, out string? expected) || expected != input.GetProperty(member).GetString())
-                throw new InvalidDataException("Northbay source Trackside windows belong to another original contact ledger: " + member);
+            var input = map.GetProperty("inputs");
+            foreach (string member in new[] { "source_attachments.json", "source_scenery.json", "external-map-names.json", "trackside_scripts.json" })
+                if (!names.SourceHashes.TryGetValue(member, out string? expected) || expected != input.GetProperty(member).GetString())
+                    throw new InvalidDataException("Northbay source Trackside windows belong to another original contact ledger: " + member);
         }
         if (!names.SourceHashes.TryGetValue("mapfile.obs", out string? obs) ||
             obs != map.GetProperty("originalObsSha256").GetString() ||
