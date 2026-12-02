@@ -20,6 +20,16 @@ public sealed partial class TrainzLabWindow
         string? expectedManifest = null) =>
         ResolveSurveyorSavedContextWithCheckpoint98(directory, sessionScope, expectedManifest, highlandCheckpoint: false);
 
+    private static SurveyorAuthoringDocument93 ApplyClassicSessionDraft98(
+        SurveyorAuthoringDocument93 route, SurveyorAuthoringDocument93 draft) => route with
+    {
+        ClassicLocalSessionId98 = draft.ClassicLocalSessionId98,
+        SessionProperties = draft.SessionProperties,
+        Rules = draft.Rules,
+        RuleGraph = draft.Rules.Length == 0 ? null : draft.RuleGraph,
+        MessagePopupText98 = draft.Rules.Length == 0 ? null : draft.MessagePopupText98
+    };
+
     private SurveyorSavedContext22 ResolveSurveyorSavedContextWithCheckpoint98(string directory, bool? sessionScope,
         string? expectedManifest, bool highlandCheckpoint, string? expectedClassicMap = null, string? expectedClassicSession = null,
         SurveyorAuthoringDocument93? newClassicSession98 = null)
@@ -45,14 +55,7 @@ public sealed partial class TrainzLabWindow
                 authoring93 is not { ClassicLocalSessionId98: null } route || !classic.Matches(route) ||
                 draft.ClassicLocalSessionId98 is null || !classic.Matches(draft))
                 throw new InvalidDataException("A new Classic session needs its exact saved map-only checkpoint and local draft.");
-            authoring93 = route with
-            {
-                ClassicLocalSessionId98 = draft.ClassicLocalSessionId98,
-                SessionProperties = draft.SessionProperties,
-                Rules = draft.Rules,
-                RuleGraph = draft.Rules.Length == 0 ? null : draft.RuleGraph,
-                MessagePopupText98 = draft.Rules.Length == 0 ? null : draft.MessagePopupText98
-            };
+            authoring93 = ApplyClassicSessionDraft98(route, draft);
         }
         string? localSession = authoring93?.ClassicLocalSessionId98;
         if (localSession is not null) ClassicLocalSession98.RequireId(localSession);
@@ -169,7 +172,8 @@ public sealed partial class TrainzLabWindow
         byte layer=(rows.FirstOrDefault(l=>(layers.EffectiveFlags(l.Slot)&6)==0)??rows.FirstOrDefault())?.Slot
             ??throw new InvalidOperationException("The saved native bank has no actual layer; the current editor has not been discarded.");
         var content=original with{Bundle=Path.GetFullPath(nativeDirectory93),SessionScope=scope,Layer=layer,VerifiedPackagedOriginal22=null,Authoring93=authoring93,AuthoringEnvelope93=authoring93 is null?null:Path.GetFullPath(directory),Recovery93=recovery93,OriginalBundle28=original.OriginalBundle28??original.Bundle,HighlandCheckpoint98=highlandCheckpoint,ClassicLocalSessionId98=localSession};
-        if (newClassicSession98 is not null) content = content with { FreshClassicSessionDraft98 = true };
+        if (newClassicSession98 is not null)
+            content = content with { ClassicSessionDraftBaseManifest98 = expectedManifest };
         bool sameContext=_surveyorSceneSession90 is{}active&&active.RouteId==session.RouteId&&active.SourceIdentity==session.SourceIdentity;
         if(sameContext&&_scene is{}scene&&_surveyorResources90 is{}resources)
         {

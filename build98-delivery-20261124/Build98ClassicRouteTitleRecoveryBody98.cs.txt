@@ -1,0 +1,105 @@
+            SurveyorEditorSession Editor() => (SurveyorEditorSession)Get(window, "_surveyorEditor90")!;
+            bool LocalEditor() => State() == "Surveyor" &&
+                Editor() is { AllowsRouteEditing: false, AllowsSessionEditing: true };
+            string LayerHash() => HashBytes(Editor().SnapshotBundle().EncodeFiles()["route/mapfile.lyr"]);
+            string[] Locators() => Directory.Exists(locators) ? Directory.GetFiles(locators, "*.json") : [];
+            void RequirePropertyOnly(SurveyorAuthoringDocument93 document, string id)
+            {
+                Require(document.ClassicLocalSessionId98 == id && document.SessionProperties.Name == Name &&
+                    document.Rules.Length == 0 && document.RuleGraph is null && document.MessagePopupText98 is null,
+                    "The saved title-only session acquired rule state or lost its own identity.");
+            }
+            if (phase == "write")
+            {
+                Routes();
+                Click("browser-edit");
+                Until("Open ordinary Edit Route", () => State() == "Surveyor");
+                var route = Editor();
+                route.RenameLayer(route.SnapshotBundle().RouteLayers.Layers.First().Slot,Encoding.UTF8.GetBytes(Layer));
+                string layer = LayerHash();
+                Require(route.HasUnsavedChanges && layer != hashes["mapfile.lyr"],"The real route layer edit is absent.");
+                Click("editor-host:sv93-session");
+                Require(RuleTitles().Length == 0,"An untouched draft inherited source rules.");
+                DialogClick("ok");
+                Require(ReferenceEquals(Editor(),route) && route.HasUnsavedChanges && LayerHash() == layer &&
+                    !File.Exists(marker) && Locators().Length == 0,"No-op OK wrote a route checkpoint or published an empty session.");
+                Pass("Untouched dialog OK preserves dirty Edit Route and publishes no files");
+
+                Click("editor-host:sv93-session");
+                DialogClick("e" + Element("Key","NAME"));
+                var name = ((IDictionary)Get(Dialog(),"Edit")!)["NAME"]!;
+                Call(name,"Clear");
+                Call(window,"HandleSurveyorDialogText96",Name);
+                Require(Equals(Get(name,"Text"),Name) && RuleTitles().Length == 0,"The ordinary title field did not receive the only change.");
+                DialogClick("ok");
+                Until("Adopt the edited map as an unpublished title-only session",LocalEditor);
+                Pump();
+                var editor = Editor();
+                var draft = editor.Authoring93.Snapshot();
+                string id = draft.ClassicLocalSessionId98!;
+                Require(Guid.TryParseExact(id,"N",out _) && editor.HasUnsavedChanges &&
+                    LayerHash() == layer && File.Exists(marker) && Locators().Length == 0,"The title-only adoption lost its edited source or published too early.");
+                RequirePropertyOnly(draft,id);
+                Pass("Title-only OK scopes the edited route to its own dirty session with no rule graph");
+
+                var owner = (SurveyorAutosave93)Get(window,"_surveyorAutosave93")!;
+                var originalContext = new SurveyorRecoveryContext93(draft.RouteId,draft.SessionId,draft.SourceSha256);
+                var context = originalContext with { ClassicLocalSessionId98 = id };
+                var stateBefore = editor.CaptureRecoveryState93();
+                long manual = editor.ManualSaveGeneration93;
+                void RecoveryTick(double now) => owner.Tick(now,15,manual,true,editor.CaptureRecoveryState93,
+                    (path,metadata) => editor.SaveRecoveryDirectory93(path,metadata));
+                RecoveryTick(100000);
+                RecoveryTick(100900);
+                Require(stateBefore.Dirty && owner.LastRecoveryPath is not null &&
+                    owner.Status.StartsWith("Autosave recovery written:",StringComparison.Ordinal),owner.Status);
+                string recovery = owner.LastRecoveryPath!;
+                var recovered = SurveyorAutosave93.ValidateRecovery(recovery,context);
+                var recoveryDocument = SurveyorAuthoringStore93.Open(recovery);
+                Require(owner.ListRecoveries().Single().Path == recovery && context.Key != originalContext.Key &&
+                    recovered.FingerprintHash == stateBefore.FingerprintHash && editor.HasUnsavedChanges &&
+                    editor.ManualSaveGeneration93 == manual && Locators().Length == 0,"Recovery changed the save state or published a session.");
+                RequirePropertyOnly(recoveryDocument,id);
+                bool foreignRefused = false;
+                try { _ = SurveyorAutosave93.ValidateRecovery(recovery,originalContext); }
+                catch (InvalidDataException) { foreignRefused = true; }
+                Require(foreignRefused,"Map-only recovery owns a title-only session checkpoint.");
+                Pass("Production autosave writes a separate GUID-bound recovery and refuses the map-only context");
+                evidence = new { process = Environment.ProcessId, assemblyHash, map, id, layer, recovery,
+                    checkpoint = Hash(marker), recoveryHash = Hash(Path.Combine(recovery,"surveyor93.json")) };
+                File.WriteAllBytes(stateEvidence,JsonSerializer.SerializeToUtf8Bytes(evidence));
+            }
+            else
+            {
+                using var prior = JsonDocument.Parse(File.ReadAllBytes(stateEvidence));
+                var stamp = prior.RootElement;
+                string Field(string key) => stamp.GetProperty(key).GetString()!;
+                string recovery = Field("recovery"), id = Field("id");
+                Require(stamp.GetProperty("process").GetInt32() != Environment.ProcessId &&
+                    Field("assemblyHash") == assemblyHash && Field("map") == map &&
+                    Hash(Path.Combine(recovery,"surveyor93.json")) == Field("recoveryHash") &&
+                    Hash(marker) == Field("checkpoint") && Locators().Length == 0,"Cold recovery must use the exact unpublished inputs.");
+                Call(window,"ReopenSurveyorBundle90",recovery);
+                Until("Open the exact unpublished title-only recovery in a new editor process",LocalEditor);
+                Pump();
+                var editor = Editor();
+                Require(editor.RecoveryNeedsManualSave93 && editor.HasUnsavedChanges &&
+                    LayerHash() == Field("layer") && Locators().Length == 0,"Recovery lost pending state, edited route or the unpublished ID.");
+                RequirePropertyOnly(editor.Authoring93.Snapshot(),id);
+                Pass("Cold native recovery restores the same edited route, unpublished title and local GUID");
+
+                Click("editor-host:sv93-menu");
+                Click("editor-host:sv93-menu:save");
+                Until("Publish the recovered session through ordinary Save",
+                    () => Message().Contains("Local session saved.",StringComparison.Ordinal));
+                Require(Locators().Length == 1 && Path.GetFileNameWithoutExtension(Locators()[0]) == id &&
+                    !editor.HasUnsavedChanges && Hash(marker) == Field("checkpoint"),"Save did not publish exactly one independent local session.");
+                using var locator = JsonDocument.Parse(File.ReadAllBytes(Locators()[0]));
+                string published = Path.Combine(saves,locator.RootElement.GetProperty("folder").GetString()!);
+                Require(Hash(Path.Combine(published,"surveyor93.json")) == locator.RootElement.GetProperty("manifestSha256").GetString() &&
+                    Hash(Path.Combine(published,"native","route","mapfile.lyr")) == Field("layer"),"Published locator or route layer differs.");
+                RequirePropertyOnly(SurveyorAuthoringStore93.Open(published),id);
+                Pass("Ordinary Save publishes only the recovered local title and preserves the independent route checkpoint");
+                evidence = new { id, published, map, assemblyHash, recovery };
+            }
+        }

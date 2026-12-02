@@ -38,7 +38,7 @@ public sealed partial class TrainzLabWindow
     private string? _surveyorReopen90;
     private readonly Dictionary<string,(long Stamp,long Length,SurveyorContent90? Content,string? Error)> _surveyorDescriptors90=new(StringComparer.Ordinal);
     private sealed record SurveyorContent90(string Bundle,string Resources,string SceneObs,string SceneGround,string SceneTrack,
-        string Mapping,string Assembly,string SceneProfile,string SceneAssetsRoot,int User,IReadOnlyDictionary<string,string> Pins,bool SessionScope=false,byte Layer=0,string? VerifiedPackagedOriginal22=null,SurveyorAuthoringDocument93? Authoring93=null,string? AuthoringEnvelope93=null,SurveyorRecoveryMetadata93? Recovery93=null,string? OriginalBundle28=null,bool RouteOnly98=false,bool HighlandCheckpoint98=false,ClassicRouteEditorSource98? ClassicSource98=null,string? ClassicLocalSessionId98=null,bool FreshClassicSessionDraft98=false);
+        string Mapping,string Assembly,string SceneProfile,string SceneAssetsRoot,int User,IReadOnlyDictionary<string,string> Pins,bool SessionScope=false,byte Layer=0,string? VerifiedPackagedOriginal22=null,SurveyorAuthoringDocument93? Authoring93=null,string? AuthoringEnvelope93=null,SurveyorRecoveryMetadata93? Recovery93=null,string? OriginalBundle28=null,bool RouteOnly98=false,bool HighlandCheckpoint98=false,ClassicRouteEditorSource98? ClassicSource98=null,string? ClassicLocalSessionId98=null,string? ClassicSessionDraftBaseManifest98=null);
     private sealed class SurveyorDiscardOwner90 : IDisposable
     {
         private SurveyorEditorSession? _editor;
@@ -414,7 +414,18 @@ public sealed partial class TrainzLabWindow
             throw new InvalidOperationException("Editor needs exclusive completed Scene ownership before Driver adoption.");
         if(content.AuthoringEnvelope93 is{}envelope93)
         {
-            var current93=SurveyorAuthoringStore93.Open(envelope93);
+            var (current93, nativeDirectory93) = SurveyorAuthoringStore93.OpenEnvelope98(envelope93,
+                content.ClassicSessionDraftBaseManifest98);
+            if (content.ClassicSessionDraftBaseManifest98 is not null)
+            {
+                if (content is not { RouteOnly98: true, SessionScope: true, ClassicSource98: { } classic,
+                        ClassicLocalSessionId98: { } id, Authoring93: { } draft } ||
+                    Path.GetFullPath(nativeDirectory93) != content.Bundle ||
+                    current93.ClassicLocalSessionId98 is not null || !classic.Matches(current93) ||
+                    draft.ClassicLocalSessionId98 != id || !classic.Matches(draft))
+                    throw new InvalidDataException("The local draft no longer matches its original map checkpoint.");
+                current93 = ApplyClassicSessionDraft98(current93, draft);
+            }
             if(content.Authoring93 is null||SurveyorAuthoring93.Hash(JsonSerializer.SerializeToUtf8Bytes(current93,SurveyorAuthoring93.Json))!=SurveyorAuthoring93.Hash(JsonSerializer.SerializeToUtf8Bytes(content.Authoring93,SurveyorAuthoring93.Json)))
                 throw new IOException("Saved authoring cohort changed during editor loading.");
         }
@@ -499,7 +510,7 @@ public sealed partial class TrainzLabWindow
             if(preferences.PersistenceError98 is { } unreadablePreferences)
                 DebugLog.Add(DebugSeverity.Warning,"surveyor-settings",unreadablePreferences);
             InitializeSurveyorRecovery93(editor,desktop,content);
-            if (content.FreshClassicSessionDraft98) editor.SetCheckpointPublicationPending98(true);
+            if (content.ClassicSessionDraftBaseManifest98 is not null) editor.SetCheckpointPublicationPending98(true);
             desktop.BindLocalContent90(new SurveyorLocalSaveAs19(Path.Combine(PlayerDataLayout98.LocalRoutes(_options.StateDir), "native"),
                 content.User, PlayerDataLayout98.LegacyNativeBundles(_options.StateDir)));
             // Native bundle requests are drained after pointer dispatch, never reentrantly.
