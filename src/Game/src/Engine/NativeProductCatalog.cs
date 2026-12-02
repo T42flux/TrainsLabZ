@@ -60,7 +60,9 @@ public sealed class NativeProductCatalog
         {
             var saved=state.Products.Capture();
             if(saved.Queues.Count!=template.Queues.Count||saved.Queues.Where((q,i)=>{
-                var t=template.Queues[i];return q.Name!=t.Name||q.ProductKuid!=t.ProductKuid||q.Capacity!=t.Capacity||q.MassPerUnit!=t.MassPerUnit;
+                var t=template.Queues[i];return q.Name!=t.Name||q.ProductKuid!=t.ProductKuid||q.Capacity!=t.Capacity||q.MassPerUnit!=t.MassPerUnit||
+                    (q.AttachmentPoints is null ? t.AttachmentPoints is not null :
+                        t.AttachmentPoints is null || !q.AttachmentPoints.SequenceEqual(t.AttachmentPoints,StringComparer.Ordinal));
             }).Any())throw new InvalidDataException("Saved product queue identities differ from source "+traincar);
         }
         return state.Products;

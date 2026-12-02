@@ -127,7 +127,13 @@ public sealed partial class SurveyorEditorSession
     private byte[]? _ruleCatalogueBytes93,_ruleSourceBytes93;
     private string _ruleRuntimeSession93="";
     public void BindAuthoringRuleMetadata93()
-    {Ready();Authoring93.BindCompiledRuleMetadata93(_ruleCatalogueBytes93??throw new InvalidOperationException(RuleMetadataStatus93),_ruleSourceBytes93!,_ruleRuntimeSession93);}
+    {
+        Ready();
+        if (_classicLocalSessionId98 is not null)
+            Authoring93.BindClassicLocalRules98(_actualScene18.Assets);
+        else
+            Authoring93.BindCompiledRuleMetadata93(_ruleCatalogueBytes93??throw new InvalidOperationException(RuleMetadataStatus93),_ruleSourceBytes93!,_ruleRuntimeSession93);
+    }
     public void RebindLegacyNavigationMarkers93(System.Collections.Generic.IReadOnlyDictionary<string,string> actualTargetKeysByMarkerId)
     {Ready();Authoring93.RebindLegacyNavigationMarkers93(_ruleCatalogueBytes93??throw new InvalidOperationException(RuleMetadataStatus93),_ruleSourceBytes93!,_ruleRuntimeSession93,actualTargetKeysByMarkerId);}
     public void BindPreferences93(SurveyorPreferences93 preferences)
@@ -156,6 +162,8 @@ public sealed partial class SurveyorEditorSession
             }
             _sourceAuthoringFingerprint93 = SurveyorAuthoring93.Hash(JsonSerializer.SerializeToUtf8Bytes(origin, SurveyorAuthoring93.Json));
             Authoring93 = new(saved ?? origin, allowRoute: _allowRoute, allowSession: _allowSession) { GlobalHistoryAttached = true };
+            if (_classicLocalSessionId98 is not null && saved?.RuleGraph is not null)
+                Authoring93.BindClassicLocalRules98(scene.Assets);
             BindAuthoringWorld93(scene, origin.SourceSha256);
             return;
         }

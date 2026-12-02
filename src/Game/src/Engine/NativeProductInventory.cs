@@ -25,6 +25,7 @@ public sealed class NativeProductInventory
         /// refreshes once after a real change, not on capacity or no-op writes.</summary>
         public event Action<Queue>? QuantityChanged;
         public float MassPerUnit {get;init;}
+        public IReadOnlyList<string>? AttachmentPoints {get;init;}
     }
     public List<Queue> Queues {get;}=[];
     public double Mass()
@@ -50,7 +51,8 @@ public sealed class NativeProductInventory
         public List<QueueState> Queues {get;set;}=[];
         public bool Valid()=>Version==1&&Queues is {Count:<=1024}&&Queues.All(q=>q is not null&&
             q.Name is {Length:>0 and <=1024}&&!q.Name.Contains('\0')&&
-            q.ProductKuid is null or {Length:>0 and <=256}&&float.IsFinite(q.MassPerUnit)&&q.MassPerUnit>=0&&q.Quantity<=q.Capacity)&&
+            q.ProductKuid is null or {Length:>0 and <=256}&&float.IsFinite(q.MassPerUnit)&&q.MassPerUnit>=0&&q.Quantity<=q.Capacity&&
+            (q.AttachmentPoints is null || q.ProductKuid is not null && QueueState.ValidAttachmentPoints(q.AttachmentPoints,q.Capacity)))&&
             Queues.Select(q=>q.Name).Distinct(StringComparer.Ordinal).Count()==Queues.Count;
     }
     public sealed class QueueState
@@ -60,13 +62,22 @@ public sealed class NativeProductInventory
         public uint Capacity {get;set;}
         public uint Quantity {get;set;}
         public float MassPerUnit {get;set;}
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public string[]? AttachmentPoints {get;set;}
+
+        internal static bool ValidAttachmentPoints(string[] points, uint capacity) =>
+            points.Length > 0 && points.Length <= capacity &&
+            points.All(name => name is { Length: > 0 and <= 1024 } && !name.Contains('\0')) &&
+            points.Distinct(StringComparer.Ordinal).Count() == points.Length;
     }
     public Snapshot Capture()=>new(){Queues=Queues.Select(q=>new QueueState{Name=q.Name,ProductKuid=q.ProductKuid,
-        Capacity=q.Capacity,Quantity=q.Quantity,MassPerUnit=q.MassPerUnit}).ToList()};
+        Capacity=q.Capacity,Quantity=q.Quantity,MassPerUnit=q.MassPerUnit,
+        AttachmentPoints=q.AttachmentPoints?.ToArray()}).ToList()};
     public static NativeProductInventory Restore(Snapshot state)
     {
         if(!state.Valid())throw new InvalidDataException("Invalid saved original product queues.");
         var result=new NativeProductInventory();foreach(var q in state.Queues)result.Queues.Add(new(){Name=q.Name,
-            ProductKuid=q.ProductKuid,Capacity=q.Capacity,Quantity=q.Quantity,MassPerUnit=q.MassPerUnit});return result;
+            ProductKuid=q.ProductKuid,Capacity=q.Capacity,Quantity=q.Quantity,MassPerUnit=q.MassPerUnit,
+            AttachmentPoints=q.AttachmentPoints is null ? null : Array.AsReadOnly(q.AttachmentPoints.ToArray())});return result;
     }
 }

@@ -48,7 +48,7 @@ internal sealed record ClassicRouteEditorSource98(string Map, string RouteKuid, 
 
     internal static bool Matches(SurveyorAuthoringDocument93? document, string route, string working, string evidence) =>
         document is not null && document.RouteId == route && document.SessionId == working &&
-        document.SourceSha256 == evidence && document.RuleGraph is null && document.Rules.Length == 0 &&
+        document.SourceSha256 == evidence && ClassicLocalRules98.Matches(document) &&
         document.ProfileJunctions98 is not { Length: > 0 };
 }
 #endif

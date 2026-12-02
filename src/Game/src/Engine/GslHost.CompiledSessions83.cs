@@ -96,6 +96,10 @@ public sealed partial class GslHost
             var catalog = CompiledSessionCatalog83.Load(path);
             if (userSessionLaunch93 is { } userLaunch) catalog = userLaunch.LoadCatalogue();
             if(RouteQuickDrive115 is{}routeDefaults115)catalog=NativeRouteQuickDriveDefaults115.Attach(catalog,routeDefaults115);
+#if TRAINZLAB_SURVEYOR_90S1
+            if (classicLocalRules98 is { } local)
+                catalog = Surveyor.EditorIntegration.ClassicLocalRules98.Attach(catalog, local.Document, local.Map, local.Save);
+#endif
             var services = new CompiledSessionHostServices83
             {
                 ClockProvider = () => LastAuthoritativeSubmittedClock,

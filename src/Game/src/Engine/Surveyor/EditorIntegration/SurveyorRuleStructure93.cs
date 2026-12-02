@@ -238,9 +238,11 @@ public sealed partial class SurveyorAuthoring93
     internal SurveyorAuthoring93 OpenSessionDraft98()
     {
         Permit(SurveyorScope93.Session);
-        var draft=new SurveyorAuthoring93(Snapshot(), false, true){_globalRulePrograms98=_globalRulePrograms98};
-        if(_document.RuleGraph is not null)
-            draft.ObserveRuleAdmission93(RequireRuleAdmission93());
+        var document = Snapshot();
+        var graph = document.RuleGraph is null ? _emptyClassicLocalGraph98 : RequireRuleAdmission93();
+        var draft = new SurveyorAuthoring93(document with { RuleGraph = graph }, false, true)
+            { _globalRulePrograms98 = _globalRulePrograms98 };
+        if (graph is not null) draft.ObserveRuleAdmission93(graph);
         return draft;
     }
     internal void ApplySessionDraft98(SurveyorAuthoring93 draft,long baseRevision)
@@ -248,6 +250,8 @@ public sealed partial class SurveyorAuthoring93
         Permit(SurveyorScope93.Session);
         if(Revision!=baseRevision)throw new InvalidOperationException("The session changed while its dialog was open.");
         var next = draft.Snapshot();
+        if (_document.ClassicLocalSessionId98 is not null && next.Rules.Length == 0)
+            next = next with { RuleGraph = null, MessagePopupText98 = null };
         if (HighlandRetainedSessionRules98.Applies(_document))
             ValidateSourceRules(next, _document);
         Commit(next,"Edit session");
