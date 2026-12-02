@@ -1,0 +1,379 @@
+"""Prepare an imported passive traincar as a donor-free local vehicle package (nativePlacement "queue-free/1").
+
+The package has the prepare_local_vehicle98.py layout (meshes.bin, textures/, original/<role>/, vehicle.json schema
+/2) with two differences:
+
+- No donor train bank. The engine writes the car's fresh native record from its own traincar and enginespec configs
+  (PreparedFreshNativeStock98, supplier fresh_native_placement98.py; checked against ten original ANG1 records,
+  VEHICLE-IMPORT98.md).
+- Sources come from CDPs, JAs or KUID folders. They are located through the wq.py index (check_vehicle_import98.Locator),
+  so only the archives that hold the car and its dependencies are opened, and they are read with the powered
+  preparer's exact binary-config reader. A request whose exact revision is absent uses the highest installed revision
+  of the same asset (the Classic rule), and the receipt records it.
+
+Bogeys follow the original converter (ANG1 0x8e5590), which turns bogey, bogey-r, bogey-1, bogey-1-r, ... into
+numbered "bogeys" entries in that order. A single entry goes on every a.bogN point, as on the 99 stock cars that
+declare one "bogey" tag and the port's stock catalogue; otherwise entry i goes on a.bog<i>. Reversed entries and any
+other count are refused until traced.
+
+Scope: unpowered traincars with the stock enginespec, original static or animated trucks, and no additional scripted,
+cab, sound or mesh-slot receivers. The preparer supports empty queues with one accepted Product each and records
+approved substitutions. Each refusal identifies the unsupported source data.
+
+  python -B prepare_fresh_vehicle98.py --vehicle 58422:10107:5 --out <UserData>/local/vehicles/58422-10107-5
+"""
+
+import argparse
+from contextlib import ExitStack
+from hashlib import sha256
+import json
+import math
+from pathlib import Path, PurePosixPath
+import re
+import shutil
+import sys
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+from check_vehicle_import98 import Locator, kuid_of, safe, truthy  # noqa: E402
+from import_local_kuid98 import SOURCE_ERRORS, checked_key, label, rights_restricted, safe_member, scalar, write_json  # noqa: E402
+from classic_vehicle_materials98 import ClassicVehicleConversion  # noqa: E402
+from prepare_local_vehicle98 import gl, levels  # noqa: E402
+from prepare_powered_vehicle98 import PreparedSource  # noqa: E402
+
+STOCK_PHYSICS = HERE.parent / "TrainsLabZ/artifacts/build93-validation-20261109/stage-r98-528/TrainzResources/physics/physics_catalog.json"
+PASSIVE_REFUSALS = ("script", "class", "interior", "hornsound", "enginesound", "light")
+
+
+def digest(data):
+    return sha256(data).hexdigest()
+
+
+class SourceAsset:
+    """The read/pins/unpack surface WagonConversion expects, over an exact PreparedSource."""
+
+    def __init__(self, prepared):
+        self.prepared = prepared
+        self.pins = {}
+
+    def read(self, member):
+        data = self.prepared.read(member)
+        self.pins[safe_member(member).as_posix().casefold()] = {"sha256": digest(data), "bytes": len(data)}
+        return data
+
+    def unpack(self, root):
+        total = 0
+        for member, path in sorted(self.prepared.files.items()):
+            if member.endswith(".tzarc"):
+                continue
+            total += path.stat().st_size
+            if total > 128 * 1024 * 1024:
+                raise ValueError("Original model payload is too large")
+            target = root / member
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(path, target)
+
+
+def mesh_slots(cfg, original):
+    """The asset's mesh table, or the Classic asset-filename default when it has none."""
+    table = cfg.get("mesh-table")
+    if isinstance(table, dict) and table:
+        return table
+    stem = scalar(cfg, "asset-filename", None)
+    if not stem:
+        raise ValueError("The asset has neither a mesh-table nor an asset-filename")
+    stem = safe_member(stem).as_posix().casefold()
+    # Classic TrainCars can store the implicit body in a sibling <stem>_body directory.
+    candidates = (stem, f"{stem}_body/{stem}_body") if scalar(cfg, "kind") == "traincar" else (stem,)
+    matches = [root + ext for root in candidates for ext in (".im", ".pm") if root + ext in original.files]
+    if len(matches) != 1:
+        raise ValueError("The Classic asset-filename does not select one original body or model member")
+    return {"default": {"mesh": matches[0], "auto-create": [1]}}
+
+
+def bogey_entries(cfg):
+    """Bogey requests in the original converter's order, as (requested KUID, reversed)."""
+    container = cfg.get("bogeys")
+    if isinstance(container, dict):
+        rows = []
+        for name in sorted(container, key=lambda value: int(value) if str(value).isdigit() else 1 << 30):
+            entry = container[name]
+            key = kuid_of(entry.get("bogey")) if isinstance(entry, dict) else None
+            if key is None:
+                raise ValueError(f"bogeys.{name} has no bogey KUID")
+            rows.append((key, truthy(safe(entry, "reversed", 0))))
+        return rows
+    declared = {kuid_of(value) for value in (cfg.get("kuid-table") or {}).values()} - {None}
+
+    def legacy_key(field):
+        value = cfg[field]
+        key = kuid_of(value)
+        if key is not None:
+            return key
+        content = scalar(cfg, field)
+        if type(content) is int:
+            matches = {key for key in declared if key[1] == content}
+            if len(matches) == 1:
+                return matches.pop()
+        raise ValueError(f"{field} has no unique full KUID in its original dependency table")
+
+    rows = []
+    for field, reversed_ in (("bogey", False), ("bogey-r", True)):
+        if field in cfg:
+            rows.append((legacy_key(field), reversed_))
+    index = 1
+    while True:
+        found = False
+        for field, reversed_ in ((f"bogey-{index}", False), (f"bogey-{index}-r", True)):
+            if field in cfg:
+                rows.append((legacy_key(field), reversed_))
+                found = True
+        if not found:
+            return rows
+        index += 1
+
+
+def prepare(vehicle, output, stock_physics=STOCK_PHYSICS, product_bindings=None):
+    from build55_crossing_anim import Kin
+    from build_vehicle_animation_resources74 import skeleton
+
+    if output.exists():
+        raise FileExistsError(f"{output} exists; choose a fresh package folder")
+    engines = json.loads(stock_physics.read_bytes())["engines"]
+    receipt = {"vehicle": label(vehicle), "resolutions": {}}
+    with ExitStack() as scope, tempfile.TemporaryDirectory(prefix=".fresh-vehicle-") as scratch:
+        locator = Locator(scope)
+        scratch = Path(scratch)
+
+        def source(role, key, kind):
+            found, how, where = locator.resolve(key)
+            if found is None:
+                raise ValueError(f"{role} {label(key)} is in no indexed source")
+            prepared = PreparedSource(found, scratch / role)
+            if str(scalar(prepared.config, "kind", "")).lower() != kind:
+                raise ValueError(f"{role} {label(found.key)} is a {scalar(prepared.config, 'kind', '')}, not {kind}")
+            if rights_restricted(prepared.config):
+                raise ValueError(f"Rights-restricted source: {label(found.key)}")
+            receipt["resolutions"][role] = {"requested": label(key), "provider": label(found.key), "rule": how,
+                                            "source": where}
+            return SourceAsset(prepared), prepared.config, found.key, prepared
+
+        body, cfg, body_key, body_prepared = source("body", vehicle, "traincar")
+        if body_key != vehicle:
+            raise ValueError(f"The traincar resolved to {label(body_key)}, not the requested {label(vehicle)}")
+        if int(float(scalar(cfg, "engine", 0) or 0)) != 0:
+            raise ValueError("Powered traincars need the powered vehicle path (engine, sounds and cab)")
+        refused = [field for field in PASSIVE_REFUSALS if truthy(safe(cfg, field, ""))]
+        if truthy(safe(cfg, "pantograph", 0)):
+            refused.append("pantograph")
+        if refused:
+            raise ValueError("Needs support beyond a passive car: " + ", ".join(refused))
+        source_queues = cfg.get("queues", {})
+        if not isinstance(source_queues, dict):
+            raise ValueError("Original train queues are not a typed configuration container")
+        choices = product_bindings or {}
+        queue_rows, queue_sources, queue_references = [], {}, set()
+        for name, queue in source_queues.items():
+            if not isinstance(queue, dict) or set(queue) - {"size", "initial-count", "product-kuid"}:
+                raise ValueError(f"{name} needs an additional original queue filter or mesh receiver")
+            reference = kuid_of(queue.get("product-kuid"))
+            capacity = scalar(queue, "size")
+            if (reference is None or type(capacity) is not int or not 0 < capacity <= 0xffffffff or
+                    scalar(queue, "initial-count", 0) != 0):
+                raise ValueError(f"{name} needs an original nonempty or alternate queue-state writer")
+            role = f"product-{len(queue_rows)}"
+            binding = choices.get(label(reference))
+            requested = tuple(map(int, binding["provider"].split(":"))) if binding else reference
+            product, product_cfg, physical, owner = source(role, requested, "product")
+            if binding and (physical != requested or digest(product.read("config.chump")) != binding["configSha256"]):
+                raise ValueError(f"Approved Product config differs from its original resolver selection for {label(reference)}")
+            if not binding and physical[:2] != reference[:2]:
+                raise ValueError("A vehicle queue provider changed its original Product without a binding")
+            mass = scalar(product_cfg, "mass")
+            if type(mass) not in (int, float) or not math.isfinite(mass) or mass < 0:
+                raise ValueError(f"{label(physical)} has no supported original unit mass")
+            queue_sources[role] = product, owner
+            queue_references.add(reference)
+            queue_rows.append(dict(name=name, capacity=capacity, requested=list(reference), provider=list(physical)))
+        slots = mesh_slots(cfg, body_prepared)
+        if set(slots) - {"default", "shadow"} or int(float(scalar(slots.get("default", {}), "auto-create", 0) or 0)) != 1:
+            raise ValueError("Extra or animated mesh slots are step 3 of VEHICLE-IMPORT98.md")
+        mass = float(scalar(cfg, "mass"))
+        if not math.isfinite(mass) or mass <= 0:
+            raise ValueError("Positive authored vehicle mass is required")
+
+        engine_ref = kuid_of(cfg.get("enginespec"))
+        if engine_ref is None:
+            raise ValueError("The traincar names no enginespec")
+        engine, engine_cfg, engine_key, engine_prepared = source("engine", engine_ref, "engine")
+        stock_engine = engines.get(f"{engine_key[0]}:{engine_key[1]}")
+        engine_sha = digest(engine.read("config.chump"))
+        if stock_engine is None or stock_engine.get("sha256") != engine_sha:
+            raise ValueError(f"Enginespec {label(engine_key)} is not the stock physics catalogue's (step 4)")
+
+        entries = bogey_entries(cfg)
+        if not entries:
+            raise ValueError("The traincar declares no bogeys")
+        if any(reversed_ for _, reversed_ in entries):
+            raise ValueError("Reversed bogey entries are not carried by the /2 package yet")
+        table = cfg.get("kuid-table") or {}
+        declared = {kuid_of(value) for value in (table.values() if isinstance(table, dict) else [])} - {None}
+        icons = {kuid_of(value) for field, value in cfg.items()
+                 if field.startswith("icon") and field[4:].isdigit()} - {None}
+        declared_extra = declared - {key for key, _ in entries} - {engine_ref} - queue_references - icons
+        if declared_extra:
+            raise ValueError("The traincar declares dependencies beyond its bogeys and enginespec: " +
+                             ", ".join(label(key) for key in sorted(declared_extra)))
+
+        stage = scratch / "prepared"
+        raw = stage / "original"
+        stage.mkdir()
+        body.unpack(raw / "body")
+        engine.unpack(raw / "engine")
+        for role, (product, _) in queue_sources.items():
+            member = raw / role / "config.chump"
+            member.parent.mkdir()
+            member.write_bytes(product.read("config.chump"))
+        cv_entries = []
+        body_levels, lod = levels(body, slots["default"]["mesh"])
+        bogey_sources = {}
+        for index, (requested, _) in enumerate(entries):
+            bogey_sources[index] = source(f"bogey-{index}", requested, "bogey")
+
+        # Attachment points come from the converted body; convert after unpacking every role used.
+        mounts = []
+        cv = None
+        body_attachments = None
+        levels_out = []
+        unpacked = set()
+
+        def ensure_unpacked(index):
+            if index not in unpacked:
+                bogey_sources[index][0].unpack(raw / f"bogey-{index}")
+                unpacked.add(index)
+
+        # Probe the body attachments first with a throwaway conversion of the top level.
+        probe = ClassicVehicleConversion(raw)
+        _, parsed, _ = probe.mesh(body, PurePosixPath("body"), body_levels[-1][1], f"{label(vehicle)}/probe", False)
+        names = {value["name"] for value in parsed["attachments"]}
+        count = 0
+        while f"a.bog{count}" in names:
+            count += 1
+        if count == 0:
+            raise ValueError("The body mesh has no a.bog0 attachment")
+        if len(entries) == 1:
+            mounts = [0] * count
+        elif len(entries) == count:
+            mounts = list(range(count))
+        else:
+            raise ValueError(f"{len(entries)} bogey entries for {count} a.bogN points; this case is not traced")
+        for index in sorted(set(mounts)):
+            ensure_unpacked(index)
+        # A shared bogey is mounted at several points; give each mount its own role folder so meshes and pins stay
+        # per mount, as the /2 loader reads them.
+        for point, index in enumerate(mounts):
+            if point != index:
+                shutil.copytree(raw / f"bogey-{index}", raw / f"bogey-{point}")
+
+        cv = ClassicVehicleConversion(raw)
+        for threshold, ref in body_levels:
+            parts, parsed, model_sha = cv.mesh(body, PurePosixPath("body"), ref, f"{label(vehicle)}/body/{ref}", False)
+            levels_out.append({"threshold": threshold, "sourceMeshSha256": model_sha, "source": ref, "parts": parts})
+            body_attachments = {value["name"]: value for value in parsed["attachments"]}
+        if not all(name in body_attachments for name in ("a.limfront", "a.limback")):
+            raise ValueError("Missing original coupler attachment")
+        bogeys = []
+        for point, index in enumerate(mounts):
+            asset, bogey_cfg, bound_key, _ = bogey_sources[index]
+            bogey_table = mesh_slots(bogey_cfg, bogey_sources[index][3])
+            if set(bogey_table) - {"default", "shadow"} or int(float(scalar(bogey_table["default"], "auto-create", 0) or 0)) != 1:
+                raise ValueError("Additional bogey mesh slots require their own bindings")
+            parts, bogey_mesh, model_sha = cv.mesh(asset, PurePosixPath(f"bogey-{point}"), bogey_table["default"]["mesh"],
+                                                   f"{label(vehicle)}/bogey/{point}", True)
+            contacts = {value["name"]: value["position"] for value in bogey_mesh["attachments"]}
+            ground = []
+            while f"a.ground{len(ground)}" in contacts:
+                ground.append(contacts[f"a.ground{len(ground)}"])
+            bound_bones = {part["parent"] for part in parts if part["parent"] is not None}
+            if "anim.kin" in asset.prepared.files:
+                kin = Kin(asset.read("anim.kin"))
+                distance = float(scalar(bogey_cfg, "animdist"))
+                if not math.isfinite(distance) or distance <= 0 or not kin.frames:
+                    raise ValueError("Original bogey animation needs a positive source distance and frames")
+                if any(not bound_bones.issubset(frame) for frame in kin.frames):
+                    raise ValueError("A rendered bogey bone is missing from the authored animation")
+                clip = dict(animation="anim.kin", animationDistanceM=distance, animationFrames=len(kin.frames),
+                            animationSha256=asset.pins["anim.kin"]["sha256"])
+            else:
+                if any(slot.get("anim") or slot.get("animation") for slot in bogey_table.values() if isinstance(slot, dict)):
+                    raise ValueError("The bogey names an animation absent from its supported source members")
+                clip = dict(animation=None, animationDistanceM=0, animationFrames=0, animationSha256=None)
+            attachment = body_attachments[f"a.bog{point}"]
+            bogeys.append({"requested": list(entries[index][0]), "source": list(bound_key),
+                           "attachmentGl": gl(attachment["position"]), "orientationTrainz": attachment["orientation"],
+                           "sourceMesh": bogey_table["default"]["mesh"], "sourceMeshSha256": model_sha,
+                           "bones": skeleton(asset.read(bogey_table["default"]["mesh"])), "groundTrainz": ground,
+                           "parts": parts, "animation": clip["animation"],
+                           "directDrive": int(float(scalar(bogey_cfg, "direct-drive", 0) or 0)),
+                           "animationDistanceM": clip["animationDistanceM"], "animationFrames": clip["animationFrames"],
+                           "animationSha256": clip["animationSha256"]})
+        front = gl(body_attachments["a.limfront"]["position"])
+        rear = gl(body_attachments["a.limback"]["position"])
+        if front[2] <= 0 or rear[2] >= 0:
+            raise ValueError("Original coupler distances do not straddle the body origin")
+        cv.mesh_file(stage / "meshes.bin")
+        (stage / "textures").mkdir()
+        for name, image in cv.images.items():
+            (stage / "textures" / name).write_bytes(image)
+        sources = {"body": body_prepared.provenance(), "engine": engine_prepared.provenance()}
+        for point, index in enumerate(mounts):
+            sources[f"bogey-{point}"] = bogey_sources[index][3].provenance()
+        for role, (product, owner) in queue_sources.items():
+            sources[role] = dict(owner.provenance(), members={"config.chump": product.pins["config.chump"]})
+        spec = {"schema": "trainzlab-local-vehicle-preparation/2", "kuid": list(vehicle),
+                "name": scalar(cfg, "username", scalar(cfg, "name")), "massKg": mass, "enginespec": list(engine_key),
+                "origin": scalar(cfg, "origin", ""), "company": scalar(cfg, "company", ""),
+                "description": scalar(cfg, "description", ""), "engineConfigSha256": engine_sha,
+                "materials": cv.materials, "meshesSha256": digest((stage / "meshes.bin").read_bytes()),
+                "bodyLevels": levels_out, "lod": lod, "bogeys": bogeys, "frontCouplerM": front[2],
+                "rearCouplerM": -rear[2], "sourceShadow": scalar(slots.get("shadow", {}), "mesh"),
+                "nativePlacement": "queue-free/1", "sources": sources,
+                "bogeyMounts": {"entries": len(entries), "points": count, "rule": "single entry on every point"
+                                if len(entries) == 1 else "entry i on a.bog<i>"},
+                "resolutions": receipt["resolutions"]}
+        if cv.bump_bank:
+            (stage / "bump_tangents.bin").write_bytes(cv.bump_bank)
+            spec["bumpTangentsSha256"] = digest(cv.bump_bank)
+        if queue_rows:
+            spec["productQueues"] = queue_rows
+        write_json(stage / "vehicle.json", spec)
+        output.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(stage, output)
+        return spec
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--vehicle", required=True, help="user:content:revision")
+    parser.add_argument("--out", required=True, type=Path, help="fresh package folder, named user-content-revision")
+    parser.add_argument("--product-bindings", type=Path, help="original Product resolver selections with config hashes")
+    args = parser.parse_args(argv)
+    key = checked_key(*map(int, args.vehicle.split(":")))
+    if args.out.name != "-".join(map(str, key)):
+        parser.error("The package folder must be named user-content-revision")
+    try:
+        choices = json.loads(args.product_bindings.read_bytes())["providers"] if args.product_bindings else None
+        spec = prepare(key, args.out, product_bindings=choices)
+    except SOURCE_ERRORS as error:
+        print(json.dumps({"vehicle": args.vehicle, "refused": str(error)}))
+        return 2
+    print(json.dumps({"vehicle": args.vehicle, "name": spec["name"], "levels": len(spec["bodyLevels"]),
+                      "bogeys": len(spec["bogeys"]), "bogeyMounts": spec["bogeyMounts"],
+                      "resolutions": spec["resolutions"]}))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

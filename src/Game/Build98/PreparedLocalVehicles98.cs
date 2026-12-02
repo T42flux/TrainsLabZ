@@ -114,6 +114,12 @@ internal static class PreparedLocalVehicleStore98
                 throw new InvalidDataException("Invalid prepared electric train placement source.");
             source = PreparedElectricNativeStock98.Create(directory, row, resource, Store);
         }
+        else if (!row.TryGetProperty("donor", out _) &&
+                 Text(row, "nativePlacement") == PreparedFreshNativeStock98.Placement)
+        {
+            // Imported car without an original train bank: write its fresh record from its own configs.
+            source = PreparedFreshNativeStock98.Create(directory, row, resource, Store);
+        }
         else
         {
             var proof = row.GetProperty("donor");
