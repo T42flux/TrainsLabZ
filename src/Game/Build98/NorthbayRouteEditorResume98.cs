@@ -63,7 +63,7 @@ internal static class NorthbayRouteEditorResume98
         DateTime.TryParseExact(name, SaveNameFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed) &&
         parsed.ToString(SaveNameFormat, CultureInfo.InvariantCulture) == name;
 
-    private static bool IsHash(string value) => value.Length == 64 &&
+    private static bool IsHash(string? value) => value is { Length: 64 } &&
         value.All(character => (character >= '0' && character <= '9') || (character >= 'a' && character <= 'f'));
 }
 #endif

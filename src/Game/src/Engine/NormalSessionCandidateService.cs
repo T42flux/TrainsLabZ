@@ -125,7 +125,7 @@ public static class NormalSessionCandidateService
         {
             if(!SnapshotStore.ValidateIdentity(doc,assets,out string identityError))
                 throw new InvalidDataException(identityError);
-            if(assets.RouteQuickDrive115 is {} routeOnly)
+            if(assets.RouteQuickDrive115 is {} routeOnly && !assets.HasVerifiedRouteOnlyPopulation98)
             {
                 // This domain has no authored profile/vehicle export. Validate its
                 // real route and every reconstructed template/recipe origin instead;
