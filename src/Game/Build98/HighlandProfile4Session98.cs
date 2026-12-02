@@ -45,6 +45,7 @@ namespace TrainzLab.Engine
             var parts = car.Template.Parts.Select(part => new ConsistPartData
             {
                 MeshId = part.MeshId, Name = part.Name, IsBogey = part.IsBogey,
+                QueueInstanceCargo98 = part.QueueInstanceCargo98,
                 Offset = part.Offset, YawDeg = part.YawDeg, BoneBinding = part.BoneBinding, BoneMatrix = part.BoneMatrix,
                 OriginalContact0 = part.OriginalContact0, OriginalContact1 = part.OriginalContact1,
                 OriginalCouplerFront = part.OriginalCouplerFront, OriginalCouplerRear = part.OriginalCouplerRear

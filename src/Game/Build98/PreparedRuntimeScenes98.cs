@@ -405,17 +405,17 @@ public static partial class PreparedRuntimeScenes98
 
     private static IEnumerable<(string Relative, FileInfo Info)> StockMembers(string root)
     {
-        var pending = new Stack<string>();
-        pending.Push(root);
-        while (pending.TryPop(out string? directory))
+        var pending = new Stack<DirectoryInfo>();
+        pending.Push(new DirectoryInfo(root));
+        while (pending.TryPop(out var directory))
         {
-            foreach (string path in Directory.EnumerateFileSystemEntries(directory))
+            foreach (var entry in directory.EnumerateFileSystemInfos())
             {
-                var attributes = File.GetAttributes(path);
-                if ((attributes & FileAttributes.ReparsePoint) != 0)
-                    throw new InvalidDataException("Stock resource view cannot traverse an alias: " + path);
-                if ((attributes & FileAttributes.Directory) != 0) pending.Push(path);
-                else yield return (Path.GetRelativePath(root, path).Replace('\\', '/'), new FileInfo(path));
+                if ((entry.Attributes & FileAttributes.ReparsePoint) != 0)
+                    throw new InvalidDataException("Stock resource view cannot traverse an alias: " + entry.FullName);
+                if (entry is DirectoryInfo child) pending.Push(child);
+                else if (entry is FileInfo file)
+                    yield return (Path.GetRelativePath(root, file.FullName).Replace('\\', '/'), file);
             }
         }
     }

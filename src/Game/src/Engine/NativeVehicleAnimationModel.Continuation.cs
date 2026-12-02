@@ -121,7 +121,8 @@ public static partial class NativeContinuation
             // temporary CPU occurrences receive the same strict source SKEL
             // producer that actual world admission uses before restoration.
             var parts=car.SourceParts.Select(p=>new ConsistPartData{MeshId=p.MeshId,Name=p.Name,
-                IsBogey=p.IsBogey,BoneBinding=p.BoneBinding,BoneMatrix=p.BoneMatrix}).ToArray();
+                IsBogey=p.IsBogey,QueueInstanceCargo98=p.QueueInstanceCargo98,
+                BoneBinding=p.BoneBinding,BoneMatrix=p.BoneMatrix}).ToArray();
             catalogue.BindOriginalParts(definition,parts);
             new NativeVehicleAnimationModel(catalogue,definition,visibility).Validate(row.Animation!);
         }

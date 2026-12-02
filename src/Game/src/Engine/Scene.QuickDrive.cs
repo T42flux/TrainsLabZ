@@ -62,7 +62,7 @@ public sealed partial class Scene
                 var(lo,hi)=TransformAabb(data.AabbMin,data.AabbMax,model);
                 parts.Add(new(){Mesh=mesh,Material=Materials[data.MaterialId],Model=model,
                     Name=part.Name,IsBogey=part.IsBogey,WorldMin=lo,WorldMax=hi,
-                    BoneMatrix=part.BoneMatrix,StockMeshId98=part.MeshId,
+                    BoneMatrix=part.BoneMatrix,StockMeshId98=part.MeshId,QueueInstanceCargo98=part.QueueInstanceCargo98,
                     LocalModel=local,LocalMin=data.AabbMin,LocalMax=data.AabbMax});
             }
             counts[i]=parts.Count-starts[i];

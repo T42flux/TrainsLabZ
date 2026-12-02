@@ -608,12 +608,14 @@ public static partial class AssetLoader
                     QueueInstanceCargo98 = true };
                 AddPart(item, part, id, -1, model);
             }
-            var transforms = queue.AttachmentPoints!.Select(point =>
+            var points = queue.AttachmentPoints ??
+                throw new InvalidDataException("Prepared instance Product has no validated body attachment points.");
+            var transforms = points.Select(point =>
             {
                 var frame = bodyFrames.Single(frame => frame.Name == point);
                 return VehicleBoneCatalogue.ToRenderMatrix(frame.Position, frame.Orientation);
             }).ToArray();
-            cargo.Add(new(queue.Name, Array.AsReadOnly(queue.AttachmentPoints), Array.AsReadOnly(transforms),
+            cargo.Add(new(queue.Name, Array.AsReadOnly(points), Array.AsReadOnly(transforms),
                 partOrdinals.AsReadOnly()));
         }
         var template = new QuickDriveVehicleTemplate(key, name, spec, parts, spans) { PreparedResource98 = resource };
