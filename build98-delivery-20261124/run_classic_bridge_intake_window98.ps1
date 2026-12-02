@@ -3,7 +3,7 @@ param(
     [Parameter(Mandatory)] [string]$Assets,
     [Parameter(Mandatory)] [string]$Output,
     [Parameter(Mandatory)] [string]$Source,
-    [ValidateSet('loose', 'cdp2', 'inbox', 'cold')] [string]$Case = 'loose',
+    [ValidateSet('loose', 'cdp2', 'inbox', 'cold', 'original-archives')] [string]$Case = 'loose',
     [ValidateSet('left', 'center', 'right')] [string]$Slot = 'left',
     [string]$Fixture = "$PSScriptRoot/r722-authored-classic-bridge-fixture",
     [string]$State,

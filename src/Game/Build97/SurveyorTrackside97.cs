@@ -125,19 +125,7 @@ namespace TrainzLab.Engine.Surveyor.ManagedS1
         }
         internal static byte[] ReplaceName98(byte[] container, SurveyorNativeRecord row,
             SurveyorTracksideLayout97 layout, ReadOnlySpan<byte> name)
-        {
-            if (name.Length == 0 || name.Length > 1024 * 1024 || name[^1] != 0 || name[..^1].Contains((byte)0))
-                throw new ArgumentException("Invalid native trackside name.");
-            int field = layout.ActorCommon + 30;
-            int delta = name.Length - layout.NameLength;
-            var result = new byte[checked(container.Length + delta)];
-            container.AsSpan(0,field).CopyTo(result);
-            NativeBytes.U32(result,field,(uint)name.Length);
-            name.CopyTo(result.AsSpan(field + 4));
-            container.AsSpan(field + 4 + layout.NameLength).CopyTo(result.AsSpan(field + 4 + name.Length));
-            NativeBytes.U32(result,row.Offset + 16,checked((uint)(row.PayloadLength + delta)));
-            return result;
-        }
+            => SurveyorNativeRecords.ReplaceActor1Name98(container, row, layout.ActorCommon + 30, name);
         internal static bool PreservesAuthoredRecord98(byte[] original, SurveyorNativeRecord before,
             byte[] edited, SurveyorNativeRecord after)
         {

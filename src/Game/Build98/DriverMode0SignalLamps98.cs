@@ -1,5 +1,6 @@
 #if TRAINZLAB_SURVEYOR_90S1
 using OpenTK.Mathematics;
+using TrainzLab.Assets;
 
 namespace TrainzLab.Engine;
 
@@ -24,6 +25,27 @@ internal static partial class DriverMode0SignalLamps98
             assets.Add(kuid, lights.ToArray());
         }
         return assets;
+    }
+
+    internal static NativeLegacySignalLightCatalog83.Light[] FromLocal(
+        string assetsDirectory, LocalTrackSignal98.LegacyFlare[] flares)
+    {
+        var received = new List<NativeLegacySignalLightCatalog83.Light>(flares.Length);
+        foreach (var flare in flares)
+        {
+            // Existing staged copies of the original ParticleFX red, yellow and green signal flares.
+            var (name, file) = flare.Policy switch
+            {
+                0 => ("a.red", "0c2b8598fbdb9ea391f0.png"),
+                1 => ("a.orange", "2748d4f190dbc39f1fc4.png"),
+                2 => ("a.green", "7663864e0889fdf21905.png"),
+                _ => throw new InvalidDataException("Unknown local legacy signal flare policy."),
+            };
+            string texture = Path.Combine(assetsDirectory, "lighting", file);
+            if (File.Exists(texture))
+                received.Add(new(name, (uint)flare.Policy, flare.Position, flare.Facing, texture));
+        }
+        return received.ToArray();
     }
 
     internal static int FindPlacement(string mapId, NativeObsSceneProjection93? edited, GslSignalInfo signal)

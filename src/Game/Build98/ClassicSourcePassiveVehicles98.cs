@@ -161,8 +161,11 @@ public static partial class ClassicSourceGroundTextures98
                     !(kind == ClassicVehicleAudioBanks98.Horn && field == "extensions" && IsHornSoundLengthMetadata(value)))
                     throw new InvalidDataException($"Raw Classic {kind} {key} field requires another receiver: {field}.");
 
-            if ((kind is not ("engine" or "product" or "product-category") && !ClassicVehicleAudioBanks98.IsRole(kind)) ||
-                config.ContainsKey("trainz-build"))
+            // Early builtin bogeys use compact identity and an asset-filename mesh without a build tag.
+            bool compactLegacyBogey = kind == "bogey" && config.GetValueOrDefault("kuid") is int &&
+                !config.ContainsKey("mesh-table") && config.GetValueOrDefault("asset-filename") is string stem &&
+                !string.IsNullOrWhiteSpace(stem);
+            if (config.ContainsKey("trainz-build") || kind == "traincar" || (kind == "bogey" && !compactLegacyBogey))
             {
                 float build = PreparedElectricVehicle98.Number(native, "trainz-build");
                 if (build <= 0 || build > 3.8f)

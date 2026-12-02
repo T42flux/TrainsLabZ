@@ -25,7 +25,10 @@ public static partial class ClassicSourceGroundTextures98
             ["overlap-track-circuited", "double-blocking", "always-controlled"];
 
         internal sealed record Signal((int Index, string Corona)[] Lamps, Dictionary<string, int[]> Aspects,
-            Dictionary<string, float> Options);
+            Dictionary<string, float> Options)
+        {
+            internal bool LegacyMode0 { get; init; }
+        }
         internal sealed record Owner(float Offset, float? Speed, float? BufferSpeed, bool SurveyorOnly, Signal? Signal, NameStyle? Name)
         {
             internal bool AmbientOnly98 { get; init; }
@@ -170,6 +173,21 @@ public static partial class ClassicSourceGroundTextures98
                     names.Add(new(point.Name, point.Position, point.Orientation));
                     continue;
                 }
+                if (signal.LegacyMode0)
+                {
+                    // ANG1 0x369858 resolves these three named frames independently in mode 0.
+                    int policy = point.Name.ToLowerInvariant() switch
+                    {
+                        "a.red" => 0,
+                        "a.orange" => 1,
+                        "a.green" => 2,
+                        _ => -1,
+                    };
+                    if (policy < 0 || !points.TryAdd(policy, point))
+                        throw new InvalidDataException("A Classic legacy signal requires unique supported flare attachments.");
+                    continue;
+                }
+
                 int index = point.Name.StartsWith("a.light", StringComparison.OrdinalIgnoreCase)
                     ? Index(point.Name[7..], 63, "lamp attachment") : -1;
                 if (index < 0 || !points.TryAdd(index, point))
@@ -188,6 +206,11 @@ public static partial class ClassicSourceGroundTextures98
                 };
             }).ToArray();
             var portable = new Dictionary<string, object> { ["lights"] = lights, ["aspects"] = signal.Aspects, ["options"] = signal.Options };
+            if (signal.LegacyMode0)
+                portable.Add("legacyFlares", points.OrderBy(pair => pair.Key).Select(pair => new
+                {
+                    policy = pair.Key, position = pair.Value.Position, orientation = pair.Value.Orientation,
+                }).ToArray());
             if (names.Count > 0) portable.Add("nameEffect", PrepareSignalName98(owner.Name, names));
             result.Add("signal", portable);
             return result;
@@ -197,6 +220,10 @@ public static partial class ClassicSourceGroundTextures98
         {
             var options = ReadSignalOptions(config);
             if (buffer) return new([], new(StringComparer.Ordinal), options);
+            // ANG1 0x36cc7c stores mode 0 when the lights table is absent. Half-defined indexed signals
+            // still go through the explicit indexed table validation.
+            if (!config.ContainsKey("lights") && !config.ContainsKey("signals"))
+                return new([], new(StringComparer.Ordinal), options) { LegacyMode0 = true };
             if (config.GetValueOrDefault("lights") is not Dictionary<string, object> lamps || lamps.Count is < 1 or > 64 ||
                 config.GetValueOrDefault("signals") is not Dictionary<string, object> states || states.Count is < 1 or > 16)
                 throw new InvalidDataException("A Classic signal needs 1–64 authored lights and 1–16 authored aspects.");

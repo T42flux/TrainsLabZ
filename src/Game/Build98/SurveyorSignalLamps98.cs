@@ -46,9 +46,16 @@ internal sealed class SurveyorSignalLamps98
         }
         // Original cold MOSignal state is aspect zero with the lamp receiver enabled.
         foreach (var (resource, entry) in assets.LocalAddons98.Trackside)
-            if (entry.LocalSignal98 is { } signal && signal.Aspects.TryGetValue(0, out var mask))
+        {
+            if (entry.LocalSignal98 is not { } signal) continue;
+            if (signal.LegacyFlares98 is { } flares)
+                _emitters.TryAdd(resource.ToString(), DriverMode0SignalLamps98.FromLocal(assets.AssetsDir, flares)
+                    .Where(lamp => lamp.Policy == 0)
+                    .Select(lamp => new Emitter(0, lamp.Position, lamp.Facing, lamp.Texture)).ToArray());
+            else if (signal.Aspects.TryGetValue(0, out var mask))
                 _emitters.TryAdd(resource.ToString(), signal.Lamps.Where(lamp => mask.Contains(lamp.Index))
                     .Select(lamp => new Emitter(lamp.Index, lamp.Position, lamp.Facing, signal.TexturePath(lamp))).ToArray());
+        }
     }
 
     internal void Append(IReadOnlyList<Occurrence> slots, List<SignalLampDraw> output)

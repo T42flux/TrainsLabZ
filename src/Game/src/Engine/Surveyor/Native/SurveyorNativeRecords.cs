@@ -88,6 +88,23 @@ public sealed class SurveyorNativeRecords
     public byte[] Payload(uint id){var r=Record(id);return NativeBytes.Slice(_bytes,r.PayloadOffset,r.PayloadLength);}
     internal SurveyorNativeRecord Record(uint id) => _byId.TryGetValue(id, out var row) ? row :
         throw new InvalidOperationException("No original record with stable ID " + id);
+    internal static byte[] ReplaceActor1Name98(byte[] container, SurveyorNativeRecord row, int field, ReadOnlySpan<byte> name)
+    {
+        if (name.IsEmpty || name.Length > 1024 * 1024 || name[^1] != 0 || name[..^1].Contains((byte)0))
+            throw new ArgumentException("Invalid native Actor1 name.");
+        int oldLength = NativeBytes.Size(NativeBytes.U32(container, field), 1024 * 1024);
+        if (oldLength == 0 || (long)field + 4 + oldLength > (long)row.PayloadOffset + row.PayloadLength)
+            throw new InvalidDataException("The existing Actor1 name crosses its native record.");
+        int delta = name.Length - oldLength;
+        var result = new byte[checked(container.Length + delta)];
+        container.AsSpan(0, field).CopyTo(result);
+        NativeBytes.U32(result, field, (uint)name.Length);
+        name.CopyTo(result.AsSpan(field + 4));
+        container.AsSpan(field + 4 + oldLength).CopyTo(result.AsSpan(field + 4 + name.Length));
+        NativeBytes.U32(result, row.Offset + 16, checked((uint)(row.PayloadLength + delta)));
+        return result;
+    }
+
     public SurveyorNativeActor ReadActor(uint id) => ReadActorFrame98(_bytes,Record(id));
 
     internal static SurveyorNativeActor ReadActorFrame98(byte[] bytes, SurveyorNativeRecord r)

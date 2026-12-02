@@ -42,7 +42,8 @@ public static partial class ClassicSourceGroundTextures98
                     BinaryPrimitives.ReadUInt32LittleEndian(field.Value))),
                 1 when field.Value.Length == 4 => BinaryPrimitives.ReadInt32LittleEndian(field.Value),
                 2 when field.Value.Length == 4 => BinaryPrimitives.ReadSingleLittleEndian(field.Value),
-                1 or 2 when depth == 0 && name == "rgb" && field.Value.Length == 12 =>
+                1 or 2 when field.Value.Length == 12 &&
+                    (depth == 0 && name == "rgb" || field.Kind == 2 && name == "fontcolor") =>
                     new float[] { RgbComponent(field, 0), RgbComponent(field, 4), RgbComponent(field, 8) },
                 // Claude, 2 Dec 2026: an empty kind-5 tag is empty text, as the host reader and config.txt `""` give.
                 5 when field.Value.Length == 0 => "",

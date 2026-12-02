@@ -129,8 +129,10 @@ public static partial class ClassicSourceGroundTextures98
             int upright = RawSpline.Integer(config, "upright");
             bool legacyRailEndCells = bendy == 0f;
             string normalizedType = type.Trim().ToLowerInvariant();
+            // TrackBridge seats the parent deck once. Its carried rails retain their own signed offsets.
+            bool supportedRailOffsets = offsets.Length == 1 || offsets.Length == 2 && offsets[0] == -offsets[1];
             if (bendy is not (0f or 1f) || legacyRailEndCells && (isTrack != true || isRoad == true || isTunnel ||
-                height >= 0f || endLength <= 0f || length < .1f || offsets.Length != 1 || alias.HasValue || upright != 0 ||
+                height >= 0f || endLength <= 0f || length < .1f || !supportedRailOffsets || alias.HasValue || upright != 0 ||
                 normalizedType is not ("bridge" or "bridges")))
                 throw new InvalidDataException("Classic bridge field requires its own runtime support: bendy");
             var bridge = new LocalBridgeDefinition98(height, carried, offsets, isTrack, isRoad, isTunnel,

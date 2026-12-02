@@ -8,10 +8,29 @@
                 Until("Open the normal Tracks drawer", () => Get(desktop, "DrawerSettled98") is true && Desk("sv98-palette-header:TRKS") is not null);
             }
             for (int i = 0; i < expected.Length; i++)
+                Place(expected[i], sites[i]);
+
+            JsonElement? legacySpline = null;
+            if (specification.RootElement.TryGetProperty("legacySpline", out var authoredSpline))
             {
-                string identity = NativeKey(expected[i]).ToString();
+                legacySpline = authoredSpline;
+                Require(inventory.Rows.SingleOrDefault(row => row.Kuid == Key(authoredSpline)) is { Kind: "track" } row &&
+                    row.Name == Name(authoredSpline), "The exact legacy spline did not publish at startup.");
+                TapDesk("sv93-tab:M_OB");
+                Until("Open the Objects drawer", () => Get(desktop, "DrawerSettled98") is true && Desk("sv98-palette-header:OBJS") is not null);
+                if (Get(desktop, "SplineMode96") is not true)
+                {
+                    TapDesk("sv93:MSPL:110,28");
+                    Until("Objects opens its Splines palette", () => Get(desktop, "SplineMode96") is true);
+                }
+                Place(authoredSpline, [Point(382, 369), Point(433, 375)]);
+            }
+
+            void Place(JsonElement item, Vector3[] endpoints)
+            {
+                string identity = NativeKey(item).ToString();
                 string id = "sv93-list:" + identity;
-                step = "Select exact imported bridge revision " + identity;
+                step = "Select exact imported revision " + identity;
                 _ = Desk(id);
                 var rows = ((IEnumerable<(string Key, string Name, Action Pick, bool Selected)>)Get(desktop, "_paletteTypeaheadRows98")!).ToArray();
                 int rowIndex = Array.FindIndex(rows, row => row.Key == identity);
@@ -23,16 +42,26 @@
                     float delta = current - Math.Clamp(rowIndex - 3, 0, Math.Max(0, rows.Length - 9));
                     float x = (float)Get(scroll, "X")! + (float)Get(scroll, "Width")! * .5f;
                     float y = (float)Get(scroll, "Y")! + (float)Get(scroll, "Height")! * .5f;
-                    Require(Call(desktop, "ScrollList97f11", x, y, delta) is true && Desk(id) is not null, "Normal palette scrolling did not reveal the bridge.");
+                    Require(Call(desktop, "ScrollList97f11", x, y, delta) is true && Desk(id) is not null, "Normal palette scrolling did not reveal " + identity);
                 }
                 TapDesk(id);
-                Require(Equals(Get(desktop, "_trackAsset18"), NativeKey(expected[i])) &&
-                    Equals(Get(desktop, "Tool"), SurveyorEditorTool.TrackAdd), "Normal Add did not select the exact bridge revision.");
-                step = "Place " + Name(expected[i]) + " with two world taps";
-                foreach (var site in sites[i]) WorldTap(site);
+                Require(Equals(Get(desktop, "_trackAsset18"), NativeKey(item)) &&
+                    Equals(Get(desktop, "Tool"), SurveyorEditorTool.TrackAdd), "Normal Add did not select the exact revision.");
+                step = "Place " + Name(item) + " with two world taps";
+                foreach (var site in endpoints) WorldTap(site);
             }
 
             const string Trk = "route/mapfile.trk";
+            bool raiseForInspection = specification.RootElement.TryGetProperty("bridgeInspectionElevation", out var inspectionElevation);
+            if (raiseForInspection)
+            {
+                var placed = new SurveyorNativeTrack(Native(Trk));
+                uint handle = placed.RawLinks.Single(row => row.Asset == NativeKey(expected.Single())).Id;
+                var parent = ((SurveyorSourcePacket20)Get(editor, "CurrentSource20")!).Links[handle];
+                foreach (uint knot in new[] { parent.Start, parent.End })
+                    Call(editor, "EditSplineElevation98", "Apply vertex height", layer, knot, null, inspectionElevation.GetSingle());
+                Pump();
+            }
             byte[] track = Native(Trk);
             var nativeTrack = new SurveyorNativeTrack(track);
             var surveyor = (Scene)Get(window, "_scene")!;
@@ -43,6 +72,12 @@
                 uint handle = nativeTrack.RawLinks.Single(row => row.Asset == NativeKey(item)).Id;
                 bridges.Add((item, handle));
                 Pass("Normal Add published deck and carried lanes for " + Name(item), CheckGeometry(surveyor, editorPacket, item, handle));
+            }
+            uint? legacyHandle = null;
+            if (legacySpline is { } spline)
+            {
+                legacyHandle = nativeTrack.RawLinks.Single(link => link.Asset == NativeKey(spline)).Id;
+                Pass("Normal Add publishes the exact legacy spline", CheckLegacySpline(surveyor, editorPacket, spline, legacyHandle.Value));
             }
             File.WriteAllBytes(Path.Combine(output, "surveyor-track.trk"), track);
             SamplePicture("surveyor");
@@ -75,6 +110,16 @@
                 Require(drawnIndices > 0, "Driver did not mount the imported deck geometry.");
                 Pass("Driver mounted " + Name(bridge.Asset) + " and retained its exact native lanes", new { facts, drawnIndices });
             }
+            if (legacySpline is { } legacy && legacyHandle is { } id)
+            {
+                Require(driverPacket.CurveWords[id].SequenceEqual(editorPacket.CurveWords[id]), "F2 changed the native legacy spline curve.");
+                var facts = CheckLegacySpline(driver, driverPacket, legacy, id);
+                var materials = driver.Assets.SplineAssets[Wire(NativeKey(legacy))].Roles["body"].Select(piece =>
+                    driver.Materials[driver.Assets.Meshes[piece.MeshId].MaterialId]).ToHashSet();
+                int drawnIndices = driver.SplineStructureMeshes.Where(part => materials.Contains(part.Material)).Sum(part => part.Mesh.IndexCount);
+                Require(drawnIndices > 0, "Driver did not mount the exact legacy spline body.");
+                Pass("Driver mounts the same native legacy spline", new { facts, drawnIndices });
+            }
             SamplePicture("driver");
 
             void SamplePicture(string phaseName)
@@ -86,11 +131,35 @@
                     else break;
                     Pump();
                 }
-                Call(window, "TeleportCamera", Point(369, 357), new Vector3(0, 105, 55));
+                if (raiseForInspection)
+                    Call(window, "TeleportCamera", Point(324, 336) + Vector3.UnitY * 4f, new Vector3(12, 26, 46));
+                else
+                    Call(window, "TeleportCamera", Point(369, 357), new Vector3(0, 105, 55));
                 PumpInput(5);
                 string capture = Path.Combine(output, phaseName + "-bridge-inspection.png");
                 Screenshot(window, capture);
                 Pass("Captured the " + phaseName + " bridge view for inspection", Digest(File.ReadAllBytes(capture)));
+                if (legacySpline is not null)
+                {
+                    Call(window, "TeleportCamera", Point(408, 372), new Vector3(8, 24, 26));
+                    PumpInput(5);
+                    string splineCapture = Path.Combine(output, phaseName + "-legacy-spline-inspection.png");
+                    Screenshot(window, splineCapture);
+                    Pass("Captured the " + phaseName + " legacy spline view for inspection", Digest(File.ReadAllBytes(splineCapture)));
+                }
+            }
+
+            object CheckLegacySpline(Scene scene, SurveyorSourcePacket20 packet, JsonElement item, uint handle)
+            {
+                string wire = Wire(NativeKey(item));
+                var link = packet.Links[handle];
+                var asset = scene.Assets.SplineAssets[wire];
+                Require(link.Kind == "tSkt" && link.Kuid == wire && link.Children.Count == 0 && asset.Class == "other" &&
+                    asset.SegmentLengthM == item.GetProperty("length").GetSingle() && asset.Roles.Count == 1 && asset.Roles.ContainsKey("body"),
+                    "The published legacy spline does not match its original standalone nonrail declaration.");
+                int indices = packet.Meshes.Where(mesh => mesh.Handle == handle).Sum(mesh => Convert.ToInt32(Get(mesh, "IndexCount97f11")));
+                Require(indices > 0, "No emitted geometry for the native legacy spline.");
+                return new { handle, asset.Class, asset.SegmentLengthM, indices };
             }
 
             object CheckGeometry(Scene scene, SurveyorSourcePacket20 packet, JsonElement item, uint handle)
@@ -128,6 +197,22 @@
                     return new { handle = lane.Link, near, far, forward };
                 }).ToArray();
                 int indices = packet.Meshes.Where(mesh => mesh.Handle == handle).Sum(mesh => Convert.ToInt32(Get(mesh, "IndexCount97f11")));
+                if (item.TryGetProperty("endLength", out var cap))
+                {
+                    float length = (float)Get(packet.NativeCurves[handle].Curve!, "Length")!;
+                    float end = cap.GetSingle();
+                    Require(Get(Get(asset, "LocalBridge98")!, "UsesLegacyRailEndCells") is true &&
+                        asset.Roles.Keys.Order().SequenceEqual(new[] { "body", "initiator", "terminator" }) && length > 2f * end,
+                        "The placed bridge does not use its original rigid role schedule.");
+                    int bodyCells = Math.Max(1, (int)((length - 2f * end) / asset.SegmentLengthM));
+                    int expectedIndices = 0;
+                    foreach (var (role, pieces) in asset.Roles)
+                    {
+                        int cells = role == "body" ? bodyCells : 1;
+                        expectedIndices += cells * pieces.Sum(piece => scene.Assets.Meshes[piece.MeshId].Indices.Length);
+                    }
+                    Require(indices == expectedIndices, "The native deck changed its authored body and cap count.");
+                }
                 Require(indices > 0, "No emitted deck geometry for the native bridge owner.");
                 return new { handle, height, indices, lanes };
             }

@@ -33,10 +33,21 @@ namespace TrainzLab.Engine
                 edit(output);
                 return;
             }
-            _driverWorldSignalNames98 ??= DriverNames98().ToArray();
+            _driverWorldSignalNames98 ??= DriverNames98().Concat(DriverSceneryNames98()).ToArray();
             foreach (var (name, style, placement) in _driverWorldSignalNames98)
                 if (LightingPlacementVisible98(placement))
                     WorldSignalNameDraw98.Append(output, name, style, LightingPlacementTransform(placement));
+        }
+
+        private IEnumerable<(string Name, TracksideWorldName98 Style, int Placement)> DriverSceneryNames98()
+        {
+            var styles = Assets.LocalAddons98.SceneryNames98;
+            if (styles.Count == 0 || Assets.NativeRemainingPlan93?.Scenery is not { } scenery) yield break;
+            foreach (var occurrence in scenery.Actors.Values)
+                if (!occurrence.Hidden && occurrence.Actor.Tag == ClassicSceneryActorNames98.MapObject &&
+                    occurrence.Actor.Name.Length > 0 && occurrence.PlacementIndices.Count > 0 &&
+                    styles.TryGetValue(occurrence.Actor.Resource, out var style))
+                    yield return (occurrence.Actor.Name, style, occurrence.PlacementIndices[0]);
         }
 
         private IEnumerable<(string Name, TracksideWorldName98 Style, int Placement)> DriverNames98()
@@ -220,6 +231,7 @@ namespace TrainzLab.Engine.Surveyor.EditorIntegration
             var register = _scene.Assets.LocalAddons98.Trackside;
             Append(_signalSlots98);
             Append(_originalLayers26.SignalLampSlots98);
+            AppendSceneryActorNames98(output);
 
             void Append(IReadOnlyList<SurveyorSignalLamps98.Occurrence> occurrences)
             {

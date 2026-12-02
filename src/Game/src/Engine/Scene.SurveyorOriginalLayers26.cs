@@ -10,6 +10,7 @@ using TrainzLab.Engine.Surveyor.Native;
 using TrainzLab.Engine.Surveyor.LayerIntegration;
 using TrainzLab.Engine.Surveyor.ManagedS1;
 using TrainzLab.Engine.Surveyor.SceneIntegration;
+using TrainzLab.Assets;
 
 namespace TrainzLab.Engine;
 
@@ -69,6 +70,7 @@ public sealed partial class Scene
         private Dictionary<uint,TracksidePose98> _currentTrackside98 = new();
         private IReadOnlyDictionary<int,Matrix4>? _donorFrames98;
         internal IReadOnlyList<Surveyor.EditorIntegration.SurveyorSignalLamps98.Occurrence> SignalLampSlots98 { get; }
+        internal List<(uint Actor, TracksideWorldName98 Style, int Placement)> SceneryNameSlots98 { get; } = [];
 
         internal readonly record struct TracksidePose98(SurveyorNativeCoordinate Position,uint Yaw,NativeTrackCoordinate Coordinate);
 
@@ -116,6 +118,12 @@ public sealed partial class Scene
                     lampSlots.Add(new(new(binding.Key.Session, binding.Key.Id), row.Asset, slots[0].Batch, slots[0].Slot));
             }
             SignalLampSlots98 = lampSlots.AsReadOnly();
+            var names = scene.Assets.LocalAddons98.SceneryNames98;
+            if (names.Count > 0)
+                foreach (var binding in _bindings)
+                    if (binding.Tag == ClassicSceneryActorNames98.MapObject && binding.PlacementIndices.Length > 0 &&
+                        names.TryGetValue(binding.Asset, out var style))
+                        SceneryNameSlots98.Add((binding.Key.Id, style, binding.PlacementIndices[0]));
             if(_batches.Any(b=>b.SurveyorOriginalHiddenSlots26 is not null))
                 throw new InvalidOperationException("Another owner has original Scene layer masks.");
             Verify();

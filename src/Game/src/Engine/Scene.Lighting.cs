@@ -50,6 +50,7 @@ public sealed partial class SceneLightingSystem
     private readonly string? whiteCorona;
 #if TRAINZLAB_SURVEYOR_90S1
     private readonly Dictionary<string, NativeLegacySignalLightCatalog83.Light[]>? mode0Lights98;
+    private readonly Dictionary<string, NativeLegacySignalLightCatalog83.Light[]> localMode0Lights98 = new(StringComparer.Ordinal);
 #else
     private readonly NativeLegacySignalLightCatalog83? legacySignals83;
 #endif
@@ -72,10 +73,16 @@ public sealed partial class SceneLightingSystem
         scene=owner;
 #if TRAINZLAB_SURVEYOR_90S1
         foreach (var (resource, entry) in scene.Assets.LocalAddons98.Trackside)
-            if (entry.LocalSignal98 is { } localSignal)
-                signals.Add(Surveyor.ManagedS1.SurveyorTrackside97.Wire(resource), new(
+        {
+            if (entry.LocalSignal98 is not { } localSignal) continue;
+            string kuid = Surveyor.ManagedS1.SurveyorTrackside97.Wire(resource);
+            if (localSignal.LegacyFlares98 is { } flares)
+                localMode0Lights98.Add(kuid, DriverMode0SignalLamps98.FromLocal(scene.Assets.AssetsDir, flares));
+            else
+                signals.Add(kuid, new(
                     localSignal.Lamps.Select(lamp => new Point(lamp.Index, lamp.Position, lamp.Facing,
                         localSignal.TexturePath(lamp), 0, 0, .5f, false)).ToArray(), localSignal.Aspects, Vector3.One));
+        }
 #endif
         string path=Path.Combine(scene.Assets.AssetsDir,"lighting",NativeRouteContent111.LightingFile(scene.Assets.MapId));
         if(!File.Exists(path))
@@ -193,13 +200,31 @@ public sealed partial class SceneLightingSystem
 #else
                 string kuid = NativeDomainBytes93.Kuid(resource);
 #endif
+#if TRAINZLAB_SURVEYOR_90S1
+                if (!signals.ContainsKey(kuid) && !localMode0Lights98.ContainsKey(kuid)) continue;
+#else
                 if(!signals.ContainsKey(kuid))continue;
+#endif
                 var instance=new Instance(kuid,signal.PlacementIndices[0]);
                 instances[alias]=instance;
                 instances[alias["route:".Length..]]=instance;
             }
         }
     }
+
+#if TRAINZLAB_SURVEYOR_90S1
+    private int LocalMode0Placement98(GslSignalInfo signal)
+    {
+        int placement = -1;
+        foreach (string alias in signal.RecordIds)
+        {
+            if (!instances.TryGetValue(alias, out var instance) || instance.Kuid != signal.Kuid ||
+                (placement >= 0 && placement != instance.Placement)) return -1;
+            placement = instance.Placement;
+        }
+        return placement;
+    }
+#endif
 
     public void Build(TrainSim? sim,IReadOnlyList<GslSignalInfo> infos,
         IReadOnlyList<GslSignalState> states,double time,List<SignalLampDraw> output,float environmentFactor=0)
@@ -227,11 +252,13 @@ public sealed partial class SceneLightingSystem
                 continue;
             }
 #if TRAINZLAB_SURVEYOR_90S1
-            if(mode0Lights98 is not null && mode0Lights98.TryGetValue(info.Kuid, out var legacyLights))
+            bool localMode0 = localMode0Lights98.TryGetValue(info.Kuid, out var legacyLights);
+            if (localMode0 || (mode0Lights98 is not null && mode0Lights98.TryGetValue(info.Kuid, out legacyLights)))
             {
-                int placement = DriverMode0SignalLamps98.FindPlacement(
+                if (legacyLights!.Length == 0) continue;
+                int placement = localMode0 ? LocalMode0Placement98(info) : DriverMode0SignalLamps98.FindPlacement(
                     scene.Assets.MapId, scene.Assets.NativeRemainingPlan93?.Scenery, info);
-                if(placement < 0 && scene.Assets.NativeRemainingPlan93?.Scenery is null)
+                if (!localMode0 && placement < 0 && scene.Assets.NativeRemainingPlan93?.Scenery is null)
                     foreach(string alias in info.RecordIds)
                         if(instances.TryGetValue(alias,out var mount) && mount.Kuid == info.Kuid)
                         { placement=mount.Placement; break; }
