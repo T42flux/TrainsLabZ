@@ -226,14 +226,13 @@ public sealed partial class TrainzLabWindow
             Button("railyard", "Open in Railyard",
                 new(footer.X + footer.W - 193 * d, footer.Y + (footer.H - 41 * d) / 2, 193 * d, 41 * d),
                 () => OpenImportedRailyard98(vehicle));
-            if (_options.PickLocalKuidPackage98 is not null && vehicle.RemovablePreparedTraincar98)
+            if (vehicle.RemovablePreparedTraincar98)
                 RemoveButton(() => AssetLoader.QueueAndroidLocalRemovalFromAssets98(_options.AssetsDir, _options.StateDir, vehicle.Kuid), preceding: 201);
         }
         else if (_importedSelected98 is { RuntimeRoute: { } route })
             RemoveButton(() => PreparedRuntimeScenes98.QueueLibraryRemoval98(_options.AssetsDir, _options.StateDir,
                 route.Map, route.Digest));
-        else if (_options.PickLocalKuidPackage98 is not null &&
-            _importedSelected98 is { Kind: "scenery" or "track" or "trackside" or "groundtexture" or "consist" } portable)
+        else if (_importedSelected98 is { Kind: "scenery" or "track" or "trackside" or "groundtexture" or "consist" } portable)
             RemoveButton(() => AssetLoader.QueueAndroidLocalRemovalFromAssets98(_options.AssetsDir, _options.StateDir, portable.Kuid));
 
         void RemoveButton(Func<string> queue, float preceding = 0) => Button("remove", "Remove on Restart",
