@@ -48,7 +48,7 @@ public sealed partial class SurveyorEditorSession
     {
         Ready();if(_nativeTrains93 is not null)throw new InvalidOperationException("Native editor train owner is already bound.");
         if(actualCurrentRoute.Source.Sha256!=CurrentSource20.TrkSha256)throw new InvalidDataException("Native editor train placement route differs from its actual current source.");
-        var owner=new NativeTrainAuthoring93(_originalTrainRoute93,_originalTrainProfile93,_baseline.RouteOnly98);
+        var owner=new NativeTrainAuthoring93(_originalTrainRoute93,_originalTrainProfile93,_baseline.RouteOnly98,LocalSessionTrains98);
         if(installedStock is not null)owner.AdmitInstalledStock93(installedStock);
         if(saved is not null)owner.Reopen(saved,_trainLayers19.Encode(),_profileTrains20.Encode());
         else owner.AdoptLayerOnly93(_trainLayers19.Encode(),_profileTrains20.Encode());
@@ -243,7 +243,9 @@ public sealed partial class SurveyorEditorSession
     }
     private NativeTrainVehicleEdit93[] NativeTrainEdits93(NativeEditorTrain93 train)
     {
-        var bank=new NativeTrainAuthoringBank93(train.Key.Session?_nativeTrains93!.ProfileBytes():_nativeTrains93!.RouteBytes(),train.Key.Session);byte[] raw=bank.Record(train.Key.Id);
+        var bank=new NativeTrainAuthoringBank93(train.Key.Session?_nativeTrains93!.ProfileBytes():_nativeTrains93!.RouteBytes(),
+            train.Key.Session,absentProfile98:false,localSessionTrains98:train.Key.Session && LocalSessionTrains98);
+        byte[] raw=bank.Record(train.Key.Id);
         return train.Vehicles.Select(v=>
         {
             int p=v.ActorOffset+1;var position=new Native.SurveyorNativeCoordinate(System.Buffers.Binary.BinaryPrimitives.ReadInt16LittleEndian(raw.AsSpan(p,2)),System.Buffers.Binary.BinaryPrimitives.ReadInt16LittleEndian(raw.AsSpan(p+2,2)),NativeTrainAuthoringBank93.U(raw,p+4),NativeTrainAuthoringBank93.U(raw,p+8),NativeTrainAuthoringBank93.U(raw,p+12));return new NativeTrainVehicleEdit93(v.Ordinal,v.Name,v.Layer,v.Coordinate,position,NativeTrainAuthoringBank93.U(raw,v.ActorOffset+17),v.Reversed);
@@ -311,7 +313,7 @@ public sealed partial class SurveyorEditorSession
     {
         if(_nativeTrains93 is not null){_nativeTrains93.ValidateCurrent(actualRoute,actualProfile);return true;}
         if(_savedTrainAuthority93 is null)return false;
-        _=new NativeEditorTrainHydration93(_originalTrainRoute93,_originalTrainProfile93,_savedTrainAuthority93,actualRoute,actualProfile,_installedTrainStockUi93,null,_baseline.RouteOnly98);return true;
+        _=new NativeEditorTrainHydration93(_originalTrainRoute93,_originalTrainProfile93,_savedTrainAuthority93,actualRoute,actualProfile,_installedTrainStockUi93,null,_baseline.RouteOnly98,LocalSessionTrains98);return true;
     }
 }
 #endif

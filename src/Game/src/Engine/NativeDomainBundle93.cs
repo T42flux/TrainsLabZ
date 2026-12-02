@@ -10,6 +10,10 @@ namespace TrainzLab.Engine;
 public sealed class NativeDomainBundle93
 {
     private readonly Dictionary<string,byte[]> files;
+    private readonly byte[]? localSessionTrains98;
+    private readonly string? localSessionTrainsSha256;
+    internal string VehicleMemberSha256(string member) => member == NativeVehiclePopulation93.LocalSessionMember98
+        ? localSessionTrainsSha256 ?? throw new InvalidDataException("Missing local TrainControls source.") : Hashes[member];
     public IReadOnlyDictionary<string,string> Hashes {get;}
     public IReadOnlyDictionary<string,string> OriginalHashes {get;}
     public string Fingerprint {get;}
@@ -23,6 +27,9 @@ public sealed class NativeDomainBundle93
     public NativeDomainBundle93(IReadOnlyDictionary<string,byte[]> original,IReadOnlyDictionary<string,byte[]> current,bool allowNewBookmark98=false)
         : this(original,current,allowNewBookmark98,false) { }
     internal NativeDomainBundle93(IReadOnlyDictionary<string,byte[]> original,IReadOnlyDictionary<string,byte[]> current,bool allowNewBookmark98,bool routeOnly98)
+        : this(original,current,allowNewBookmark98,routeOnly98,null) { }
+    internal NativeDomainBundle93(IReadOnlyDictionary<string,byte[]> original,IReadOnlyDictionary<string,byte[]> current,
+        bool allowNewBookmark98,bool routeOnly98,byte[]? localSessionTrains98)
     {
         const string companion="port/surveyor-board-construction-v1.bin";
         files=current.ToDictionary(p=>p.Key,p=>(byte[])p.Value.Clone(),StringComparer.Ordinal);
@@ -31,10 +38,17 @@ public sealed class NativeDomainBundle93
             !(newBookmark&&k==Surveyor.Native.SurveyorNativeBookmarks98.File)))throw new InvalidDataException("Native contribution dropped or introduced an unowned member.");
         Hashes=new ReadOnlyDictionary<string,string>(files.ToDictionary(p=>p.Key,p=>NativeDomainBytes93.Hash(p.Value),StringComparer.Ordinal));
         OriginalHashes=new ReadOnlyDictionary<string,string>(original.ToDictionary(p=>p.Key,p=>NativeDomainBytes93.Hash(p.Value),StringComparer.Ordinal));
-        Fingerprint=NativeDomainBytes93.Hash(JsonSerializer.SerializeToUtf8Bytes(Hashes.OrderBy(p=>p.Key,StringComparer.Ordinal).ToArray()));
-        Obs=new(original,files);Vehicles=new(files,routeOnly98);
+        IEnumerable<KeyValuePair<string,string>> fingerprintMembers = Hashes;
+        if (localSessionTrains98 is { Length: > 0 })
+        {
+            this.localSessionTrains98 = (byte[])localSessionTrains98.Clone();
+            localSessionTrainsSha256 = NativeDomainBytes93.Hash(this.localSessionTrains98);
+            fingerprintMembers = fingerprintMembers.Append(new(NativeVehiclePopulation93.LocalSessionMember98, localSessionTrainsSha256));
+        }
+        Fingerprint=NativeDomainBytes93.Hash(JsonSerializer.SerializeToUtf8Bytes(fingerprintMembers.OrderBy(p=>p.Key,StringComparer.Ordinal).ToArray()));
+        Obs=new(original,files);Vehicles=new(files,routeOnly98,localSessionTrains98);
         if (routeOnly98)
-            OriginalMapVehicles98 = OriginalHashes["route/mapfile.trc"] == Hashes["route/mapfile.trc"]
+            OriginalMapVehicles98 = localSessionTrainsSha256 is null && OriginalHashes["route/mapfile.trc"] == Hashes["route/mapfile.trc"]
                 ? Vehicles : new NativeVehiclePopulation93(original, routeOnly98: true);
         // This is the ACTUAL current authoring composition owner, supporting
         // reciprocal cross-bank links and the native even/odd allocation law.
@@ -87,7 +101,10 @@ public sealed class NativeDomainBundle93
     public byte[] Member(string name)=>(byte[])files[name].Clone();
     public IReadOnlyDictionary<string,byte[]> Capture()=>files.ToDictionary(p=>p.Key,p=>(byte[])p.Value.Clone(),StringComparer.Ordinal);
     internal void RequireHydration97f11(NativeEditorHydrationContract93 hydration)
-        => hydration.RequireCurrent(files);
+    {
+        hydration.RequireCurrent(files);
+        hydration.RequireLocalSessionTrains98(localSessionTrains98);
+    }
 
     public void RequireSame(IReadOnlyDictionary<string,byte[]> actual)
     {

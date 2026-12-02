@@ -21,9 +21,15 @@ public sealed class SurveyorProfileTrains20
     public bool CompleteAuthority=>_trains is not null;
     public long Revision=>_trains?.Revision??0;
     public SurveyorProfileTrains20(byte[] actualProfile) : this(actualProfile, false) { }
-    internal SurveyorProfileTrains20(byte[] actualProfile, bool absentProfile98)
+    internal SurveyorProfileTrains20(byte[] actualProfile, bool absentProfile98, bool localSessionTrains98=false)
     {
         _original=(byte[])actualProfile.Clone();
+        if (localSessionTrains98)
+        {
+            _length = _original.Length;
+            _trains = new(_original, profileBlock: true);
+            return;
+        }
         if (absentProfile98)
         {
             if (_original.Length != 0) throw new InvalidDataException("Map-only working profile must be absent.");

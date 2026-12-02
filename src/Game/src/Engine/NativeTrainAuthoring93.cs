@@ -6,7 +6,9 @@ namespace TrainzLab.Engine.Surveyor.TrainAuthoring;
 
 public sealed record NativeTrainVehicleEdit93(int Ordinal,string Name,byte Layer,NativeTrackCoordinate Coordinate,TrainzLab.Engine.Surveyor.Native.SurveyorNativeCoordinate Position,uint YawBits,bool Reversed);
 public sealed record NativeTrainConstruction93(NativeEditorTrainKey93 Target,NativeEditorTrainKey93 Template,string TemplateSha256,NativeTrainVehicleEdit93[] Vehicles,bool Deleted=false,NativeTrainComposition93? Composition=null);
-public sealed record NativeTrainAuthoringSave93(string Schema,string OriginalRouteSha256,string OriginalProfileSha256,string RouteSha256,string ProfileSha256,NativeTrainConstruction93[] Constructions);
+public sealed record NativeTrainAuthoringSave93(string Schema,string OriginalRouteSha256,string OriginalProfileSha256,string RouteSha256,string ProfileSha256,NativeTrainConstruction93[] Constructions,
+    [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    byte[]? LocalSessionTrainBank98=null);
 
 /// <summary>Real native train editing over retained full source templates.
 /// No Driver spawn request or runtime ID is involved. Native container IDs use
@@ -19,6 +21,7 @@ public sealed class NativeTrainAuthoring93
     private readonly SurveyorS1Ids ids=new();private readonly int thread=Environment.CurrentManagedThreadId;
     private readonly byte[] originalRoute,originalProfile;
     private readonly bool absentProfile98;
+    private readonly bool localSessionTrains98;
     private readonly NativeTrainStockBroker93 stock=new();
     private readonly List<NativeTrainStockSource93> installedSources=new();
     public IReadOnlyList<NativeTrainStock93> NativeStock93 {get{Ready();return stock.Stock;}}
@@ -71,11 +74,14 @@ public sealed class NativeTrainAuthoring93
     public void RestoreHistoryPosition93(int position)
     {Ready();if(position<0||position>=history.Count)throw new InvalidOperationException("Native train history position is not owned by this retained journal.");Restore(history[position]);cursor=position;Revision++;Reserve();}
     public NativeTrainAuthoring93(byte[] routeTrc,byte[] profileDat) : this(routeTrc, profileDat, false) { }
-    internal NativeTrainAuthoring93(byte[] routeTrc,byte[] profileDat,bool absentProfile98)
+    internal NativeTrainAuthoring93(byte[] routeTrc,byte[] profileDat,bool absentProfile98,bool localSessionTrains98=false)
     {
+        if (localSessionTrains98 && (!absentProfile98 || profileDat.Length != 0))
+            throw new InvalidDataException("Local TrainControls start from an empty bank on a map-only source.");
         originalRoute=(byte[])routeTrc.Clone();originalProfile=(byte[])profileDat.Clone();route=new(routeTrc,false);
-        this.absentProfile98 = absentProfile98;
-        profile=new(profileDat,true,absentProfile98);
+        this.localSessionTrains98 = localSessionTrains98;
+        this.absentProfile98 = absentProfile98 && !localSessionTrains98;
+        profile=new(profileDat,true,this.absentProfile98,localSessionTrains98);
         stock.Admit(new("route/mapfile.trc",false,originalRoute),true);
         if (!absentProfile98) stock.Admit(new("session/profile.dat",true,originalProfile),true);
         foreach(var bank in new[]{route,profile})foreach(var train in bank.Read())
@@ -440,14 +446,16 @@ public sealed class NativeTrainAuthoring93
         string schema = edits.Keys.Any(OtherOriginalBank98) ? "native-editor-train-authority/3" :
             edits.Values.Any(recipe => recipe.Composition is not null) ? "native-editor-train-authority/2" :
             "native-editor-train-authority/1";
+        byte[] profileBytes = profile.Capture();
         return new(schema, NativeTrainAuthoringBank93.Hash(originalRoute), NativeTrainAuthoringBank93.Hash(originalProfile),
-            NativeTrainAuthoringBank93.Hash(route.Capture()), NativeTrainAuthoringBank93.Hash(profile.Capture()),
-            edits.Values.OrderBy(recipe => recipe.Target.Session).ThenBy(recipe => recipe.Target.Id).ToArray());
+            NativeTrainAuthoringBank93.Hash(route.Capture()), NativeTrainAuthoringBank93.Hash(profileBytes),
+            edits.Values.OrderBy(recipe => recipe.Target.Session).ThenBy(recipe => recipe.Target.Id).ToArray(),
+            localSessionTrains98 && profileBytes.Length != 0 ? profileBytes : null);
     }
     public void ValidateCurrent(byte[] actualRoute,byte[] actualProfile)
     {
         Ready();
-        var proof = new NativeTrainAuthoring93(originalRoute, originalProfile, absentProfile98);
+        var proof = new NativeTrainAuthoring93(originalRoute, originalProfile, absentProfile98 || localSessionTrains98, localSessionTrains98);
         proof.AdmitInstalledStock93(installedSources);
         proof.Reopen(CaptureAuthority(), actualRoute, actualProfile);
     }
@@ -455,7 +463,7 @@ public sealed class NativeTrainAuthoring93
     {
         Ready();byte[] beforeRoute=route.Capture(),beforeProfile=profile.Capture();
         new TrainzLab.Engine.Surveyor.Backend20.SurveyorTrainLayers20(beforeRoute).ValidateSave(beforeRoute,actualRoute);
-        new TrainzLab.Engine.Surveyor.Backend20.SurveyorProfileTrains20(beforeProfile, absentProfile98).ValidateSave(beforeProfile,actualProfile);
+        new TrainzLab.Engine.Surveyor.Backend20.SurveyorProfileTrains20(beforeProfile, absentProfile98, localSessionTrains98).ValidateSave(beforeProfile,actualProfile);
         if(beforeRoute.AsSpan().SequenceEqual(actualRoute)&&beforeProfile.AsSpan().SequenceEqual(actualProfile))return;
         Change(()=>
         {
@@ -483,6 +491,14 @@ public sealed class NativeTrainAuthoring93
             authority.OriginalProfileSha256 != NativeTrainAuthoringBank93.Hash(originalProfile))
             throw new InvalidDataException("Native train authority does not belong to this pristine original source.");
         var constructions = authority.Constructions.ToDictionary(recipe => recipe.Target);
+        if (localSessionTrains98)
+        {
+            if (!actualRoute.AsSpan().SequenceEqual(originalRoute) || constructions.Keys.Any(key => !key.Session) ||
+                !actualProfile.AsSpan().SequenceEqual(authority.LocalSessionTrainBank98 ?? []))
+                throw new InvalidDataException("Local TrainControls must retain the original route and own only the saved session bank.");
+        }
+        else if (authority.LocalSessionTrainBank98 is not null)
+            throw new InvalidDataException("A local TrainControls bank belongs to a player-created Classic session.");
         if (absentProfile98 && (actualProfile.Length != 0 || constructions.Keys.Any(key => key.Session)))
             throw new InvalidDataException("The route train receipt cannot own a session on a map-only save.");
         if (constructions.Values.Where(recipe => !recipe.Deleted).GroupBy(recipe => recipe.Target.Id).Any(group => group.Count() != 1))

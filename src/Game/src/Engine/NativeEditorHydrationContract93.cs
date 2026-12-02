@@ -22,6 +22,7 @@ public sealed class NativeEditorHydrationContract93
     private readonly IReadOnlyList<NativeVehicleSource93> constructedVehicles;
     private readonly string? constructedSourceHash;
     private readonly bool routeOnly98;
+    private readonly byte[]? localSessionTrains98;
     public bool UsesTrainConstruction93=>trainConstruction is not null;
     public IReadOnlyList<NativeVehicleSource93> ConstructedVehicles93=>constructedVehicles;
     public IReadOnlyDictionary<string,string> CurrentNativeHashes {get;}
@@ -29,17 +30,24 @@ public sealed class NativeEditorHydrationContract93
     public NativeEditorHydrationContract93(IReadOnlyDictionary<string,byte[]> original,IReadOnlyDictionary<string,byte[]> current,NativeTrainAuthoringSave93? trainAuthority=null,IReadOnlyList<NativeTrainStockSource93>? installedStock=null,
         IReadOnlyList<TrainzLab.Engine.Surveyor.EditorIntegration.SurveyorProfileJunctionEdit98>? points98=null,
         bool routeOnly98=false)
+        : this(original,current,trainAuthority,installedStock,points98,routeOnly98,false) { }
+
+    internal NativeEditorHydrationContract93(IReadOnlyDictionary<string,byte[]> original,IReadOnlyDictionary<string,byte[]> current,
+        NativeTrainAuthoringSave93? trainAuthority,IReadOnlyList<NativeTrainStockSource93>? installedStock,
+        IReadOnlyList<TrainzLab.Engine.Surveyor.EditorIntegration.SurveyorProfileJunctionEdit98>? points98,
+        bool routeOnly98,bool localSessionTrains98)
     {
         this.routeOnly98 = routeOnly98;
+        this.localSessionTrains98 = localSessionTrains98 ? trainAuthority?.LocalSessionTrainBank98?.ToArray() : null;
         if (routeOnly98 && (original.ContainsKey("session/profile.dat") || current.ContainsKey("session/profile.dat") || points98 is { Count: > 0 }))
             throw new InvalidDataException("Map-only hydration cannot own a saved session population.");
         if(trainAuthority is not null)
         {
             byte[] originalProfile = routeOnly98 ? [] : original["session/profile.dat"];
-            byte[] currentProfile = routeOnly98 ? [] : current["session/profile.dat"];
-            trainConstruction=new NativeEditorTrainHydration93(original["route/mapfile.trc"],originalProfile,trainAuthority,current["route/mapfile.trc"],currentProfile,installedStock,points98,routeOnly98);
+            byte[] currentProfile = CurrentTrainProfile98(current);
+            trainConstruction=new NativeEditorTrainHydration93(original["route/mapfile.trc"],originalProfile,trainAuthority,current["route/mapfile.trc"],currentProfile,installedStock,points98,routeOnly98,localSessionTrains98);
             trainConstruction.RequireNative(current["route/mapfile.trc"],currentProfile);
-            var population=new NativeVehiclePopulation93(current,routeOnly98);constructedVehicles=population.Vehicles;constructedSourceHash=population.SourceSha256;
+            var population=new NativeVehiclePopulation93(current,routeOnly98,this.localSessionTrains98);constructedVehicles=population.Vehicles;constructedSourceHash=population.SourceSha256;
             // No invented OriginalLayer/body for newly constructed members.
             // The typed branch consumes the complete current population below.
             Vehicles=Array.Empty<NativeVehicleLayerHydration93>();
@@ -133,7 +141,14 @@ public sealed class NativeEditorHydrationContract93
     public void RequireCurrent(IReadOnlyDictionary<string,byte[]> current)
     {
         if(current.Count!=CurrentNativeHashes.Count||current.Any(p=>!CurrentNativeHashes.TryGetValue(p.Key,out var hash)||Sha(p.Value)!=hash))throw new InvalidDataException("Hydration source changed after the authorable-field proof.");
-        trainConstruction?.RequireNative(current["route/mapfile.trc"],routeOnly98 ? [] : current["session/profile.dat"]);
+        trainConstruction?.RequireNative(current["route/mapfile.trc"],CurrentTrainProfile98(current));
+    }
+    private byte[] CurrentTrainProfile98(IReadOnlyDictionary<string,byte[]> current)
+        => routeOnly98 ? localSessionTrains98 ?? [] : current["session/profile.dat"];
+    internal void RequireLocalSessionTrains98(byte[]? current)
+    {
+        if (!(localSessionTrains98 ?? []).AsSpan().SequenceEqual(current ?? []))
+            throw new InvalidDataException("Local TrainControls differ from their exact editor replay.");
     }
     public void RequireLayerConsumers93(NativeVehicleSceneProjection93 actual)
         =>RequireNormalFactory93(actual);

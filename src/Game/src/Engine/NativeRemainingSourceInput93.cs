@@ -27,7 +27,7 @@ public sealed class NativeRemainingSourceInput93
         IReadOnlyList<NativeTrainStockSource93>? installedStock, string? localStockState, string? packagedAssetsRoot = null,
         IReadOnlyList<TrainzLab.Engine.Surveyor.EditorIntegration.SurveyorProfileJunctionEdit98>? pointEdits98=null,
         IReadOnlyList<TrainzLab.Engine.Surveyor.EditorIntegration.SurveyorStockJunctionMove98>? stockMoves=null,
-        bool routeOnly98=false)
+        bool routeOnly98=false, bool localSessionTrains98=false)
     {
         RouteOnly98 = routeOnly98;
         AssetsRoot=Path.GetFullPath(authenticatedSceneRoot);MapId=map;original=baseline.ToDictionary(p=>p.Key,p=>(byte[])p.Value.Clone(),StringComparer.Ordinal);pins=new System.Collections.ObjectModel.ReadOnlyDictionary<string,string>(authenticatedAbsolutePins.ToDictionary(p=>Path.GetFullPath(p.Key),p=>p.Value,StringComparer.OrdinalIgnoreCase));
@@ -48,12 +48,13 @@ public sealed class NativeRemainingSourceInput93
                 throw new InvalidDataException("Native train stock donor is not authenticated by the installed full source pins: " + stock.InstalledMember);
             authenticatedStock.Add(exact);
         }
-        Source=new(baseline,current,map==NativeRouteContent111.NewRoute97f1,routeOnly98);
+        Source=new(baseline,current,map==NativeRouteContent111.NewRoute97f1,routeOnly98,
+            localSessionTrains98 ? trainAuthority?.LocalSessionTrainBank98 : null);
         profilePoints98=pointEdits98?.ToArray()??[];
         if (stockMoves is { Count:>0 })
             stockMoves98=stockMoves.Select(move=>new NativeDomainKey93(move.Session?"session/profile.obs":"route/mapfile.obs",move.Id)).ToHashSet();
         NativeProfileJunctions98.RequireStockOwners(original["route/mapfile.obs"],current["route/mapfile.obs"],profilePoints98);
-        Hydration93=new NativeEditorHydrationContract93(original,Source.Capture(),trainAuthority,authenticatedStock,profilePoints98,routeOnly98);
+        Hydration93=new NativeEditorHydrationContract93(original,Source.Capture(),trainAuthority,authenticatedStock,profilePoints98,routeOnly98,localSessionTrains98);
         SurveyorNativeRoute Decode(IReadOnlyDictionary<string,byte[]> files)
         {var catalogue=new SurveyorNativeCatalog();catalogue.Admit(files["route/config.chump"]);catalogue.Admit(files["session/config.chump"]);return new(files,catalogue,routeOnly98);}
         var before=Decode(original);var raw=current.Where(p=>p.Key!="port/surveyor-board-construction-v1.bin").ToDictionary(p=>p.Key,p=>p.Value,StringComparer.Ordinal);var after=Decode(raw);

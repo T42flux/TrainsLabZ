@@ -27,9 +27,13 @@ public sealed class NativeTrainAuthoringBank93
         "0500000009000000ffffffff10000000ebceedfe0500000009000000ffffffff");
     public bool Session {get;}
     private readonly bool absentProfile98;
+    private readonly bool localSessionTrains98;
     public NativeTrainAuthoringBank93(byte[] native,bool session) : this(native, session, false) { }
-    internal NativeTrainAuthoringBank93(byte[] native,bool session,bool absentProfile98)
+    internal NativeTrainAuthoringBank93(byte[] native,bool session,bool absentProfile98,bool localSessionTrains98=false)
     {
+        if (localSessionTrains98 && (!session || absentProfile98))
+            throw new InvalidDataException("A local train container requires its own session bank.");
+        this.localSessionTrains98 = localSessionTrains98;
         this.absentProfile98 = absentProfile98;
         if (absentProfile98 && (!session || native.Length != 0))
             throw new InvalidDataException("An absent session bank cannot own train bytes.");
@@ -45,11 +49,11 @@ public sealed class NativeTrainAuthoringBank93
             if (bytes.Length != 0) throw new InvalidDataException("Map-only editing cannot restore session train bytes.");
             return (0, 0);
         }
-        if(!Session)return(0,bytes.Length);var blocks=NativeVehiclePopulation93.ProfileBlocks(bytes);return blocks[2];
+        if(!Session || localSessionTrains98)return(0,bytes.Length);var blocks=NativeVehiclePopulation93.ProfileBlocks(bytes);return blocks[2];
     }
     private void PublishBlock(byte[] block)
     {
-        var range=Block(current);if(!Session){current=(byte[])block.Clone();return;}
+        var range=Block(current);if(!Session || localSessionTrains98){current=(byte[])block.Clone();return;}
         using var output=new MemoryStream();output.Write(current,0,range.Start-4);output.Write(BitConverter.GetBytes((uint)block.Length));output.Write(block);output.Write(current,range.Start+range.Length,current.Length-range.Start-range.Length);current=output.ToArray();
     }
     public byte[] Capture()=>(byte[])current.Clone();
@@ -92,6 +96,11 @@ public sealed class NativeTrainAuthoringBank93
             (record is not null && SurveyorTrainLayers20.IsRetainedVehicle13Train98(record)))
             throw new NotSupportedException("The retained Trainz 12 Vehicle13 formation is read-only.");
         if(record is null){if(!rows.Remove(id))throw new KeyNotFoundException("Native train is absent.");}else rows[id]=(byte[])record.Clone();
+        if (localSessionTrains98 && rows.Count == 0)
+        {
+            PublishBlock(Array.Empty<byte>());
+            return;
+        }
         using var output=new MemoryStream();output.Write(block,0,8);foreach(var row in container.Records.Where(r=>rows.ContainsKey(r.Id)))output.Write(rows[row.Id]);foreach(var row in rows.Where(p=>!container.Records.Any(r=>r.Id==p.Key)).OrderBy(p=>p.Key))output.Write(row.Value);output.Write(block,end,block.Length-end);byte[] next=output.ToArray();
         var before=current;try{PublishBlock(next);_=Read();}catch{current=before;throw;}
     }

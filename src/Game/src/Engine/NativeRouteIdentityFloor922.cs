@@ -24,7 +24,9 @@ internal static class NativeRouteIdentityFloor922
         var names=NativeMapNameSource.Load(map);using var doc=JsonDocument.Parse(File.ReadAllBytes(Path.Combine(map,"source_scenery.json")));
         var records = doc.RootElement.GetProperty("records");
         int count = records.GetArrayLength();
-        if (count == 0 || count != names.Records.Count)
+        bool verifiedEmpty = count == 0 && assets.ClassicFreeDrive98 is not null &&
+            names.SourceHashes.ContainsKey("external-map-names.json");
+        if (count != names.Records.Count || (count == 0 && !verifiedEmpty))
             throw new InvalidDataException("Route identity floor has incomplete/foreign source records.");
         var seen = new HashSet<uint>(count);
         uint floor = 5;

@@ -133,7 +133,8 @@ public sealed partial class TrainzLabWindow
         var donors = LocalClass47Stock98.Installed(assets, map, state, donorHashes);
         UserNativeEnvelopeAdmission93.VerifySharedTrainStockPins98(_options.AssetsDir, donors, pins);
         var remaining = new NativeRemainingSourceInput93(assets, map, baseline, current, pins, authority, donors,
-            state, _options.AssetsDir, stockMoves: document.StockJunctionMoves98, routeOnly98: true);
+            state, _options.AssetsDir, stockMoves: document.StockJunctionMoves98, routeOnly98: true,
+            localSessionTrains98: document.ClassicLocalSessionId98 is not null);
         return new UserNativeTopologyInput93(assets, map, baseline, current, pins, remaining);
     }
 

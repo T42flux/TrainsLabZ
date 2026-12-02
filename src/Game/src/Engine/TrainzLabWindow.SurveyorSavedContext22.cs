@@ -100,7 +100,7 @@ public sealed partial class TrainzLabWindow
             SurveyorFileHash22(original.SceneGround)!=construction.CanonicalContext22.OriginalGndSha256)
             throw new InvalidDataException("Saved construction dependency does not match the pinned original source context.");
         byte[] sourceProfile=routeOnly98 ? Array.Empty<byte>() : File.ReadAllBytes(original.SceneProfile);
-        byte[] desiredProfile=routeOnly98 ? Array.Empty<byte>() : files["session/profile.dat"];
+        byte[] desiredProfile=routeOnly98 ? authoring93?.TrainAuthoring93?.LocalSessionTrainBank98 ?? [] : files["session/profile.dat"];
         bool highland = HighlandProfile4Session98.Matches(session.RouteId, session.AuthoredProfileId ?? "");
         bool northbayFirstSave98 = NorthbayFirstSaveEditor98.Matches(session);
         if (northbayFirstSave98)
@@ -135,7 +135,7 @@ public sealed partial class TrainzLabWindow
         }
         else if(authoring93?.TrainAuthoring93 is{}trainReceipt93)
             authoredTrains93=new(File.ReadAllBytes(Path.Combine(original.Bundle,"route","mapfile.trc")),sourceProfile,trainReceipt93,files["route/mapfile.trc"],desiredProfile,LocalClass47Stock98.Installed(original.SceneAssetsRoot,session.RouteId,
-                UserSessionSourceCoordinator93.StateRoot(_options.StateDir)),profilePoints98,routeOnly98);
+                UserSessionSourceCoordinator93.StateRoot(_options.StateDir)),profilePoints98,routeOnly98,localSession is not null);
         else
         {
             if (routeOnly98 && !files["route/mapfile.trc"].AsSpan().SequenceEqual(File.ReadAllBytes(Path.Combine(original.Bundle,"route","mapfile.trc"))))

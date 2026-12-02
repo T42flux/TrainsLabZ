@@ -491,6 +491,14 @@ def build(assets, map_id, config_paths, elf, scene_changes=None, compound_layout
     manifest["externalMapNames98"] = dict(manifest.get("externalMapNames98", {}),
         manifestSha256=effective_digest("external-map-names.json"),
         junctionSourceMembers={name: effective_digest(name) for name in ("source_scenery.json", "source_attachments.json")})
+    bridge_name = "source_bridge_specs.json"
+    if ((directory / "authored_route.json").is_file() and "externalBridgeSpecs98" not in manifest and
+            bridge_name not in scene_changes and not (directory / bridge_name).exists() and
+            not any(tag == "rBkt" for tag, _, _ in frames)):
+        bridge_bank = dict(schema="source-bridge-specs/1", routes={map_id: receipt["trackSha256"]}, specs={})
+        scene_changes[bridge_name] = compact_bytes(bridge_bank)
+        manifest["externalBridgeSpecs98"] = dict(manifestSha256=effective_digest(bridge_name))
+        receipt["bridgeSpecifications"] = dict(count=0, sourceTrackSha256=receipt["trackSha256"])
     scene_changes["manifest.json"] = compact_bytes(manifest)
 
     if instances or not trackside:

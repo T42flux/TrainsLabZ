@@ -601,6 +601,9 @@ public sealed partial class SurveyorAuthoring93
     {
         if(value.Schema!=Schema||string.IsNullOrWhiteSpace(value.RouteId)||string.IsNullOrWhiteSpace(value.SessionId)||value.SourceSha256 is null||value.SourceSha256.Length!=64||value.SourceSha256.Any(c=>!Uri.IsHexDigit(c)))throw new InvalidDataException("Invalid source identity/schema.");
         if(value.RouteProperties is null||value.SessionProperties is null||value.Rules is null||value.Markers is null)throw new InvalidDataException("Missing authoring banks.");
+        if (value.TrainAuthoring93?.LocalSessionTrainBank98 is { } localTrains &&
+            (value.ClassicLocalSessionId98 is null || localTrains.Length == 0 || Hash(localTrains) != value.TrainAuthoring93.ProfileSha256))
+            throw new InvalidDataException("The local train bank requires its player session and exact TrainControls checksum.");
         if (value.HighlandEditorSessionScope98 is not null &&
             (value.RouteId != HighlandProfile4Placement98.RouteKuid || value.SessionId != HighlandProfile4Placement98.ProfileKuid ||
              value.SourceSha256 != HighlandProfile4Placement98.ProfileSha))

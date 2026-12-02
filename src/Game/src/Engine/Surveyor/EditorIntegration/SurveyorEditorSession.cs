@@ -254,7 +254,7 @@ private SurveyorGroundPublication21 _groundPublication18=null!;
 private void InitializeCore18(Scene actualScene,byte[] originalTrack,byte[] originalGround)
 {
     _trainLayers19=new(_baseline.OriginalFile("route/mapfile.trc"));
-    _profileTrains20=OpenProfileTrainLayers98(_baseline.RouteOnly98 ? Array.Empty<byte>() :
+    _profileTrains20=OpenProfileTrainLayers98(_baseline.RouteOnly98 ? _savedTrainAuthority93?.LocalSessionTrainBank98 ?? [] :
         StripOpenedProfileJunctions98(_baseline.OriginalFile("session/profile.dat")));
     _actualScene18=actualScene;
     _originalTrack18=(byte[])originalTrack.Clone();_originalGround18=(byte[])originalGround.Clone();
@@ -656,7 +656,7 @@ private IReadOnlyList<SurveyorLayerReference18> ActualLayerReferences18(bool inc
     if (includeProfileTrains)
     {
         _profileTrains20.RequireRetirementAuthority();
-        rows.AddRange(_profileTrains20.Members.Select(m=>new SurveyorLayerReference18("session/profile.dat",m.TrainId,m.Layer)));
+        rows.AddRange(_profileTrains20.Members.Select(m=>new SurveyorLayerReference18(LocalSessionTrains98 ? NativeVehiclePopulation93.LocalSessionMember98 : "session/profile.dat",m.TrainId,m.Layer)));
     }
     return rows;
 }
@@ -1527,7 +1527,9 @@ public SurveyorLocalContent18.Registration SaveAs18(SurveyorLocalContent18 actua
         if(routeOverrideInSession&&slot>=64)throw new ArgumentException("Session override targets a route layer.");
         ChangeLayers("Layer visibility",d=>{if(routeOverrideInSession)d.SetExistingRouteVisibilityOverride(slot,!visible);else{var row=d.Row(slot);d.SetRawFlags(slot,visible?(uint)(row.Flags&~4):(uint)(row.Flags|4));}},routeOverrideInSession||slot>=128);
     }
-    private SurveyorProfileTrains20 OpenProfileTrainLayers98(byte[] bytes) => new(bytes, _baseline.RouteOnly98);
+    private bool LocalSessionTrains98 => _classicLocalSessionId98 is not null;
+    private SurveyorProfileTrains20 OpenProfileTrainLayers98(byte[] bytes)
+        => new(bytes, _baseline.RouteOnly98 && !LocalSessionTrains98, LocalSessionTrains98);
 
     private const string WorldOriginConfigFile98 = "route/config.chump";
     private const string WorldOriginConfigOwner98 = "editor-route-world-origin";

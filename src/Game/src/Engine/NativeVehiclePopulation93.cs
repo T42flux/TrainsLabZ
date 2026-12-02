@@ -16,12 +16,15 @@ public sealed class NativeVehiclePopulation93
     public IReadOnlyList<NativeVehicleSource93> Vehicles {get;}
     public string SourceSha256 {get;}
     public NativeVehiclePopulation93(IReadOnlyDictionary<string,byte[]> current) : this(current, false) { }
-    internal NativeVehiclePopulation93(IReadOnlyDictionary<string,byte[]> current,bool routeOnly98)
+    internal const string LocalSessionMember98 = "port/classic-session-train-controls";
+    internal NativeVehiclePopulation93(IReadOnlyDictionary<string,byte[]> current,bool routeOnly98,byte[]? localSessionTrains98=null)
     {
+        if (localSessionTrains98 is not null && !routeOnly98)
+            throw new InvalidDataException("Local TrainControls require a map-only source.");
         if (routeOnly98 && current.ContainsKey("session/profile.dat"))
             throw new InvalidDataException("A map-only source cannot own a session train population.");
         var trains=new List<NativeTrainSource93>();byte[] route=current["route/mapfile.trc"],profile=routeOnly98
-            ? Array.Empty<byte>() : current["session/profile.dat"];
+            ? localSessionTrains98 ?? Array.Empty<byte>() : current["session/profile.dat"];
         Decode("route/mapfile.trc",route,0,route.Length,new SurveyorTrainLayers20(route).Members,trains);
         if (!routeOnly98)
         {
@@ -30,6 +33,8 @@ public sealed class NativeVehiclePopulation93
             if (trainBlock.Length != 0)
                 Decode("session/profile.dat",profile,trainBlock.Offset,trainBlock.Length,profileOwner.Members,trains);
         }
+        else if (profile.Length != 0)
+            Decode(LocalSessionMember98,profile,0,profile.Length,new SurveyorTrainLayers20(profile,profileBlock:true).Members,trains);
         Trains=trains.AsReadOnly();Vehicles=System.Array.AsReadOnly(trains.SelectMany(t=>t.Vehicles).ToArray());
         SourceSha256=NativeDomainBytes93.Hash(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new{route=NativeDomainBytes93.Hash(route),profile=NativeDomainBytes93.Hash(profile),members=Vehicles.Select(v=>new{v.Member,v.TrainId,v.Ordinal,v.BodySha256})}));
     }

@@ -72,13 +72,13 @@ public sealed partial class SurveyorEditorSession
         if (fingerprint == _trainPublishedUi93) return;
         var proof=reusedProof ?? new NativeEditorTrainHydration93(_originalTrainRoute93,_originalTrainProfile93,
             authority ?? throw new InvalidOperationException("Missing native train construction authority."),
-            route,profile,_installedTrainStockUi93,null,_baseline.RouteOnly98);
+            route,profile,_installedTrainStockUi93,null,_baseline.RouteOnly98,LocalSessionTrains98);
         var original=_baseline.EncodeFiles();
         if (_baseline.RouteOnly98)
             original = new Dictionary<string, byte[]>(original, StringComparer.Ordinal) { ["route/mapfile.trc"] = _originalTrainRoute93 };
         var current=CurrentFiles();current["route/mapfile.trc"]=route;
         if (!_baseline.RouteOnly98) current["session/profile.dat"]=profile;
-        var source=new NativeDomainBundle93(original,current,_canCreateBookmarkBank98,_baseline.RouteOnly98)
+        var source=new NativeDomainBundle93(original,current,_canCreateBookmarkBank98,_baseline.RouteOnly98,LocalSessionTrains98 ? profile : null)
             .WithLiveTrack97f10(_trackBanks20.SnapshotCombined());
         var vehicles=new NativeVehicleSceneProjection93(source,_trainModels93!,_trainRoute93!);proof.RequireNormalFactory93(vehicles);
         var view=_trainSourceUi93!.WithSurveyorTrainVehicles93(vehicles);
@@ -159,7 +159,7 @@ public sealed partial class SurveyorEditorSession
     {
         var authority=_nativeTrains93?.CaptureAuthority()??_savedTrainAuthority93;
         return authority is null ? null : new NativeEditorTrainHydration93(_originalTrainRoute93, _originalTrainProfile93,
-            authority, route, profile, _installedTrainStockUi93, null, _baseline.RouteOnly98);
+            authority, route, profile, _installedTrainStockUi93, null, _baseline.RouteOnly98, LocalSessionTrains98);
     }
 }
 #endif
