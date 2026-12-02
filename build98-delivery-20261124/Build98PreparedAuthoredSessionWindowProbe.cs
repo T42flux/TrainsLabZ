@@ -44,6 +44,8 @@ internal static class Build98PreparedAuthoredSessionWindowProbe
         string package = source.RootElement.GetProperty("packaged").GetProperty("hash").GetString()!;
         bool powered = source.RootElement.TryGetProperty("vehicleKuid", out var vehicleKey) &&
             vehicleKey.GetString() == AuthoredDiesel;
+        bool authoredCrew = source.RootElement.TryGetProperty("authoredDriverSetup", out var setupKuid) &&
+            setupKuid.GetString() == "-16:2025:0";
         var checks = new List<object>();
         string step = "Resolve the prepared scene through ordinary game startup";
         string? error = null;
@@ -109,8 +111,10 @@ internal static class Build98PreparedAuthoredSessionWindowProbe
             {
                 var host = (GslHost)Get(window, "_gslHost")!;
                 using var runtime = JsonDocument.Parse(host.CaptureCompiledSessionRuntime83());
-                var rule = runtime.RootElement.GetProperty("rules").EnumerateArray().Single();
-                Require(host.CurrentSession is { LifecycleStarted: true, Success: true, RuleCount: 1 } profile &&
+                var rule = runtime.RootElement.GetProperty("rules").EnumerateArray()
+                    .Single(item => item.GetProperty("className").GetString() == "TimeRateRule");
+                Require(host.CurrentSession is { LifecycleStarted: true, Success: true } profile &&
+                    profile.RuleCount == (authoredCrew ? 2 : 1) &&
                     profile.Kuid == Profile && profile.SourceSha256 == dat &&
                     rule.GetProperty("className").GetString() == "TimeRateRule" &&
                     (rule.GetProperty("complete").GetBoolean() || rule.GetProperty("active").GetBoolean()),
@@ -142,15 +146,19 @@ internal static class Build98PreparedAuthoredSessionWindowProbe
                     var document = SnapshotStore.Load(previous.Path, out string savedError) ??
                         throw new InvalidDataException(savedError);
                     var savedLead = document.Native!.Vehicles.Single();
-                    var liveLead = ((TrainSim)Get(window, "_sim")!).Trains.Single().Vehicles.Single();
+                    var liveTrain = ((TrainSim)Get(window, "_sim")!).Trains.Single();
+                    var liveLead = liveTrain.Vehicles.Single();
                     var coordinate = liveLead.SourceGeometry!.Coordinate;
                     double hours = (double)Get(Get(window, "_environment")!, "TimeOfDayHours")!;
                     Require(liveLead.Spec is { Powered: true, Traincar: "8123456:193175" } &&
                         liveLead.SourceKey == savedLead.Id && coordinate.Edge == savedLead.Coordinate.Edge &&
                         coordinate.Flipped == savedLead.Coordinate.Flipped &&
                         BitConverter.SingleToUInt32Bits(coordinate.Distance) == BitConverter.SingleToUInt32Bits(savedLead.Coordinate.Distance) &&
-                        hours.Equals(document.EnvironmentTimeHours), "Cold Resume changed the saved vehicle or authored clock.");
-                    Pass(step, new { liveLead.SourceKey, coordinate, hours, rule = ClockRule() });
+                        hours.Equals(document.EnvironmentTimeHours) &&
+                        (!authoredCrew || liveTrain.Driver is { } driver &&
+                         document.Trains.Single().Driver?.IdentityKey == driver.IdentityKey),
+                        "Cold Resume changed the saved vehicle, driver or authored clock.");
+                    Pass(step, new { liveLead.SourceKey, coordinate, hours, driver = liveTrain.Driver?.Name, rule = ClockRule() });
                 }
             }
             else
@@ -250,15 +258,26 @@ internal static class Build98PreparedAuthoredSessionWindowProbe
                         Math.Abs((double)Get(environment, "TimeOfDayHours")! - (15 + 17d / 60)) < .02);
                     Pass(step, new { lead.Spec.Traincar, hours = Get(environment, "TimeOfDayHours"),
                         source = Get(environment, "Source"), rule = ClockRule() });
-                    var before = lead.SourceGeometry!.Coordinate;
-                    Until("Native DCC is available for the exact powered session member", () =>
-                        Get(window, "PlayerDrivingInputAllowed93") is true && Control("hud-dcc") is { } dcc &&
-                        Get(dcc, "Enabled") is true);
-                    Call(window, "SetDriverDcc", .45f);
-                    Until("Ordinary DCC moves the authored diesel", () =>
-                        Math.Abs(lead.SourceGeometry!.Coordinate.Distance - before.Distance) > .25f);
-                    Call(window, "SetDriverDcc", 0f);
-                    Pass(step, new { before, after = lead.SourceGeometry.Coordinate, lead.SourceKey });
+                    if (authoredCrew)
+                    {
+                        var train = world.Trains.Single();
+                        var before = lead.SourceGeometry!.Coordinate;
+                        Until("Authored Driver Setup enables normal DCC for the exact powered session member", () =>
+                            train.Driver is not null && Get(window, "PlayerDrivingInputAllowed93") is true &&
+                            Control("hud-dcc") is { } dcc && Get(dcc, "Enabled") is true);
+                        Pass(step, new { driver = train.Driver!.Name, world.NativeDriverMode, lead.SourceKey });
+                        Call(window, "SetDriverDcc", .45f);
+                        Until("Ordinary DCC moves the authored diesel", () =>
+                            Math.Abs(lead.SourceGeometry!.Coordinate.Distance - before.Distance) > .25f);
+                        Call(window, "SetDriverDcc", 0f);
+                        Pass(step, new { before, after = lead.SourceGeometry.Coordinate, lead.SourceKey });
+                    }
+                    else
+                    {
+                        Require(world.Trains.Single().Driver is null && Control("hud-dcc") is null,
+                            "An unstaffed source train unexpectedly acquired a driver or DCC controls.");
+                        Pass("The clock-only source correctly leaves its train unstaffed", new { lead.SourceKey });
+                    }
                 }
                 if (Environment.GetEnvironmentVariable("B98_AUTHORED_MINIATURE_READ_CONSISTS") == "1")
                 {

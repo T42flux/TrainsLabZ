@@ -1131,10 +1131,19 @@ def has_bridge_road_alias(assets, installed):
         return False
 
 
-def stored_addon_keys(index):
+def stored_addon_rows(index):
     if index.get("schema") != SCHEMA or not isinstance(index.get("assets"), list):
         raise ValueError("Invalid or incompatible local add-on index")
-    return {checked_key(record["user"], record["content"], record["version"]) for record in index["assets"]}
+    return index["assets"]
+
+
+def stored_addon_keys(index, *, include_traincars=True):
+    return {addon_key(record) for record in stored_addon_rows(index)
+            if include_traincars or record.get("kind") != "traincar"}
+
+
+def addon_key(record):
+    return checked_key(record["user"], record["content"], record["version"])
 
 
 def legacy_index_paths(state, user_data, *, include_legacy):
@@ -1173,7 +1182,20 @@ def read_prepared_vehicle(directory):
     return key, row
 
 
-def prepared_vehicle_dependency_keys(user_data):
+def indexed_vehicle_directories(user_data, index):
+    directories = {}
+    for record in stored_addon_rows(index):
+        if record.get("kind") != "traincar":
+            continue
+        key = addon_key(record)
+        relative = "vehicles/.portable/" + "-".join(map(str, key))
+        if record.get("folder") != relative or record.get("converted") != relative or record.get("dependencies") != []:
+            raise ValueError(f"Invalid indexed traincar paths or dependencies for {label(key)}.")
+        directories[key] = user_data / "local" / relative
+    return directories
+
+
+def prepared_vehicle_dependency_keys(user_data, index=None):
     store = user_data / "local" / "vehicles"
     if not store.is_dir() or reparse(store):
         return set()
@@ -1184,7 +1206,76 @@ def prepared_vehicle_dependency_keys(user_data):
             keys.add(key)
         except SOURCE_ERRORS:
             continue
+    portable = store / ".portable"
+    if not portable.is_dir() or reparse(portable):
+        return keys
+    try:
+        if index is None:
+            index = json.loads((user_data / "assets-index.json").read_bytes())
+        registered = indexed_vehicle_directories(user_data, index)
+    except SOURCE_ERRORS:
+        return keys
+    for expected, directory in registered.items():
+        try:
+            resource, _ = read_prepared_vehicle(directory)
+            if resource == expected:
+                keys.add(resource)
+        except SOURCE_ERRORS:
+            continue
     return keys
+
+
+def installed_kuid_families(builtin, indexes, prepared):
+    families = {}
+
+    def claim(key, traincar):
+        families.setdefault(key[:2], set()).add((key, traincar))
+
+    for key in builtin:
+        claim(key, False)
+    for index in indexes:
+        for record in stored_addon_rows(index):
+            claim(addon_key(record), record.get("kind") == "traincar")
+    for key in prepared:
+        claim(key, True)
+    return families
+
+
+def vehicle_store_names(local):
+    store = local / "vehicles"
+    if not store.is_dir() or reparse(store):
+        return set()
+    return {path.name for path in store.iterdir()}
+
+
+def installed_family_conflict(key, traincar, families, vehicle_names):
+    for owner, owner_is_car in sorted(families.get(key[:2], ())):
+        if traincar and (key != owner or not owner_is_car):
+            return f"The prepared traincar {label(key)} conflicts with installed KUID {label(owner)}."
+        if not traincar and owner_is_car:
+            return f"The prepared asset {label(key)} conflicts with installed traincar {label(owner)}."
+    if traincar:
+        prefix = f"{key[0]}-{key[1]}-"
+        leaf = prefix + str(key[2])
+        if any(name.startswith(prefix) and name != leaf for name in vehicle_names):
+            return f"Another prepared revision owns traincar {key[0]}:{key[1]}."
+    return None
+
+
+def exclude_traincar_family_conflicts(vehicles, ordinary):
+    groups = {}
+    for source, record in vehicles:
+        groups.setdefault(source.key[:2], []).append((source.key, True, record))
+    for key, options in ordinary.items():
+        if key[:2] in groups:
+            groups[key[:2]].extend((key, False, record) for _, _, record in options)
+    conflicted = {family for family, group in groups.items() if len({(key, car) for key, car, _ in group}) > 1}
+    for family in conflicted:
+        for _, _, record in groups[family]:
+            record.update(status="family-conflict", reason=f"Several source rows claim the traincar family {family[0]}:{family[1]}.")
+    kept_vehicles = [(source, record) for source, record in vehicles if source.key[:2] not in conflicted]
+    kept_ordinary = {key: options for key, options in ordinary.items() if key[:2] not in conflicted}
+    return kept_vehicles, kept_ordinary
 
 
 def prepare_imported_traincars(candidates, sources, reports, assets, local, temporary):
@@ -1237,16 +1328,17 @@ def prepare_imported_traincars(candidates, sources, reports, assets, local, temp
 
 
 def add_sources(paths, state, assets, *, include_legacy=True, dependency_state=None):
-    known = installed_keys(assets)
-    aliases = {(-1, 100614, 127)} if has_bridge_road_alias(assets, known) else set()
+    builtin = installed_keys(assets)
+    aliases = {(-1, 100614, 127)} if has_bridge_road_alias(assets, builtin) else set()
     user_data = data_root(state)
-    reference_data = data_root(dependency_state) if dependency_state else user_data
-    provided = prepared_vehicle_dependency_keys(reference_data)
+    provided = set()
     if dependency_state is not None:
+        reference_data = data_root(dependency_state)
+        provided.update(prepared_vehicle_dependency_keys(reference_data))
         for path in [reference_data / "assets-index.json",
                      *legacy_index_paths(dependency_state, reference_data, include_legacy=True)]:
             if path.is_file():
-                provided.update(stored_addon_keys(json.loads(path.read_bytes())))
+                provided.update(stored_addon_keys(json.loads(path.read_bytes()), include_traincars=False))
     addons = user_data / "local"
     addons.mkdir(parents=True, exist_ok=True)
     result = []
@@ -1254,10 +1346,19 @@ def add_sources(paths, state, assets, *, include_legacy=True, dependency_state=N
         index_path = user_data / "assets-index.json"
         previous = index_path.read_bytes() if index_path.is_file() else None
         index = json.loads(previous) if previous else {"schema": SCHEMA, "assets": []}
-        known.update(stored_addon_keys(index))
+        indexes = [index]
         for legacy_path in legacy_index_paths(state, user_data, include_legacy=include_legacy):
             if legacy_path.is_file():
-                known.update(stored_addon_keys(json.loads(legacy_path.read_bytes())))
+                indexes.append(json.loads(legacy_path.read_bytes()))
+        known = set(builtin)
+        known_dependencies = set(builtin)
+        for document in indexes:
+            known.update(stored_addon_keys(document))
+            known_dependencies.update(stored_addon_keys(document, include_traincars=False))
+        prepared = prepared_vehicle_dependency_keys(user_data, index)
+        provided.update(prepared)
+        families = installed_kuid_families(builtin, indexes, prepared)
+        vehicle_names = vehicle_store_names(addons)
         batch = {}
         sources = {}
         reports = {}
@@ -1269,13 +1370,19 @@ def add_sources(paths, state, assets, *, include_legacy=True, dependency_state=N
             result.append(record)
             try:
                 record.update(name=source.name, kind=conversion_kind(source))
-                if source.key in known:
+                traincar = (source.kind == "traincar" and source.config_member and
+                            source.config_member.casefold().endswith("config.chump") and not rights_restricted(source.config))
+                blocked = None if traincar else unsupported(source)
+                conflict = (installed_family_conflict(source.key, bool(traincar), families, vehicle_names)
+                            if not blocked else None)
+                if conflict:
+                    record.update(status="family-conflict", reason=conflict)
+                elif source.key in known:
                     record.update(status="duplicate", reason="This KUID is already present")
-                elif (source.kind == "traincar" and source.config_member and
-                      source.config_member.casefold().endswith("config.chump") and not rights_restricted(source.config)):
+                elif traincar:
                     vehicles.append((source, record))
-                elif reason := unsupported(source):
-                    record.update(status="unsupported", reason=reason)
+                elif blocked:
+                    record.update(status="unsupported", reason=blocked)
                 else:
                     deps = dict(source.dependencies())
                     record.update(dependencies=[label(key) for key in deps["kuid-table"]])
@@ -1283,10 +1390,12 @@ def add_sources(paths, state, assets, *, include_legacy=True, dependency_state=N
             except SOURCE_ERRORS as error:
                 record.update(status="unreadable", reason=str(error) or type(error).__name__)
 
+        vehicles, batch = exclude_traincar_family_conflicts(vehicles, batch)
+
         def exclude_missing(candidates):
             while True:
                 changed = False
-                available = dependency_keys(known | provided, candidates) | aliases
+                available = dependency_keys(known_dependencies | provided, candidates) | aliases
                 for key, options in list(candidates.items()):
                     viable = []
                     for option in options:
@@ -1339,7 +1448,7 @@ def add_sources(paths, state, assets, *, include_legacy=True, dependency_state=N
                     record.update(status="conversion-failed", reason=str(error) or type(error).__name__)
 
         selected = exclude_missing(valid)
-        available = dependency_keys(known | provided, selected) | aliases
+        available = dependency_keys(known_dependencies | provided, selected) | aliases
         for options in batch.values():
             for _, deps, record in options:
                 if record.get("status") == "missing-dependencies":
@@ -1386,6 +1495,18 @@ def check_package_target(target, directory):
 def publish_package(local, records, scratch, target, directory, *, expected_members=None):
     if len(records) > 256:
         raise ValueError("Prepared package exceeds 256 KUIDs")
+    families = {}
+    keys = set()
+    for record in records:
+        key = addon_key(record)
+        family = key[:2]
+        traincar = record["kind"] == "traincar"
+        if family in families and (traincar or families[family]):
+            raise ValueError(f"Several package rows claim the traincar family {family[0]}:{family[1]}.")
+        if key in keys:
+            raise ValueError(f"Several package rows claim KUID {label(key)}.")
+        families[family] = traincar
+        keys.add(key)
     if any(len(record["dependencies"]) > 4096 for record in records):
         raise ValueError("A prepared KUID exceeds 4096 required dependencies")
     texture_roots = ["textures/"]

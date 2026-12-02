@@ -10,8 +10,11 @@ import re
 import struct
 import tempfile
 
-from import_local_kuid98 import (MIB, SOURCE_ERRORS, Source, checked_key, chunks, config_key, data_root, file_sha256, make_source,
-                                 reparse, rights_restricted, safe_member, same_tree, scalar, scan_inputs, write_json)
+from import_local_kuid98 import (MIB, SOURCE_ERRORS, Source, checked_key, chunks, config_key, data_root, file_sha256,
+                                 indexed_vehicle_directories, installed_family_conflict, installed_keys,
+                                 installed_kuid_families, legacy_index_paths, lock_store, make_source,
+                                 prepared_vehicle_dependency_keys, read_prepared_vehicle, reparse, rights_restricted,
+                                 safe_member, same_tree, scalar, scan_inputs, vehicle_store_names, write_json)
 from import_local_stock98 import reject_link
 from prepare_local_pantograph98 import attachment_frames, pantograph_files, select_asset
 from prepare_local_vehicle98 import WagonConversion, asset_label, digest, gl, levels
@@ -427,8 +430,28 @@ def prepare(inputs, key, output, red_archive=None, *, allow_passive=False, asset
 
 def install(inputs, key, state, red_archive=None, *, allow_passive=False, assets=None):
     leaf = f"{key[0]}-{key[1]}-{key[2]}"
-    output = data_root(state) / "local" / "vehicles" / leaf
-    return prepare(inputs, key, output, red_archive, allow_passive=allow_passive, assets=assets), output
+    user_data = data_root(state)
+    local = user_data / "local"
+    output = local / "vehicles" / leaf
+    reject_link(local)
+    local.mkdir(parents=True, exist_ok=True)
+    builtin = installed_keys(assets) if assets is not None else set()
+    with lock_store(local):
+        active_path = user_data / "assets-index.json"
+        active = json.loads(active_path.read_bytes()) if active_path.is_file() else None
+        indexes = [] if active is None else [active]
+        for path in legacy_index_paths(state, user_data, include_legacy=True):
+            if path.is_file():
+                indexes.append(json.loads(path.read_bytes()))
+        prepared = prepared_vehicle_dependency_keys(user_data, active)
+        families = installed_kuid_families(builtin, indexes, prepared)
+        if conflict := installed_family_conflict(key, True, families, vehicle_store_names(local)):
+            raise ValueError(conflict)
+        if active is not None and (indexed := indexed_vehicle_directories(user_data, active).get(key)) is not None:
+            reject_link(indexed.parent)
+            read_prepared_vehicle(indexed)
+            output = indexed
+        return prepare(inputs, key, output, red_archive, allow_passive=allow_passive, assets=assets), output
 
 
 def main():

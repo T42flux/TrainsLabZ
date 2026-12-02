@@ -116,45 +116,58 @@ def add_paint(route, source, install):
 
 CLOCK_KUID = "-3:10113:0"
 CLOCK_ID = 20
+CLOCK_NAME = "Set inspection time"
 CLOCK_PROPERTIES = {
     "scenariobehavior.stateflags": 1,
     "timeraterule.hour": 15,
     "timeraterule.mins": 17,
     "timeraterule.rate": 0,
 }
+DRIVER_SETUP_KUID = "-16:2025:0"
+DRIVER_SETUP_ID = 21
+BEHAVIORS = (
+    (CLOCK_KUID, CLOCK_ID, "TimeRateRule", CLOCK_NAME, CLOCK_PROPERTIES),
+    (DRIVER_SETUP_KUID, DRIVER_SETUP_ID, "DriverSetupRule", "Assign inspection crew", {"scenariobehavior.stateflags": 1}),
+)
 
 
-def author_clock(dat):
+def author_rules(dat):
     from native_session import profile_packets
     from probe_classic_direct_product_queue98 import integer, soup
     [(start, end)] = profile_packets(dat, 1)
     if dat[start:end] != typed_empty(0):
-        raise ValueError("Clock authoring needs the newly saved profile's empty rule packet")
-    name = b"Set inspection time\0"
-    native = struct.pack("<3IBI", 3, CLOCK_ID, 0, 1, len(name)) + name + words(0)
-    native += soup(b"".join(integer(key, value) for key, value in CLOCK_PROPERTIES.items()))
-    author, content = route_words(CLOCK_KUID)
-    packet = words(5, 0, CLOCK_ID) + b"RVHB" + words(content, author, len(native)) + native + typed_empty(0)[8:]
+        raise ValueError("Rule authoring needs the newly saved profile's empty rule packet")
+    packet = words(5, 0)
+    for kuid, identity, _, title, properties in BEHAVIORS:
+        name = title.encode() + b"\0"
+        native = struct.pack("<3IBI", 3, identity, 0, 1, len(name)) + name + words(0)
+        native += soup(b"".join(integer(key, value) for key, value in properties.items()))
+        author, content = route_words(kuid)
+        packet += words(identity) + b"RVHB" + words(content, author, len(native)) + native
+    packet += typed_empty(0)[8:]
     return dat[:start - 4] + words(len(packet)) + packet + dat[end:]
 
 
-def compile_clock(stock, semantics):
-    [authored] = semantics["rules"]
-    properties = {key: value for key, value in authored["instance"].items() if not key.startswith("__")}
-    if (f"{authored['kuid']}:{authored['revision']}" != CLOCK_KUID or authored["recordId"] != CLOCK_ID or
-            properties != {key: [value] for key, value in CLOCK_PROPERTIES.items()}):
-        raise ValueError("The authored Time Rate packet did not decode to its exact source")
+def compile_rules(stock, semantics):
     catalogue = json.loads((stock / "catalog/m5/compiled-sessions.json").read_bytes())
-    descriptor = next(rule for session in catalogue["sessions"] for rule in session["rules"]
-                      if rule["resolvedScriptAsset"] == CLOCK_KUID and rule["scriptClass"] == "TimeRateRule")
-    program = next(program for program in catalogue["programs"] if program["programKey"] == descriptor["programKey"])
-    if program["contentSha256"] != descriptor["programSha256"]:
-        raise ValueError("Installed rule and its compiled library have different identities")
-    authored.update(script=descriptor["scriptClass"], name="Set inspection time",
-                    resolvedScriptAsset=CLOCK_KUID, librarySha256=descriptor["librarySha256"])
-    return dict(descriptor, ruleIndex=0, nativeManagerIndex=authored["nativeManagerIndex"],
-                recordId=authored["recordId"], children=authored["children"], parent=authored["parent"],
-                stateFlags=properties["scenariobehavior.stateflags"], properties=properties), program
+    descriptors, programs = [], {}
+    for index, (authored, behavior) in enumerate(zip(semantics["rules"], BEHAVIORS, strict=True)):
+        kuid, identity, script_class, title, expected = behavior
+        properties = {key: value for key, value in authored["instance"].items() if not key.startswith("__")}
+        if (f"{authored['kuid']}:{authored['revision']}" != kuid or authored["recordId"] != identity or
+                properties != {key: [value] for key, value in expected.items()}):
+            raise ValueError(f"The authored {script_class} packet did not decode to its exact source")
+        descriptor = next(rule for session in catalogue["sessions"] for rule in session["rules"]
+                          if rule["resolvedScriptAsset"] == kuid and rule["scriptClass"] == script_class)
+        program = next(program for program in catalogue["programs"] if program["programKey"] == descriptor["programKey"])
+        if program["contentSha256"] != descriptor["programSha256"]:
+            raise ValueError("Installed rule and its compiled library have different identities")
+        authored.update(script=script_class, name=title, resolvedScriptAsset=kuid, librarySha256=descriptor["librarySha256"])
+        descriptors.append(dict(descriptor, ruleIndex=index, nativeManagerIndex=authored["nativeManagerIndex"],
+                                recordId=authored["recordId"], children=authored["children"], parent=authored["parent"],
+                                stateFlags=properties["scenariobehavior.stateflags"], properties=properties))
+        programs[program["programKey"]] = program
+    return descriptors, list(programs.values())
 
 
 def build(root, stock, undeclared=False, foreign_inventory=False, vehicle_profile=None, vehicle=None, vehicle_package=None):
@@ -193,11 +206,11 @@ def build(root, stock, undeclared=False, foreign_inventory=False, vehicle_profil
     else:
         from prepare_route_authored_population98 import prepare_population, prepared_contacts
         from source_semantics62 import session_inventory
-        dat = author_clock(vehicle_profile.read_bytes())
+        dat = author_rules(vehicle_profile.read_bytes())
     dat_sha = digest(dat)
     for name, data in {
         "config.chump": native_config("profile", PROFILE_KUID, TITLE, DESCRIPTION, ROUTE_KUID,
-                                      (vehicle_kuid, CLOCK_KUID) if vehicle else ()),
+                                      (vehicle_kuid, *(rule[0] for rule in BEHAVIORS)) if vehicle else ()),
         "profile.dat": dat,
         "profile.obs": words(9) + typed_empty(9),
         "profile.trk": words(2) + typed_empty(2) * 2,
@@ -220,9 +233,7 @@ def build(root, stock, undeclared=False, foreign_inventory=False, vehicle_profil
     inputs = f"{bank}/vehicle-inputs.json"
     if vehicle:
         semantics = session_inventory(assets / session)
-        rule, library = compile_clock(stock, semantics)
-        compiled_rules.append(rule)
-        compiled_programs.append(library)
+        compiled_rules, compiled_programs = compile_rules(stock, semantics)
         native_placement, native_inputs, train_count, vehicle_count = prepare_population(
             route, MAP, assets / session / "profile.dat", PROFILE_KUID, semantics,
             lambda key: prepared_contacts(vehicle, key))
@@ -245,7 +256,8 @@ def build(root, stock, undeclared=False, foreign_inventory=False, vehicle_profil
     install(inventory, encoded(dict(schema="original-authored-sessions/1",
                                     routes={MAP: dict(defaultSession=PROFILE_ID, sessions=[row])})))
     placements = f"{bank}/placements.json"
-    population = dict(mapId=MAP, id=PROFILE_ID, kuid=PROFILE_KUID, sourceSha256=dat_sha, identityCeiling=CLOCK_ID if vehicle else 3,
+    population = dict(mapId=MAP, id=PROFILE_ID, kuid=PROFILE_KUID, sourceSha256=dat_sha,
+                      identityCeiling=max(rule[1] for rule in BEHAVIORS) if vehicle else 3,
                       placementPath=placement, placementSha256=paths[placement], inputsPath=inputs,
                       inputsSha256=paths[inputs], trains=train_count, vehicles=vehicle_count)
     install(placements, encoded(dict(schema="original-authored-session-placements/1", profiles=[population])))
@@ -255,7 +267,7 @@ def build(root, stock, undeclared=False, foreign_inventory=False, vehicle_profil
                                name=TITLE, routeKuid=ROUTE_KUID, sourceSha256=dat_sha, config={}, semantics=semantics)))
     program = dict(sessionId=PROFILE_ID, route=MAP, routeKuid=ROUTE_KUID, kuid=PROFILE_KUID, name=TITLE,
                    sourceSha256=dat_sha, dataPath=data, dataSha256=paths[data], ruleCount=len(compiled_rules), compiledRules=len(compiled_rules),
-                   blockedRules=0, roots=[0] if vehicle else [], objectiveRoots=[], terminalRules=[], containerRules=[], waitRules=[], rules=compiled_rules)
+                   blockedRules=0, roots=list(range(len(compiled_rules))), objectiveRoots=[], terminalRules=[], containerRules=[], waitRules=[], rules=compiled_rules)
     program["contentSha256"] = digest(encoded(program))
     compiled = dict(schema="avd-m5-compiled-sessions/1", sessions=[program], programs=compiled_programs, blockedPrograms=[],
                     coverage=dict(catalogSchema="original-authored-sessions/1", ok=True, sessionCount=1,
@@ -302,6 +314,7 @@ def build(root, stock, undeclared=False, foreign_inventory=False, vehicle_profil
     write_json(root / "authored-source.json", dict(map=MAP, routeKuid=ROUTE_KUID, kuid=PROFILE_KUID,
                session=PROFILE_ID, datSha256=dat_sha, authoredFiles=paths, profileOrigin="workspace-authored-native-v3",
                 vehicleKuid=vehicle_kuid, authoredClock=CLOCK_PROPERTIES if vehicle else None,
+                authoredDriverSetup=DRIVER_SETUP_KUID if vehicle else None,
                undeclared=undeclared, foreignInventory=foreign_inventory, packaged=receipt))
     return receipt
 

@@ -195,6 +195,8 @@ public static partial class AssetLoader
         known.UnionWith(incoming.Select(row => row.Key));
         // Use base identities for dependency checks only; installation and duplicates remain exact.
         var available = new HashSet<SurveyorNativeKuid>(known);
+        // Indexed traincars reserve their family, but only a verified vehicle is a dependency provider.
+        available.ExceptWith(indexedTraincars);
         available.UnionWith(preparedVehicles);
         available.UnionWith(traincars.Values.Select(row => row.Key));
         available.UnionWith(available.ToArray().Select(key => new SurveyorNativeKuid(key.Content, key.PackedUser & 0x01ffffffu)));
