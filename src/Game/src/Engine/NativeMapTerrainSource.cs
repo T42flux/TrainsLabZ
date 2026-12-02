@@ -34,9 +34,10 @@ public sealed class NativeMapTerrainSource
             "black-forest"=>("c9cb6eb1cae011b7fe30b82b916a1c31c5e89ac83a39fe4fbf9340f86ba282a4","ac723a7301cb5fa17f80aaf4bdf19a54e66a3d86d8df00574524278f79a91d6d",9),
             "northbay-county-ts10"=>("40d36ad56c90dad63f46cbee2e7460b6bec8a739003f9db9f004bae5c2afe456","557dcfd4e957fd5f9bffeb43f5762f5dda9457df9fbce670ba1826d4bfc0029a",30),
             "highland-valley-industries-trs22"=>("9549b032e0e7b05c91a03535158786cad84e05b8269d0f60df9697d51f26b87f","ccf77a0c2bcb3ee9182ee6501d0b4e2cdc3b099321288d4bd3f1a513e427ed34",4),
+            "highland-valley-industries-legacy"=>("d11bb4c2856e2565561cb543cafd4f203a0662bb2127b8f46b174b4c113f2e6f","a8d5ab843e0ed5c62f9781334625b93b7be18fcad3cf6c260a78db72ddd7db71",18),
             _=>throw new NotSupportedException("Original Map terrain source has not been reviewed: "+mapId)
         };
-        if ((mapId is "northbay-county-ts10" or "highland-valley-industries-trs22") &&
+        if (ImportedGroundIdentity98(mapId) is not null &&
             originalGround is not null && originalGround != gndPin)
             throw new InvalidDataException("Imported Map terrain cannot borrow another original ground identity: " + mapId);
         return LoadPinned(mapDirectory,mapId,manifestPin,gndPin,boardCount);
@@ -65,8 +66,8 @@ public sealed class NativeMapTerrainSource
             root.GetProperty("format").GetString()!="RGB8"||root.GetProperty("boardMetres").GetInt32()!=BoardMetres||
             root.GetProperty("textureFilter").GetString()!="linear"||root.GetProperty("textureWrap").GetString()!="repeat")
             throw new InvalidDataException("Original Map terrain source contract mismatch: "+mapId);
-        if (mapId is "northbay-county-ts10" or "highland-valley-industries-trs22")
-            VerifyImportedGround98(mapDirectory, mapId, root);
+        if (ImportedGroundIdentity98(mapId) is { } imported)
+            VerifyImportedGround98(mapDirectory, mapId, root, imported.Route, imported.Version);
         var boards=new List<Board>();var identities=new HashSet<(int,int)>();
         foreach(var row in root.GetProperty("boards").EnumerateArray())
         {
@@ -83,10 +84,16 @@ public sealed class NativeMapTerrainSource
         if(boards.Count!=boardCount)throw new InvalidDataException("Original Map terrain board count mismatch: "+mapId);
         return new(){Boards=boards,ManifestSha256=manifestPin,SourceGndSha256=gndPin};
     }
-    private static void VerifyImportedGround98(string directory, string mapId, JsonElement source)
+    private static (string Route, int Version)? ImportedGroundIdentity98(string mapId) => mapId switch
     {
-        string route = mapId == "northbay-county-ts10" ? "44700:829045:1" : "852338:100184:0";
-        int version = mapId == "northbay-county-ts10" ? 13 : 28;
+        "northbay-county-ts10" => ("44700:829045:1", 13),
+        "highland-valley-industries-trs22" => ("852338:100184:0", 28),
+        "highland-valley-industries-legacy" => ("946830:100004:0", 14),
+        _ => null
+    };
+
+    private static void VerifyImportedGround98(string directory, string mapId, JsonElement source, string route, int version)
+    {
         using var manifest = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(directory, "manifest.json")));
         string? bank = source.GetProperty("sourceGroundBankSha256").GetString();
         var authority = manifest.RootElement;

@@ -157,6 +157,7 @@ public sealed partial class GslHost
     private void ResetCompiledSessionDomain83()
     {
         ResetNorthbayFirstSaveRules98();
+        ResetOlderHighlandFirstSaveRules98();
         directBrowsers83=[];directBrowserCompletions83=new(StringComparer.Ordinal);directBrowserSequence83=[];directBrowserSequenceAssets83=[];
         directBrowserPageIndex83=directBrowserHighestVisited83=0;directBrowserSequenceId83=null;directBrowserPageFlags83=new(StringComparer.Ordinal);
         _objectives98=[];ObjectiveButtonAvailable98=false;

@@ -22,7 +22,7 @@ internal sealed record OlderHighlandFirstSave98(IReadOnlyDictionary<uint, Partit
     internal const string CaptureSha = "03992eb35a08cc7d490aa8aa47f5d5bfe748f0dba88ce327a9d7958f16d763ba";
     internal const string DatSha = "dcd59627840e30c9ccc679f61c2d93ca8a3c8bc8875ec31322311ea538fa3f8f";
     private const string ObsSha = "68bac08a2ffefd256d4578838122b23c55aafcda0a75a32fd8119b19d2ccfd38";
-    private const string TrackSha = "2c81a7fbb73d006ba26aef959aff3d31da3e5a78cea70c364b88e44270db8ca8";
+    internal const string TrackSha = "2c81a7fbb73d006ba26aef959aff3d31da3e5a78cea70c364b88e44270db8ca8";
     private static readonly int[] VehicleOffsets = [13777, 14034, 14285, 14633, 14981, 15329, 15677, 16025];
 
     internal static OlderHighlandFirstSave98 OpenInstalled(string state, byte[] routeObs, byte[] routeTrack) =>
