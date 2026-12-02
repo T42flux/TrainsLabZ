@@ -31,14 +31,21 @@ public sealed partial class NativeVehicleAnimationModel
                 !queue.AttachmentPoints.SequenceEqual(source.AttachmentPoints) ||
                 (queue.InstanceVariantCount ?? 1) != source.VariantParts.Count)
                 throw new InvalidDataException("The physical ProductQueue differs from its authored instance attachments or mesh-table count.");
+            var lastSelected = new byte[source.Transforms.Count];
             void Update(NativeProductInventory.Queue changed)
             {
                 var choices = changed.InstanceVariants!;
                 var placements = new List<Matrix4>?[source.VariantParts.Count];
                 for (int slot = 0; slot < choices.Count; ++slot)
                 {
-                    int selected = choices[slot] - 1;
-                    (placements[selected] ??= []).Add(source.Transforms[slot]);
+                    byte choice = choices[slot];
+                    if (choice <= source.VariantParts.Count)
+                        lastSelected[slot] = choice;
+                    // The native selector does no switch at the inclusive upper endpoint.
+                    // A reused live slot retains its previous root selection. A root
+                    // mask for a newly constructed out-of-range slot is unverified.
+                    if (lastSelected[slot] is > 0 and var selected)
+                        (placements[selected - 1] ??= []).Add(source.Transforms[slot]);
                 }
                 for (int variant = 0; variant < placements.Length; ++variant)
                 {

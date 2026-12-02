@@ -157,7 +157,7 @@ def saved_queue_variants(raw, capacity, product, category, mesh_count):
         wire += struct.pack("<4I", *key(product), quantity, 0)
     offset = len(wire) + 4
     choices = raw[offset:offset + quantity]
-    if len(choices) != quantity or any(not 1 <= choice <= mesh_count for choice in choices):
+    if len(choices) != quantity or any(not 1 <= choice <= min(mesh_count, 254) + 1 for choice in choices):
         raise ValueError("saved Queue100 has a variant outside its authored item-mesh table")
     wire += struct.pack("<I", quantity) + choices
     wire += struct.pack("<8I", 0, *(key(category) if quantity else (0xffffffff, 0xffffffff)), 0, 1, *key(product), 0)

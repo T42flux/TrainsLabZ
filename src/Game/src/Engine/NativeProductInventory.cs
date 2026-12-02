@@ -22,10 +22,18 @@ public sealed class NativeProductInventory
                 {
                     if (value > Capacity) throw new InvalidDataException("Instance Product exceeds its authored attachment capacity.");
                     int next = checked((int)value);
-                    if (next > variants.Count && InstanceVariantCount.HasValue)
-                        throw new InvalidDataException("Loading a saved multi-variant Product requires the session's original cargo random placement receiver.");
-                    if (next < variants.Count) variants.RemoveRange(next, variants.Count - next);
-                    while (variants.Count < next) variants.Add(1);
+                    if (next > variants.Count)
+                    {
+                        int added = next - variants.Count;
+                        if (InstanceRandom98 is { HasOriginalCargoRandom98: true } random)
+                            variants.AddRange(random.DrawCargoVariants98(InstanceVariantCount ?? 1, added));
+                        else if (InstanceVariantCount.HasValue)
+                            throw new InvalidDataException("Loading a multi-variant Product requires the session's original cargo random placement receiver.");
+                        else
+                            variants.AddRange(Enumerable.Repeat((byte)1, added));
+                    }
+                    else if (next < variants.Count)
+                        variants.RemoveRange(next, variants.Count - next);
                 }
                 _quantity=value;QuantityChanged?.Invoke(this);
             }
@@ -38,6 +46,7 @@ public sealed class NativeProductInventory
         internal List<byte>? MutableInstanceVariants {get;init;}
         internal IReadOnlyList<byte>? InstanceVariants => MutableInstanceVariants;
         internal byte? InstanceVariantCount { get; init; }
+        internal NativeSessionRandom? InstanceRandom98 { get; set; }
     }
     public List<Queue> Queues {get;}=[];
     public double Mass()
@@ -69,7 +78,7 @@ public sealed class NativeProductInventory
             (q.InstanceVariants is null ? q.InstanceVariantCount is null :
                 q.AttachmentPoints?.Length == q.Capacity && q.Capacity <= 256 &&
                 q.InstanceVariants.Length == q.Quantity && q.InstanceVariants.All(variant =>
-                    variant > 0 && variant <= (q.InstanceVariantCount ?? 1))))&&
+                    QueueState.ValidInstanceVariant98(variant, q.InstanceVariantCount ?? 1))))&&
             Queues.Select(q=>q.Name).Distinct(StringComparer.Ordinal).Count()==Queues.Count;
     }
     public sealed class QueueState
@@ -85,6 +94,10 @@ public sealed class NativeProductInventory
         public byte[]? InstanceVariants {get;set;}
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         public byte? InstanceVariantCount { get; set; }
+
+        // Inventory.Add caps the range maximum at 254 and stores the inclusive draw plus one.
+        internal static bool ValidInstanceVariant98(byte value, int meshCount) =>
+            value > 0 && value <= Math.Min(meshCount, 254) + 1;
 
         internal static bool ValidAttachmentPoints(string[] points, uint capacity) =>
             points.Length > 0 && points.Length <= capacity &&

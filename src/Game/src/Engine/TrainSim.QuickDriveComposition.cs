@@ -21,6 +21,7 @@ public sealed partial class TrainSim
         var oldGraphManagers=SourceTrackGraph?.Capture().Contacts.Select(c=>c.Manager).ToHashSet();
         var oldSenders=sourcePostedSenders.ToArray();
         var restore=CaptureQuickDriveCompositionMaps();
+        var restoreInstanceCargo = _secondPostInputs?.ProductCatalog?.PrepareInstanceCargoRollback98(cars);
         var registration=PrepareQuickDriveWorldRegistration(plan);
         return new(()=>
         {
@@ -49,6 +50,7 @@ public sealed partial class TrainSim
             SeedCouplerPeers(new[]{plan.Train});
         },()=>
         {
+            restoreInstanceCargo?.Invoke();
             // AddNativeTrainManager publishes persistent driver/contact slots
             // outside the composition dictionaries. A rejected append has not
             // run a frame, but those registrations still need their owning

@@ -595,7 +595,16 @@ public sealed partial class NativeNormalSession : IDisposable
             throw new NotSupportedException(
                 "No producer bound for the product/cargo mass: " + physics.Status +
                 " (expected " + VehiclePhysicsLibrary.LedgerRelativePath + ").");
+        var random = new NativeSessionRandom();
+        if (restored)
+        {
+            if (request.Restored!.World.OriginalRandom is { } originalRandom)
+                random.RestoreOriginal(originalRandom);
+            else
+                random.RestoreState(request.Restored!.World.RandomState);
+        }
         var productCatalog=new NativeProductCatalog(assets.AssetsDir);
+        productCatalog.BindInstanceCargoRandom98(random, restored);
         productCatalog.BindQueueFreeWagons98(assets.PreparedVehicles98);
         if (assets.HighlandProfile498 is { } highlandCargo)
         {
@@ -804,7 +813,6 @@ public sealed partial class NativeNormalSession : IDisposable
         RecordCompositionStep97f11("native registry and signal services");
         var frameCount = new NativeFrameCount(restored ? request.Restored!.World.FrameCount : 0);
         var frameStamp = new NativeFrameStampCounter(restored ? request.Restored!.World.FrameStamp : 0);
-        var random = new NativeSessionRandom();
         var soundSpecifications=new NativeSoundSpecification(assets.AssetsDir);
         soundSpecifications.IncludePrepared98(assets.PreparedVehicles98);
         var steamCatalog = new NativeSteamRuntimeCatalog(assets.AssetsDir);
@@ -1012,9 +1020,6 @@ public sealed partial class NativeNormalSession : IDisposable
             // retained signal schedule's scheduler state.
             _ = session._sessionClock;
             session._sessionClock.Seconds = request.Restored!.World.SessionSeconds;
-            if(request.Restored!.World.OriginalRandom is { } originalRandom)
-                session._random.RestoreOriginal(originalRandom);
-            else session._random.RestoreState(request.Restored!.World.RandomState);
             var savedSignals = request.Restored!.Signals.ToDictionary(s => s.Identity);
             foreach (var schedule in session._schedules)
             {
@@ -1035,6 +1040,7 @@ public sealed partial class NativeNormalSession : IDisposable
                         saved.RouteObjectId + "') has no live schedule owner in this process; " +
                         "the VM route signal producer is unavailable here.");
         }
+        productCatalog.CompleteInstanceCargoRestore98();
         world.CompleteSignalQueryPublicationsRestore83();
         world.CompleteSignalQueryRegistryRestore83();
         //Actual schedules already restored; no policy or identity is allocated.
@@ -1366,6 +1372,18 @@ public sealed class NativeSessionRandom
     {
         _state = seed == 0 ? 0x9e3779b9u : seed;
         _original = new NativeOriginalRandom(seed);
+    }
+
+    internal bool HasOriginalCargoRandom98 => _original is not null;
+
+    internal byte[] DrawCargoVariants98(int variants, int count)
+    {
+        var original = _original ?? throw new InvalidDataException("The session has no original R250 state for cargo.");
+        int maximum = Math.Min(variants, 254);
+        var chosen = new byte[count];
+        for (int slot = 0; slot < count; slot++)
+            chosen[slot] = checked((byte)(original.Variant(maximum) + 1));
+        return chosen;
     }
 
     public NativeOriginalRandom.Snapshot? CaptureOriginal() => _original?.Capture();

@@ -129,10 +129,8 @@ internal static class PreparedVehicleQueues98
             SurveyorNativeKuid? category = null;
             byte[]? savedFrame = null;
             byte[]? savedVariants = null;
-            if (cargo is { Count: > 1 })
+            if (cargo is { Count: > 1 } && hasSavedQueue)
             {
-                if (!hasSavedQueue)
-                    throw new InvalidDataException("A multi-variant Product requires an exact saved Queue100 frame.");
                 using var input = File.OpenRead(Path.Combine(directory, "original", "queue-state", $"{result.Count}.bin"));
                 if (input.Length < 56 || input.Length > 72 + capacity)
                     throw new InvalidDataException("Saved Queue100 frame has an invalid byte extent.");
@@ -145,11 +143,13 @@ internal static class PreparedVehicleQueues98
                 if (count > capacity || count > savedFrame.Length - OccupiedChoicesOffset)
                     throw new InvalidDataException("Saved Queue100 quantity exceeds its authored attachment capacity.");
                 savedVariants = count == 0 ? [] : savedFrame.AsSpan(OccupiedChoicesOffset, (int)count).ToArray();
-                if (savedVariants.Any(variant => variant == 0 || variant > cargo.Count))
+                if (savedVariants.Any(variant => !NativeProductInventory.QueueState.ValidInstanceVariant98(variant, cargo.Count)))
                     throw new InvalidDataException("Saved Queue100 has a variant outside its authored item-mesh table.");
             }
             else if (hasSavedQueue)
                 throw new InvalidDataException("Saved Queue100 input requires a multi-variant rigid Product.");
+            else if (cargo is { Count: > 1 } && count != 0)
+                throw new InvalidDataException("A multi-variant Product with authored initial units requires an exact saved Queue100 frame.");
             if (count != 0)
             {
                 var declaredCategory = product.ReadKuid("product-category");
