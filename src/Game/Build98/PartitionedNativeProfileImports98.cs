@@ -177,7 +177,9 @@ public static partial class PartitionedNativeProfileImports98
         return ReadCapture(bytes);
     }
 
-    private static string LocalStore(string state) => Path.Combine(PlayerDataLayout98.UserSessions(state), "partitioned-native");
+    internal const string StoreDirectory98 = "partitioned-native";
+
+    private static string LocalStore(string state) => Path.Combine(PlayerDataLayout98.UserSessions(state), StoreDirectory98);
 
     private static void KeepAuxiliary(string folder, Sidecars sidecars, Func<string, Stream?> openMember, CancellationToken cancellation)
     {

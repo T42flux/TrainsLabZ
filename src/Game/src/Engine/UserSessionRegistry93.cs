@@ -58,12 +58,27 @@ public sealed partial class UserSessionRegistry93
     }
     private static void Id(string id)
     {if(!Guid.TryParseExact(id,"N",out var value)||value.ToString("N")!=id)throw new InvalidDataException("User session ID is not canonical.");}
+    private string OwnershipMarker98 => Path.Combine(Root, "registry93.json");
+
+    private bool HasRegistryEntries98()
+    {
+        if (!Directory.Exists(Root)) return false;
+        NoLinks(Root);
+        foreach (string entry in Directory.EnumerateFileSystemEntries(Root))
+        {
+            if (Path.GetFileName(entry) != PartitionedNativeProfileImports98.StoreDirectory98 ||
+                !Directory.Exists(entry)) return true;
+            NoLinks(entry);
+        }
+        return false;
+    }
+
     private void RequireOwnership(bool create)
     {
-        NoLinks(Root);string marker=Path.Combine(Root,"registry93.json");
+        NoLinks(Root);string marker=OwnershipMarker98;
         if(!File.Exists(marker)&&create)
         {
-            if(Directory.Exists(Root)&&Directory.EnumerateFileSystemEntries(Root).Any()&&!File.Exists(marker))
+            if(HasRegistryEntries98()&&!File.Exists(marker))
                 throw new IOException("Existing content root has no registry ownership marker.");
             Directory.CreateDirectory(Root);
             string stage=Path.Combine(Path.GetDirectoryName(Root)!,".registry93-"+Guid.NewGuid().ToString("N")+".pending");
@@ -87,7 +102,9 @@ public sealed partial class UserSessionRegistry93
     }
     public IReadOnlyList<string> PublishedIds()
     {
-        if(!Directory.Exists(Root))return Array.Empty<string>();RequireOwnership(false);
+        if (!File.Exists(OwnershipMarker98) && !HasRegistryEntries98() && !File.Exists(OwnershipMarker98))
+            return Array.Empty<string>();
+        RequireOwnership(false);
         string sessions=Path.Combine(Root,"user-sessions");NoLinks(sessions);
         if(!Directory.Exists(sessions))return Array.Empty<string>();
         var result=new List<string>();
