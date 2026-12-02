@@ -129,15 +129,16 @@ public static partial class AssetLoader
         foreach (string line in new UTF8Encoding(false, true).GetString(table).TrimStart('\uFEFF').Split('\n'))
         {
             var tokens = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-            if (tokens.Length == 0) continue;
-            if (tokens.Length != 3 || tokens[2].IndexOfAny(['/', '\\', ':']) >= 0 ||
-                !tokens[2].EndsWith(".wav", StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("Unsupported Classic interior cabin.txt sound record.");
+            // ANG1 reads up to three fields from each physical line with %s %s %s.
+            if (tokens.Length < 3) continue;
+            if (tokens[2].IndexOfAny(['/', '\\', ':']) >= 0)
+                throw new InvalidDataException("Classic interior cabin.txt sound must refer to a local member.");
             string member = sound + tokens[2].ToLowerInvariant();
             string id = FormattableString.Invariant($"cab-local:{provider}:{tokens[2].ToLowerInvariant()}");
             audioRows.Add(new(tokens[0], tokens[1], id));
             if (samples.ContainsKey(id)) continue;
-            if (!files.TryGetProperty(member, out var hash))
+            if (!tokens[2].EndsWith(".wav", StringComparison.OrdinalIgnoreCase) ||
+                !files.TryGetProperty(member, out var hash))
             {
                 samples.Add(id, new(id, true, null, null));
                 continue;
