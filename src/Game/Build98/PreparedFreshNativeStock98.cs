@@ -39,14 +39,17 @@ internal static class PreparedFreshNativeStock98
         var engine = PreparedElectricVehicle98.ReadConfig(directory, row, "engine");
         var fields = body.Fields;
         var engineResource = body.ReadKuid("enginespec");
+        bool hasProvider = row.TryGetProperty("engineProvider", out var engineProvider);
+        bool matchedEngine = hasProvider
+            ? PreparedPassiveEngine98.Matches(engine, engineResource, PreparedLocalVehicleStore98.Kuid(engineProvider))
+            : engine.ReadKuid("kuid") == engineResource && engine.ReadText("kind") == "engine";
         if (body.ReadText("kind") != "traincar" || !OwnKuid(body, resource) ||
             fields.Any(field => field.Name is "queue" or "script" or "class") ||
-            engineResource != PreparedLocalVehicleStore98.Kuid(row.GetProperty("enginespec")) ||
-            engine.ReadKuid("kuid") != engineResource || engine.ReadText("kind") != "engine")
+            engineResource != PreparedLocalVehicleStore98.Kuid(row.GetProperty("enginespec")) || !matchedEngine)
             throw new InvalidDataException("Fresh placement requires an unscripted, queue-free TrainCar and its non-steam Engine source.");
         float engineFlag = PreparedElectricVehicle98.Number(body, "engine", 0);
-        if (engineFlag is not (0 or 1))
-            throw new InvalidDataException("Fresh placement requires an engine flag of 0 or 1.");
+        if (engineFlag is not (0 or 1) || hasProvider && engineFlag != 0)
+            throw new InvalidDataException("Fresh placement requires a valid engine flag and a passive prepared provider.");
         bool powered = engineFlag == 1;
         string name = PreparedLocalVehicleStore98.Text(row, "name");
         if (name.Length is 0 or > 512 || name.Contains('\0') ||

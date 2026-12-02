@@ -52,9 +52,23 @@ public static partial class AssetLoader
         var attachment = new JsonObject
         {
             ["kuid"] = SurveyorTrackside97.Wire(key), ["tag"] = "2Ost", ["assetName"] = name,
-            ["positionSource"] = "track-coordinate"
+            ["positionSource"] = "saved-track-coordinate-and-asset-offset"
         };
-        return new(template, attachment, []) { MeshFiles98 = files };
+        JsonObject? speedboard = null;
+        if (row.TryGetProperty("speedMps", out var declaredSpeed))
+        {
+            float speed = declaredSpeed.GetSingle();
+            if (!float.IsFinite(speed) || speed <= 0)
+                throw new InvalidDataException("Speedboard needs a positive finite limit in metres per second.");
+            speedboard = new JsonObject
+            {
+                ["kind"] = "speedboard",
+                ["asset"] = new JsonObject { ["kuid"] = SurveyorTrackside97.Wire(key), ["username"] = name },
+                ["speedLimitKmh"] = 3.6d * speed,
+                ["speedMps"] = speed
+            };
+        }
+        return new(template, attachment, []) { MeshFiles98 = files, Speedboard98 = speedboard };
     }
 }
 #endif

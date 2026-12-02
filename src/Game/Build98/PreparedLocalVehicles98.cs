@@ -350,8 +350,14 @@ public static partial class AssetLoader
             throw new InvalidDataException("The prepared enginespec differs from the original wagon configuration.");
         string engineKey = FormattableString.Invariant($"{engineResource.User}:{engineResource.Content}");
         var steam = garratt ? PreparedGarrattVehicle98.Steam(directory, row) : null;
-        var engine = steam?.Engine ?? (classicSteam ? PreparedClassicSteamComponent98.Engine(directory, row, engineResource) :
-            electric ? PreparedElectricVehicle98.Engine(directory, row, engineResource) : TrainPhysicsCatalog.Engine(engineKey));
+        bool hasProvider = row.TryGetProperty("engineProvider", out var engineProvider);
+        if (hasProvider && (powered || !row.TryGetProperty("nativePlacement", out var enginePlacement) ||
+            enginePlacement.GetString() != PreparedFreshNativeStock98.Placement || row.TryGetProperty("donor", out _)))
+            throw new InvalidDataException("Prepared passive Engine requires donor-free passive placement.");
+        var engine = hasProvider ? PreparedPassiveEngine98.Read(directory, row, engineResource,
+            PreparedLocalVehicleStore98.Kuid(engineProvider)) :
+            steam?.Engine ?? (classicSteam ? PreparedClassicSteamComponent98.Engine(directory, row, engineResource) :
+                electric ? PreparedElectricVehicle98.Engine(directory, row, engineResource) : TrainPhysicsCatalog.Engine(engineKey));
         float mass = PreparedLocalVehicleStore98.Number(row.GetProperty("massKg"));
         if (engine is null || engine.Sha256 != PreparedLocalVehicleStore98.Text(row, "engineConfigSha256") ||
             mass <= 0 || powered && mass != PreparedElectricVehicle98.Number(config, "mass"))

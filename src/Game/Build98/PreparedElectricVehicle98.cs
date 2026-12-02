@@ -98,10 +98,10 @@ internal static class PreparedElectricVehicle98
         return float.IsFinite(value) ? value : throw new InvalidDataException("Nonfinite electric numeric field " + field.Name);
     }
 
-    private static Dictionary<string, float> NumericValues(SurveyorNativeConfig config) =>
+    internal static Dictionary<string, float> NumericValues(SurveyorNativeConfig config) =>
         config.Fields.ToDictionary(field => field.Name, field => Number(config, field), StringComparer.Ordinal);
 
-    private static SurveyorNativeConfig Children(SurveyorNativeConfigField field)
+    internal static SurveyorNativeConfig Children(SurveyorNativeConfigField field)
     {
         if (field.Kind != 0) throw new InvalidDataException("Original configuration has a mistyped section " + field.Name);
         var bytes = new byte[16 + field.Value.Length];
@@ -115,7 +115,7 @@ internal static class PreparedElectricVehicle98
     private static SurveyorNativeConfig Section(SurveyorNativeConfig config, string name) =>
         Children(config.Fields.Single(field => field.Name == name));
 
-    private static List<(float Speed, float Value)>[] ForceTables(SurveyorNativeConfig config, string name, bool optional = false)
+    internal static List<(float Speed, float Value)>[] ForceTables(SurveyorNativeConfig config, string name, bool optional = false)
     {
         var curves = Enumerable.Range(0, 9).Select(_ => new List<(float Speed, float Value)>()).ToArray();
         var group = config.Fields.SingleOrDefault(field => field.Name == name);
