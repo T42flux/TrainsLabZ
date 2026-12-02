@@ -29,6 +29,7 @@ public sealed class UserSessionLoadPlan93
     internal SceneAssets PrepareTopologySource93(SceneAssets original, RosworthEditorGeometry97f11? closedGeometry)
     {
         var source = PrepareNativeTopology93(original, closedGeometry);
+        source = source.WithHighlandSavedDriverSource98(Row.Authoring, Native.OriginalBundle);
         if (Native.HighlandJunctionBranches98 is { } branches)
             source.BindHighlandSavedJunctions98(branches);
         return source;

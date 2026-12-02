@@ -239,6 +239,11 @@ public static class UserNativeEnvelopeAdmission93
                 differences.Add(new(key,Domain(key),!hasOriginal?"Additional native member":!hasUser?"Missing native member":"Native bytes changed",
                     hasOriginal?members[key]:null,hasUser?Hash(b!):null));
             }
+            if ((authored.HighlandEndpoints98 is not null || authored.HighlandRoster98 is not null) &&
+                (basis.RuntimeRouteId != HighlandProfile4Placement98.Map || conversion is not null || water is not null ||
+                 height is not null || track is not null || topology is not null || remaining is not null ||
+                 (differences.Count != 0 && layerMetadata is not { OnlyMetadataChanges: true })))
+                throw new NotSupportedException("Saved Highland journals require unchanged physical route and profile members.");
             // With no recorded differences and no admitted bookmark edit, raw contains
             // exactly the original native bytes whose codec roundtrip passed above.
             // A new or changed bookmark still needs its own complete roundtrip.
@@ -255,7 +260,9 @@ public static class UserNativeEnvelopeAdmission93
         return new(basis,assets,scene,originalPath,userPath,descriptorSha,originalFingerprint,userFingerprint,members,differences,conversion,water,height,track,layerMetadata,topology,remaining)
         {
             RosworthF2Manifest98=reusableRosworthF298 && topology is not null && remaining is not null ? expectedManifest : null,
-            HighlandJunctionBranches98=differences.Count==0 ? highlandBranches : null
+            HighlandJunctionBranches98=differences.Count==0 ||
+                (layerMetadata is { OnlyMetadataChanges: true } && differences.All(row => row.Member is "route/mapfile.lyr" or "session/profile.lyr"))
+                ? highlandBranches : null
         };
     }
 

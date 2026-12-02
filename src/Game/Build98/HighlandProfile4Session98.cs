@@ -2,6 +2,7 @@ using System.Text.Json;
 using OpenTK.Mathematics;
 using TrainzLab.Assets;
 using TrainzLab.Engine;
+using TrainzLab.Engine.Surveyor.EditorIntegration;
 
 namespace TrainzLab.Engine
 {
@@ -52,7 +53,7 @@ namespace TrainzLab.Engine
                 WorldYawDeg = MathHelper.RadiansToDegrees(MathF.Atan2(-tangent.X, -tangent.Y)) };
         }
 
-        internal static SceneAssets Apply(SceneAssets assets)
+        internal static SceneAssets Apply(SceneAssets assets, SurveyorHighlandRoster98? roster = null)
         {
             var sourceTrack = assets.AuthoredRoute ?? throw new InvalidDataException("Steaming Chips needs its native Highland graph.");
             string root = Path.Combine(assets.AssetsDir, "maps", assets.MapId);
@@ -67,6 +68,8 @@ namespace TrainzLab.Engine
             var points = HighlandProfile4Points98.Read(directory, sourceTrack, entryData);
             var cargo = HighlandProfile4Cargo98.Read(directory, profileData, entryData, profile);
             var models = profile.BindModels(assets);
+            var positions = roster?.Read().SelectMany(train => train.Members)
+                .ToDictionary(car => car.Source.Actor, car => car.Coordinate);
             var track = sourceTrack.OpenHighlandDriverGraph98();
             var consists = new List<ConsistInfo>();
             var fleet = new List<IReadOnlyList<HighlandProfile4ConsistMember98>>();
@@ -76,7 +79,8 @@ namespace TrainzLab.Engine
                 var group = new List<HighlandProfile4ConsistMember98>();
                 foreach (var car in train)
                 {
-                    var placed = DescribeCar98(car, sourceTrack, track, car.Source.Coordinate);
+                    var coordinate = positions is null ? car.Source.Coordinate : positions[car.Source.Actor];
+                    var placed = DescribeCar98(car, sourceTrack, track, coordinate);
                     cars.Add(placed);
                     group.Add(new(car, placed.AuthoredSeed!));
                 }

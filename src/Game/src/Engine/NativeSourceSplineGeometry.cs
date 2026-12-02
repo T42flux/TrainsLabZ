@@ -238,16 +238,18 @@ public static partial class NativeSourceSplineGeometry
             var seed = vehicle.AuthoredSeed ?? throw new InvalidDataException("Source geometry bootstrap needs an authored vehicle seed.");
             bound.Scene.Binding.Source.ValidateSeed(seed);
             var coordinate = new NativeTrackCoordinate((int)seed.Handle, BitConverter.UInt32BitsToSingle(seed.DistanceBits), seed.Forward);
+            bool useSavedHighlandPose = bound.Assets.HighlandSavedRoster98;
 #if TRAINZLAB_SURVEYOR_90S1
-            if (bound.Assets.HighlandSurveyorTrainPoses98)
+            useSavedHighlandPose |= bound.Assets.HighlandSurveyorTrainPoses98;
+#endif
+            if (useSavedHighlandPose)
             {
                 if (bound.Scene.Binding.Source.Sha256 != HighlandProfile4Placement98.TrackSha ||
                     seed.SessionSha256 != HighlandProfile4Placement98.EntrySha || seed.ProfileSha256 != HighlandProfile4Placement98.ProfileSha ||
                     seed.ResolvedHandle != seed.Handle || seed.ResolvedForward != seed.Forward)
-                    throw new InvalidDataException("Edited Highland preview pose lost its exact source-owned directed span.");
+                    throw new InvalidDataException("Edited Highland vehicle pose lost its exact source-owned directed span.");
                 coordinate = new((int)seed.ResolvedHandle, BitConverter.UInt32BitsToSingle(seed.ResolvedDistanceBits), seed.ResolvedForward);
             }
-#endif
             if (!poses.TryResolve(coordinate, out var pose))
                 throw new InvalidDataException($"{vehicle.Name}: authored initial rail handle/path does not bind.");
             result.Add(new ConsistVehicleData

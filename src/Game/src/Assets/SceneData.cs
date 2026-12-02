@@ -975,7 +975,8 @@ public sealed partial class SceneAssets
     public TrackData? Fences { get=>NativeCompletion93?.Graphs["fence"].Track??originalFences93; init=>originalFences93=value; }
     public TrackData? Wires { get=>NativeCompletion93?.Graphs["wire"].Track??originalWires93; init=>originalWires93=value; }
     public TrackData? Trees { get=>NativeCompletion93?.Graphs["trees"].Track??originalTrees93; init=>originalTrees93=value; }
-    public TrackData? Other { get; init; }
+    private TrackData? originalOtherTrack98;
+    public TrackData? Other { get => originalOtherTrack98; init => originalOtherTrack98 = value; }
 
     public List<SplineStyleRun> OtherStyles { get; init; } = new();
 

@@ -540,7 +540,8 @@ public sealed partial class NativeNormalSession : IDisposable
         if (restored)
             world.BindAuthoredRestoredGeometry(assets, route, request.Restored!);
         else
-            world.BindAuthoredInitialGeometry(assets, route, AuthoredSeedCoordinateKind.Raw);
+            world.BindAuthoredInitialGeometry(assets, route, assets.HighlandSavedRoster98
+                ? AuthoredSeedCoordinateKind.Resolved : AuthoredSeedCoordinateKind.Raw);
         // The drawn rails differ in arc length from the raw source domain. The
         // solver must measure the same rigid body/coupler frames the scene draws;
         // otherwise a zero native gap can leave a visible gap on a curve.

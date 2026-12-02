@@ -915,6 +915,12 @@ public static partial class AssetLoader
                 throw new InvalidDataException(
                     $"track.bin: junction index {junctions[i]} >= {vertexCount}");
 
+        return TrackFromBuffers98(vertices, edges, junctions);
+    }
+
+    internal static TrackData TrackFromBuffers98(float[] vertices, uint[] edges, uint[] junctions)
+    {
+        int edgeCount = edges.Length / 2;
         double total = 0;
         float maxEdge = 0f, minEdge = float.MaxValue;
         for (int e = 0; e < edgeCount; e++)

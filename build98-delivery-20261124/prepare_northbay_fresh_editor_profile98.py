@@ -8,6 +8,7 @@ from pathlib import Path
 import struct
 
 from import_local_kuid98 import config_key, label, parse_chump
+from normalize_local_route_obs98 import packed_kuid
 from prepare_fresh_session_bundles98 import draft_config, editor_programs, original_wire_inputs
 from probe_create_session_save_dat98 import decode
 from read_legacy_route_obs98 import HEADER, TRAILER, read_legacy_obs
@@ -31,6 +32,7 @@ WRITER = "217afb369791d88bd77f9c3a8b099aa9c74ba7e3a816d6c5167b183853dd8d57"
 REFRESH = "2be4211a4d3ff2989e0baaf497e82d57a0f3d766ec4d227bba7c188a92cfe90e"
 ENVIRONMENT = "b6ffd6711897d791edf7ef7dde3cb6eedb9de20eaffe49fa8ae19f97adaea4fa"
 CATALOGUE = "ab67b0bee08c1184fb3c81b90c321e3e370926653d338ed5275e774a483e4d11"
+WATER_STATE = "2fe3aea7dbf43f993390e50f3ee061258939f8654cf0abcfe6dd2f011d7ea9a7"
 STOCK_EMPTY = {
     "config.chump": "ce4065d8e92ca3dabdb5661c816e3160aa49323423ce290409b241c2910fd71a",
     "profile.obs": "d8c4daf405ac605bec724afa937820363b3b2c146a6fde6369b470d28a9b53b9",
@@ -119,6 +121,32 @@ def compare_fresh_dat_controls():
                 scope="Exact control-route observations, no Northbay registry membership inferred")
 
 
+def verified_water_state(actors):
+    receipt = json.loads(pinned(HERE / "northbay-water-dat-state-r1.json", WATER_STATE))
+    require((receipt["routeKuid"], receipt["obsSha256"], receipt["sourceIndustry"],
+             receipt["completeActorBodiesEmitted"], receipt["profileDatEmitted"]) ==
+            (ROUTE, SOURCE["mapfile.obs"], "86661:144043:4", 0, False),
+            "The source Water proof has a different route or full-body scope")
+    members = receipt["sourceActorCoverage"]
+    expected = {row.id: digest(row.body) for row in actors
+                if row.tag == b"DNIm" and packed_kuid(row.content, row.packed_user) == "86661:144013:0"}
+    require(len(members) == len(expected) == 10 and
+            {row["id"]: row["obsBodySha256"] for row in members} == expected and
+            all(row["wireKuid"] == "86661:144013:0" for row in members),
+            "The original Water actor placement hashes differ")
+    queue = receipt["initializedQueue"]
+    recipe = receipt["processSuffix"]
+    queue_bytes = bytes.fromhex(queue["hex"])
+    recipe_bytes = bytes.fromhex(recipe["hex"])
+    require(queue["nativeReencodeMatched"] and queue["stockResource"] == "-3:10004:127" and
+            (len(queue_bytes), digest(queue_bytes)) == (72, queue["sha256"]) and
+            (len(recipe_bytes), digest(recipe_bytes)) == (37, recipe["sha256"]) and
+            recipe["output"] == dict(amount=500, ordinal=0, product="-3:10004:127"),
+            "The original Water queue or process evidence differs")
+    return queue_bytes, recipe_bytes, dict(receiptSha256=WATER_STATE, actorIds=sorted(expected),
+                                           product="-3:10004:127", completeActorBodies=0)
+
+
 def prepare(source, assets):
     raw = {name: pinned(source / name, sha) for name, sha in SOURCE.items()}
     route_config = parse_chump(raw["config.chump"])
@@ -162,6 +190,7 @@ def prepare(source, assets):
     catalogue = assets / "catalog/m5/compiled-sessions.json"
     pinned(catalogue, CATALOGUE)
     templates = editor_programs(assets)
+    water_queue, water_recipe, water_evidence = verified_water_state(actors)
     outputs = {
         "session/config.chump": draft,
         "session/profile.obs": HEADER + TRAILER,
@@ -171,6 +200,8 @@ def prepare(source, assets):
         "evidence/profile-dat-rule-block.bin": empty_rules,
         "evidence/profile-dat-point-block.bin": points,
         "evidence/profile-dat-clock.bin": empty_clock,
+        "evidence/water-dat-queue.bin": water_queue,
+        "evidence/water-dat-process-suffix.bin": water_recipe,
     }
     summary = dict(schema="trainzlab-northbay-fresh-editor-profile-inputs/1", map=MAP, routeKuid=ROUTE,
                    profileKuid=PROFILE, runtimeSessionId="fresh-session-" + MAP,
@@ -195,7 +226,7 @@ def prepare(source, assets):
                        dict(index=1, owner="junction state", verifiedSourcePoints=len(directions),
                             bytes=len(points), sha256=digest(points)),
                        dict(index=2, owner="session train controls", verifiedEmpty=True, bytes=0),
-                       dict(index=3, owner="route actor state", resolved=False),
+                       dict(index=3, owner="route actor state", resolved=False, waterEvidence=water_evidence),
                        dict(index=4, owner="route script-library state", resolved=False),
                        dict(index=5, owner="clock owner", bytes=len(empty_clock), sha256=digest(empty_clock)),
                    ])
