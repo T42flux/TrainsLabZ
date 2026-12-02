@@ -125,12 +125,13 @@ public static class RouteCatalogues98
                 gaps.Add(new(kind.Name, "", "pending: " + reason));
                 continue;
             }
-            (string file, string? sha) = Effective(kind.Name, map, mapDirectory);
+            (string file, string? sha) = Effective(kind.Name, map, mapDirectory, kind.Optional);
+            if (kind.Optional && file.Length == 0 && sha is null) continue;
             string path = Path.GetFullPath(Path.Combine(assets, kind.Directory, file));
             string shown = Path.GetRelativePath(assets, path).Replace('\\', '/');
             if (!System.IO.File.Exists(path))
             {
-                if (!kind.Optional) gaps.Add(new(kind.Name, shown, "file is missing"));
+                if (!kind.Optional || sha is not null) gaps.Add(new(kind.Name, shown, "file is missing"));
                 continue;
             }
             byte[] raw = System.IO.File.ReadAllBytes(path);
@@ -220,7 +221,7 @@ public static class RouteCatalogues98
                document.RootElement.TryGetProperty("sourceRoute", out _);
     }
 
-    private static (string File, string? Sha) Effective(string kind, string map, string mapDirectory) => kind switch
+    private static (string File, string? Sha) Effective(string kind, string map, string mapDirectory, bool optional) => kind switch
     {
         "trackDirection" => NativeRouteContent111.DirectionSource(map, mapDirectory),
         "signalAdmission" => NativeRouteContent111.SignalSource(map, mapDirectory),
@@ -234,7 +235,7 @@ public static class RouteCatalogues98
         "scenerySounds" => (NativeRouteContent111.SceneryFile(map), DeclaredSha(map, kind)),
         "lighting" => (NativeRouteContent111.LightingFile(map), DeclaredSha(map, kind)),
         "lightingProfiles" => (NativeRouteContent111.LightingProfilesFile(map), DeclaredSha(map, kind)),
-        "bufferSpeeds" or "installedTracksidePlacements" => (DeclaredFile(map, kind) ?? "", DeclaredSha(map, kind)),
+        _ when optional => (DeclaredFile(map, kind) ?? "", DeclaredSha(map, kind)),
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown route catalogue kind"),
     };
 

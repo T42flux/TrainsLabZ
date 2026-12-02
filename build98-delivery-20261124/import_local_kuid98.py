@@ -891,6 +891,8 @@ def convert(source, payload, output):
                         raise ValueError("Speedboard needs a positive authored speedlimit in metres per second")
                     row["trackside"]["speedMps"] = speed
                 if lamps is not None:
+                    if any(posixpath.basename(part["file"]).startswith("rail_end") for part in parts):
+                        raise ValueError("A local rail-end signal requires its own buffer runtime support")
                     row["trackside"]["signal"] = signal_lighting(source, c, lamps)
             else:
                 row["rotationRadians"] = math.radians(float(scalar(cfg, "rotstep", 1)))
