@@ -4,6 +4,7 @@ public sealed record NativeTrainStockSource93(string InstalledMember,bool Sessio
 {
     internal string? InstalledPath98 { get; init; }
     internal (uint Train, int Ordinal, TrainzLab.Engine.Surveyor.Native.SurveyorNativeKuid Resource)? LocalSelection98 { get; init; }
+    internal bool FreshPlacement98 { get; init; }
 }
 public sealed record NativeTrainStockPin93(string InstalledMember,bool Session,string Sha256);
 public readonly record struct NativeTrainStockKey93(string SourceSha256,bool Session,uint TrainId,int VehicleOrdinal=0);

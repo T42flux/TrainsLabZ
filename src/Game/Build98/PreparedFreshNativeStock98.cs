@@ -97,7 +97,7 @@ internal static class PreparedFreshNativeStock98
         writer.Write(uint.MaxValue);
         return new(store + "/" + Path.GetFileName(directory) + "/vehicle.json", false, stream.ToArray())
         {
-            LocalSelection98 = (TrainId, 0, resource)
+            LocalSelection98 = (TrainId, 0, resource), FreshPlacement98 = true
         };
 
         void PatchLength(long field)

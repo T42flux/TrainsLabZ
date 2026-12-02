@@ -83,8 +83,9 @@ internal static class ClassicTrackNavigation98
             {
                 "TrackMark" => "trackmark",
                 "Trigger" => "trigger",
-                null when kind == "mospeedboard" && config.TryGetProperty("speedlimit", out _) => "speedboard",
-                null when kind == "mospeedboard" => "crossingBoard",
+                null when kind == "mospeedboard" && !config.TryGetProperty("speedlimit", out _) &&
+                    asset.TryGetProperty("navigationRole", out var navigationRole) && navigationRole.GetString() == "crossingBoard" => "crossingBoard",
+                null when kind == "mospeedboard" => "speedboard",
                 null when kind == "scenery" => "decoration",
                 _ => null,
             };

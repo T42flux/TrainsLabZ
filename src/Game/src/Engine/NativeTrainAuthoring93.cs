@@ -39,9 +39,11 @@ public sealed class NativeTrainAuthoring93
         foreach(var train in bank.Read())
         {
             byte[] record=bank.Record(train.Key.Id);
+            uint selected = NativeTrainAuthoringBank93.U(record,record.Length-4);
+            bool originalFresh = source.FreshPlacement98 && source.LocalSelection98 is { } member &&
+                train.Key.Id == member.Train && train.Vehicles.Count == 1 && train.Vehicles[0].Resource == member.Resource && selected == 0;
             if(train.Vehicles.Count==0||train.Sha256==Backend20.SurveyorTrainLayers20.RetainedVehicle13Sha98||
-                NativeTrainAuthoringBank93.U(record,24)!=9||
-                NativeTrainAuthoringBank93.U(record,record.Length-4)!=uint.MaxValue)continue;
+                NativeTrainAuthoringBank93.U(record,24)!=9||(selected!=uint.MaxValue&&!originalFresh))continue;
             var key=new NativeEditorTrainKey93(train.Key.Session,2000000u+(Convert.ToUInt32(hash[..5],16)<<1)+(train.Key.Session?1u:0u));
             if(templates.ContainsKey(key))return;
             templates.Add(key,(record,train with{Key=key}));donorManagers97f1[hash]=key;return; // build97-fix10: own key
