@@ -5,7 +5,7 @@ using TrainzLab.Engine.Surveyor.Native;
 
 namespace TrainzLab.Assets;
 
-/// <summary>Prepares supported Classic grounds and consists through the existing portable KUID queue.</summary>
+/// <summary>Prepares supported Classic scenery, grounds and consists through the existing portable KUID queue.</summary>
 public static partial class ClassicSourceImports98
 {
     private const int MiB = 1024 * 1024;
@@ -74,7 +74,7 @@ public static partial class ClassicSourceImports98
                 continue;
             }
 
-            var key = ClassicSourceGroundTextures98.ValidateOwnerMetadata(configName, config);
+            var key = ValidateCompanionOwner(kind, configName, config);
             ClassicSourceConsists98.RequireConfigPathIdentity(provenance, key);
             var source = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase) { [configName] = config };
             foreach (var (name, open) in filesByName)
@@ -83,7 +83,7 @@ public static partial class ClassicSourceImports98
                 using var stream = open();
                 source.Add(name, budget.Read(stream, IsConfig(name) ? MaximumConfigBytes : MaximumMemberBytes, cancellation));
             }
-            batch.AddGround(ClassicSourceGroundTextures98.ConvertOwner(source, key, null, cancellation));
+            batch.AddPrepared(ConvertCompanionOwner(kind, source, key, null, cancellation));
         }
         batch.Publish(userData, cancellation);
     }
@@ -137,7 +137,7 @@ public static partial class ClassicSourceImports98
         try
         {
             string kind = ClassicSourceGroundTextures98.ReadOwnerKind(configName, bytes);
-            return kind is "groundtexture" or "consist" ? kind :
+            return kind is "groundtexture" or "consist" or "scenery" ? kind :
                 throw new InvalidDataException("Unsupported authored Classic kind: " + kind);
         }
         catch (Exception error) when (error is NotSupportedException or ArgumentException or EndOfStreamException or OverflowException)
@@ -145,6 +145,23 @@ public static partial class ClassicSourceImports98
             throw new InvalidDataException("Invalid authored Classic config: " + error.Message, error);
         }
     }
+
+    private static SurveyorNativeKuid ValidateCompanionOwner(string kind, string configName, byte[] config) =>
+        kind switch
+        {
+            "scenery" => ClassicStaticScenery98.ValidateOwnerMetadata(configName, config),
+            "groundtexture" => ClassicSourceGroundTextures98.ValidateOwnerMetadata(configName, config),
+            _ => throw new InvalidDataException("Unsupported Classic source kind: " + kind)
+        };
+
+    private static ClassicSourceGroundTextures98.Package ConvertCompanionOwner(string kind,
+        Dictionary<string, byte[]> files, SurveyorNativeKuid key, string? downloadStationId, CancellationToken cancellation) =>
+        kind switch
+        {
+            "scenery" => ClassicStaticScenery98.ConvertOwner(files, key, downloadStationId, cancellation),
+            "groundtexture" => ClassicSourceGroundTextures98.ConvertOwner(files, key, downloadStationId, cancellation),
+            _ => throw new InvalidDataException("Unsupported Classic source kind: " + kind)
+        };
 
     private static string SourcePath(string path)
     {
@@ -206,7 +223,7 @@ public static partial class ClassicSourceImports98
             consists.Add(asset);
         }
 
-        internal void AddGround(ClassicSourceGroundTextures98.Package asset)
+        internal void AddPrepared(ClassicSourceGroundTextures98.Package asset)
         {
             Add(asset.Rows.Single());
             foreach (var (path, bytes) in asset.Members)

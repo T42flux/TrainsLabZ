@@ -1,0 +1,239 @@
+            using var specification = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(fixture, "fixture.json")));
+            var expected = specification.RootElement.GetProperty("assets").EnumerateArray().ToArray();
+            string Key(JsonElement row) => row.GetProperty("kuid").GetString()!;
+            string Name(JsonElement row) => row.GetProperty("name").GetString()!;
+            SurveyorNativeKuid NativeKey(JsonElement row)
+            {
+                var ids = Key(row).Split(':').Select(uint.Parse).ToArray();
+                return new(ids[1], ids[0] | (ids[2] << 25));
+            }
+            var inventory = ImportedContentInventory98.Read(assets, userData);
+            if (phase == "remove-restart")
+            {
+                string removed = Key(expected[1]);
+                string[] remaining = [Key(expected[0])];
+                string archive = Path.Combine(userData, "editing", "classic-source-imports");
+                string retained = Directory.GetFiles(archive, "scenery.cdp2", SearchOption.AllDirectories).Single();
+                Require(inventory.Find(removed).Count == 0 && inventory.Rows.Count == remaining.Length &&
+                    remaining.All(identity => inventory.Find(identity).Count == 1) &&
+                    Hash(retained) == specification.RootElement.GetProperty("archives").GetProperty("scenery.cdp2").GetString(),
+                    "A cold game restart changed valid peers, restored Copper Crest, or altered the original archive.");
+                Pass("A fresh game process applies the actual Remove on Restart and retains valid peers and the original archive", new { removed, remaining, retained });
+            }
+            else
+            {
+            Require(expected.All(item => inventory.Find(Key(item)).SingleOrDefault() is { Kind: "scenery" } row && row.Name == Name(item)),
+                "The ordinary Windows startup missed one or more scenery assets: " + string.Join(", ", inventory.Rows.Select(row => row.Kuid)));
+            Pass("Startup installs both exact authored scenery identities", inventory.Rows.Select(row => row.Kuid).ToArray());
+            if (phase == "remove-ui")
+            {
+                string copper = Key(expected[1]);
+                Click("main-content");
+                Until("Imported Content is ready", () => Control("imported98-section-3") is not null &&
+                    Get(window, "_importedInventory98") is not null && Get(window, "_importedRead98") is null);
+                Click("imported98-section-3");
+                Click("imported98-details-" + copper);
+                Require(Get(window, "_importedSelected98") is ImportedContentRow98 chosen && chosen.Kuid == copper &&
+                    chosen.Kind == "scenery" && chosen.Name == Name(expected[1]), "Imported Content selected a different scenery asset.");
+                Click("imported98-remove");
+                Until("Remove on Restart queues the selected Copper Crest", () => Get(window, "_importedRemoval98") is null &&
+                    Get(window, "_importedStatus98") is string status && !status.StartsWith("Checking", StringComparison.Ordinal));
+                string result = (string?)Get(window, "_importedStatus98") ?? "";
+                Require(result.StartsWith("Removal queued.", StringComparison.Ordinal) &&
+                    ImportedContentInventory98.Read(assets, userData).Find(copper).Count == 1,
+                    "The remove control did not queue the exact installed scenery: " + result);
+                Pass(step, result);
+            }
+            else
+            {
+            Click("main-routes");
+            Until("Routes lists its normal Create Route action", () => State() == "Routes" && Control("browser-create") is not null);
+            Click("browser-create");
+            Until("Create Route opens the normal New Map dialog", () => State() == "Surveyor" && Get(window, "_svDialog96") is not null);
+            var dialog = Get(window, "_svDialog96")!;
+            var title = ((IDictionary)Get(dialog, "Edit")!)["NAME"]!;
+            Call(title, "Clear");
+            Call(title, "InsertText", "Classic scenery acceptance");
+            Call(window, "CloseSurveyorDialog96", true);
+            Until("The authored test route is open in Surveyor", () => State() == "Surveyor" && Get(window, "_svDialog96") is null);
+            Pump();
+            var desktop = Get(window, "_surveyorDesktop90")!;
+            var editor = (SurveyorEditorSession)Get(window, "_surveyorEditor90")!;
+            byte layer = (byte)Get(desktop, "ActiveLayer")!;
+            int flags = Convert.ToInt32(Call(editor, "EffectiveLayerFlags", layer));
+            if ((flags & 2) != 0) Call(editor, "SetLayerLocked", layer, false);
+            if ((flags & 4) != 0) Call(editor, "ToggleEffectiveLayerVisibility28", layer);
+            var router = Get(window, "_pointerRouter")!;
+            router.GetType().GetProperty("FixtureMode", Members)?.SetValue(router, false);
+            var openTkFocus = typeof(OpenTK.Windowing.Desktop.NativeWindow).GetField("_isFocused", Members)!;
+            var pointers = window.PlatformPointerInput;
+            int contact = 0;
+            void PumpInput(int frames)
+            {
+                RequireBackground();
+                object? previous = openTkFocus.GetValue(window);
+                openTkFocus.SetValue(window, true);
+                try { for (int i = 0; i < frames; i++) Pump(); }
+                finally { openTkFocus.SetValue(window, previous); }
+            }
+            void TapPixel(Vector2 point)
+            {
+                point *= (float)Get(Get(window, "_ui")!, "Scale")!;
+                contact++;
+                pointers.Enqueue(new(PlatformPointerPhase.Down, point.X, point.Y, contact,
+                    PlatformPointerKind.Touch, PlatformPointerButton.Primary, 1, window.PlatformClock.Seconds));
+                PumpInput(2);
+                pointers.Enqueue(new(PlatformPointerPhase.Up, point.X, point.Y, contact,
+                    PlatformPointerKind.Touch, PlatformPointerButton.Primary, 0, window.PlatformClock.Seconds));
+                PumpInput(6);
+            }
+            object? Desk(string id)
+            {
+                Call(window, "LayoutShellControls");
+                return ((IEnumerable)Get(desktop, "_controls")!).Cast<object>().LastOrDefault(row => Equals(Get(row, "Id"), id));
+            }
+            void TapDesk(string id)
+            {
+                var row = Desk(id) ?? throw new InvalidOperationException("The rendered object control is absent: " + id);
+                TapPixel(new((float)Get(row, "X")! + (float)Get(row, "Width")! / 2,
+                    (float)Get(row, "Y")! + (float)Get(row, "Height")! / 2));
+            }
+            void WorldTap(Vector3 location)
+            {
+                Call(window, "TeleportCamera", location, new Vector3(0, 90, 38));
+                PumpInput(4);
+                var pixel = (Vector2?)Call(window, "ProjectSurveyorUi96", location)
+                    ?? throw new InvalidOperationException("The object placement is outside the visible world.");
+                TapPixel(pixel);
+            }
+            byte[] Native(string member) => ((IDictionary<string, byte[]>)Call(editor, "CurrentFiles")!)[member];
+            string Digest(ReadOnlySpan<byte> value) => Convert.ToHexString(SHA256.HashData(value)).ToLowerInvariant();
+            var board = ((IEnumerable<SurveyorGndFast96.Board>)Call(editor, "Boards96")!).Single();
+            Vector3 Point(float x, float y) => new(board.X * 720 + x, board.Height((int)x / 10 + 2, (int)y / 10 + 2), -(board.Y * 720 + y));
+            Vector3[] sites = [Point(345, 360), Point(375, 360)];
+            TapDesk("sv93-tab:M_OB");
+            Until("The Objects drawer is open", () => Get(desktop, "DrawerSettled98") is true && Desk("sv98-palette-header:OBJS") is not null);
+            for (int i = 0; i < expected.Length; i++)
+            {
+                step = "Select and place " + Name(expected[i]);
+                TapDesk("sv98-palette-header:OBJS");
+                foreach (char character in Name(expected[i])) Call(window, "OnTextInput", new TextInputEventArgs(character));
+                string id = "sv93-list:" + NativeKey(expected[i]);
+                Until("Objects typeahead reveals " + Name(expected[i]), () => Desk(id) is not null);
+                TapDesk(id);
+                Require(Equals(Get(desktop, "Asset"), NativeKey(expected[i])) && Equals(Get(desktop, "Tool"), SurveyorEditorTool.Add),
+                    "The Objects palette did not choose the exact native KUID or Add tool.");
+                WorldTap(sites[i]);
+            }
+            const string Obs = "route/mapfile.obs";
+            byte[] scenery = Native(Obs);
+            var occurrences = new SurveyorNativeRecords(scenery, 0, 9).Records;
+            Require(expected.All(item => occurrences.Count(actor => actor.Asset == NativeKey(item)) == 1),
+                "The two actual world taps did not write exactly one native actor per revision.");
+            Pass("Objects palette selected both KUIDs and live placement wrote both native actors", Digest(scenery));
+
+            object[] CheckMeshes(Scene scene, JsonElement asset, IEnumerable<int> candidates)
+            {
+                var actual = new List<object>();
+                foreach (var mesh in asset.GetProperty("meshes").EnumerateArray())
+                {
+                    string materialName = mesh.GetProperty("material").GetString()!;
+                    string geometry = mesh.GetProperty("geometrySha256").GetString()!;
+                    var ids = candidates.Where(id => scene.Assets.Materials[scene.Assets.Meshes[id].MaterialId].Name == materialName &&
+                        GeometryDigest(scene.Assets.Meshes[id]) == geometry).ToArray();
+                    Require(ids.Length == 1, $"{Name(asset)} has {ids.Length} matches for Python geometry {geometry} and material {materialName}.");
+                    var resolved = scene.Assets.Meshes[ids[0]];
+                    var material = scene.Assets.Materials[resolved.MaterialId];
+                    var image = scene.Assets.Textures[material.Texture!];
+                    var color = mesh.GetProperty("color").EnumerateArray().Select(word => word.GetSingle()).ToArray();
+                    Require(new[] { material.BaseColor.X, material.BaseColor.Y, material.BaseColor.Z, material.BaseColor.W }.SequenceEqual(color) &&
+                        Digest(image.Rgba) == mesh.GetProperty("rgbaSha256").GetString() && image.Width == mesh.GetProperty("width").GetInt32() &&
+                        image.Height == mesh.GetProperty("height").GetInt32() && resolved.VertexCount == mesh.GetProperty("vertices").GetInt32() &&
+                        resolved.Indices.Length == mesh.GetProperty("indices").GetInt32(), "The live native material or image differs from the Python source conversion.");
+                    actual.Add(new { id = ids[0], geometry, material = material.Name, color, rgba = Digest(image.Rgba), image.Width, image.Height });
+                }
+                return actual.ToArray();
+            }
+
+            void RenderObject(string role, Vector3 site, bool violet)
+            {
+                var camera = (Camera)Get(window, "_camera")!;
+                Vector3 look = site + new Vector3(0, 1.6f, 0);
+                camera.Position = look + new Vector3(4.5f, 4.5f, 10f);
+                camera.LookAt(look);
+                camera.Zoom = 1;
+                camera.FovDegrees = 50;
+                Call(window, "OnRenderFrame", frame);
+                string path = Path.Combine(output, role + ".png");
+                Screenshot(window, path);
+                var image = StbImageSharp.ImageResult.FromMemory(File.ReadAllBytes(path), StbImageSharp.ColorComponents.RedGreenBlueAlpha);
+                int count = 0;
+                for (int y = image.Height * 3 / 10; y < image.Height * 7 / 10; y++)
+                for (int x = image.Width * 3 / 10; x < image.Width * 7 / 10; x++)
+                {
+                    int index = (y * image.Width + x) * 4;
+                    int r = image.Data[index], g = image.Data[index + 1], b = image.Data[index + 2];
+                    if (violet ? b > g + 21 && r > g + 18 : r > 80 && r > g + 34 && g > b + 11) count++;
+                }
+                Require(count > 100, $"{role} central render sees only {count} authored-color pixels.");
+                Pass(role + " draws the authored object", new { count, image.Width, image.Height, path });
+            }
+
+            var surveyor = (Scene)Get(window, "_scene")!;
+            Pass("Surveyor mounts Python-oracle mesh geometry, RGBA and authored material colors", expected.Select(item =>
+                CheckMeshes(surveyor, item, Enumerable.Range(0, surveyor.Assets.Meshes.Count))).ToArray());
+            RenderObject("surveyor-violet", sites[0], true);
+            RenderObject("surveyor-copper", sites[1], false);
+
+            uint RailPoint(int x)
+            {
+                int y = 325;
+                var point = SurveyorNativeCoordinate.FromLocal((short)board.X, (short)board.Y, x, y, Point(x, y).Y);
+                return (uint)Call(editor, "CreateTrackPoint18", point, layer)!;
+            }
+            var rail = new SurveyorNativeKuid(100609, uint.MaxValue);
+            Call(editor, "BeginTrackStroke20", layer);
+            Call(editor, "CreateTrackStretch20", RailPoint(325), RailPoint(395), rail, layer, false, (byte)0, (byte)1, true);
+            Call(editor, "EndStroke");
+            step = "Save the two named objects from Surveyor";
+            Click("editor-host:sv93-menu");
+            Click("editor-host:sv93-menu:save");
+            Until("Manual Save publishes the OBS for both placed objects", () => Get(window, "_svLatestManualSave98") is { } published &&
+                Get(published, "Envelope") is string path && File.Exists(Path.Combine(path, "native", Obs)));
+            var save = Get(window, "_svLatestManualSave98") ?? throw new InvalidOperationException(Message());
+            string manual = (string)Get(save, "Envelope")!;
+            byte[] manualObs = File.ReadAllBytes(Path.Combine(manual, "native", Obs));
+            Require(manualObs.AsSpan().SequenceEqual(scenery), "Manual Save did not preserve the exact native OBS.");
+            Click("editor-host:sv93-driver");
+            Until("F2 starts Driver with the saved scenery", () => State() is "Driver" or "Paused");
+            var driver = (Scene)Get(window, "_scene")!;
+            var native = (NativeRemainingScenePlan93)Get(driver.Assets, "NativeRemainingPlan93")!;
+            byte[] driverObs = native.Source.Member(Obs);
+            Require(driverObs.AsSpan().SequenceEqual(manualObs), "Driver does not consume the exact manually saved OBS.");
+            Pass("Manual Save and F2 use the exact native OBS bytes", Digest(driverObs));
+            foreach (var item in expected)
+            {
+                var actor = native.Scenery.Actors.Values.Single(row => row.Actor.Resource == NativeKey(item));
+                var indices = actor.PlacementIndices.Select(index => native.Scenery.Placements[index].MeshId).ToArray();
+                Require(indices.Length == item.GetProperty("meshes").GetArrayLength(), "Driver actor part count differs from the native fixture.");
+                Pass("Driver actor carries expected geometry and exact RGBA for " + Name(item), CheckMeshes(driver, item, indices));
+            }
+            for (int hint = 0; hint < 6; hint++)
+            {
+                if (Control("quick-tip-accept") is { } tip && Get(tip, "Enabled") is true) Click("quick-tip-accept");
+                else if (Control("quick-ok") is { } ok && Get(ok, "Enabled") is true) Click("quick-ok");
+                else break;
+                Pump();
+            }
+            RenderObject("driver-violet", sites[0], true);
+            RenderObject("driver-copper", sites[1], false);
+
+            static string GeometryDigest(MeshData mesh)
+            {
+                using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+                hash.AppendData(MemoryMarshal.AsBytes(mesh.Vertices.AsSpan()));
+                hash.AppendData(MemoryMarshal.AsBytes(mesh.Indices.AsSpan()));
+                return Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
+            }
+            }
+            }

@@ -773,10 +773,15 @@ def authored_ground(conversion, cfg):
     names = [name for name in conversion.files if "/" not in name and name.endswith((".texture", ".texture.txt"))]
     bases = sorted({name.removesuffix(".txt") for name in names})
     chosen = scalar(cfg, "texture")
-    if chosen is None and "texture-variants" in cfg:
+    if "texture-variants" in cfg:
+        if chosen is not None:
+            raise ValueError("Ground texture declares both a root texture and texture-variants")
         variants = cfg["texture-variants"]
         if not isinstance(variants, dict) or set(variants) != {"0"} or not isinstance(variants["0"], dict):
             raise ValueError("Ground format requires one authored diffuse texture variant")
+        additional = sorted(set(variants["0"]) - {"diffuse-texture"})
+        if additional:
+            raise ValueError("Unsupported authored ground texture channels: " + ", ".join(additional))
         chosen = scalar(variants["0"], "diffuse-texture")
         if not isinstance(chosen, str) or not chosen.strip():
             raise ValueError("Ground texture variant has no authored diffuse binding")

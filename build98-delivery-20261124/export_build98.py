@@ -49,11 +49,14 @@ def same_path(left, right):
     return Path(left).resolve() == Path(right).resolve()
 
 
-def checked_result(path):
+def checked_result(path, *, inspected_dll_sha256=None):
     result = read(path)
     checks = result["checks"]
     check(result["passed"] is True and checks and all(row["ok"] is True for row in checks),
           f"Failed or empty result: {path}")
+    if inspected_dll_sha256 is not None:
+        check(result.get("inspectedDllSha256") == inspected_dll_sha256,
+              "Android embedded inspection DLL hash differs from the signed readback")
     return len(checks)
 
 
@@ -159,7 +162,7 @@ def verify_android(root, candidate, stage, runtime, files):
     report = Path(result["surveyorBinaryReport"])
     expected_report = root / "artifacts/build97-fix10-20261123/runs" / (tag + "-embedded") / "result.json"
     check(same_path(report, expected_report), "Android embedded report does not belong to the signed candidate")
-    embedded_count = checked_result(report)
+    embedded_count = checked_result(report, inspected_dll_sha256=result["gameDllSha256"])
     execution = read(report.with_name("execution.json"))
     check(execution["exit"] == 0 and same_path(execution["candidate"], stage) and
           execution["assemblies"]["TrainzLab.dll"] == game_hash,

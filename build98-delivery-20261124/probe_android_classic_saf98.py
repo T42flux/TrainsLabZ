@@ -19,10 +19,16 @@ def main():
     parser.add_argument("--ground-fixture", type=Path)
     parser.add_argument("--mixed-fixture", type=Path)
     parser.add_argument("--stock", type=Path)
+    parser.add_argument("--scenery-fixture", type=Path)
+    parser.add_argument("--scenery-baseline", action="store_true")
     args = parser.parse_args()
-    ground_inputs = (args.ground_fixture, args.mixed_fixture, args.stock)
-    if any(ground_inputs) and not all(ground_inputs):
+    ground_inputs = (args.ground_fixture, args.mixed_fixture)
+    if any(ground_inputs) and not (all(ground_inputs) and args.stock):
         parser.error("Ground restart checks need --ground-fixture, --mixed-fixture and --stock together.")
+    if args.scenery_baseline and not args.scenery_fixture:
+        parser.error("--scenery-baseline requires --scenery-fixture.")
+    if args.scenery_fixture and not args.stock:
+        parser.error("Scenery restart checks require --stock.")
     source_out = args.out.with_name(args.out.name + "-source")
     if args.out.exists() or source_out.exists():
         parser.error("Use a fresh output directory.")
@@ -44,9 +50,9 @@ def main():
     for call in calls:
         if dispatch.count(call) != 1:
             raise ValueError(f"Generated Activity lost {call}.")
-    if args.ground_fixture and (not unified or
+    if (args.ground_fixture or args.scenery_fixture) and (not unified or
             activity.count("AssetLoader.ApplyAndroidLocalContentAtStartup98(runtimeAssets, userData)") != 1):
-        raise ValueError("Ground checks require the generated unified picker and its Android startup owner.")
+        raise ValueError("Classic source checks require the generated unified picker and its Android startup owner.")
 
     source_out.mkdir(parents=True)
     source = source_out / "Build98AndroidClassicSafProbe.generated.cs"
@@ -55,19 +61,28 @@ def main():
         "generatedActivity": str(args.activity.resolve()),
         "generatedActivitySha256": hashlib.sha256(args.activity.read_bytes()).hexdigest(),
         "extractedDispatchSha256": hashlib.sha256(dispatch.encode()).hexdigest(),
+        "desktopRuntime": str(args.desktop_runtime.resolve()),
+        "desktopDllSha256": hashlib.sha256((args.desktop_runtime / "TrainzLab.dll").read_bytes()).hexdigest(),
         "fixture": str(args.fixture.resolve()),
     }
     env = dict(os.environ, B98_ANDROID_CLASSIC_SAF_FIXTURE=str(args.fixture.resolve()))
     if args.envelopes:
         env["B98_ANDROID_CLASSIC_SAF_ENVELOPES"] = str(args.envelopes.resolve())
         receipt["envelopeFixtures"] = env["B98_ANDROID_CLASSIC_SAF_ENVELOPES"]
+    if args.stock:
+        env["B98_ANDROID_CLASSIC_SAF_STOCK"] = str(args.stock.resolve())
+        receipt["stock"] = env["B98_ANDROID_CLASSIC_SAF_STOCK"]
+    if args.scenery_fixture:
+        env["B98_ANDROID_CLASSIC_SCENERY_FIXTURE"] = str(args.scenery_fixture.resolve())
+        env["B98_ANDROID_CLASSIC_SCENERY_BASELINE"] = str(int(args.scenery_baseline))
+        receipt.update(sceneryFixture=env["B98_ANDROID_CLASSIC_SCENERY_FIXTURE"],
+                       sceneryBaseline=args.scenery_baseline,
+                       sceneryOracleSha256=hashlib.sha256((args.scenery_fixture / "fixture.json").read_bytes()).hexdigest())
     if args.ground_fixture:
         env["B98_ANDROID_CLASSIC_GROUND_FIXTURE"] = str(args.ground_fixture.resolve())
         env["B98_ANDROID_CLASSIC_MIXED_FIXTURE"] = str(args.mixed_fixture.resolve())
-        env["B98_ANDROID_CLASSIC_SAF_STOCK"] = str(args.stock.resolve())
         receipt.update(groundFixture=env["B98_ANDROID_CLASSIC_GROUND_FIXTURE"],
-                       mixedFixture=env["B98_ANDROID_CLASSIC_MIXED_FIXTURE"],
-                       stock=env["B98_ANDROID_CLASSIC_SAF_STOCK"])
+                       mixedFixture=env["B98_ANDROID_CLASSIC_MIXED_FIXTURE"])
     (source_out / "generated-methods.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
     command = [sys.executable, "-B", str(runner), "--source", str(source),
                "--candidate", str(args.desktop_runtime), "--out", str(args.out)]

@@ -565,14 +565,15 @@ public sealed partial class TrainzLabWindow
 
     private void SelectDriverCamera(string mode) => SelectDriverCameraCore98(mode, authoredMapOverlay: false);
 
-    private void SelectDriverCameraCore98(string mode, bool authoredMapOverlay)
+    private void SelectDriverCameraCore98(string mode, bool authoredMapOverlay, bool immediateWorldView = false)
     {
+        bool useContinuousMapTransition = !authoredMapOverlay && !immediateWorldView;
         float? mapReturnPitch = authoredMapOverlay && mode == "Free roaming view"
             ? _continuousMap93?.PreferredPitch : null;
-        if(_chaseMapTransition98 || authoredMapOverlay)ResetContinuousMap93();
+        if (_chaseMapTransition98 || !useContinuousMapTransition) ResetContinuousMap93();
         _continuousMapSwitch93=false;
         if(mode=="Map view"&&DriverMapVisible){_driverCameraOpen=false;return;}
-        if(!authoredMapOverlay&&mode=="Free roaming view"&&DriverMapVisible&&EnsureContinuousMapOwner93())
+        if(useContinuousMapTransition&&mode=="Free roaming view"&&DriverMapVisible&&EnsureContinuousMapOwner93())
         {
             // An explicit Free Roaming choice changes the Map return owner.
             if(BeginContinuousZoom93(new(ShellUiW*.5f,ShellUiH*.5f)))
@@ -584,7 +585,7 @@ public sealed partial class TrainzLabWindow
             _driverCameraOpen=false;
             return;
         }
-        if(!authoredMapOverlay&&mode=="Map view"&&FreeCameraActive&&EnsureContinuousMapOwner93())
+        if(useContinuousMapTransition&&mode=="Map view"&&FreeCameraActive&&EnsureContinuousMapOwner93())
         {_continuousMap93!.RequestFullMap();_driverCameraOpen=false;CancelFreeCameraGesture();return;}
         float previousPitch93=_camera?.Pitch??0;
         if(mode is not("Free roaming view" or "Map view"))ResetContinuousMap93();
@@ -607,8 +608,11 @@ public sealed partial class TrainzLabWindow
         // chase pose or replace the retained roaming controller.
         if(!map)
         {
-            if(mode=="Free roaming view")
-            {if(wasMap93)EnterFreeCameraFromMap93(_mapCentre, mapReturnPitch);else EnterFreeCameraFromMenu();}
+            if (mode == "Free roaming view")
+            {
+                if (wasMap93 && !immediateWorldView) EnterFreeCameraFromMap93(_mapCentre, mapReturnPitch);
+                else EnterFreeCameraFromMenu();
+            }
             else ExitFreeCamera();
         }
         if(mode=="Chase view"&&!authoredMapOverlay&&!_preservePickedChaseOrbit89)ResetDriverChase();

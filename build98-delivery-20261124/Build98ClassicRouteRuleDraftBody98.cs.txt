@@ -1,0 +1,248 @@
+            SurveyorEditorSession Editor() => (SurveyorEditorSession)Get(window, "_surveyorEditor90")!;
+            string LayerHash(SurveyorEditorSession editor)
+                => HashBytes(editor.SnapshotBundle().EncodeFiles()["route/mapfile.lyr"]);
+            void VerifyLayer(SurveyorEditorSession editor, int slot, string layerSha)
+            {
+                var layer = editor.SnapshotBundle().RouteLayers.Layers.Single(row => row.Slot == slot);
+                Require(LayerHash(editor) == layerSha && Encoding.UTF8.GetString(layer.NameBytes) == Layer,
+                    "The editor did not keep the edited layer bytes.");
+            }
+            void VerifyBanks(string folder, string layerSha)
+            {
+                foreach (var (name, hash) in hashes)
+                {
+                    if (name == "mapfile.bmk") continue;
+                    string expected = name == "mapfile.lyr" ? layerSha : hash;
+                    Require(Hash(Path.Combine(folder, "native", "route", name)) == expected,
+                        $"The save changed the native map input {name}.");
+                }
+            }
+            void VerifyRoute(string markerSha, string layerSha)
+            {
+                Require(Hash(marker) == markerSha, "Session publication rewrote the independent Edit Route locator.");
+                string[] lines = File.ReadAllLines(marker);
+                string folder = Path.Combine(saves, lines[0]);
+                Require(lines.Length == 2 && Hash(Path.Combine(folder, "surveyor93.json")) == lines[1],
+                    "The Edit Route locator does not pin its own save.");
+                VerifyBanks(folder, layerSha);
+                var document = SurveyorAuthoringStore93.Open(folder);
+                Require(document.ClassicLocalSessionId98 is null && document.Rules.Length == 0,
+                    "The Edit Route checkpoint was overwritten with session authoring.");
+            }
+            SaveStamp Read(string id, string layerSha)
+            {
+                using var locator = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(locators, id + ".json")));
+                string folder = locator.RootElement.GetProperty("folder").GetString()!;
+                string manifest = locator.RootElement.GetProperty("manifestSha256").GetString()!;
+                string envelope = Path.Combine(saves, folder);
+                Require(folder != File.ReadAllLines(marker)[0], "The session locator shares the independent route-only envelope.");
+                Require(Hash(Path.Combine(envelope, "surveyor93.json")) == manifest, "The session locator does not pin its save.");
+                Require(!File.Exists(Path.Combine(envelope, "native", "session", "profile.dat")), "The local save acquired a native DAT.");
+                VerifyBanks(envelope, layerSha);
+                return new(id, folder, manifest);
+            }
+            RuleStamp Rule(SurveyorAuthoringDocument93 document)
+            {
+                var rule = document.Rules.Single(row => row.Kuid == "-18:1263");
+                var graph = document.RuleGraph ?? throw new InvalidDataException("The local rule graph is absent.");
+                var node = graph.Nodes.Single(row => row.SourceKey == rule.SourceKey);
+                string runtime = "classic-local-rules-" + document.ClassicLocalSessionId98;
+                Require(graph.RuntimeSessionId == runtime && graph.RuntimeRouteId == map &&
+                    graph.OriginalEntry.GetProperty("rules").GetArrayLength() == 0 &&
+                    node.UserAdded && node.TemplateIndex == -1 && node.GlobalRule98 == "-18:1263:0" &&
+                    node.Children.Length == 0 && rule.SourceKey.StartsWith("user-rules/", StringComparison.Ordinal) &&
+                    rule.SourceOffset == -1 && rule.SourceRecordId is null &&
+                    rule.Instance.GetProperty("mode")[0].GetInt32() == 0 && document.MessagePopupText98 == RuleMessage,
+                    "The custom text or local rule identity differs from the authored graph.");
+                return new(rule.SourceKey, runtime, HashBytes(Encoding.UTF8.GetBytes(rule.Instance.GetRawText())));
+            }
+            void Save()
+            {
+                Click("editor-host:sv93-menu");
+                Click("editor-host:sv93-menu:save");
+                Until("Publish a local session through ordinary Save", () => Message().Contains("Local session saved.", StringComparison.Ordinal));
+            }
+            void CheckSavedRule(SaveStamp stamp, RuleStamp rule)
+            {
+                var document = SurveyorAuthoringStore93.Open(Path.Combine(saves, stamp.Folder));
+                Require(document.ClassicLocalSessionId98 == stamp.Id && Rule(document) == rule,
+                    "The published session changed the authored local rule or identity.");
+            }
+            bool IsSessionEditor()
+                => State() == "Surveyor" && Editor() is { AllowsRouteEditing: false, AllowsSessionEditing: true };
+
+            if (phase == "write")
+            {
+                Routes();
+                Click("browser-edit");
+                Until("Open ordinary Edit Route", () => State() == "Surveyor");
+                Pump();
+                var routeEditor = Editor();
+                var firstLayer = routeEditor.SnapshotBundle().RouteLayers.Layers.First();
+                int slot = firstLayer.Slot;
+                Require(routeEditor.AllowsRouteEditing && !routeEditor.AllowsSessionEditing &&
+                    !routeEditor.HasUnsavedChanges && LayerHash(routeEditor) == hashes["mapfile.lyr"] &&
+                    !File.Exists(marker) && !Directory.Exists(locators), "The initial window is not a pristine route-only editor.");
+                routeEditor.RenameLayer(firstLayer.Slot, Encoding.UTF8.GetBytes(Layer));
+                string layerSha = LayerHash(routeEditor);
+                Require(routeEditor.HasUnsavedChanges && layerSha != hashes["mapfile.lyr"] &&
+                    !File.Exists(marker) && !Directory.Exists(locators), "The route change did not remain pending before Edit Session.");
+                Pass("Ordinary Edit Route has a real unsaved native layer change and no published checkpoint");
+
+                step = "Open Edit Session and author a Message Popup through Add and Properties";
+                Click("editor-host:sv93-session");
+                Require(Equals(Get(Get(Dialog(), "Def")!, "Name"), "ProfileEdit") && RuleTitles().Length == 0 &&
+                    !File.Exists(marker) && !Directory.Exists(locators),
+                    "Edit Session did not open an empty, unpublished ProfileEdit draft.");
+                DialogClick("e" + Element("Key", "NAME"));
+                var name = ((IDictionary)Get(Dialog(), "Edit")!)["NAME"]!;
+                Call(name, "Clear");
+                Call(window, "HandleSurveyorDialogText96", Name);
+                Require(Equals(Get(name, "Text"), Name), "The draft name did not reach the native field.");
+                DialogButton("BADD");
+                var names = (string[])((IDictionary)Get(Dialog(), "Options")!)["EDIT"]!;
+                int index = Array.IndexOf(names, RuleTitle);
+                Require(index >= 0, "The ordinary Add picker lacks the installed Message Popup.");
+                DialogRow("EDIT", index);
+                DialogClick("ok");
+                Require(RuleTitles().SequenceEqual(new[] { RuleTitle }), "Add did not create exactly one Message Popup.");
+                DialogRow("LIST", 0);
+                DialogButton("BEDT");
+                Require(Equals(Get(Get(Dialog(), "Def")!, "Name"), "Properties"), "The native rule Properties dialog did not open.");
+                DialogClick("property:message-popup/mode/0");
+                DialogClick("property:message-popup/custom-text");
+                Require(Equals(Get(Dialog(), "Focus"), "message-popup/custom-text"), "Message Popup text field did not get focus.");
+                Call(window, "HandleSurveyorDialogText96", RuleMessage);
+                DialogClick("ok");
+                Require(!File.Exists(marker) && !Directory.Exists(locators), "Properties prematurely wrote a route or session save.");
+                DialogClick("ok");
+
+                Until("Commit the draft into a session editor without publishing it", IsSessionEditor);
+                Pump();
+                var sessionEditor = Editor();
+                var draft = sessionEditor.Authoring93.Snapshot();
+                string id = draft.ClassicLocalSessionId98!;
+                Require(Guid.TryParseExact(id, "N", out _) && sessionEditor.HasUnsavedChanges &&
+                    !Directory.Exists(locators), "Draft commit did not retain a distinct unsaved session.");
+                Pass("Draft OK enters session scope with its own GUID and remains unpublished");
+                VerifyLayer(sessionEditor, slot, layerSha);
+                var rule = Rule(draft);
+                string markerSha = Hash(marker);
+                VerifyRoute(markerSha, layerSha);
+                Pass("Draft OK carries the unsaved map change and rule into session scope and writes only the map checkpoint");
+
+                Save();
+                var stamp = Read(id, layerSha);
+                CheckSavedRule(stamp, rule);
+                VerifyRoute(markerSha, layerSha);
+                Pass("Ordinary Save publishes the authored session separately and retains the exact changed route layer");
+
+                Call(window, "ReturnToMenu");
+                Sessions();
+                Require(Select(id).Name == Name, "The draft title did not reach the ordinary Sessions list.");
+                Click("browser-create");
+                Until("Ordinary New Session still opens independent session-only Surveyor", IsSessionEditor);
+                var sibling = Editor();
+                var siblingDocument = sibling.Authoring93.Snapshot();
+                string siblingId = siblingDocument.ClassicLocalSessionId98!;
+                Require(Guid.TryParseExact(siblingId, "N", out _) && siblingId != id && siblingDocument.Rules.Length == 0,
+                    "Ordinary New Session inherited the route draft identity or rule.");
+                Require(LayerHash(sibling) == hashes["mapfile.lyr"], "Ordinary New Session changed its packaged map context.");
+                sibling.Authoring93.SetProperties(SurveyorScope93.Session, new(SiblingName, "Ordinary New Session control"));
+                Save();
+                var siblingStamp = Read(siblingId, hashes["mapfile.lyr"]);
+                VerifyRoute(markerSha, layerSha);
+                Require(Read(id, layerSha) == stamp, "Saving the ordinary session changed the route draft's publication.");
+                Pass("Ordinary New Session remains independent and saves against its packaged map context");
+
+                var written = new Receipt(Environment.ProcessId, assemblyHash, map, sourceHashes, slot, layerSha, markerSha, stamp, siblingStamp, rule);
+                File.WriteAllBytes(stateEvidence, JsonSerializer.SerializeToUtf8Bytes(written));
+                evidence = written;
+            }
+            else
+            {
+                var prior = JsonSerializer.Deserialize<Receipt>(File.ReadAllBytes(stateEvidence))!;
+                Require(prior.Process != Environment.ProcessId && prior.Assembly == assemblyHash && prior.Map == map &&
+                    prior.Sources.OrderBy(row => row.Key).SequenceEqual(sourceHashes.OrderBy(row => row.Key)),
+                    "Cold replay must use the same game and original inputs in a new process.");
+                VerifyRoute(prior.RouteLocatorSha, prior.LayerSha);
+                Sessions();
+                Require(Select(prior.Sibling.Id).Name == SiblingName, "The independent ordinary New Session did not reopen from Sessions.");
+                Click("browser-edit");
+                Until("Open ordinary Edit Session for the independent New Session control", IsSessionEditor);
+                var other = Editor().Authoring93.Snapshot();
+                Require(other.ClassicLocalSessionId98 == prior.Sibling.Id && other.Rules.Length == 0 &&
+                    Read(prior.Sibling.Id, hashes["mapfile.lyr"]) == prior.Sibling &&
+                    LayerHash(Editor()) == hashes["mapfile.lyr"], "Cold ordinary Edit Session changed its independent save.");
+                Pass("Cold ordinary Edit Session opens the independent New Session with its own identity and no leaked rule");
+
+                Call(window, "ReturnToMenu");
+                Sessions();
+                Require(Select(prior.Session.Id).Name == Name, "The authored route session title did not reopen from Sessions.");
+                Click("browser-edit");
+                Until("Cold Edit Session opens the committed route draft", IsSessionEditor);
+                var document = Editor().Authoring93.Snapshot();
+                Require(document.ClassicLocalSessionId98 == prior.Session.Id && Rule(document) == prior.Rule &&
+                    Read(prior.Session.Id, prior.LayerSha) == prior.Session, "Cold Edit Session changed the authored draft.");
+                VerifyLayer(Editor(), prior.Slot, prior.LayerSha);
+                Click("editor-host:sv93-session");
+                Require(RuleTitles().SequenceEqual(new[] { RuleTitle }), "Cold ProfileEdit does not list the added Message Popup.");
+                DialogRow("LIST", 0);
+                DialogButton("BEDT");
+                var field = ((IDictionary)Get(Dialog(), "Edit")!)["message-popup/custom-text"]!;
+                Require(Equals(Get(field, "Text"), RuleMessage), "The reopened rule does not display the saved text.");
+                DialogClick("footer-cancel");
+                DialogClick("footer-cancel");
+                Pass("Cold Edit Session restores the exact rule and edited map and displays the authored text");
+
+                Click("editor-host:sv93-driver");
+                Until("Ordinary F2 saves and opens the local session in Driver", () => State() is "Driver" or "Paused");
+                Pump();
+                var current = Read(prior.Session.Id, prior.LayerSha);
+                CheckSavedRule(current, prior.Rule);
+                var scene = (Scene)Get(window, "_scene")!;
+                var playtest = Get(scene.Assets, "RoutePlaytest98")!;
+                Require(scene.Assets.MapId == map && scene.Assets.AuthoredSession is null &&
+                    Equals(Get(playtest, "LocalSessionId98"), prior.Session.Id) && Equals(Get(playtest, "ManifestSha256"), current.Manifest),
+                    "F2 did not open the exact published local session.");
+                var plan = (NativeRemainingScenePlan93)Get(scene.Assets, "NativeRemainingPlan93")!;
+                Require(HashBytes(plan.Source.Member("route/mapfile.lyr")) == prior.LayerSha, "Driver did not consume the edited layer.");
+                var host = (GslHost)Get(window, "_gslHost")!;
+                var runtime = host.DirectSessionRuntime83!;
+                var local = runtime.Sessions[prior.Rule.RuntimeSession];
+                var defaults = runtime.Sessions[host.RouteQuickDrive115!.RuntimeId];
+                var run = local.Rules.Values.Single(row => row.ClassName == "MessagePopupRule");
+                Require(local.Entry.DataSha256 == current.Manifest && local.Entry.MessagePopupText98 == RuleMessage &&
+                    local.Entry.Rules.Single().RecordId is null && defaults.Entry.RuleCount == 5 &&
+                    defaults.Entry.MessagePopupText98 is null, "Driver did not preserve the separate default and local rule owners.");
+                SourceSessionBrowser83[] Popups() => host.SessionBrowsers83
+                    .Where(item => item.Visible && item.Owner == "MessagePopupRule").ToArray();
+                Until("F2 displays the authored rule in its real Driver browser", () => Popups().Length > 0);
+                var popup = Popups().Single();
+                var browser = ((IDictionary)Get(host, "directBrowsers83")!)[popup.Id]!;
+                string checkpoint = $"authored-browser:{prior.Rule.RuntimeSession}:{run.RuleIndex}";
+                Require(Equals(Get(browser, "Checkpoint"), checkpoint) && popup.Asset == "-18:1263" &&
+                    popup.File == "msgbox.html" && popup.Html.Contains(RuleMessage, StringComparison.Ordinal) &&
+                    run.State == CompiledSessionRuleState83.Waiting, "The native browser did not receive the authored message and waiting rule.");
+                string button = $"session-browser83-{popup.Id}-close";
+                Until("Driver draws the Message Popup acknowledgement button", () => Control(button) is not null);
+                Pass("F2 opens the exact edited map and local session and displays the authored rule once");
+                Click(button);
+                if (State() == "Paused") Call(window, "ResumeShell", "Classic route rule acknowledgement review");
+                Until("Acknowledgement ends the authored rule", () => run.State == CompiledSessionRuleState83.Ended);
+                for (int i = 0; i < 75; i++)
+                {
+                    Pump();
+                    Require(Popups().Length == 0, "Driver delivered the acknowledged local message again.");
+                }
+                Require(host.SessionBrowsers83.Where(item => item.Owner == "MessagePopupRule").Select(item => item.Id).SequenceEqual(new[] { popup.Id }),
+                    "The message acquired more than one browser identity.");
+                VerifyRoute(prior.RouteLocatorSha, prior.LayerSha);
+                Require(Read(prior.Sibling.Id, hashes["mapfile.lyr"]) == prior.Sibling, "F2 changed the independent sibling save.");
+                Pass("Acknowledgement ends the rule without redelivery and F2 preserves the map-only and sibling saves");
+                evidence = new { prior, readerProcess = Environment.ProcessId, current, popup.Id, checkpoint };
+            }
+            Require(sourceHashes.All(row => Hash(row.Key == "route-only descriptor" ? descriptor : Path.Combine(sourceBundle, row.Key)) == row.Value),
+                "The local session changed an original route descriptor or source bundle member.");
+            Pass("The original route descriptor and all source bundle members remain byte-identical");
+        }

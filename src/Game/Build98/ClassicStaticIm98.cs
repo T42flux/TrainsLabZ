@@ -1,0 +1,223 @@
+using System.Buffers.Binary;
+using System.Text;
+
+namespace TrainzLab.Assets;
+
+/// <summary>Reads rigid Classic indexed mesh geometry for the existing portable model bank.</summary>
+internal static class ClassicStaticIm98
+{
+    private const int MaximumMemberBytes = 64 * 1024 * 1024;
+    private const int MaximumParts = 4096;
+    private const int VertexWidth = 8;
+    private static readonly UTF8Encoding StrictUtf8 = new(false, true);
+
+    internal sealed record Part(uint ChunkId, ReadOnlyMemory<byte> Material, float[] Vertices, uint[] Indices);
+
+    internal static Part[] Read(ReadOnlyMemory<byte> original, string memberName, CancellationToken cancellation = default)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        var header = original.Span;
+        if (header.Length is < 8 or > MaximumMemberBytes || !header[..4].SequenceEqual("JIRF"u8) ||
+            BinaryPrimitives.ReadUInt32LittleEndian(header[4..]) != header.Length - 8)
+            throw Invalid(memberName, "Invalid or oversized JIRF header or extent");
+        var remaining = original[8..];
+        if (remaining.Span.StartsWith("IDXM"u8)) remaining = remaining[4..];
+
+        var parts = new List<Part>();
+        bool infoRead = false;
+        long packedGeometryBytes = 0;
+        while (!remaining.IsEmpty)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var section = TakeSection(ref remaining, memberName);
+            switch (section.Tag)
+            {
+                case "INFO" when !infoRead:
+                    ReadInfo(section.Body.Span, memberName);
+                    infoRead = true;
+                    break;
+                case "CHNK" when parts.Count < MaximumParts:
+                    parts.Add(ReadPart(section.Body, memberName, ref packedGeometryBytes, cancellation));
+                    break;
+                case "SKEL": case "INFL": case "ATCH":
+                    throw Invalid(memberName, $"{section.Tag} requires a separate attachment or skeletal receiver");
+                default:
+                    throw Invalid(memberName, $"Unexpected or repeated IM section {section.Tag}");
+            }
+        }
+        if (parts.Count == 0) throw Invalid(memberName, "No drawable IM parts");
+        return parts.ToArray();
+    }
+
+    private static Part ReadPart(ReadOnlyMemory<byte> part, string name, ref long packedBytes, CancellationToken cancellation)
+    {
+        var header = part.Span;
+        if (header.Length < 8) throw Invalid(name, "Truncated CHNK header");
+        uint version = BinaryPrimitives.ReadUInt32LittleEndian(header);
+        if (version != 1 && version is not (100 or 101))
+            throw Invalid(name, $"Unsupported CHNK version {version}");
+        uint id = BinaryPrimitives.ReadUInt32LittleEndian(header[4..]);
+        ReadOnlyMemory<byte> material = default, geometry = default;
+        var remaining = part[8..];
+        while (!remaining.IsEmpty)
+        {
+            var section = TakeSection(ref remaining, name);
+            switch (section.Tag)
+            {
+                case "MATL" when material.IsEmpty && !section.Body.IsEmpty: material = section.Body; break;
+                case "GEOM" when geometry.IsEmpty && !section.Body.IsEmpty: geometry = section.Body; break;
+                default: throw Invalid(name, $"Unexpected or repeated CHNK section {section.Tag}");
+            }
+        }
+        if (material.IsEmpty || geometry.IsEmpty) throw Invalid(name, "CHNK requires one MATL and one GEOM section");
+        var (vertices, indices) = ReadGeometry(geometry.Span, name, ref packedBytes, cancellation);
+        return new(id, material, vertices, indices);
+    }
+
+    private static (float[] Vertices, uint[] Indices) ReadGeometry(ReadOnlySpan<byte> data, string name,
+        ref long packedBytes, CancellationToken cancellation)
+    {
+        var reader = new Words(data, name);
+        uint version = reader.Word();
+        if (version == 104) throw Invalid(name, "GEOM vertex colors require their own receiver");
+        if (version is not (100 or 101 or 102 or 103 or 200 or 201))
+            throw Invalid(name, $"Unsupported GEOM version {version}");
+        if (reader.Word() != 0) throw Invalid(name, "Unsupported GEOM flags");
+        if (version == 201 && reader.Word() != 0) throw Invalid(name, "GEOM vertex tangents require their own receiver");
+        _ = reader.FiniteFloat(); // Authored area is source metadata, with the same render bounds as the host geometry.
+        uint vertexCount = reader.Word();
+        uint triangles = reader.Word();
+        long triangleIndices = 3L * triangles;
+        long indexCount = version == 100 ? triangleIndices : reader.Word();
+        uint faceNormals = version == 100 ? vertexCount : reader.Word();
+        if (version == 103 && reader.Word() != 1) throw Invalid(name, "Only one GEOM texture-coordinate bank is supported");
+        if (version >= 102 && reader.Word() != 0) throw Invalid(name, "GEOM vertex influences require their own receiver");
+        if (version >= 200 && reader.Word() != 0) throw Invalid(name, "GEOM parent requires its own rigid or skeletal hierarchy receiver");
+        if (vertexCount is 0 or > 65536 || indexCount == 0 || indexCount != triangleIndices ||
+            vertexCount * 32L + indexCount * 2L + faceNormals * 12L != reader.Remaining)
+            throw Invalid(name, "Inconsistent GEOM vertex, triangle or normal extent");
+
+        packedBytes += vertexCount * 32L + indexCount * 4L + 16;
+        if (packedBytes > MaximumMemberBytes) throw Invalid(name, "Prepared mesh bank exceeds the portable member limit");
+        var vertices = new float[vertexCount * VertexWidth];
+        var indices = new uint[indexCount];
+        for (int i = 0; i < vertices.Length; i += VertexWidth)
+        {
+            if ((i & 0x7fff) == 0) cancellation.ThrowIfCancellationRequested();
+            float x = reader.FiniteFloat(), y = reader.FiniteFloat(), z = reader.FiniteFloat();
+            vertices[i] = x;
+            vertices[i + 1] = z;
+            vertices[i + 2] = -y;
+            vertices[i + 6] = reader.FiniteFloat();
+            vertices[i + 7] = reader.FiniteFloat();
+        }
+        for (int i = 0; i < indices.Length; i++)
+        {
+            if ((i & 0x7fff) == 0) cancellation.ThrowIfCancellationRequested();
+            ushort index = reader.Index();
+            if (index >= vertexCount) throw Invalid(name, "GEOM index out of range");
+            indices[i] = index;
+        }
+        for (int i = 0; i < vertices.Length; i += VertexWidth)
+        {
+            if ((i & 0x7fff) == 0) cancellation.ThrowIfCancellationRequested();
+            float x = reader.FiniteFloat(), y = reader.FiniteFloat(), z = reader.FiniteFloat();
+            vertices[i + 3] = x;
+            vertices[i + 4] = z;
+            vertices[i + 5] = -y;
+        }
+        // The host's TLCM bank renders per-vertex normals. The source face bank stays in the original IM member.
+        return (vertices, indices);
+    }
+
+    private static void ReadInfo(ReadOnlySpan<byte> data, string name)
+    {
+        var reader = new Words(data, name);
+        uint version = reader.Word();
+        if (version is < 100 or > 104) throw Invalid(name, $"Unsupported INFO version {version}");
+        for (int i = 0; i < 7; i++) _ = reader.FiniteFloat(); // Source placement metadata, as in the host parser.
+        _ = reader.Word();
+        if (version >= 102)
+        {
+            if (reader.Word() != 0 || reader.Word() != 0)
+                throw Invalid(name, "INFO declares skeletal influences");
+        }
+        if (version == 104)
+            for (int i = 0; i < 6; i++) _ = reader.FiniteFloat();
+        if (reader.Remaining != 0) throw Invalid(name, "Unsupported trailing INFO fields");
+    }
+
+    private static (string Tag, ReadOnlyMemory<byte> Body) TakeSection(ref ReadOnlyMemory<byte> remaining, string name)
+    {
+        var header = remaining.Span;
+        if (header.Length < 8) throw Invalid(name, "Truncated IM section header");
+        uint length = BinaryPrimitives.ReadUInt32LittleEndian(header[4..]);
+        if (length > header.Length - 8) throw Invalid(name, "IM section exceeds its containing extent");
+        string tag = Encoding.ASCII.GetString(header[..4]);
+        var body = remaining.Slice(8, (int)length);
+        remaining = remaining[(8 + (int)length)..];
+        return (tag, body);
+    }
+
+    internal static byte[] Pack(IReadOnlyList<(Part Geometry, int MaterialIndex, string Name)> parts)
+    {
+        const string bank = "meshes.bin";
+        if (parts.Count is 0 or > MaximumParts) throw Invalid(bank, "Invalid portable mesh count");
+        long size = 16;
+        var names = new byte[parts.Count][];
+        for (int i = 0; i < parts.Count; i++)
+        {
+            var (geometry, materialIndex, label) = parts[i];
+            if (materialIndex < 0 || string.IsNullOrWhiteSpace(label) || label.Contains('\0') || label.Length > 1024)
+                throw Invalid(bank, "Invalid portable mesh material or name");
+            names[i] = StrictUtf8.GetBytes(label);
+            size += 20 + names[i].Length + 4L * (geometry.Vertices.Length + (long)geometry.Indices.Length);
+            if (size > MaximumMemberBytes) throw Invalid(bank, "Prepared mesh bank exceeds the portable member limit");
+        }
+        using var stream = new MemoryStream((int)size);
+        using var writer = new BinaryWriter(stream, StrictUtf8, leaveOpen: true);
+        writer.Write("TLCM"u8);
+        writer.Write(1);
+        writer.Write(parts.Count);
+        for (int i = 0; i < parts.Count; i++)
+        {
+            var (geometry, materialIndex, _) = parts[i];
+            writer.Write(geometry.Vertices.Length / VertexWidth);
+            writer.Write(geometry.Indices.Length);
+            writer.Write(materialIndex);
+            foreach (float value in geometry.Vertices) writer.Write(value);
+            foreach (uint index in geometry.Indices) writer.Write(index);
+            writer.Write(i);
+        }
+        writer.Write(names.Length);
+        foreach (byte[] label in names)
+        {
+            writer.Write(label.Length);
+            writer.Write(label);
+        }
+        return stream.ToArray();
+    }
+
+    private static InvalidDataException Invalid(string name, string reason) => new($"Classic IM {name}: {reason}.");
+
+    private ref struct Words(ReadOnlySpan<byte> data, string name)
+    {
+        private ReadOnlySpan<byte> rest = data;
+        internal readonly int Remaining => rest.Length;
+        internal uint Word() => BinaryPrimitives.ReadUInt32LittleEndian(Take(4));
+        internal ushort Index() => BinaryPrimitives.ReadUInt16LittleEndian(Take(2));
+        internal float FiniteFloat()
+        {
+            float value = BinaryPrimitives.ReadSingleLittleEndian(Take(4));
+            if (!float.IsFinite(value)) throw Invalid(name, "Nonfinite IM number");
+            return value;
+        }
+        private ReadOnlySpan<byte> Take(int count)
+        {
+            if (count > rest.Length) throw Invalid(name, "Truncated IM section data");
+            var value = rest[..count];
+            rest = rest[count..];
+            return value;
+        }
+    }
+}

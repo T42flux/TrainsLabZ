@@ -573,12 +573,30 @@ public sealed partial class TrainzLabWindow
             EnsureSurveyorRuleImage98("profile-rules/"+name+".png");
         var retainedRules = editor.HighlandRetainedRuleRows98;
         bool northbayFirstSave = _scene?.Assets.NorthbayFirstSave98 is not null;
-        if (retainedRules is null && !northbayFirstSave) desktop.BindAuthoringRuleMetadata93();
+        var classicRoute = _surveyorCurrentContent90 is
+            { RouteOnly98: true, SessionScope: false, ClassicLocalSessionId98: null, ClassicSource98: { } classic }
+            ? classic : null;
         var owner = editor.Authoring93;
         long revision = owner.Revision;
-        var draft = owner.OpenSessionDraft98();
+        SurveyorAuthoring93 draft;
+        if (classicRoute is not null)
+        {
+            var local = new SurveyorAuthoring93(owner.Snapshot() with
+            {
+                ClassicLocalSessionId98 = Guid.NewGuid().ToString("N"),
+                SessionProperties = new("New Session", "")
+            }, allowRoute: false, allowSession: true);
+            var assets = _scene?.Assets ?? throw new InvalidOperationException("The Classic route scene is unavailable.");
+            local.BindClassicLocalRules98(assets);
+            draft = local.OpenSessionDraft98();
+        }
+        else
+        {
+            if (retainedRules is null && !northbayFirstSave) desktop.BindAuthoringRuleMetadata93();
+            draft = owner.OpenSessionDraft98();
+        }
         var properties = draft.Snapshot().SessionProperties;
-        var profile = NewSurveyorDialog96("ProfileEdit");
+        var profile = NewSurveyorDialog96("ProfileEdit", classicRoute is null ? null : "New Local Session");
         if (retainedRules is not null) profile.Hidden.UnionWith(["BADD", "BEDT", "BDEL", "BMLT", "BMRT", "BMUP", "BMDN"]);
         SetText96(profile,"NAME",properties.Name);
         SetText96(profile,"DESC",properties.Description);
@@ -1193,7 +1211,17 @@ public sealed partial class TrainzLabWindow
             try
             {
                 draft.SetProperties(SurveyorScope93.Session,new(AuthoringText98(profile,"NAME"),AuthoringText98(profile,"DESC")));
-                owner.ApplySessionDraft98(draft,revision);
+                if (classicRoute is null)
+                {
+                    owner.ApplySessionDraft98(draft,revision);
+                    return;
+                }
+                var proposed = draft.Snapshot();
+                if (proposed.Rules.Length == 0 && proposed.SessionProperties == properties) return;
+                if (!ReferenceEquals(_surveyorEditor90, editor) || owner.Revision != revision)
+                    throw new InvalidOperationException("The route changed while its new session dialog was open.");
+                if (!CommitClassicRouteSessionDraft98(classicRoute, proposed))
+                    ShowSurveyorDialog96(profile);
             }
             catch(Exception error) when(SurveyorInputFailure90(error))
             {

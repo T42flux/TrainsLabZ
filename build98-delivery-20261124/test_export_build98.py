@@ -90,12 +90,13 @@ class TestMatchedRelease(TestCase):
         self.android_receipt = self.candidate / "readback-r1/result.json"
         binary = self.android_receipt.with_name("TrainzLab.dll")
         self.put(binary, b"android managed game")
+        self.embedded_report = self.make_result("r98-479-test-embedded", self.root / "artifacts/build97-fix10-20261123/runs")
+        self.json(self.embedded_report, dict(export.read(self.embedded_report), inspectedDllSha256=export.file_hash(binary)))
         self.json(self.signed / "candidate-only.json", dict(signedApk=str(self.apk), versionName=export.VERSION,
                   versionCode=export.VERSION_CODE, sameSigningInputs=True, apkBytes=self.apk.stat().st_size))
         self.json(self.android_receipt, dict(passed=True, sameSigner=True, surveyorBinaryInspectionPending=False,
                   versionName=export.VERSION, versionCode=export.VERSION_CODE, apkSha256=self.apk_hash, logicalFiles=3,
-                  uniqueVerifiedBlobs=3, surveyorBinaryReport=str(self.make_result("r98-479-test-embedded",
-                      self.root / "artifacts/build97-fix10-20261123/runs")),
+                  uniqueVerifiedBlobs=3, surveyorBinaryReport=str(self.embedded_report),
                   gameDllSha256=export.file_hash(binary)))
         self.json(self.handset, dict(passed=True, apkSha256=self.apk_hash))
 
@@ -240,6 +241,32 @@ class TestMatchedRelease(TestCase):
         self.json(self.build_guard, guard)
         with self.assertRaisesRegex(ValueError, "package build guard"):
             self.preflight()
+
+    def test_stale_embedded_report_rejected_after_android_binary_changes(self):
+        changed_game = b"android rebuilt game"
+        with zipfile.ZipFile(self.apk) as package:
+            members = {member: package.read(member) for member in package.namelist()}
+        members["assemblies/TrainzLab.dll"] = changed_game
+        with zipfile.ZipFile(self.apk, "w") as package:
+            for member, data in members.items():
+                package.writestr(member, data)
+        binary = self.android_receipt.with_name("TrainzLab.dll")
+        self.put(binary, changed_game)
+        signed_receipt = self.signed / "candidate-only.json"
+        self.json(signed_receipt, dict(export.read(signed_receipt), apkBytes=self.apk.stat().st_size))
+        self.json(self.android_receipt, dict(export.read(self.android_receipt), apkSha256=export.file_hash(self.apk),
+                                            gameDllSha256=export.file_hash(binary)))
+        with self.assertRaisesRegex(ValueError, "Android embedded inspection DLL hash"):
+            self.preflight()
+        self.check_unpublished()
+
+    def test_legacy_embedded_report_without_dll_pin_rejected(self):
+        report = export.read(self.embedded_report)
+        del report["inspectedDllSha256"]
+        self.json(self.embedded_report, report)
+        with self.assertRaisesRegex(ValueError, "Android embedded inspection DLL hash"):
+            self.preflight()
+        self.check_unpublished()
 
 
 if __name__ == "__main__":

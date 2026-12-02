@@ -30,8 +30,9 @@ public static partial class ClassicSourceImports98
             var config = new byte[header.Length + body.Length];
             header.CopyTo(config);
             body.CopyTo(config, header.Length);
-            if (ReadKind("config.chump", config) != "consist")
-                throw new InvalidDataException("A Classic ground texture requires its companion files.");
+            string kind = ReadKind("config.chump", config);
+            if (kind != "consist")
+                throw new InvalidDataException($"Select the Classic {kind} folder or CDP with its companion files.");
             batch.AddConsist(ClassicSourceConsists98.ConvertConfig(config, "config.chump"));
             return batch;
         }
@@ -102,7 +103,8 @@ public static partial class ClassicSourceImports98
         budget.Reserve(16 + (int)config.Length);
         byte[] bytes = ClassicSourceGroundTextures98.Envelope(config.GetBuffer().AsSpan(0, (int)config.Length));
         const string name = "config.chump";
-        if (ReadKind(name, bytes) == "consist")
+        string kind = ReadKind(name, bytes);
+        if (kind == "consist")
         {
             if (!files.IsEmpty) throw new InvalidDataException("A Classic CDP consist must have only its binary config.chump.");
             var converted = ClassicSourceConsists98.ConvertConfig(bytes, owner);
@@ -111,13 +113,13 @@ public static partial class ClassicSourceImports98
             return;
         }
 
-        var key = ClassicSourceGroundTextures98.ValidateOwnerMetadata(name, bytes);
+        var key = ValidateCompanionOwner(kind, name, bytes);
         ClassicSourceConsists98.RequireArchiveIdentity(owner, key);
-        if (files.IsEmpty || !compressed) throw new InvalidDataException("Classic CDP ground texture requires an LZSS file bank.");
+        if (files.IsEmpty || !compressed) throw new InvalidDataException($"Classic CDP {kind} requires an LZSS file bank.");
         var input = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase) { [name] = bytes };
         ReadFiles(files, "", input, budget, cancellation);
         CheckFileDirectoryCollisions(input);
-        batch.AddGround(ClassicSourceGroundTextures98.ConvertOwner(input, key, downloadStationId, cancellation));
+        batch.AddPrepared(ConvertCompanionOwner(kind, input, key, downloadStationId, cancellation));
     }
 
     private static void ReadFiles(ReadOnlySpan<byte> remaining, string prefix, Dictionary<string, byte[]> input,

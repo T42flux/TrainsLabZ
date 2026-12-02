@@ -15,7 +15,7 @@ public static partial class ClassicSourceGroundTextures98
     private const int MiB = 1024 * 1024;
     private const int MaximumMember = 64 * MiB;
     private const int MaximumMembers = 8192;
-    private const int MaximumTextureBytes = 128 * MiB;
+    internal const int MaximumTextureBytes = 128 * MiB;
     private const int MaximumPackageBytes = 256 * MiB;
     private const string Kind = "groundtexture";
 
@@ -133,10 +133,7 @@ public static partial class ClassicSourceGroundTextures98
             _ = Dependencies(config, "optional-kuid-table");
             string primary = GroundBinding(config, files);
             var image = ReadTexture(files, primary);
-            using var output = new MemoryStream();
-            new StbImageWriteSharp.ImageWriter().WritePng(image.Pixels, image.Width, image.Height,
-                StbImageWriteSharp.ColorComponents.RedGreenBlueAlpha, output);
-            byte[] png = output.ToArray();
+            byte[] png = EncodePng(image);
             string textureMember = "textures/" + Hash(png) + ".png";
             string original = OriginalFolder(key);
             string target = FormattableString.Invariant($"converted/{key.User}-{key.Content}-{key.Version}");
@@ -159,16 +156,7 @@ public static partial class ClassicSourceGroundTextures98
             rows.Add(new(key.User, key.Content, key.Version, name, Kind, original, target, dependencies));
         }
 
-        var manifest = JsonSerializer.SerializeToUtf8Bytes(new
-        {
-            schema = "trainzlab-prepared-kuid/1",
-            assets = rows.OrderBy(row => row.User).ThenBy(row => row.Content).ThenBy(row => row.Version),
-            members = converted.OrderBy(row => row.Key, StringComparer.Ordinal)
-                .ToDictionary(row => row.Key, row => new { size = row.Value.Length, sha256 = Hash(row.Value) }, StringComparer.Ordinal),
-        }, JsonOptions);
-        if (manifest.Length > 4 * MiB) throw new InvalidDataException("Classic package manifest exceeds 4 MiB.");
-        converted.Add("package.json", manifest);
-        return new(converted, rows);
+        return CreatePreparedPackage(converted, rows);
 
         void Add(string name, byte[] bytes)
         {
@@ -179,25 +167,42 @@ public static partial class ClassicSourceGroundTextures98
         }
     }
 
+    private static Package CreatePreparedPackage(Dictionary<string, byte[]> members, IReadOnlyList<Registration> rows)
+    {
+        var manifest = JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            schema = "trainzlab-prepared-kuid/1",
+            assets = rows.OrderBy(row => row.User).ThenBy(row => row.Content).ThenBy(row => row.Version),
+            members = members.OrderBy(row => row.Key, StringComparer.Ordinal)
+                .ToDictionary(row => row.Key, row => new { size = row.Value.Length, sha256 = Hash(row.Value) }, StringComparer.Ordinal),
+        }, JsonOptions);
+        if (manifest.Length > 4 * MiB) throw new InvalidDataException("Classic package manifest exceeds 4 MiB.");
+        members.Add("package.json", manifest);
+        return new(members, rows);
+    }
+
+    private static bool CheckUnrestrictedField(string owner, string name, object value)
+    {
+        bool localized = Regex.IsMatch(name, @"^(?:username|description)-[a-z]{2,3}$", RegexOptions.CultureInvariant);
+        if ((localized || name is "license" or "description" or "username") &&
+            (value is not string text || RestrictedText.IsMatch(text)))
+            throw new InvalidDataException(owner + " has restricted or ambiguous rights metadata.");
+        if (RightsFlags.Contains(name))
+        {
+            if (value is 0 || value is string flag && (flag.Length == 0 || flag == "0" ||
+                flag.Equals("false", StringComparison.OrdinalIgnoreCase))) return true;
+            throw new InvalidDataException(owner + " has rights-restricted metadata: " + name);
+        }
+        return localized;
+    }
+
     private static void RequireEligible(Dictionary<string, object> config)
     {
         if (!string.Equals(Text(config, "kind"), Kind, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("Native Classic ground preparation requires kind groundtexture.");
         foreach (var (name, value) in config)
-        {
-            bool localized = Regex.IsMatch(name, @"^(?:username|description)-[a-z]{2,3}$", RegexOptions.CultureInvariant);
-            if ((localized || name is "license" or "description" or "username") &&
-                (value is not string text || RestrictedText.IsMatch(text)))
-                throw new InvalidDataException("Classic ground texture has restricted or ambiguous rights metadata.");
-            if (RightsFlags.Contains(name))
-            {
-                if (value is 0 || value is string flag && (flag.Length == 0 || flag == "0" ||
-                    flag.Equals("false", StringComparison.OrdinalIgnoreCase))) continue;
-                throw new InvalidDataException("Classic ground texture has rights-restricted metadata: " + name);
-            }
-            if (!localized && !Metadata.Contains(name))
+            if (!CheckUnrestrictedField("Classic ground texture", name, value) && !Metadata.Contains(name))
                 throw new InvalidDataException("Unsupported authored ground texture field: " + name);
-        }
     }
 
     private static string GroundBinding(Dictionary<string, object> config, Dictionary<string, byte[]> files)
@@ -229,6 +234,18 @@ public static partial class ClassicSourceGroundTextures98
         if (files.ContainsKey(reference)) return reference;
         if (files.ContainsKey(reference + ".txt")) return reference + ".txt";
         throw new InvalidDataException("Missing authored ground texture member: " + chosen);
+    }
+
+    // The prepared add-on schema carries a white swatch for authored untextured materials.
+    internal static byte[] PrepareSceneryTexture(Dictionary<string, byte[]> files, string? member)
+        => EncodePng(member is null ? new Image(1, 1, [255, 255, 255, 255], false) : ReadTexture(files, member));
+
+    private static byte[] EncodePng(Image image)
+    {
+        using var output = new MemoryStream();
+        new StbImageWriteSharp.ImageWriter().WritePng(image.Pixels, image.Width, image.Height,
+            StbImageWriteSharp.ColorComponents.RedGreenBlueAlpha, output);
+        return output.ToArray();
     }
 
     private static Image ReadTexture(Dictionary<string, byte[]> files, string path)
@@ -322,7 +339,7 @@ public static partial class ClassicSourceGroundTextures98
 
     private static string DeclarationBase(string path) => path.EndsWith(".txt", StringComparison.OrdinalIgnoreCase) ? path[..^4] : path;
 
-    private static string ResolveRelative(string path, string parent)
+    internal static string ResolveRelative(string path, string parent)
     {
         string normalized = path.Trim().Replace('\\', '/');
         var parts = parent.Length == 0 ? new List<string>() : parent.Split('/').ToList();

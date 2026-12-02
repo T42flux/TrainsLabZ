@@ -23,6 +23,19 @@ public sealed partial class TrainzLabWindow
         return true;
     }
 
+    private bool CommitClassicRouteSessionDraft98(ClassicRouteEditorSource98 source, SurveyorAuthoringDocument93 draft)
+    {
+        string? envelope = SaveSurveyorCopy98();
+        if (envelope is null) return false;
+        if (NorthbayRouteEditorResume98.Read(_options.StateDir, map: source.Map) is not { } checkpoint ||
+            checkpoint.Path != envelope)
+            throw new InvalidDataException("The route checkpoint changed before creating its local session.");
+        var resolved = ResolveSurveyorSavedContextWithCheckpoint98(envelope, true, checkpoint.ManifestSha256,
+            highlandCheckpoint: false, expectedClassicMap: source.Map, newClassicSession98: draft);
+        EnterResolvedSurveyorCheckpoint98(resolved);
+        return true;
+    }
+
     private ClassicRouteEditorSource98 RequireClassicLocalSessionSource98(ShellSession row)
     {
         var source = TryClassicRouteEditor98(row.RouteId) ??

@@ -29,6 +29,7 @@ public static partial class ClassicSourceGroundTextures98
                     BinaryPrimitives.ReadUInt32LittleEndian(field.Value.AsSpan(4)),
                     BinaryPrimitives.ReadUInt32LittleEndian(field.Value))),
                 1 when field.Value.Length == 4 => BinaryPrimitives.ReadInt32LittleEndian(field.Value),
+                2 when field.Value.Length == 4 => BinaryPrimitives.ReadSingleLittleEndian(field.Value),
                 _ => field.Value,
             };
             if (name.Length == 0 || name.Any(char.IsControl) || !result.TryAdd(name, value))

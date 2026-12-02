@@ -38,7 +38,7 @@ public sealed partial class TrainzLabWindow
     private string? _surveyorReopen90;
     private readonly Dictionary<string,(long Stamp,long Length,SurveyorContent90? Content,string? Error)> _surveyorDescriptors90=new(StringComparer.Ordinal);
     private sealed record SurveyorContent90(string Bundle,string Resources,string SceneObs,string SceneGround,string SceneTrack,
-        string Mapping,string Assembly,string SceneProfile,string SceneAssetsRoot,int User,IReadOnlyDictionary<string,string> Pins,bool SessionScope=false,byte Layer=0,string? VerifiedPackagedOriginal22=null,SurveyorAuthoringDocument93? Authoring93=null,string? AuthoringEnvelope93=null,SurveyorRecoveryMetadata93? Recovery93=null,string? OriginalBundle28=null,bool RouteOnly98=false,bool HighlandCheckpoint98=false,ClassicRouteEditorSource98? ClassicSource98=null,string? ClassicLocalSessionId98=null);
+        string Mapping,string Assembly,string SceneProfile,string SceneAssetsRoot,int User,IReadOnlyDictionary<string,string> Pins,bool SessionScope=false,byte Layer=0,string? VerifiedPackagedOriginal22=null,SurveyorAuthoringDocument93? Authoring93=null,string? AuthoringEnvelope93=null,SurveyorRecoveryMetadata93? Recovery93=null,string? OriginalBundle28=null,bool RouteOnly98=false,bool HighlandCheckpoint98=false,ClassicRouteEditorSource98? ClassicSource98=null,string? ClassicLocalSessionId98=null,bool FreshClassicSessionDraft98=false);
     private sealed class SurveyorDiscardOwner90 : IDisposable
     {
         private SurveyorEditorSession? _editor;
@@ -499,6 +499,7 @@ public sealed partial class TrainzLabWindow
             if(preferences.PersistenceError98 is { } unreadablePreferences)
                 DebugLog.Add(DebugSeverity.Warning,"surveyor-settings",unreadablePreferences);
             InitializeSurveyorRecovery93(editor,desktop,content);
+            if (content.FreshClassicSessionDraft98) editor.SetCheckpointPublicationPending98(true);
             desktop.BindLocalContent90(new SurveyorLocalSaveAs19(Path.Combine(PlayerDataLayout98.LocalRoutes(_options.StateDir), "native"),
                 content.User, PlayerDataLayout98.LegacyNativeBundles(_options.StateDir)));
             // Native bundle requests are drained after pointer dispatch, never reentrantly.
@@ -595,6 +596,11 @@ public sealed partial class TrainzLabWindow
         bool highlandCheckpoint, string? expectedClassicMap = null, string? expectedClassicSession = null)
     {
         var resolved=ResolveSurveyorSavedContextWithCheckpoint98(directory, sessionScope, expectedManifest, highlandCheckpoint, expectedClassicMap, expectedClassicSession);
+        EnterResolvedSurveyorCheckpoint98(resolved);
+    }
+
+    private void EnterResolvedSurveyorCheckpoint98(SurveyorSavedContext22 resolved)
+    {
         _surveyorDiscardAuthorized90=true;
         if (resolved.SourceSession.RouteId == NativeRouteContent111.Rosworth && _scene is { } scene &&
             _surveyorSceneSession90 is { } current && current.RouteId == resolved.SourceSession.RouteId &&

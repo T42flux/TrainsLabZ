@@ -20,6 +20,13 @@ internal static class Build98AndroidClassicSafProbe
             Console.WriteLine($"Cold process {Environment.ProcessId} revalidated {batch.States.Length} Android startup states.");
             return 0;
         }
+        if (args.Length == 2 && args[0] == "--cold-scenery")
+        {
+            var batch = JsonSerializer.Deserialize<ColdSceneryBatch>(File.ReadAllBytes(args[1]))!;
+            foreach (var state in batch.States) VerifySceneryStartup(batch.Stock, state);
+            Console.WriteLine($"Cold process {Environment.ProcessId} verified {batch.States.Length} Android scenery states.");
+            return 0;
+        }
         string output = args[^1];
         string fixture = Environment.GetEnvironmentVariable("B98_ANDROID_CLASSIC_SAF_FIXTURE")
             ?? throw new InvalidDataException("B98_ANDROID_CLASSIC_SAF_FIXTURE is required.");
@@ -186,6 +193,9 @@ internal static class Build98AndroidClassicSafProbe
                 Refuses(() => picker.Document(unknown), "not a prepared asset ZIP");
                 Require(Pending(picker).Length == 0, "Unknown document left staged content.");
             });
+
+            if (Environment.GetEnvironmentVariable("B98_ANDROID_CLASSIC_SCENERY_FIXTURE") is { } sceneryFixture)
+                SceneryChecks(sceneryFixture, fixture, output, Check);
 
             if (Environment.GetEnvironmentVariable("B98_ANDROID_CLASSIC_GROUND_FIXTURE") is { } groundFixture)
                 GroundChecks(groundFixture);
@@ -372,6 +382,239 @@ internal static class Build98AndroidClassicSafProbe
             Console.Error.WriteLine(error);
             return 1;
         }
+    }
+
+    private sealed record ColdSceneryState(string State, Dictionary<string, string> Keys, Dictionary<string, string> Files);
+    private sealed record ColdSceneryBatch(string Stock, ColdSceneryState[] States);
+
+    private static void SceneryChecks(string fixture, string consistFixture, string output, Action<string, Action> check)
+    {
+        bool baseline = Environment.GetEnvironmentVariable("B98_ANDROID_CLASSIC_SCENERY_BASELINE") == "1";
+        string stock = Environment.GetEnvironmentVariable("B98_ANDROID_CLASSIC_SAF_STOCK")!;
+        var reference = JsonNode.Parse(File.ReadAllBytes(Path.Combine(fixture, "fixture.json")))!;
+        var scenery = reference["assets"]!.AsArray().ToDictionary(row => row!["kuid"]!.GetValue<string>(), row => row!);
+        string[] keys = scenery.Keys.Order(StringComparer.Ordinal).ToArray();
+        var cases = new (string Name, string Path, string SourcePrefix, string[] Keys)[]
+        {
+            ("text owner", "loose-text", "loose-text", [keys[0]]),
+            ("binary owner", "loose-chump", "loose-chump", [keys[1]]),
+            ("selected hash bucket", "loose-chump/hash-77", "loose-chump", [keys[1]]),
+            ("selected nested asset", "loose-chump/hash-77/kuid2 8123456 196421 2", "loose-chump", [keys[1]]),
+            ("scenery document", "scenery.cdp2", "scenery-cdp2-owners", keys),
+            ("mixed document", "mixed.cdp2", "mixed-owners", [.. keys, "8123456:195201:2", "8123456:410081:2"]),
+            ("mixed folder", "mixed-owners", "mixed-owners", [.. keys, "8123456:195201:2", "8123456:410081:2"]),
+            ("prepared control", "prepared-folder", "loose-chump", keys),
+        };
+        var states = new List<ColdSceneryState>();
+
+        foreach (var test in cases)
+        {
+            check("Scenery SAF " + test.Name, () =>
+            {
+                string source = Path.Combine(fixture, test.Path);
+                string state = Path.Combine(output, "scenery-state-" + test.Name.Replace(' ', '-'));
+                var picker = new PickerActivity(state);
+                string userData = Path.Combine(state, "UserData");
+                string inbox = Path.Combine(userData, "editing", "kuid-inbox");
+                bool document = File.Exists(source);
+                var sourceHashes = document
+                    ? new Dictionary<string, string> { [source] = reference["archives"]![test.Path]!.GetValue<string>() }
+                    : Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories).ToDictionary(path => path, FileHash);
+                void Select()
+                {
+                    if (document) picker.Document(source);
+                    else picker.Folder(source);
+                }
+
+                if (baseline && test.Path != "prepared-folder")
+                {
+                    Refuses(Select, "scenery");
+                    Require(!Directory.Exists(inbox) || !Directory.EnumerateFileSystemEntries(inbox).Any(),
+                        "The rejected pre-scenery source left partial output.");
+                    Require(!Directory.Exists(Path.Combine(userData, "local")), "A rejected source was already installed.");
+                }
+                else
+                {
+                    Select();
+                    string[] pending = Directory.GetFiles(inbox);
+                    Require(pending.Length == 1 && pending[0].EndsWith(".tlkuid", StringComparison.Ordinal),
+                        "The picker must queue exactly one complete portable stage.");
+                    var files = new Dictionary<string, string>(StringComparer.Ordinal);
+                    var kinds = new Dictionary<string, string>(StringComparer.Ordinal);
+                    using (var package = ZipFile.OpenRead(pending[0]))
+                    {
+                        var manifest = ReadJson(package, "package.json");
+                        foreach (var row in manifest["assets"]!.AsArray())
+                        {
+                            string key = $"{row!["user"]}:{row["content"]}:{row["version"]}";
+                            string kind = row["kind"]!.GetValue<string>();
+                            string wantedKind = scenery.ContainsKey(key) ? "scenery" :
+                                key == "8123456:195201:2" ? "groundtexture" : "consist";
+                            Require(kind == wantedKind && kinds.TryAdd(key, kind), "Wrong or repeated package owner " + key);
+                            if (scenery.TryGetValue(key, out var wanted))
+                            {
+                                Require(row["name"]!.GetValue<string>() == wanted["name"]!.GetValue<string>(),
+                                    "Scenery display name changed for " + key);
+                                VerifySceneryArt(package, row["converted"]!.GetValue<string>(), wanted);
+                            }
+                            if (test.Path != "prepared-folder")
+                            {
+                                string owner = row["folder"]!.GetValue<string>();
+                                string prefix = test.SourcePrefix + "/" + owner + "/";
+                                var originals = reference["rawMembers"]!.AsObject().Where(member =>
+                                    member.Key.StartsWith(prefix, StringComparison.Ordinal)).ToArray();
+                                Require(originals.Length != 0, "No independently pinned original members for " + prefix);
+                                foreach (var member in originals)
+                                {
+                                    using var raw = package.GetEntry(member.Key[(test.SourcePrefix.Length + 1)..])!.Open();
+                                    Require(Hash(raw) == member.Value!.GetValue<string>(), "Source member changed: " + member.Key);
+                                }
+                            }
+                        }
+                        Require(kinds.Keys.Order(StringComparer.Ordinal).SequenceEqual(test.Keys.Order(StringComparer.Ordinal)),
+                            "The package did not contain exactly the selected owners.");
+                        foreach (var member in manifest["members"]!.AsObject())
+                        {
+                            using var raw = package.GetEntry(member.Key)!.Open();
+                            string checksum = Hash(raw);
+                            Require(checksum == member.Value!["sha256"]!.GetValue<string>(), "Package member receipt differs: " + member.Key);
+                            files.Add(member.Key, checksum);
+                        }
+                    }
+                    Require(!File.Exists(Path.Combine(userData, "assets-index.json")), "The picker installed instead of staging.");
+                    if (kinds.ContainsKey("8123456:410081:2"))
+                    {
+                        TrainzLab.Assets.AssetLoader.ApplyAndroidLocalContentAtStartup98(stock, userData);
+                        Require(Directory.EnumerateFiles(inbox).Single() == pending[0] &&
+                            TrainzLab.Assets.ImportedContentInventory98.Read(stock, userData).Rows.Count == 0,
+                            "The mixed package should wait intact for its exact consist dependency.");
+                        picker.Document(Path.Combine(consistFixture, "8123456-403171-2.tlkuid"));
+                        kinds.Add("8123456:403171:2", "traincar");
+                    }
+                    var cold = new ColdSceneryState(userData, kinds, files);
+                    VerifySceneryStartup(stock, cold);
+                    states.Add(cold);
+                }
+                foreach (var member in sourceHashes)
+                    Require(FileHash(member.Key) == member.Value, "The provider source changed: " + member.Key);
+            });
+        }
+
+        check("Scenery SAF rejects an unsafe nested model member without reading configs", () =>
+        {
+            string source = Path.Combine(fixture, "loose-chump/hash-77/kuid2 8123456 196421 2");
+            string state = Path.Combine(output, "scenery-unsafe-path");
+            var picker = new PickerActivity(state);
+            picker.ContentResolver.ExtraChildren[Path.Combine(source, "parts")] =
+                [["outside", "../forged.im", "application/octet-stream"]];
+            Refuses(() => picker.Folder(source), "Ambiguous Classic folder member");
+            Require(picker.ContentResolver.ConfigOpenCount == 0 && !Directory.Exists(Path.Combine(state, "UserData", "editing")),
+                "The unsafe source was opened or left staged.");
+        });
+
+        if (!baseline)
+        {
+            check("Scenery SAF rejects a mixed folder with a missing alpha image atomically", () =>
+            {
+                string source = Path.Combine(output, "scenery-missing-mask");
+                CopyTree(Path.Combine(fixture, "mixed-owners"), source);
+                File.Delete(Path.Combine(source, "hash-77/kuid2 8123456 196421 2/parts/colors/mask.png"));
+                string state = Path.Combine(output, "scenery-mixed-failure");
+                var picker = new PickerActivity(state);
+                Refuses(() => picker.Folder(source), "mask.png");
+                string userData = Path.Combine(state, "UserData");
+                string inbox = Path.Combine(userData, "editing", "kuid-inbox");
+                Require((!Directory.Exists(inbox) || !Directory.EnumerateFileSystemEntries(inbox).Any()) &&
+                    !File.Exists(Path.Combine(userData, "assets-index.json")), "The failed mixed batch published some of its owners.");
+            });
+
+            check("Scenery SAF rejects a truncated mixed document atomically", () =>
+            {
+                string source = Path.Combine(output, "scenery-truncated.cdp2");
+                byte[] archive = File.ReadAllBytes(Path.Combine(fixture, "mixed.cdp2"));
+                File.WriteAllBytes(source, archive[..^8]);
+                string state = Path.Combine(output, "scenery-document-failure");
+                var picker = new PickerActivity(state);
+                Refuses(() => picker.Document(source));
+                string userData = Path.Combine(state, "UserData");
+                string inbox = Path.Combine(userData, "editing", "kuid-inbox");
+                Require(!Directory.EnumerateFileSystemEntries(inbox).Any() && !File.Exists(Path.Combine(userData, "assets-index.json")),
+                    "The failed mixed document published some owners or retained a temporary file.");
+            });
+        }
+
+        check("A cold Android startup finds every exact scenery and mixed KUID", () =>
+        {
+            Require(states.Count == (baseline ? 1 : cases.Length), "Some selected sources did not reach Android startup.");
+            string request = Path.Combine(output, "cold-android-scenery.json");
+            File.WriteAllText(request, JsonSerializer.Serialize(new ColdSceneryBatch(stock, states.ToArray())));
+            var start = new ProcessStartInfo("dotnet") { UseShellExecute = false, CreateNoWindow = true };
+            start.ArgumentList.Add(typeof(Build98AndroidClassicSafProbe).Assembly.Location);
+            start.ArgumentList.Add("--cold-scenery");
+            start.ArgumentList.Add(request);
+            using var process = Process.Start(start)!;
+            if (!process.WaitForExit(45_000))
+            {
+                process.Kill();
+                throw new TimeoutException("Cold Android scenery startup exceeded 45 seconds.");
+            }
+            Require(process.ExitCode == 0, "Cold Android startup refused a previous scenery publication.");
+        });
+    }
+
+    private static void VerifySceneryArt(ZipArchive package, string converted, JsonNode wanted)
+    {
+        var asset = ReadJson(package, converted + "/asset.json");
+        Require(Math.Abs(asset["rotationRadians"]!.GetValue<double>() - wanted["rotationRadians"]!.GetValue<double>()) < 0.000001,
+            "Scenery rotation step changed.");
+        using var source = package.GetEntry(converted + "/meshes.bin")!.Open();
+        using var bank = new BinaryReader(source);
+        var meshes = wanted["meshes"]!.AsArray();
+        Require(bank.ReadUInt32() == 0x4d434c54 && bank.ReadInt32() == 1 && bank.ReadInt32() == meshes.Count,
+            "Scenery mesh bank header or part count changed.");
+        foreach (var row in meshes)
+        {
+            int vertices = bank.ReadInt32(), indices = bank.ReadInt32(), material = bank.ReadInt32();
+            Require(vertices == row!["vertices"]!.GetValue<int>() && indices == row["indices"]!.GetValue<int>(),
+                "Scenery vertex or index count changed.");
+            byte[] geometry = bank.ReadBytes(vertices * 32 + indices * 4);
+            Require(Convert.ToHexString(SHA256.HashData(geometry)).ToLowerInvariant() == row["geometrySha256"]!.GetValue<string>() &&
+                bank.ReadInt32() == row["ordinal"]!.GetValue<int>(), "Scenery geometry or order changed.");
+            var mat = asset["materials"]![material]!;
+            Require(mat["name"]!.GetValue<string>() == row["material"]!.GetValue<string>() &&
+                mat["baseColor"]!.AsArray().Select(value => value!.GetValue<double>()).SequenceEqual(
+                    row["color"]!.AsArray().Select(value => value!.GetValue<double>())), "Scenery material or color changed.");
+            string texture = mat["texture"]!.GetValue<string>();
+            Require(texture.StartsWith("addons/", StringComparison.Ordinal), "Scenery texture is not in the portable store.");
+            using var png = package.GetEntry(texture["addons/".Length..])!.Open();
+            using var pixels = new MemoryStream();
+            png.CopyTo(pixels);
+            var image = StbImageSharp.ImageResult.FromMemory(pixels.ToArray(), StbImageSharp.ColorComponents.RedGreenBlueAlpha);
+            Require(image.Width == row["width"]!.GetValue<int>() && image.Height == row["height"]!.GetValue<int>() &&
+                Convert.ToHexString(SHA256.HashData(image.Data)).ToLowerInvariant() == row["rgbaSha256"]!.GetValue<string>(),
+                "Scenery texture pixels or alpha changed.");
+        }
+    }
+
+    private static void VerifySceneryStartup(string stock, ColdSceneryState published)
+    {
+        string state = published.State;
+        TrainzLab.Assets.AssetLoader.ApplyAndroidLocalContentAtStartup98(stock, state);
+        Require(!Directory.EnumerateFileSystemEntries(Path.Combine(state, "editing", "kuid-inbox")).Any(),
+            "Android scenery startup left a file pending.");
+        var actual = TrainzLab.Assets.ImportedContentInventory98.Read(stock, state).Rows
+            .ToDictionary(row => row.Kuid, row => row.Kind, StringComparer.Ordinal);
+        Require(actual.Count == published.Keys.Count && published.Keys.All(row => actual.GetValueOrDefault(row.Key) == row.Value),
+            "Android startup did not install exactly the selected KUIDs and kinds.");
+        foreach (var file in published.Files)
+            Require(FileHash(Path.Combine(state, "local", file.Key)) == file.Value,
+                "Installed Android member changed: " + file.Key);
+    }
+
+    private static string FileHash(string path)
+    {
+        using var source = File.OpenRead(path);
+        return Hash(source);
     }
 
     private static void Require(bool condition, string message)

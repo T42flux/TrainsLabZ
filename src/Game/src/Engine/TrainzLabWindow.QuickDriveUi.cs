@@ -866,8 +866,10 @@ public sealed partial class TrainzLabWindow
             return;
         _turntableIndex = (_turntableIndex + 1) % _scene.Turntables.Tables.Count;
         TurntableNetwork.Table table = _scene.Turntables.Tables[_turntableIndex];
-        _driverCameraMode = "Free roaming view";
+        SelectDriverCameraCore98("Free roaming view", authoredMapOverlay: false, immediateWorldView: true);
         TeleportCamera(table.Record.Pivot, new Vector3(0f, 46f, 6f));
+        // The roaming entry initialized the continuous radius from the previous camera pose.
+        ResetContinuousMap93();
         _driverNotice = TurntableName +
             ": [ / ] or , / . rotate; K locks. Stop and fit the whole train on deck.";
         _driverAuxWindow = null;
