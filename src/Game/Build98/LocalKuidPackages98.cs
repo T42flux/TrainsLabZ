@@ -49,6 +49,7 @@ public static partial class AssetLoader
                 using var importLock = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
                 var builtIn = PortableBuiltIns98(assets);
                 var bridgeRoadAlias = PortableBridgeRoadAlias98(assets, builtIn)?.Requested;
+                var preparedVehicles = PortablePreparedVehicleKeys98(userData);
                 while (packages.Length != 0)
                 {
                     var deferred = new List<(string Path, PortableDependencyUnavailable98 Error)>();
@@ -57,7 +58,8 @@ public static partial class AssetLoader
                     {
                         try
                         {
-                            AdmitLocalKuidPackage98(package, local, localIndex, legacyIndex, builtIn, textures, ground, startup, assets, bridgeRoadAlias);
+                            AdmitLocalKuidPackage98(package, local, localIndex, legacyIndex, builtIn, textures, ground,
+                                startup, assets, bridgeRoadAlias, preparedVehicles);
                             admitted = true;
                             // The inbox owns this staged copy. Leave the picker source alone.
                             File.Delete(package);
@@ -127,9 +129,31 @@ public static partial class AssetLoader
         return null;
     }
 
+    private static HashSet<SurveyorNativeKuid> PortablePreparedVehicleKeys98(string userData)
+    {
+        var keys = new HashSet<SurveyorNativeKuid>();
+        try
+        {
+            foreach (string directory in PreparedLocalVehicleStore98.Directories(userData))
+            {
+                try
+                {
+                    using var vehicle = PreparedLocalVehicleStore98.Open(directory, out var key, out _);
+                    string meshes = Path.Combine(directory, "meshes.bin");
+                    UserSessionRegistry93.NoLinks(meshes);
+                    if (File.Exists(meshes) && new FileInfo(meshes).Length is > 0 and <= 64 * KuidMiB98)
+                        keys.Add(key);
+                }
+                catch (Exception error) when (PreparedLocalVehicleStore98.DataError(error)) { }
+            }
+        }
+        catch (Exception error) when (PreparedLocalVehicleStore98.DataError(error)) { }
+        return keys;
+    }
+
     private static void AdmitLocalKuidPackage98(string package, string local, string localIndex, string legacyIndex,
         HashSet<SurveyorNativeKuid> builtIn, Dictionary<string, TextureImage> textures, GroundData? ground,
-        bool startup, string assets, SurveyorNativeKuid? bridgeRoadAlias)
+        bool startup, string assets, SurveyorNativeKuid? bridgeRoadAlias, HashSet<SurveyorNativeKuid> preparedVehicles)
     {
         UserSessionRegistry93.NoLinks(package);
         using var input = File.OpenRead(package);
@@ -165,7 +189,8 @@ public static partial class AssetLoader
         known.UnionWith(incoming.Select(row => row.Key));
         // Use base identities for dependency checks only; installation and duplicates remain exact.
         var available = new HashSet<SurveyorNativeKuid>(known);
-        available.UnionWith(known.Select(key => new SurveyorNativeKuid(key.Content, key.PackedUser & 0x01ffffffu)));
+        available.UnionWith(preparedVehicles);
+        available.UnionWith(known.Concat(preparedVehicles).Select(key => new SurveyorNativeKuid(key.Content, key.PackedUser & 0x01ffffffu)));
         if (bridgeRoadAlias is { } obsolete) available.Add(obsolete);
         foreach (var row in incoming)
             foreach (var dependency in row.Dependencies)
@@ -195,6 +220,7 @@ public static partial class AssetLoader
             if (traincar is not null)
             {
                 PublishPortableTraincar98(scratch, local, assets, traincar, startup);
+                preparedVehicles.Add(traincar.Key);
                 return;
             }
 

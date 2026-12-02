@@ -958,6 +958,8 @@ public sealed partial class NativeNormalSession : IDisposable
             nativeWorld, readback, audio, acquisition.Links, acquisition.Acquired, admission.Admitted,
             placed.Count, assembled.BoundIdentities, assembled.LedgerObjects, assembled.FeedObjects,
             signalFeed.UnboundSignals, routeBytes.Length);
+        if (assets.HighlandProfile498 is { } highlandDriverProfile)
+            world.BindHighlandDriverSetupSource98(highlandDriverProfile);
         session.AuthoredFacing = facing;
         session._editedDomainPlan93=assets.NativeRemainingPlan93;
         session.BogieGround=bogieGround;

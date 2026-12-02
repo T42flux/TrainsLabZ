@@ -7,7 +7,7 @@ namespace TrainzLab.Engine;
 
 internal static class HighlandEditorCheckpoint98
 {
-    internal const string DriverUnavailable = "The original Driver Setup program is unavailable.";
+    internal const string DriverUnavailable = HighlandDriverSetup98.MissingServices;
     private const string Marker = "highland-steaming-chips-editor98";
     private const string SaveNameFormat = "yyyyMMdd-HHmmss-fffffff";
 

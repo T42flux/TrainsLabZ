@@ -214,7 +214,7 @@ public sealed partial class SurveyorEditorSession
                     };
                     string detail = row.GetProperty("scriptClass").GetString() + "  <kuid:" + kuid + ">";
                     if (row.GetProperty("authority").GetProperty("mode").GetString() == "blocked")
-                        detail += "  Original program unavailable.";
+                        detail += "  " + HighlandDriverSetup98.MissingServices;
                     return (title, detail);
                 }).ToArray();
         }

@@ -172,6 +172,8 @@ class Source:
     config: dict
     extract: object
     download_station_id: str | None = None
+    archive_path: Path | None = None
+    archive_directory: str | None = None
 
     @property
     def name(self):
@@ -186,7 +188,10 @@ class Source:
             values = self.config.get(container, {})
             if not isinstance(values, dict):
                 raise ValueError(f"Invalid {container}")
-            yield container, sorted({config_key(value) for value in values.values()})
+            keys = {config_key(value) for value in values.values()}
+            if container == "kuid-table" and self.kind == "consist":
+                keys.update(key for key, _ in consist_cars(self.config))
+            yield container, sorted(keys)
 
 
 def make_source(origin, expected, config, extract):
@@ -307,8 +312,11 @@ def scan_ja(path, scope, *, requested=None, errors=None):
             put_members(dest, ((name, lambda row=row: read(row)) for name, row in rows
                                if not name.lower().endswith(".tzarc")))
         try:
-            yield make_source(f"{path}/{root}", folder_key(root.rsplit("/", 1)[-1]),
-                              read_config(cfg, read(table[cfg])), extract)
+            source = make_source(f"{path}/{root}", folder_key(root.rsplit("/", 1)[-1]),
+                                 read_config(cfg, read(table[cfg])), extract)
+            source.archive_path = path
+            source.archive_directory = root
+            yield source
         except SOURCE_ERRORS as error:
             if errors is None:
                 raise
@@ -316,7 +324,7 @@ def scan_ja(path, scope, *, requested=None, errors=None):
                            "reason": str(error) or type(error).__name__})
 
 
-def scan_inputs(paths, scope, errors):
+def scan_inputs(paths, scope, errors, *, archive_limit=None):
     for path in paths:
         if path.suffix.lower() == ".tzarc":
             errors.append({"source": str(path), "status": "excluded", "reason": "TZARC is outside the local import formats"})
@@ -332,7 +340,10 @@ def scan_inputs(paths, scope, errors):
                 else:
                     inputs = (child for child in children if not reparse(child) and (child.is_dir() or
                               child.suffix.lower() in (".cdp", ".cdp2", ".ja", ".tzarc")))
-                    yield from scan_inputs(inputs, scope, errors)
+                    yield from scan_inputs(inputs, scope, errors, archive_limit=archive_limit)
+            elif (archive_limit is not None and path.suffix.lower() in (".cdp", ".cdp2", ".ja") and
+                  not 0 < path.stat().st_size <= archive_limit):
+                raise ValueError(f"Expected a nonempty archive at most {archive_limit // MIB} MiB")
             elif path.suffix.lower() in (".cdp", ".cdp2"):
                 yield from scan_cdp(path, errors)
             elif path.suffix.lower() == ".ja":
@@ -364,10 +375,10 @@ def unsupported(source):
     if any(re.search(r'\bpayware\b|\bpaid content\b|\brequires purchase\b', str(value), re.I)
            for name, value in cfg.items() if name in ("license", "description", "username")) or any(
                str(scalar(cfg, name, "0")).lower() not in ("", "0", "false")
-               for name in ("payware", "privileges", "drm")):
+               for name in ("payware", "is-payware", "payware-status", "privileges", "drm")):
         return "Payware or rights-restricted metadata"
-    if source.kind == "traincar" and scalar(cfg, "engine", 0) == 1 and cfg.get("pantograph"):
-        return "For a supported powered traincar, use --powered-vehicle with its dependency CDPs"
+    if source.kind == "traincar" and str(scalar(cfg, "engine", 0)) == "1" and cfg.get("pantograph"):
+        return "For a supported powered traincar, use --powered-vehicle with its original binary-config sources"
     if any(scalar(cfg, name, "") for name in ("script", "class")):
         return "Authored script or runtime class requires its own port"
     if (source.kind == "scenery" and "trackside" in cfg) or source.kind in ("mosignal", "mospeedboard"):
@@ -377,7 +388,7 @@ def unsupported(source):
                 "for an exact native donor when its model is already installed")
     if source.kind in ("map", "profile"):
         return "Use import_local_route98.py with a complete TrainzLab New Route export, including its paired profile"
-    if source.kind not in ("groundtexture", "scenery", "track"):
+    if source.kind not in ("groundtexture", "scenery", "track", "consist"):
         return f"Kind {source.kind or '(unspecified)'} needs a dedicated importer"
     fields = ("track", "track-lod-tree", "bridgetrack", "nightmode", "attached-track",
               "snapgrid", "snapmode", "rotate-yz", "animation-loop-speed", "soundscript")
@@ -627,7 +638,41 @@ def scenery_meshes(cfg):
     return entries
 
 
+def consist_cars(config):
+    entries = config.get("consist-list")
+    if not isinstance(entries, dict) or not 1 <= len(entries) <= 4096:
+        raise ValueError("Original consist needs 1–4096 ordered car records")
+    cars = []
+    for i, (name, row) in enumerate(entries.items()):
+        if name != f"car{i}" or not isinstance(row, dict) or row.keys() != {"car-kuid", "car-dir"}:
+            raise ValueError("Original consist has an unsupported car record")
+        direction = scalar(row, "car-dir")
+        if type(direction) is not int or direction not in (0, 1):
+            raise ValueError("Original consist car-dir must be authored as 0 or 1")
+        cars.append((config_key(row["car-kuid"]), bool(direction)))
+    return cars
+
+
+def convert_consist(source, payload, output):
+    config, = [path for path in payload.iterdir() if path.is_file() and path.name.casefold() == "config.chump"] or [None]
+    if config is None or not 0 < config.stat().st_size <= MIB:
+        raise ValueError("Consist preparation requires an original config.chump within 1 MiB")
+    raw = config.read_bytes()
+    authored = read_config("config.chump", raw)
+    if (config_key(authored["kuid"]) != source.key or scalar(authored, "kind") != "consist" or
+            scalar(authored, "username") != source.name or not 1 <= len(source.name) <= 512):
+        raise ValueError("Original consist config identity differs from the imported asset")
+    output.mkdir()
+    row = {"schema": "trainzlab-local-consist/1", "kuid": label(source.key), "name": source.name,
+           "sourceSha256": hashlib.sha256(raw).hexdigest(),
+           "vehicles": [{"kuid": label(key), "facing": facing} for key, facing in consist_cars(authored)]}
+    write_json(output / "consist.json", row)
+    return {}, row
+
+
 def convert(source, payload, output):
+    if source.kind == "consist":
+        return convert_consist(source, payload, output)
     from PIL import Image
     from texture_decode import TextureError
     cfg = source.config
@@ -862,10 +907,48 @@ def has_bridge_road_alias(assets, installed):
         return False
 
 
-def add_sources(paths, state, assets, *, include_legacy=True):
+def prepared_vehicle_dependency_keys(user_data):
+    store = user_data / "local" / "vehicles"
+    if not store.is_dir() or reparse(store):
+        return set()
+    keys = set()
+    for directory in store.iterdir():
+        try:
+            if directory.name.startswith(".") or not directory.is_dir() or reparse(directory):
+                continue
+            manifest = directory / "vehicle.json"
+            meshes = directory / "meshes.bin"
+            if (not manifest.is_file() or not meshes.is_file() or reparse(manifest) or reparse(meshes) or
+                    not 0 < manifest.stat().st_size <= MIB or not 0 < meshes.stat().st_size <= 64 * MIB):
+                continue
+            raw = manifest.read_bytes()
+            row = json.loads(raw)
+            schema = row["schema"]
+            if schema not in ("trainzlab-local-vehicle-preparation/2", "trainzlab-local-vehicle-preparation/3",
+                              "trainzlab-local-vehicle-preparation/4"):
+                continue
+            key = tuple(row["kuid"])
+            if len(key) != 3 or any(type(word) is not int for word in key):
+                continue
+            checked_key(*key)
+            if directory.name != "-".join(map(str, key)):
+                continue
+            # The existing native /4 reader admits only the pinned Garratt manifest.
+            if schema == "trainzlab-local-vehicle-preparation/4" and (
+                    key != (44700, 8442, 7) or hashlib.sha256(raw).hexdigest() !=
+                    "f56b651b55cf60c23501ca115f8b401b543f2394eeee3faf248ff5bf6f3204d3"):
+                continue
+            keys.add(key)
+        except SOURCE_ERRORS:
+            continue
+    return keys
+
+
+def add_sources(paths, state, assets, *, include_legacy=True, dependency_state=None):
     known = installed_keys(assets)
     aliases = {(-1, 100614, 127)} if has_bridge_road_alias(assets, known) else set()
     user_data = data_root(state)
+    vehicle_keys = prepared_vehicle_dependency_keys(data_root(dependency_state) if dependency_state else user_data)
     addons = user_data / "local"
     addons.mkdir(parents=True, exist_ok=True)
     result = []
@@ -904,7 +987,7 @@ def add_sources(paths, state, assets, *, include_legacy=True):
         def exclude_missing(candidates):
             while True:
                 changed = False
-                available = dependency_keys(known, candidates) | aliases
+                available = dependency_keys(known | vehicle_keys, candidates) | aliases
                 for key, options in list(candidates.items()):
                     viable = []
                     for option in options:
@@ -957,7 +1040,7 @@ def add_sources(paths, state, assets, *, include_legacy=True):
                     record.update(status="conversion-failed", reason=str(error) or type(error).__name__)
 
         selected = exclude_missing(valid)
-        available = dependency_keys(known, selected) | aliases
+        available = dependency_keys(known | vehicle_keys, selected) | aliases
         for key in sorted(selected):
             first, *duplicates = selected[key]
             for _, _, record in duplicates:
@@ -992,12 +1075,12 @@ def add_sources(paths, state, assets, *, include_legacy=True):
     return result
 
 
-def package_sources(paths, assets, target, *, directory=False):
+def package_sources(paths, assets, target, *, directory=False, dependency_state=None):
     if target.exists() or target.is_symlink() or not directory and target.suffix.casefold() != ".tlkuid":
         raise ValueError("Choose a new prepared folder destination" if directory else "Choose a new .tlkuid destination")
     with tempfile.TemporaryDirectory(dir=target.parent, prefix=".prepare-kuid-") as scratch:
         work = Path(scratch)
-        rows = add_sources(paths, work, assets, include_legacy=False)
+        rows = add_sources(paths, work, assets, include_legacy=False, dependency_state=dependency_state)
         userdata = data_root(work)
         index = userdata / "assets-index.json"
         if not index.is_file():
@@ -1059,8 +1142,7 @@ def package_sources(paths, assets, target, *, directory=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--state-dir", type=Path,
-                        default=Path(os.environ.get("LOCALAPPDATA", Path.home())) / "TrainzLab",
-                        help="Game state directory, matching the game's --state-dir when customized")
+                        help="Game state directory. With package export, read installed prepared vehicle dependencies from this state.")
     parser.add_argument("--assets", type=Path, default=LAB / "assets",
                         help="Installed game asset root used to check KUID conflicts and dependencies")
     portable = parser.add_mutually_exclusive_group()
@@ -1085,15 +1167,17 @@ def main():
     try:
         paths = [path.absolute() for path in args.sources]
         assets = args.assets.resolve()
+        state = (args.state_dir or Path(os.environ.get("LOCALAPPDATA", Path.home())) / "TrainzLab").resolve()
         if args.powered_vehicle:
             from prepare_powered_vehicle98 import install
             key = checked_key(*map(int, args.powered_vehicle.split(":")))
-            row, path = install(paths, key, args.state_dir.resolve(), args.red_corona_archive)
+            row, path = install(paths, key, state, args.red_corona_archive)
             rows = [{"kuid": label(key), "name": row["name"], "kind": "traincar",
                      "status": "installed", "manifest": str(path / "vehicle.json")}]
         else:
-            rows = (package_sources(paths, assets, destination.absolute(), directory=args.package_folder is not None) if destination else
-                    add_sources(paths, args.state_dir.resolve(), assets))
+            rows = (package_sources(paths, assets, destination.absolute(), directory=args.package_folder is not None,
+                                    dependency_state=state if args.state_dir else None)
+                    if destination else add_sources(paths, state, assets))
     except SOURCE_ERRORS as error:
         parser.exit(2, f"Local import failed: {error}\n")
     print(json.dumps({"assets": rows}, indent=2, ensure_ascii=True))

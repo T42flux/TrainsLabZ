@@ -155,7 +155,7 @@ public sealed class ShellMenuModel
                 Name = Text(source.RootElement, "name"), SourceIdentity = HighlandProfile4Placement98.ProfileKuid,
                 BrowserOrigin98 = origins.Installed(HighlandProfile4Placement98.ProfileKuid),
                 Kind = "authored-profile", State = "unavailable",
-                Reason = "The original Driver Setup program is unavailable.",
+                Reason = HighlandDriverSetup98.MissingServices,
                 TrainCount = 5, VehicleCount = 45, RuleCount = 5, UnresolvedRules = 1,
             });
             route.SessionCount = entries.Count;

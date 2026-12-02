@@ -24,7 +24,10 @@ public sealed partial class GslHost
             world.DriverCommandAssets.Restore(selected.Where(world.DriverCommandAssets.IsInstalled).Distinct(StringComparer.Ordinal).ToArray());
             compiledSessionsBaseCalls83++;return new(true);
         }
-        if(request.ClassName=="DriverSetupRule")return BeginDirectDriverSetup83(request);
+        if(request.ClassName=="DriverSetupRule")
+            return request.SourceProgramSha25698 == HighlandDriverSetup98.ProgramSha
+                ? BeginHighlandDriverSetup98(request)
+                : BeginDirectDriverSetup83(request);
         if(request.ClassName=="DriverScheduleRule")
         {
             var owner=DriversInProcess83;

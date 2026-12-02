@@ -15,15 +15,16 @@ namespace TrainzLab.Engine
         internal const string InputFingerprint = HighlandProfile4Placement98.EntrySha;
 
         internal IReadOnlyList<IReadOnlyList<HighlandProfile4ConsistMember98>> Fleet { get; }
-        internal uint DriverActor { get; }
+        internal uint DriverActor => DriverSetup98.Actor;
+        internal HighlandDriverSetup98 DriverSetup98 { get; }
         internal IReadOnlyDictionary<uint, sbyte> JunctionBranches { get; }
         internal IReadOnlyDictionary<uint, NativeProductInventory.Snapshot> Cargo { get; }
 
-        private HighlandProfile4Session98(IReadOnlyList<IReadOnlyList<HighlandProfile4ConsistMember98>> fleet, uint driverActor,
+        private HighlandProfile4Session98(IReadOnlyList<IReadOnlyList<HighlandProfile4ConsistMember98>> fleet, HighlandDriverSetup98 driverSetup,
             IReadOnlyDictionary<uint, sbyte> points, IReadOnlyDictionary<uint, NativeProductInventory.Snapshot> cargo)
         {
             Fleet = fleet;
-            DriverActor = driverActor;
+            DriverSetup98 = driverSetup;
             JunctionBranches = points;
             Cargo = cargo;
         }
@@ -95,7 +96,8 @@ namespace TrainzLab.Engine
             var selection = new AuthoredSessionSelection(Id, HighlandProfile4Placement98.ProfileKuid,
                 HighlandProfile4Placement98.ProfileSha, entry, InputFingerprint, source, InputFingerprint, highest);
             highest = Math.Max(highest, points.Keys.Max());
-            return assets.WithHighlandProfile4(selection, new(fleet.AsReadOnly(), profile.DriverActor, points, cargo), consists);
+            var driverSetup = HighlandDriverSetup98.ReadEntry(entryData, profile.DriverActor);
+            return assets.WithHighlandProfile4(selection, new(fleet.AsReadOnly(), driverSetup, points, cargo), consists);
         }
     }
 

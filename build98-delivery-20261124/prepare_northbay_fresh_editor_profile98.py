@@ -218,6 +218,89 @@ def verified_princess_mine_state(actors):
                       bodySha256=body_sha, completeActorBodies=len(ids))
 
 
+def verified_gossen_orebin_state(actors):
+    capture_sha = "5a992733ebd17d5b5347af17a025024124cf13e5cbdaa115b7b1fdc1fb75667f"
+    body_sha = "2dbf68d42ac60d746823a7f438883ed7eb381bf28cdae906adc1aea2cb10e739"
+    capture = json.loads(pinned(HERE / "northbay-gossen-orebin-registry-r1.json", capture_sha))
+    require(capture["passed"] and capture["placedLookup"]["nativeResource"] == [77573, 24159, 3] and
+            capture["spec"] == dict(vtable="0xdea088", hasScriptClass=True, queueCount=1),
+            "The original Gossen OreBin placement and source revision differ")
+    source = capture["authoredPlacement"]
+    body = bytes.fromhex(source["actors"][0]["hex"])
+    require(len(body) == 147 and digest(body) == body_sha and body[9] == 0,
+            "The original Gossen pre-tick actor body differs")
+    rows, ids = pack_verified_industry_rows(actors, source, "77573:24159:2", 5, body)
+    return rows, dict(receiptSha256=capture_sha, actorIds=ids, bodySha256=body_sha,
+                      preTickActorBodies=len(ids), initializedChildProperties=False)
+
+
+def verified_initialized_gossen_state(actors):
+    capture_sha = "84f17b334654a2514fb3b57dbbe3f12c1277ddd7df6827f619cb1b4131cec0f8"
+    body_sha = "16aed365ae2b510b8c058a7fdf582ab2b2481d25184569b38acd5879d40e53c1"
+    capture = json.loads(pinned(HERE / "northbay-gossen-orebin-registry-r2-queued-activation.json", capture_sha))
+    source = capture["authoredPlacement"]
+    activation = source["scriptActivation"]
+    before, after = activation["before"], activation["after"]
+    body = bytes.fromhex(source["actors"][0]["hex"])
+    require(capture["passed"] and capture["placedLookup"]["nativeResource"] == [77573, 24159, 3] and
+            activation["coordinator"]["entry"] == "0x779248" and
+            activation["coordinator"]["state"]["status"] == "executed" and
+            len(before) == len(after) == len({row["instance"] for row in after.values()}) == 5 and
+            all(row["instance"] == "0x0" for row in before.values()) and
+            all(row["instance"] != "0x0" and row["nodeFlags"] & 15 == 7 and row["scriptDispatchGuard"] == 0
+                for row in after.values()) and
+            sum(event.get("signature") == "$void@TrainzGameObject::Init(Asset)" for event in activation["dispatch"]) == 5 and
+            len(body) == 1272 and digest(body) == body_sha and body[9] == 1,
+            "Original Gossen lifecycle or initialized actor state differs")
+    rows, ids = pack_verified_industry_rows(actors, source, "77573:24159:2", 5, body)
+    return rows, dict(receiptSha256=capture_sha, actorIds=ids, bodySha256=body_sha,
+                      initializedChildProperties=True, initializations=len(ids))
+
+
+def verified_tng_coal_mine_state(actors):
+    capture_sha = "e103797ad83c099a3e7ef38f3c6dc5a5d9b195d76d6747f72b117371048154b3"
+    fragments_sha = "9cb37553dff7f976227950f718a27e0632d0a249dfdadb6230a626e2501dcdf2"
+    body_sha = "96e68ebe8eaf73a025ba36854b1b7311faff0ed57cbb74d04c01a07f62b58ad7"
+    capture = json.loads(pinned(HERE / "northbay-tng-coal-mine-registry-r2.json", capture_sha))
+    fragments = json.loads(pinned(HERE / "northbay-tng-coal-mine-dat-r2.json", fragments_sha))
+    require(capture["passed"] and capture["placedLookup"]["nativeResource"] == [77573, 24155, 2] and
+            capture["spec"] == dict(vtable="0xdea088", hasScriptClass=True, queueCount=1),
+            "The original TNG Coal Mine placement and source revision differ")
+    source = capture["authoredPlacement"]
+    body = bytes.fromhex(source["actors"][0]["hex"])
+    require(len(body) == 131 and digest(body) == body_sha and body[9] == 0 and
+            all(body[start:end] == bytes.fromhex(fragments[key]["hex"]) for key, start, end in
+                (("queue", 14, 94), ("filter", 70, 94), ("process", 94, 131))),
+            "The original TNG body differs from the independent native fragments")
+    rows, ids = pack_verified_industry_rows(actors, source, "77573:24155:2", 2, body)
+    return rows, dict(receiptSha256=capture_sha, fragmentsSha256=fragments_sha, actorIds=ids,
+                      bodySha256=body_sha, preTickActorBodies=len(ids), initializedChildProperties=False)
+
+
+def verified_default_actor_state(actors):
+    root = HERE / "northbay-jbom-dat-membership-r1"
+    capture_sha = "e35ae4271a65ac2c9e3b375a1387ddd438396d9d27e3e0f0e7f7a80dfe129b5a"
+    capture = json.loads(pinned(root / "receipt.json", capture_sha))
+    members = capture["combinedMembership"]
+    fixture = capture["defaultRowFixture"]
+    require(capture["routeKuid"] == ROUTE and capture["sourceObsSha256"] == SOURCE["mapfile.obs"] and
+            members == dict(included=288, excluded=22038, unresolved=0) and
+            fixture["path"] == "typed-default-actor-records.bin" and fixture["rows"] == 251,
+            "Northbay's complete native membership/default controls differ")
+    data = pinned(root / fixture["path"], fixture["sha256"])
+    original_tags = {row.id: row.tag for row in actors}
+    ids, at = [], 0
+    while at < len(data):
+        identity, tag, size = struct.unpack_from("<I4sI", data, at)
+        require(original_tags.get(identity) == tag and size in (14, 22),
+                f"Original typed default row differs for {identity}")
+        ids.append(identity)
+        at += 12 + size
+    require(at == len(data) == fixture["bytes"] and ids == fixture["actorIds"] == sorted(set(ids)),
+            "The verified original typed default sequence differs")
+    return data, dict(receiptSha256=capture_sha, rows=len(ids), membership=members, scope=fixture["stateScope"])
+
+
 def prepare(source, assets):
     raw = {name: pinned(source / name, sha) for name, sha in SOURCE.items()}
     route_config = parse_chump(raw["config.chump"])
@@ -265,6 +348,10 @@ def prepare(source, assets):
     deck_rows, deck_evidence = verified_log_deck_state(actors)
     water_rows, water_control = verified_water_placement_control(actors, water_queue, water_recipe)
     princess_rows, princess_evidence = verified_princess_mine_state(actors)
+    gossen_rows, gossen_evidence = verified_gossen_orebin_state(actors)
+    initialized_gossen, initialized_gossen_evidence = verified_initialized_gossen_state(actors)
+    tng_rows, tng_evidence = verified_tng_coal_mine_state(actors)
+    default_rows, default_evidence = verified_default_actor_state(actors)
     outputs = {
         "session/config.chump": draft,
         "session/profile.obs": HEADER + TRAILER,
@@ -279,6 +366,10 @@ def prepare(source, assets):
         "evidence/log-deck-dat-rows.bin": deck_rows,
         "evidence/water-dat-compatibility-rows.bin": water_rows,
         "evidence/princess-mine-dat-rows.bin": princess_rows,
+        "evidence/gossen-orebin-dat-rows.bin": gossen_rows,
+        "evidence/gossen-orebin-initialized-rows.bin": initialized_gossen,
+        "evidence/tng-coal-mine-dat-rows.bin": tng_rows,
+        "evidence/typed-default-actor-records.bin": default_rows,
     }
     summary = dict(schema="trainzlab-northbay-fresh-editor-profile-inputs/1", map=MAP, routeKuid=ROUTE,
                    profileKuid=PROFILE, runtimeSessionId="fresh-session-" + MAP,
@@ -304,7 +395,9 @@ def prepare(source, assets):
                             bytes=len(points), sha256=digest(points)),
                        dict(index=2, owner="session train controls", verifiedEmpty=True, bytes=0),
                        dict(index=3, owner="route actor state", resolved=False, waterEvidence=water_evidence,
-                            princessMineEvidence=princess_evidence),
+                            princessMineEvidence=princess_evidence, gossenOreBinEvidence=gossen_evidence,
+                            initializedGossenEvidence=initialized_gossen_evidence,
+                            tngCoalMineEvidence=tng_evidence, defaultActorEvidence=default_evidence),
                        dict(index=4, owner="route script-library state", resolved=False),
                        dict(index=5, owner="clock owner", bytes=len(empty_clock), sha256=digest(empty_clock)),
                    ])
