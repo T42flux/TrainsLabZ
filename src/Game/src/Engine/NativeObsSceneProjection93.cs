@@ -243,6 +243,16 @@ public sealed partial class NativeObsSceneProjection93
                         projected.Add(actor.Key,new(actor,newPosition,newYaw,null,newIndices.AsReadOnly(),bundle.Layers.Hidden(actor.Layer)));
                         rows.Add(new JsonObject{["bank"]=Bank(actor.Key),["recordOffset"]=actor.IdOffset+4,["recordId"]=actor.Key.Id,["tag"]="JBOm",["kuid"]=NativeDomainBytes93.Kuid(actor.Resource),["placementIndices"]=Array(newIndices)});continue;
                     }
+#if TRAINZLAB_SURVEYOR_90S1
+                    var missingPosition = World(actor.Position);
+                    if (MissingSceneryOccurrence98.IsOrdinary(actor.Tag, actor.Resource) && actor.Coordinate is null &&
+                        MissingSceneryOccurrence98.IsFinite(missingPosition))
+                    {
+                        projected.Add(actor.Key, new(actor, missingPosition, Degrees(actor.YawBits), null,
+                            System.Array.Empty<int>(), bundle.Layers.Hidden(actor.Layer)));
+                        continue;
+                    }
+#endif
                     throw new InvalidDataException("Added native actor has no original resource/class blueprint: "+actor.Key+" / "+actor.Resource);
                 }
                 prototypeKey=matches[0];record=sourceRecords[prototypeKey];addedPrototypes.Add(actor.Key,prototypeKey);

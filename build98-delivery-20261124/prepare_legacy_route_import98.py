@@ -1,6 +1,7 @@
 """Prepare supported loose Classic maps for native route admission."""
 
 from collections import Counter
+from dataclasses import replace
 from decimal import Decimal, InvalidOperation
 from hashlib import sha256
 import json
@@ -15,7 +16,8 @@ from import_local_kuid98 import data_root, is_tzarc_name, label, lock_store, mak
 from import_local_route98 import MIB, copy_member, hash_file, member
 from import_local_stock98 import HEADER, SENTINEL, extent, vehicle_key
 from normalize_local_route_obs98 import HEADER9, packed_kuid
-from normalize_local_route_track98 import HEADER as TRK_HEADER, validate_trk
+from normalize_local_route_track98 import HEADER as TRK_HEADER, HEADER4 as TRK_HEADER4, validate_trk
+from read_legacy_route_obs98 import HEADER as OBS8, HEADER7 as OBS7, read_legacy_obs
 from plan_official_route_bindings98 import actor_usage
 from prepare_classic_route_ground98 import prepare as prepare_ground
 from prepare_external_route_geometry98 import native_inputs
@@ -51,6 +53,16 @@ def source_members(source):
         if name in names:
             raise ValueError(f"Ambiguous loose map member: {path.name}")
         names[name] = member(source, path.name)
+    if not CORE <= names.keys() and (config_path := next((names[name] for name in CONFIGS if name in names), None)):
+        config = read_config(config_path.name, config_path.read_bytes())
+        authored_stem = scalar(config, "asset-filename")
+        if isinstance(authored_stem, str) and authored_stem and not any(c in authored_stem for c in "/\\:\0"):
+            legacy_names = {authored_stem.casefold() + name[7:]: name for name in BANKS}
+            for path in source.iterdir():
+                if (name := legacy_names.get(path.name.casefold())) is not None:
+                    if name in names and names[name] != path:
+                        raise ValueError(f"Ambiguous loose map member: {path.name}")
+                    names[name] = member(source, path.name)
     if not CORE <= names.keys() or not any(name in names for name in CONFIGS):
         raise ValueError("Expected loose Classic map config, ground, track and objects")
     return names
@@ -115,8 +127,9 @@ def prepared_inputs(source, config):
     ground = (source / "mapfile.gnd").read_bytes()[:4]
     track = (source / "mapfile.trk").read_bytes()
     obs = (source / "mapfile.obs").read_bytes()
-    if ground not in (b"GND\x0d", b"GND\x0e") or not track.startswith(TRK_HEADER) or not obs.startswith(HEADER9):
-        raise ValueError("Loose Classic map preparation expects GND13/14, TRK2/5 and OBS9/5 banks")
+    if (ground not in (b"GND\x0b", b"GND\x0d", b"GND\x0e") or
+            not track.startswith((TRK_HEADER, TRK_HEADER4)) or not obs.startswith((OBS7, OBS8, HEADER9))):
+        raise ValueError("Expected supported Classic ground, track and scene banks")
 
     derived = {}
     for descriptor, binary in native_inputs(source):
@@ -133,13 +146,25 @@ def prepared_inputs(source, config):
     link_keys = {handle: packed_kuid(*struct.unpack_from("<II", derived["authored_route.trk"], offset + 4))
                  for tag, offset, handle in track_rows if tag in ("tSkt", "rBkt")}
     track_uses = Counter(link_keys.values())
-    actors = actor_usage(obs)
+    if obs.startswith(HEADER9):
+        actors = actor_usage(obs)
+    else:
+        actors = {}
+        for actor in read_legacy_obs(obs):
+            actors.setdefault(packed_kuid(actor.content, actor.packed_user), Counter())[actor.tag.decode()] += 1
     train_file = source / "mapfile.trc"
     trains = train_usage(train_file.read_bytes(), link_keys) if train_file.is_file() else []
     vehicles = Counter(key for train in trains for key in train["vehicles"])
     paint = ground_report["paintResources"]
     declarations = {}
-    for key, required in refs(config):
+    non_kuid = {name for name in ("region", "water") if config.config.get(name) == "<NULL>"}
+    region = config.config.get("region")
+    named_region = isinstance(region, str) and bool(region) and "region" not in non_kuid and "<" not in region
+    if named_region:
+        non_kuid.add("region")
+    dependency_source = (replace(config, config={k: v for k, v in config.config.items() if k not in non_kuid})
+                         if non_kuid else config)
+    for key, required in refs(dependency_source):
         key = label(key)
         if required or key not in declarations:
             declarations[key] = "required" if required else "optional"
@@ -152,7 +177,9 @@ def prepared_inputs(source, config):
     formats = dict(
         groundVersion=ground[3], groundBoards=len(ground_report["sections"]),
         trackVersion=2, trackLinks=len(link_keys), trackKnots=len(track_rows) - len(link_keys),
-        objectsVersion=9, objectRecords=sum(sum(tags.values()) for tags in actors.values()))
+        objectsVersion=obs[0], objectRecords=sum(sum(tags.values()) for tags in actors.values()))
+    if named_region:
+        formats["namedRegion"] = region
     return derived, resources, trains, formats
 
 

@@ -45,6 +45,7 @@ from normalize_local_route_track98 import validate_trk  # noqa: E402
 from source_semantics62 import _base  # noqa: E402
 from classic_trackside_source98 import authored_policy, native_contract, verify_native  # noqa: E402
 from classic_map_names98 import HEADER8, build_map_names  # noqa: E402
+from classic_road_traffic_route98 import prepare_road_traffic_catalogue  # noqa: E402
 from classic_attached_scene98 import prepare_attached_scene  # noqa: E402
 from classic_installed_trackside98 import (KIND as INSTALLED_TRACKSIDE, RELATIVE as INSTALLED_TRACKSIDE_BANK,
                                            prepare_installed_trackside, retained_installed_trackside)  # noqa: E402
@@ -307,6 +308,12 @@ def build(assets, map_id, config_paths, elf, scene_changes=None, compound_layout
 
     def effective_read(name):
         return json.loads(effective_bytes(name))
+
+    traffic, supplemental, traffic_gap = prepare_road_traffic_catalogue(directory, map_id, config_paths, resolve_configs)
+    if traffic is not None:
+        files["roadTraffic"] = ("catalogues/road-traffic.json", traffic, None)
+        scene_changes.update(supplemental)
+    receipt["roadTraffic"] = traffic or traffic_gap
 
     seeded, receipt["sceneSeed"] = seed_classic_scene(directory, actors)
     scene_changes.update({name: value if isinstance(value, bytes) else compact_bytes(value)

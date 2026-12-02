@@ -6,6 +6,7 @@ using System.Reflection;
 using System.Security.Cryptography;
 using System.Text.Json;
 using TrainzLab.Assets;
+using TrainzLab.Engine;
 using TrainzLab.Engine.Surveyor.Native;
 
 string output = args[1];
@@ -41,6 +42,9 @@ int failures = 0;
 foreach (var (transport, paths) in input)
 {
     string phase = "inbox";
+    int debugStart = DebugLog.Snapshot().Count();
+    string[] indexed = [];
+    string[] listed = [];
     try
     {
         string state = Path.Combine(output, transport, "UserData");
@@ -51,9 +55,12 @@ foreach (var (transport, paths) in input)
             File.Copy(path, Path.Combine(inbox, Path.GetFileName(path)));
         activate.Invoke(null, [assets, state]);
         phase = "inventory";
-        var inventory = ImportedContentInventory98.Read(assets, state).Rows.ToArray();
-        foreach (string owner in rails.Select(rail => rail.Kuid).Prepend(identity))
-            Require(inventory.Count(row => row.Kuid == owner) == 1, "Startup did not register " + owner);
+        listed = ImportedContentInventory98.Read(assets, state).Rows.Select(item => item.Kuid).ToArray();
+        using var index = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(state, "assets-index.json")));
+        indexed = index.RootElement.GetProperty("assets").EnumerateArray().Select(row =>
+            FormattableString.Invariant($"{row.GetProperty("user").GetInt32()}:{row.GetProperty("content").GetUInt32()}:{row.GetProperty("version").GetUInt32()}"))
+            .ToArray();
+        Require(indexed.Count(row => row == identity) == 1, "Startup did not register the exact tunnel.");
         phase = "scene-load";
         var scene = AssetLoader.Load(assets, map, false, state);
         var tunnel = scene.SplineAssets[wire];
@@ -78,7 +85,7 @@ foreach (var (transport, paths) in input)
             .GetValue(tunnel)!;
         Require(directions.SequenceEqual(new[] { false, true }), "The tunnel altered authored direction words.");
         phase = "Drehscheibe rails";
-        var railBindings = rails.Select(row =>
+        var railBindings = rails.Where(row => indexed.Contains(row.Kuid)).Select(row =>
         {
             uint packed = row.User | (row.Version << 25);
             var rail = scene.SplineAssets[FormattableString.Invariant($"{unchecked((int)packed)}:{row.Content}")];
@@ -90,20 +97,33 @@ foreach (var (transport, paths) in input)
             Require(rail.Class == "rail" && rail.SegmentLengthM == row.Length && parts.Count > 0 &&
                 parts.All(part => part.File.Equals(row.Mesh, StringComparison.OrdinalIgnoreCase)) &&
                 invisible == row.Invisible && visibleOnMinimap == true, "Rail binding differs for " + row.Kuid);
+            var materials = parts.Select(part => scene.Materials[scene.Meshes[part.MeshId].MaterialId]).Distinct().ToArray();
+            var lighting = materials.Select(material =>
+            {
+                object? terms = typeof(MaterialData).GetProperty("ClassicLighting98", HiddenInstance)!.GetValue(material);
+                return new { material.Name, terms = terms?.GetType().GetMethod("PortableRow", HiddenInstance)!.Invoke(terms, null) };
+            }).ToArray();
             return new { row.Kuid, row.Length, invisible, visibleOnMinimap, pieces = parts.Count,
-                textures = parts.Select(part => scene.Materials[scene.Meshes[part.MeshId].MaterialId].Texture).Distinct().ToArray() };
+                textures = materials.Select(material => material.Texture).Distinct().ToArray(), lighting };
         }).ToArray();
-        Require(!railBindings[0].textures.SequenceEqual(railBindings[1].textures),
+        var invisibleGuides = railBindings.Where(row => row.invisible).ToArray();
+        Require(invisibleGuides.Length < 2 || !invisibleGuides[0].textures.SequenceEqual(invisibleGuides[1].textures),
             "The two invisible rails lost their separate authored guide textures.");
         Require(sourceHashes.All(source => Hash(source.Key) == source.Value), "Startup altered a supplied asset archive.");
-        results.Add(new { transport, sourceHashes, passed = true, tracks = railBindings,
+        string[] missingOwners = rails.Select(row => row.Kuid).Prepend(identity).Except(indexed).ToArray();
+        string[] unlisted = indexed.Except(listed).ToArray();
+        bool passed = missingOwners.Length == 0 && unlisted.Length == 0;
+        if (!passed) failures++;
+        results.Add(new { transport, sourceHashes, passed, indexed, listed, missingOwners, unlisted, tracks = railBindings,
+            diagnostics = DebugLog.Snapshot().Skip(debugStart).Select(row => new { row.Source, row.Message }),
             tunnelRoles = tunnel.Roles.ToDictionary(row => row.Key, row => row.Value.Select(part => part.MeshId)),
             stockSpans = scene.Bridges2.GroupBy(span => span.Kuid).ToDictionary(group => group.Key, group => group.Count()) });
     }
     catch (Exception error)
     {
         failures++;
-        results.Add(new { transport, phase, passed = false, error = error.ToString() });
+        results.Add(new { transport, phase, passed = false, indexed, listed, error = error.ToString(),
+            diagnostics = DebugLog.Snapshot().Skip(debugStart).Select(row => new { row.Source, row.Message }) });
         Console.Error.WriteLine(error);
     }
 }

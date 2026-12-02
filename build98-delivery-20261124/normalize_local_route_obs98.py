@@ -1,4 +1,4 @@
-"""Prepare a Northbay-dialect OBS8 bank for the OBS9 authoring reader."""
+"""Prepare supported OBS7 and OBS8 source banks for the OBS9 authoring reader."""
 
 import argparse
 from collections import Counter
@@ -58,7 +58,7 @@ def normalized_body(actor, stub_metadata):
     # MapObject3 reader 0x4ddbf0 loads the tint and skips script acquisition.
     # MapObject4 writer 0x4dc558 adds the false script-presence byte.
     # Names and every tracked/camera/compound subclass byte keep source order.
-    name_at = actor.base_offset + len(actor.actor_wire)
+    name_at = actor.actor_end
     return struct.pack("<I", 4) + actor.body[4:8] + b"\0" + upgraded_actor + actor.body[name_at:]
 
 
@@ -81,14 +81,14 @@ def main():
     parser.add_argument("--stub-capture", type=Path)
     parser.add_argument("--destination", type=Path)
     args = parser.parse_args()
-    if args.destination is not None and args.stub_capture is None:
-        parser.error("An original exact-KUID stub capture is required to write an OBS9 bank")
     if args.source.suffix.lower() != ".obs" or any(".tzarc" in p.lower() for p in args.source.parts):
         parser.error("Supply a compatible extracted .obs member")
     raw = args.source.read_bytes()
     source_sha = sha256(raw).hexdigest()
     actors = list(read_legacy_obs(raw))
     required = stub_resources(actors)
+    if args.destination is not None and required and args.stub_capture is None:
+        parser.error("An original exact-KUID stub capture is required to write an OBS9 bank with compact actors")
     metadata = read_stub_capture(args.stub_capture, source_sha, required) if args.stub_capture else {}
     missing = {key: required[key] for key in sorted(required.keys() - metadata.keys())}
     receipt = dict(sourceSha256=source_sha, actors=len(actors),

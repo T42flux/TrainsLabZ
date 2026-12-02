@@ -38,6 +38,7 @@ internal sealed class LocalKuidAddons98
     internal readonly Dictionary<SurveyorNativeKuid, (string? Region, OpenTK.Mathematics.Vector3? Minimap)> ClassicGround98 = new();
     internal readonly Dictionary<SurveyorNativeKuid, LocalPreparedConsist98> Consists = new();
     internal readonly List<(string Source, string Message, string Detail)> Failures = [];
+    internal readonly Dictionary<SurveyorNativeKuid, string[]> MissingSceneryTextures98 = new();
 }
 
 public static partial class AssetLoader
@@ -201,6 +202,19 @@ public static partial class AssetLoader
         }
         foreach (string path in missing.Select(m => m.Texture!).Distinct(StringComparer.Ordinal))
             TrainzLab.Engine.UserSessionRegistry93.NoLinks(Path.Combine(root, path["addons/".Length..]));
+        var whiteFallback = new HashSet<string>(StringComparer.Ordinal);
+        if (kind == "scenery" && !startup && !packagePreview)
+        {
+            // Installed ordinary scenery may lose a diffuse image between launches.
+            // A finish or a package still being validated requires all its members.
+            var strict = authoredFinishes.Values.Select(finish => finish.Map).Concat(
+                localMaterials.Where(material => authoredFinishes.ContainsKey(material.Id))
+                    .Select(material => material.Texture!)).ToHashSet(StringComparer.Ordinal);
+            foreach (string path in missing.Select(material => material.Texture!).Distinct(StringComparer.Ordinal))
+                if (!strict.Contains(path) && AbsentSceneryTexture98(Path.Combine(root, path["addons/".Length..])))
+                    whiteFallback.Add(path);
+            missing.RemoveAll(material => whiteFallback.Contains(material.Texture!));
+        }
         // Keep the content-addressed renderer key stable across storage layouts.
         var localImages = LoadTextures(root, missing, "addons/");
         if (missing.Any(material => !localImages.ContainsKey(material.Texture!)))
@@ -308,19 +322,37 @@ public static partial class AssetLoader
 #endif
         }
         foreach (var material in localMaterials)
+        {
+            bool white = whiteFallback.Contains(material.Texture!);
             materials.Add(new MaterialData
             {
-                Id = materials.Count, Name = material.Name, Texture = material.Texture,
-                BaseColor = material.BaseColor, DoubleSided = material.DoubleSided,
+                Id = materials.Count, Name = material.Name, Texture = white ? null : material.Texture,
+                BaseColor = white ? new(1, 1, 1, material.BaseColor.W) : material.BaseColor, DoubleSided = material.DoubleSided,
                 UnlitAlphaSurface98 = material.UnlitAlphaSurface98,
                 AmbientOnly98 = ambientTrackside,
                 SuppressSunShadow98 = skipBridgeSunShadow,
-                ClassicLighting98 = authoredLighting.TryGetValue(material.Id, out var lighting) ? lighting : null,
+                ClassicLighting98 = !white && authoredLighting.TryGetValue(material.Id, out var lighting) ? lighting : null,
                 InstalledSceneryFinish98 = authoredFinishes.TryGetValue(material.Id, out var finish)
                     ? finish.Bind(localImages.TryGetValue(finish.Map, out var environmentImage) ? environmentImage : textures[finish.Map])
                     : null
             });
+        }
         foreach (var (path, image) in localImages) textures.Add(path, image);
+        if (whiteFallback.Count > 0)
+        {
+            string[] paths = whiteFallback.Order(StringComparer.Ordinal).ToArray();
+            loaded.MissingSceneryTextures98.Add(key, paths);
+            foreach (var path in paths)
+                Console.Error.WriteLine($"Local scenery {key} is missing {path}; drawing its material white.");
+        }
+    }
+
+    private static bool AbsentSceneryTexture98(string path)
+    {
+        try { _ = File.GetAttributes(path); }
+        catch (FileNotFoundException) { return true; }
+        catch (DirectoryNotFoundException) { return true; }
+        return false;
     }
 
     private static bool LocalTexturePath98(string? path)

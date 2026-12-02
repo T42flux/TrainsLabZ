@@ -21,9 +21,11 @@ def main():
     parser.add_argument("phase", choices=("admit", "edit", "resume"))
     parser.add_argument("--already-queued", action="store_true", help="Use the exact folder already queued by the normal host CLI")
     parser.add_argument("--inbox-archive", type=Path, help="Drop the matching scene ZIP in the ordinary Windows inbox")
+    parser.add_argument("--profile-kuid", help="Select an exact prepared sibling profile and keep its own test checkpoint proof")
     parser.add_argument("--water-proof", type=Path, help="Check the independent wet-route oracle and its GPU water batches")
     parser.add_argument("--clock-proof", type=Path, help="Check the clock set by the imported session rule in Driver")
     parser.add_argument("--train-count", type=int, help="Verify the source train count at admission, F2 and cold Resume")
+    parser.add_argument("--reuse-installed", action="store_true", help="Reuse the same exact already copied private fixture")
     parser.add_argument("--stock-assets", type=Path, help="An existing staged stock assets root for an isolated private DLL")
     options = parser.parse_args()
     stage, prepared, state, output = [getattr(options, field).resolve()
@@ -40,7 +42,13 @@ def main():
             raise ValueError("Use the actual prepared scene folder from the isolated CLI state")
         scene = json.loads((package / "scene.json").read_bytes())
         route = package / "maps" / scene["map"]
-        native = json.loads((route / "authored/session.json").read_bytes())
+        if options.profile_kuid:
+            programs = json.loads((route / "authored/programs.json").read_bytes())["sessions"]
+            declaration, = [row for row in programs if row["kuid"] == options.profile_kuid]
+            source_profile = package / declaration["dataPath"]
+        else:
+            source_profile = route / "authored/session.json"
+        native = json.loads(source_profile.read_bytes())
         handles = json.loads((route / "link_handles.json").read_bytes())
         receipt = dict(map=scene["map"], routeKuid=scene["routeKuid"], profileKuid=native["kuid"],
                        session=native["id"], datSha256=native["sourceSha256"], sourceLinks=len(handles["links"]),
@@ -49,13 +57,20 @@ def main():
                          (queue / ".active" / receipt["map"]).read_text(encoding="utf-8") != receipt["sceneSha256"]):
             raise ValueError("The prepared cache must have the matching explicit scene selection")
     else:
+        if options.profile_kuid:
+            raise ValueError("Select a queued or directly supplied prepared scene for an exact profile")
         receipt = json.loads((prepared / "result.json").read_bytes())
-    route = package / "maps" / receipt["map"]
-    source_profile = route / "authored" / "session.json"
+        route = package / "maps" / receipt["map"]
+        source_profile = route / "authored" / "session.json"
     profile_title = json.loads(source_profile.read_bytes())["name"]
+    source_fixture = "authored-source.json" if not options.profile_kuid else f"authored-source-{receipt['session']}.json"
     visible = options.phase != "admit"
     if options.phase != "resume":
-        if not options.already_queued:
+        if options.reuse_installed:
+            installed = state / "authored-state/UserData/editing/kuid-inbox/converted-pair/scene.json"
+            if options.inbox_archive is not None or options.already_queued or sha256(installed.read_bytes()).hexdigest() != receipt["sceneSha256"]:
+                raise ValueError("The existing private state has another scene receipt")
+        elif not options.already_queued:
             state.mkdir()
             inbox = state / "authored-state/UserData/editing/kuid-inbox"
             if options.inbox_archive is None:
@@ -67,11 +82,23 @@ def main():
                         raise ValueError("The inbox ZIP has a different scene receipt")
                 inbox.mkdir(parents=True)
                 shutil.copyfile(archive, inbox / archive.name)
-        (state / "authored-source.json").write_text(json.dumps(dict(
+        (state / source_fixture).write_text(json.dumps(dict(
             datSha256=receipt["datSha256"], packaged=dict(hash=receipt["sceneSha256"]))), encoding="utf-8")
 
     base = window_source(output) if visible else HERE / "Build98PreparedAuthoredSessionProbe.cs"
     source = base.read_text(encoding="utf-8-sig")
+    if options.profile_kuid:
+        source = source.replace('"authored-source.json"', json.dumps(source_fixture))
+        source = source.replace('"authored-driver-evidence.json"', json.dumps(f"authored-driver-evidence-{receipt['session']}.json"))
+        if visible:
+            source = source.replace('"Yard Inspection at 15:00"', json.dumps(profile_title + " edited"))
+            original = '                Click("saved-row-0");'
+            if source.count(original) != 1:
+                raise ValueError("Saved session row selection anchor changed")
+            source = source.replace(original, '''                var saves = ((IEnumerable)Get(window, "_browserSaves")!).Cast<object>().ToArray();
+                int selected = Array.FindIndex(saves, row => Equals(Get(row, "Path"), previous.Path));
+                Require(selected >= 0, "The selected profile checkpoint was not listed alongside its sibling.");
+                Click("saved-row-" + selected);''')
     if visible:
         resolve = "            assets = PreparedRuntimeScenes98.Resolve(stock, state);"
         if source.count(resolve) != 1:

@@ -9,22 +9,29 @@ import struct
 
 from normalize_local_route_track98 import normalize_track
 from gnd_read import parse_gnd
+from classic_legacy_ground98 import HEADER as GND11
 
 
-def native_inputs(source):
+def native_inputs(source, *, map_track=None):
     track_path = source / "mapfile.trk"
     track_source = track_path.read_bytes()
-    track, counts = normalize_track(track_source)
+    track, counts = normalize_track(track_source) if map_track is None else map_track
     track_hash = sha256(track).hexdigest()
 
     ground_path = source / "mapfile.gnd"
-    ground_hash = sha256(ground_path.read_bytes()).hexdigest()
-    ground_version, sections, meta = parse_gnd(ground_path)
-    if (ground_version not in (13, 14) or not sections or
-            ground_hash != sha256(ground_path.read_bytes()).hexdigest() or
-            len(sections) != len(meta["sections"]) or
-            any(row["bytesConsumed"] != row["bytesToMinimap"] for row in meta["sections"])):
-        raise ValueError("Expected a complete unchanged GND13/14 Classic terrain bank")
+    ground = ground_path.read_bytes()
+    ground_hash = sha256(ground).hexdigest()
+    if ground.startswith(GND11):
+        from prepare_classic_route_ground98 import legacy_boards
+
+        ground_version, sections = ground[3], legacy_boards(ground)
+    else:
+        ground_version, sections, meta = parse_gnd(ground_path)
+        if (ground_version not in (13, 14) or not sections or
+                ground_hash != sha256(ground_path.read_bytes()).hexdigest() or
+                len(sections) != len(meta["sections"]) or
+                any(row["bytesConsumed"] != row["bytesToMinimap"] for row in meta["sections"])):
+            raise ValueError("Expected a complete unchanged GND13/14 Classic terrain bank")
     terrain = bytearray(b"NTH1" + struct.pack("<I", 1) + bytes.fromhex(ground_hash) +
                         bytes.fromhex(track_hash) + struct.pack("<I", len(sections)))
     sectors = set()

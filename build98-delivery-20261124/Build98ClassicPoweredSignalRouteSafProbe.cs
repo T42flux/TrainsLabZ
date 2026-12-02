@@ -80,6 +80,7 @@ internal static partial class Build98AndroidClassicSafProbe
                             case "signal": VerifySignal(batch.Stock, state, row); break;
                             case "audio": observed = VerifyDieselAudio(batch.Stock, state, row); break;
                             case "bogie": observed = VerifyAnimatedBogie(batch.Stock, state, row); break;
+                            case "electric": observed = VerifyElectricVehicle(batch.Stock, state, row); break;
                             default: throw new InvalidDataException("Unrecognized picker case " + name);
                         }
                     }

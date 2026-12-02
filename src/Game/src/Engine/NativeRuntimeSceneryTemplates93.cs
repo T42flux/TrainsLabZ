@@ -48,6 +48,9 @@ public sealed class NativeRuntimeSceneryTemplates93
             {
                 // build97-fix10: placed from the Surveyor's global Objects list (another map's asset, same mesh catalog)
                 if(SurveyorGlobalPalette97f10.TryGet(key,out var global97f10)&&SurveyorGlobalPalette97f10.BuiltInResource98(global97f10, original.Meshes, original.LocalAddons98.BuiltInMeshCount98) is{} drawn97f10){templates.Add(key,drawn97f10);continue;}
+#if TRAINZLAB_SURVEYOR_90S1
+                if (MissingSceneryOccurrence98.IsOrdinary(0x6d4f424a, key)) continue;
+#endif
                 throw new InvalidDataException("Current native simple actor resource is absent from original assembly: "+key);
             }
             string dir=row.GetProperty("directory").GetString()!;byte[] config=Read(Safe(dir+"/config.chump"));var meshes=new Dictionary<string,byte[]>(StringComparer.Ordinal);

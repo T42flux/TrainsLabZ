@@ -17,11 +17,16 @@ from import_local_kuid98 import (MIB, SOURCE_ERRORS, Source, checked_key, chunks
                                  safe_member, same_tree, scalar, scan_inputs, vehicle_store_names, write_json)
 from import_local_stock98 import reject_link
 from prepare_local_pantograph98 import attachment_frames, pantograph_files, select_asset
-from prepare_local_vehicle98 import WagonConversion, asset_label, digest, gl, levels
+from prepare_local_vehicle98 import asset_label, digest, gl, levels
+from classic_vehicle_materials98 import ClassicVehicleConversion
 from build55_crossing_anim import Kin
 from build_vehicle_animation_resources74 import skeleton
 from chump_read import decode_kuid
 from classic_engine_sound98 import pcm_sample
+from classic_horn_sound98 import horn_samples
+from classic_progressive_mesh98 import validate_progressive_model
+from classic_vehicle_numbers98 import check_surfaces, read_fonts
+from classic_rigid_influences98 import source_owners
 
 
 SCHEMA = "trainzlab-local-vehicle-preparation/3"
@@ -155,7 +160,8 @@ def engine_data(asset):
     cfg = asset.config
     motor = cfg["motor"]
     data = {"kind": "engine", "source": "original/engine/config.chump",
-            "sha256": digest(asset.read("config.chump")), "trainz_build": read_number(cfg, "trainz-build")}
+            "sha256": digest(asset.read("config.chump")),
+            "trainz_build": read_number(cfg, "trainz-build") if "trainz-build" in cfg else None}
     for tag in ("maxspeed", "max-accel", "max-decel", "adhesion", "brakeratio",
                 "moving-friction-coefficient", "air-drag-coefficient", "surface-area", "axle-count",
                 "resistance", "maxvoltage", "throttle-notches", "driving-wheel-weight-ratio", "throttle-adjustment-rate"):
@@ -182,14 +188,21 @@ def frames(parsed):
     return result
 
 
-def animation_rows(asset, model, clip, parts):
+def animation_rows(asset, model, clip, parts, *, parsed=None):
     raw = asset.read(clip)
     kin = Kin(raw)
-    bones = skeleton(asset.read(model))
+    original = asset.read(model)
+    bones = skeleton(original)
     parents = {part["parent"] for part in parts if part["parent"] is not None}
+    source_bones = {bone["name"] for bone in bones}
+    if not source_bones and not parents and parsed is not None:
+        influence = source_owners(original, parsed["meshes"])
+        if influence is not None:
+            source_bones, weighted_parents = influence
+            parents = set(weighted_parents) - {None}
     if (kin.info["version"] != 100 or kin.info["fps"] <= 0 or len(kin.frames) != kin.info["frames"]
-            or not parents or not parents <= {bone["name"] for bone in bones}
-            or any(not parents <= frame.keys() for frame in kin.frames)):
+            or not parents or not parents <= source_bones
+            or any(not (source_bones if not bones else parents) <= frame.keys() for frame in kin.frames)):
         raise ValueError("Original rigid animation differs from the authored mesh hierarchy")
     return {"animation": clip, "animationSha256": digest(raw), "animationFrames": len(kin.frames),
             "animationFps": kin.info["fps"], "bones": bones}
@@ -205,13 +218,19 @@ def audio_rows(raw, horn_requested, engine_requested):
     phases = {"idle": {str(i): f"idle {i}.wav" for i in ids},
               "up": {str(i): f"up {i} - {i+1}.wav" for i in range(1, 8)},
               "down": {str(i): f"down {i} - {i-1}.wav" for i in range(2, 9)}}
-    return {
-        "horn": {"requested": list(horn_requested), "kuid": list(horn.source.key),
-                 "samples": {name: read_audio_sample(horn, name + ".wav", "hornsound") for name in ("horn", "idle")}},
-        "engine": {"requested": list(engine_requested), "kuid": list(engine.source.key),
-                   **{phase: {notch: read_audio_sample(engine, path, "enginesound")
-                              for notch, path in entries.items()} for phase, entries in phases.items()}}
-    }
+    result = {}
+    authored_horn = None
+    if {"horn.wav", "idle.wav"} <= horn.files.keys():
+        result["horn"] = {"requested": list(horn_requested), "kuid": list(horn.source.key),
+                          "samples": {name: read_audio_sample(horn, name + ".wav", "hornsound") for name in ("horn", "idle")}}
+    else:
+        if horn.source.key != horn_requested:
+            raise ValueError("Prepared Classic electric HornSoundSpec requires the exact authored provider")
+        authored_horn = {"kuid": list(horn.source.key), "samples": horn_samples(horn.config, horn.files, horn.read)}
+    result["engine"] = {"requested": list(engine_requested), "kuid": list(engine.source.key),
+                        **{phase: {notch: read_audio_sample(engine, path, "enginesound")
+                                   for notch, path in entries.items()} for phase, entries in phases.items()}}
+    return result, authored_horn
 
 
 def cabin_rows(cab, body_frames, conversion):
@@ -221,21 +240,41 @@ def cabin_rows(cab, body_frames, conversion):
     if "mesh-table" in cfg:
         table = cfg["mesh-table"]
         default = table.get("default")
-        if set(table) != {"default"} or set(default) != {"mesh", "auto-create"} or scalar(default, "auto-create") != 1:
-            raise ValueError("This legacy cab has additional authored mesh routes")
+        if default is None or set(default) != {"mesh", "auto-create"} or scalar(default, "auto-create") != 1:
+            raise ValueError("The legacy cab requires one authored default shell")
         mesh = scalar(default, "mesh")
     else:
         mesh = scalar(cfg, "asset-filename") + ".im"
     path = safe_member(mesh).as_posix()
-    parts, _, sha = conversion.mesh(cab, PurePosixPath("interior"), path, "legacy-cab", False)
+    parts, shell, sha = conversion.mesh(cab, PurePosixPath("interior"), path, "legacy-cab", False)
     cameras = cfg["cameralist"]
     default = int(read_number(cfg, "cameradefault"))
     if f"camera{default}" not in cameras or any(len(row) not in (3, 4, 5) or
             any(not math.isfinite(value) for value in row) for row in cameras.values()):
         raise ValueError("Invalid authored cab cameras")
-    return {"kuid": list(cab.source.key), "sourceMesh": path, "sourceMeshSha256": sha, "parts": parts,
-            "camerasTrainz": cameras, "defaultCamera": default,
-            "attachments": [body_frames[key] for key in ("a.cabfront", "a.cabback") if key in body_frames]}
+    result = {"kuid": list(cab.source.key), "sourceMesh": path, "sourceMeshSha256": sha, "parts": parts,
+              "camerasTrainz": cameras, "defaultCamera": default,
+              "attachments": [body_frames[key] for key in ("a.cabfront", "a.cabback") if key in body_frames]}
+    if "mesh-table" in cfg and len(table) > 1:
+        source_frames = frames(shell)
+        slots = []
+        allowed = {"kind", "mesh", "att", "limits", "angles", "notches", "notchheight",
+                   "radius", "mousespeed", "mousemode", "opacity", "auto-create"}
+        for name, slot in table.items():
+            if name == "default":
+                continue
+            kind = scalar(slot, "kind", "")
+            attachment = scalar(slot, "att")
+            opacity = scalar(slot, "opacity", 1)
+            if (kind not in ("", "needle", "lever", "light") or set(slot) - allowed or
+                    scalar(slot, "auto-create", 1) not in (0, 1) or not 0 <= opacity <= 1 or
+                    attachment is not None and attachment.casefold() not in source_frames):
+                raise ValueError(f"Unsupported legacy cab slot: {name}")
+            member = safe_member(scalar(slot, "mesh")).as_posix()
+            projected, _, digest_ = conversion.mesh(cab, PurePosixPath("interior"), member, "legacy-cab/" + name, False)
+            slots.append({"name": name, "sourceMesh": member, "sourceMeshSha256": digest_, "parts": projected})
+        result["slots"] = slots
+    return result
 
 
 def authored_lamps(body, attachments, white, conversion, red=None):
@@ -383,23 +422,29 @@ def prepare(inputs, key, output, red_archive=None, *, allow_passive=False, asset
         pant = raw["pantograph"]
         pant_mesh, pant_clip, pant_recipe = pantograph_files(pant.config)
         if not lamp_refs and pant_mesh.casefold().endswith(".pm"):
-            raise ValueError(f"Electric preparation needs the authored progressive pantograph receiver: {pant_mesh}")
-        if not lamp_refs and (cfg.get("fonts") or cfg.get("fonts-path")):
-            raise ValueError("Electric preparation needs a receiver for the authored TrainCar alpha numbers")
-        conversion = WagonConversion(original)
+            validate_progressive_model(pant.read(pant_mesh), pant_mesh, required=True)
+        conversion = ClassicVehicleConversion(original)
         table = cfg["mesh-table"]
         if set(table) - {"default", "shadow"} or scalar(table["default"], "auto-create") != 1:
             raise ValueError("Unsupported powered mesh table")
         body_levels, lod = levels(body, table["default"]["mesh"])
         levels_out = []
         fixed_mounts = None
+        font_count = None
+        digit_surfaces = 0
         for threshold, mesh in body_levels:
             parts, parsed, sha = conversion.mesh(body, PurePosixPath("body"), mesh, "powered-body/" + mesh, False)
+            if not levels_out:
+                font_count = read_fonts(body, conversion)
+            if font_count is not None:
+                digit_surfaces += check_surfaces(parsed, font_count)
             mounts = attachment_frames(parsed)
             if fixed_mounts is not None and mounts != fixed_mounts:
                 raise ValueError("Pantograph attachment frames change across authored body LODs")
             fixed_mounts = mounts
             levels_out.append({"threshold": threshold, "source": mesh, "sourceMeshSha256": sha, "parts": parts})
+        if font_count is not None and not digit_surfaces:
+            raise ValueError("Classic TrainCar fonts have no authored body digit surfaces")
         body_frames = frames(parsed)
         front, rear = -body_frames["a.limfront"]["position"][1], body_frames["a.limback"]["position"][1]
         mass = read_number(cfg, "mass")
@@ -423,7 +468,7 @@ def prepare(inputs, key, output, red_archive=None, *, allow_passive=False, asset
                            "sourceMesh": name, "sourceMeshSha256": sha, "parts": meshes, "groundTrainz": ground,
                            "directDrive": int(scalar(cfg_bogey, "direct-drive", 0)),
                            "animationDistanceM": read_number(cfg_bogey, "animdist"),
-                           **animation_rows(bogey, name, "anim.kin", meshes)})
+                           **animation_rows(bogey, name, "anim.kin", meshes, parsed=bogey_model)})
             if nested_bogeys and reversed_ is not None:
                 bogeys[-1]["reversed"] = reversed_
         pant_parts, _, pant_sha = conversion.mesh(pant, PurePosixPath("pantograph"), pant_mesh,
@@ -434,7 +479,7 @@ def prepare(inputs, key, output, red_archive=None, *, allow_passive=False, asset
         engine = engine_data(raw["engine"])
         cab = cabin_rows(raw["interior"], body_frames, conversion)
         lamps = authored_lamps(body, body_frames, raw["corona-white"], conversion, raw["corona-red"]) if lamp_refs else None
-        audio = audio_rows(raw, links["hornsound"], links["enginesound"])
+        audio, authored_horn = audio_rows(raw, links["hornsound"], links["enginesound"])
         conversion.mesh_file(stage / "meshes.bin")
         texture_root = stage / "textures"
         texture_root.mkdir()
@@ -452,6 +497,11 @@ def prepare(inputs, key, output, red_archive=None, *, allow_passive=False, asset
             **({"lamps": lamps} if lamps is not None else {}), "audio": audio,
             "sources": {role: resource.provenance() for role, resource in raw.items()}
         }
+        if conversion.bump_bank:
+            (stage / "bump_tangents.bin").write_bytes(conversion.bump_bank)
+            manifest["bumpTangentsSha256"] = digest(conversion.bump_bank)
+        if authored_horn is not None:
+            manifest["hornSound"] = authored_horn
         write_json(stage / "vehicle.json", manifest)
         if output.exists():
             if not same_tree(stage, output):

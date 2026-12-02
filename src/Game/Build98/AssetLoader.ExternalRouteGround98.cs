@@ -56,6 +56,13 @@ public static partial class AssetLoader
         {
             var entry = entries[i];
             string wire = entry.GetProperty("wireKuid").GetString()!;
+            string? binding = entry.TryGetProperty("bindingKuid", out var bound) && bound.ValueKind == JsonValueKind.String
+                ? bound.GetString() : null;
+            bool gridFallback = wire == "-25:1115:127" && binding == "-1:6270:127";
+            bool hasReason = entry.TryGetProperty("bindingReason", out var reason);
+            if (gridFallback != hasReason || (hasReason &&
+                (reason.ValueKind != JsonValueKind.String || reason.GetString() != "classic-grid-stock-fallback")))
+                throw new InvalidDataException("Invalid Classic Grid paint binding reason.");
             var image = entry.GetProperty("diffuse");
             string texture = image.GetProperty("texture").GetString()!;
             string digest = image.GetProperty("sha256").GetString()!;
@@ -70,6 +77,7 @@ public static partial class AssetLoader
             {
                 int material = baseId.GetInt32();
                 if ((uint)material >= (uint)materials.Count || materials[material].Texture != texture ||
+                    (gridFallback && materials[material].Name != "ground.6270_grid") ||
                     !textures.TryGetValue(texture, out var installed) ||
                     installed.SourcePngSha256922 != digest ||
                     installed.Width != dimensions[0] || installed.Height != dimensions[1])
@@ -78,6 +86,8 @@ public static partial class AssetLoader
                 continue;
             }
 
+            if (gridFallback)
+                throw new InvalidDataException("Classic Grid fallback requires the installed stock material.");
             const string texturePrefix = "addons/textures/";
             if (!LocalTexturePath98(texture) ||
                 texture != texturePrefix + digest + ".png" || digest.Length != 64 ||

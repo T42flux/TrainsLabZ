@@ -17,6 +17,7 @@ from import_local_kuid98 import (
 )
 from classic_world_environment98 import derive_environment
 from prepare_classic_route_pair98 import distinct_profile_families, prepare, write_json
+from prepare_legacy_route_import98 import source_members
 from stage_prepared_classic_playtest98 import member
 
 
@@ -217,14 +218,19 @@ def import_pair(paths, state, assets, environment, track_materials, destination,
             profile_folders.append(folder)
         if environment is None:
             try:
-                document = derive_environment(map_folder, map_id)
+                ground = source_members(map_folder)["mapfile.gnd"]
+                document = derive_environment(map_folder, map_id, ground_path=ground)
             except ValueError as error:
                 raise ValueError(f"Cannot derive the route environment: {error}. Supply --route-environment with "
                                  "the authored latitude and lighting rows for this map.") from error
             environment = root / "world-environment.json"
             write_json(environment, document)
         paint_folders, water_sources, vehicle_sources, profile_scenery, spline_sources = [], set(), {}, {}, {}
+        fixed_track_sources = set()
         for source in providers:
+            if source.kind == "fixedtrack":
+                fixed_track_sources.add(Path(source.origin))
+                continue
             if source.kind == "track":
                 spline_sources[source.key] = source
                 continue
@@ -247,7 +253,8 @@ def import_pair(paths, state, assets, environment, track_materials, destination,
                                   track_materials=track_materials, paint_source=paint_folders,
                                   config_source=sorted(water_sources), vehicle_package=vehicle_package,
                                   vehicle_sources=vehicle_sources, profile_scenery_sources=profile_scenery,
-                                  spline_sources=spline_sources, spline_package=spline_package, rule_provider=rule_provider)
+                                  spline_sources=spline_sources, spline_package=spline_package, rule_provider=rule_provider,
+                                  fixed_track_source=sorted(fixed_track_sources))
         with redirect_stdout(sys.stderr):
             proof = prepare(options)
         scene = output / "scene"

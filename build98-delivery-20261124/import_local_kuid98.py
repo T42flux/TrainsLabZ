@@ -135,7 +135,7 @@ def parse_text_config(blob):
                 value = read(depth + 1)
             elif value.startswith('"'):
                 value = re.sub(r'\\(["\\])', r'\1', value[1:-1])
-            elif not depth and name in ("trackoffsets", "trackdirections", "chunky_info"):
+            elif not depth and name in ("trackoffsets", "trackdirections", "chunky_info", "rgb"):
                 previous = next_token
                 while cursor < len(tokens) and (value.endswith(",") or tokens[cursor][0].startswith(",")):
                     following = tokens[cursor]
@@ -266,6 +266,8 @@ class Source:
             keys = {read_key(value) for value in values.values()}
             if container == "kuid-table" and self.kind == "consist":
                 keys.update(key for key, _ in consist_cars(self.config, text=text_consist))
+            if container == "kuid-table" and self.kind == "drivercharacter":
+                keys.add(config_key(self.config.get("mesh")))
             if container == "kuid-table" and self.kind == "bridge":
                 carried, bridge = classic_bridge_metadata(self, keys)
                 if any(bridge["trackoffsets"]):
@@ -685,6 +687,21 @@ def rights_restricted(cfg):
     return False
 
 
+def classic_road_traffic(source):
+    cfg = source.config
+    rate = float(scalar(cfg, "carrate", 0))
+    speed = float(scalar(cfg, "traffic-speed", 10))
+    if rate == 0 and "traffic-speed" not in cfg:
+        return None
+    if (not int(scalar(cfg, "isroad", 0)) or int(scalar(cfg, "istrack", 0)) or
+            int(scalar(cfg, "isfreeway", 0)) or int(scalar(cfg, "numlanes", 0)) or
+            not math.isfinite(rate) or not math.isfinite(speed) or speed <= 0 or
+            3 * max(3., rate) > 3.4028234663852886e38 or 1.1 * speed > 3.4028234663852886e38):
+        raise ValueError("Classic road traffic requires an authored two-way road and a finite positive driving speed")
+    return dict(sourceSha256=hashlib.sha256(source.config_bytes).hexdigest(), rateSeconds=rate,
+                speedMetersPerSecond=speed)
+
+
 def unsupported(source, *, scenery_smoke_runtime=True):
     cfg = source.config
     if rights_restricted(cfg):
@@ -698,6 +715,18 @@ def unsupported(source, *, scenery_smoke_runtime=True):
     if source.kind == "html-asset":
         try:
             validate_classic_html(source)
+        except ValueError as error:
+            return str(error)
+        return None
+    if source.kind == "drivercharacter":
+        try:
+            classic_driver_fields(source)
+        except ValueError as error:
+            return str(error)
+        return None
+    if source.kind == "mesh":
+        try:
+            classic_driver_mesh_fields(source)
         except ValueError as error:
             return str(error)
         return None
@@ -739,8 +768,11 @@ def unsupported(source, *, scenery_smoke_runtime=True):
         return "Use import_local_route98.py with a complete TrainzLab New Route export, including its paired profile"
     if source.kind not in ("groundtexture", "scenery", "track", "bridge", "consist", "mospeedboard", "mosignal"):
         return f"Kind {source.kind or '(unspecified)'} needs a dedicated importer"
-    if source.kind == "track" and float(scalar(cfg, "carrate", 0)) != 0:
-        return "Classic spline field requires its own runtime support: carrate"
+    if source.kind == "track":
+        try:
+            classic_road_traffic(source)
+        except (TypeError, ValueError, OverflowError) as error:
+            return str(error)
     fields = ("track", "track-lod-tree", "bridgetrack", "nightmode", "attached-track",
               "snapgrid", "snapmode", "rotate-yz", "animation-loop-speed", "soundscript")
     simple_track = single_mesh_track(cfg) if source.kind == "track" else None
@@ -915,12 +947,19 @@ def authored_scenery_lighting(terms, name, material_type):
     return dict(ambient=ambient, specular=specular, emissive=emissive, shininess=shininess)
 
 
+class MissingClassicTexture(ValueError):
+    def __init__(self, member, message):
+        super().__init__(message)
+        self.member = member
+
+
 class Conversion:
     def __init__(self, payload):
         self.payload = payload
         self.files = {path.relative_to(payload).as_posix().lower(): path for path in payload.rglob("*") if path.is_file()}
         self.materials = []
         self.meshes = []
+        self.missing_textures = set()
         self.images = {}
 
     @staticmethod
@@ -936,7 +975,9 @@ class Conversion:
 
         @contextmanager
         def open_image(member):
-            path = self.files[member]
+            path = self.files.get(member)
+            if path is None:
+                raise MissingClassicTexture(member, f"Missing declared image: {member}")
             with path.open("rb") as stream:
                 validate_classic_bmp(stream, member, extent_limit=4096 if ground else None)
                 with Image.open(stream) as image:
@@ -950,7 +991,8 @@ class Conversion:
                 raise ValueError("Duplicate Classic texture AlphaHint")
             hint = settings.get("alphahint")
             expected_hint = "semitransparent" if "alpha" in settings else "opaque"
-            if hint is not None and hint.casefold() != expected_hint:
+            masked = hint is not None and hint.casefold() == "masked"
+            if hint is not None and not masked and hint.casefold() != expected_hint:
                 raise ValueError(f"Unsupported Classic texture AlphaHint: {hint}")
             parent = posixpath.dirname(filename)
             primary = self.relative(settings["primary"], parent)
@@ -962,6 +1004,8 @@ class Conversion:
                     mask = source.getchannel("A") if "A" in source.getbands() else source.convert("L")
                 if mask.size != rgba.size:
                     raise ValueError("Ground or mesh texture's declared alpha dimensions disagree")
+                if masked:
+                    mask = mask.point(lambda alpha: 255 if alpha >= 128 else 0)
                 rgba.putalpha(mask)
             else:
                 rgba.putalpha(255)
@@ -1006,6 +1050,8 @@ class Conversion:
                        (other := self.read_image(member(base))).size == image.size and
                        other.tobytes() == image.tobytes() for base in ordered[1:]):
                     matches = {ordered[0]}
+            if not matches:
+                raise MissingClassicTexture(basename, f"No packaged texture for authored reference {requested}")
             if len(matches) != 1:
                 raise ValueError(f"No unique packaged texture for authored reference {requested}")
             bases = matches
@@ -1015,7 +1061,7 @@ class Conversion:
                 bases.append(self.relative(raw))
         path = next((path for base in bases for path in (base, base + ".txt") if path in self.files), None)
         if path is None:
-            raise ValueError(f"Missing declared texture {requested}")
+            raise MissingClassicTexture(bases[0], f"Missing declared texture {requested}")
         return path
 
     def texture(self, requested, parent="", *, ground=False):
@@ -1078,7 +1124,7 @@ class Conversion:
 
     def add_mesh(self, reference, name, *, shared_texture_binding=False, typed_bumps=None, rigid_root=None,
                  plain_trackside=False, signal_lamps=None, typed_finishes=False, typed_scenery_lighting=False,
-                 smoke_anchors=None):
+                 smoke_anchors=None, allow_missing_texture=False):
         path = self.resolve_mesh(reference)
         blob = self.files[path].read_bytes()
         if len(blob) < 8 or struct.unpack_from("<I", blob, 4)[0] != len(blob) - 8:
@@ -1141,9 +1187,17 @@ class Conversion:
             else:
                 lighting = (authored_scenery_lighting(chunk["material"], material["name"], material_type)
                             if typed_scenery_lighting else None)
-                texture = self.texture(textures[0] if textures else None, parent)
-                mid = self.add_material(material["name"], texture, material["color"], material["doubleSided"],
-                                        lighting=lighting)
+                color = material["color"]
+                try:
+                    texture = self.texture(textures[0] if textures else None, parent)
+                except MissingClassicTexture as error:
+                    if not allow_missing_texture or not textures:
+                        raise
+                    self.missing_textures.add((path, textures[0], error.member))
+                    texture = self.texture(None)
+                    color = [1, 1, 1, color[3]]
+                    lighting = None
+                mid = self.add_material(material["name"], texture, color, material["doubleSided"], lighting=lighting)
             verts = [(x, z, -y, nx, nz, -ny, u, v) for x, y, z, nx, ny, nz, u, v in mesh["verts"]]
             indices = mesh["indices"]
             if not verts or not indices or len(indices) % 3 or not all(0 <= i < len(verts) for i in indices):
@@ -1360,7 +1414,12 @@ def scenery_smoke(cfg):
         minimum, = values("minsize", 1)
         maximum, = values("maxsize", 1)
         enabled, = values("enabled", 1, [1])
-        color = values("color", 4)
+        # ANG1 uses opaque white below three channels and opaque alpha for RGB.
+        color = values("color", 2, maximum=4)
+        if len(color) == 2:
+            color = [255, 255, 255, 255]
+        elif len(color) == 3:
+            color.append(255)
         accel = values("accel", 3, [0, 0, 0])
         if (min(rate, velocity) < 0 or min(lifetime, minimum, maximum) <= 0 or enabled not in (0, 1) or
                 any(not 0 <= channel <= 255 for channel in color) or accel[0] ** 2 + accel[1] ** 2 > 3.4028234663852886e38):
@@ -1379,7 +1438,8 @@ def scenery_smoke(cfg):
 def bind_scenery_smoke(definitions, anchors):
     requested = {row["attachment"].casefold() for row in definitions}
     if any(anchor["name"].casefold() not in requested and
-           not re.fullmatch(r"a\.smoke[0-9]+", anchor["name"], re.IGNORECASE) for anchor in anchors):
+           not re.fullmatch(r"a\.smoke[0-9]+|a\.steam\.[a-z0-9]+|point[0-9]+", anchor["name"], re.IGNORECASE)
+           for anchor in anchors):
         raise ValueError("smoke: the source mesh declares an attachment with another runtime owner")
     for row in definitions:
         matched = [anchor for anchor in anchors if anchor["name"].casefold() == row["attachment"].casefold()]
@@ -1705,6 +1765,99 @@ def convert_classic_html(source, payload, output):
     return {}, row
 
 
+CLASSIC_DRIVER_SUFFIXES = frozenset({".tga", ".jpg", ".jpeg", ".bmp", ".png", ".texture", ".txt"})
+
+
+def classic_driver_fields(source):
+    try:
+        build = float(scalar(source.config, "trainz-build", 0))
+    except (TypeError, ValueError):
+        build = 0
+    if not (0 < build <= 3.8):
+        raise ValueError("Classic driver character must declare a build through Trainz 12.")
+    if not source.config_bytes or len(source.config_bytes) > MIB:
+        raise ValueError("Classic driver character needs an original config within 1 MiB.")
+    if not 1 <= len(source.name) <= 256 or any(ord(char) < 32 or 127 <= ord(char) <= 159 for char in source.name):
+        raise ValueError("Invalid Classic driver character name.")
+    face = scalar(source.config, "face-texture")
+    if not isinstance(face, str) or not face:
+        raise ValueError("Missing authored face-texture.")
+    return safe_member(face.replace("\\", "/")).as_posix(), config_key(source.config.get("mesh"))
+
+
+def convert_classic_driver(source, payload, output):
+    face, mesh = classic_driver_fields(source)
+    conversion = Conversion(payload)
+    for member in conversion.files:
+        if member != "config.chump" and posixpath.splitext(member)[1] not in CLASSIC_DRIVER_SUFFIXES:
+            raise ValueError("Unsupported Classic driver character member: " + member)
+    member = face.casefold()
+    if member not in conversion.files:
+        member += ".txt"
+    if member not in conversion.files:
+        raise ValueError("Missing authored driver face texture: " + face)
+    portrait = conversion.read_image(member)
+    if not all(1 <= extent <= 4096 for extent in portrait.size):
+        raise ValueError("Classic driver portrait exceeds the prepared texture limit.")
+    output.mkdir()
+    image = output / "driver.png"
+    portrait.save(image, format="PNG")
+    row = {"kind": source.kind, "name": source.name, "mesh": label(mesh), "face": face,
+           "portraitSha256": hashlib.sha256(image.read_bytes()).hexdigest()}
+    if source.download_station_id:
+        row["downloadStationId"] = source.download_station_id
+    (output / "asset.json").write_text(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
+    return {}, row
+
+
+def classic_driver_mesh_fields(source):
+    cfg = source.config
+    if "trainz-build" in cfg:
+        try:
+            build = float(scalar(cfg, "trainz-build", 0))
+        except (TypeError, ValueError):
+            build = 0
+        if not (0 < build <= 3.8):
+            raise ValueError("Classic character mesh must declare a build through Trainz 12.")
+    if not source.config_bytes or len(source.config_bytes) > MIB:
+        raise ValueError("Classic character mesh needs an original config within 1 MiB.")
+    if not 1 <= len(source.name) <= 256 or any(ord(char) < 32 or 127 <= ord(char) <= 159 for char in source.name):
+        raise ValueError("Invalid Classic character mesh name.")
+    poses = cfg.get("mesh-table")
+    if not isinstance(poses, dict) or "sitting" not in poses or poses.keys() - {"standing", "sitting"}:
+        raise ValueError("Standalone Classic mesh requires authored driver sitting and optional standing poses.")
+    members = set()
+    for row in poses.values():
+        pose = row.get("mesh") if isinstance(row, dict) else None
+        if not isinstance(pose, str) or not pose.casefold().endswith(".im") or row.keys() - {"mesh", "auto-create"}:
+            raise ValueError("Classic character mesh requires passive indexed pose meshes.")
+        members.add(safe_member(pose.replace("\\", "/")).as_posix().casefold())
+    return members
+
+
+def convert_classic_driver_mesh(source, payload, output):
+    members = classic_driver_mesh_fields(source)
+    files = Conversion(payload).files
+    for member in files:
+        if member != "config.chump" and posixpath.splitext(member)[1] not in CLASSIC_DRIVER_SUFFIXES | {".im"}:
+            raise ValueError("Unsupported Classic character mesh member: " + member)
+    for member in sorted(members):
+        if member not in files:
+            raise ValueError("Missing authored Classic character pose mesh: " + member)
+        with files[member].open("rb") as stream:
+            header = stream.read(12)
+            size = os.fstat(stream.fileno()).st_size
+        if (len(header) < 12 or header[:4] != b"JIRF" or header[8:] != b"IDXM" or
+                struct.unpack_from("<I", header, 4)[0] != size - 8):
+            raise ValueError("Invalid authored Classic character mesh extent or type: " + member)
+    row = {"kind": source.kind, "name": source.name}
+    if source.download_station_id:
+        row["downloadStationId"] = source.download_station_id
+    output.mkdir()
+    (output / "asset.json").write_text(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
+    return {}, row
+
+
 def classic_bridge_alias_members(config, files):
     table = config.get("thumbnails", {})
     if not isinstance(table, dict) or any(not isinstance(slot, dict) or not isinstance(slot.get("image"), str)
@@ -1743,11 +1896,38 @@ def classic_bridge_alias_roles(assets, config, alias):
     return {role: Conversion.resolve_mesh_member(reference, files) for role, reference in roles.items() if reference}
 
 
+def classic_ground_metadata(config):
+    metadata = {}
+    if "region" in config:
+        region = config["region"]
+        if (not isinstance(region, str) or not region.strip() or len(region.encode("utf-8")) > 512
+                or any(ord(char) < 32 or 127 <= ord(char) <= 159 for char in region)):
+            raise ValueError("Invalid Classic ground texture region")
+        metadata["region"] = region
+    if "rgb" in config:
+        value = config["rgb"]
+        if isinstance(value, str):
+            value = [part.strip() for part in value.split(",")]
+            if not all(re.fullmatch(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?", part)
+                       for part in value):
+                raise ValueError("Classic ground texture rgb needs three components in 0–255")
+            value = [float(part) for part in value]
+        if (not isinstance(value, list) or len(value) != 3
+                or not all(type(part) in (int, float) and 0 <= part <= 255 for part in value)):
+            raise ValueError("Classic ground texture rgb needs three components in 0–255")
+        metadata["minimapRgb"] = list(struct.unpack("<3f", struct.pack("<3f", *value)))
+    return metadata
+
+
 def convert(source, payload, output):
     if source.kind == "consist":
         return convert_consist(source, payload, output)
     if source.kind == "html-asset":
         return convert_classic_html(source, payload, output)
+    if source.kind == "drivercharacter":
+        return convert_classic_driver(source, payload, output)
+    if source.kind == "mesh":
+        return convert_classic_driver_mesh(source, payload, output)
     from PIL import Image
     from texture_decode import TextureError
     cfg = source.config
@@ -1758,6 +1938,8 @@ def convert(source, payload, output):
         row["downloadStationId"] = source.download_station_id
     try:
         if source.kind == "groundtexture":
+            if metadata := classic_ground_metadata(cfg):
+                row["classicGround"] = metadata
             texture = authored_ground(c, cfg)
             with Image.open(io.BytesIO(c.images[texture.rsplit("/", 1)[-1]])) as image:
                 if not all(1 <= extent <= 4096 for extent in image.size):
@@ -1779,7 +1961,7 @@ def convert(source, payload, output):
             smoke_anchors = [] if smoke else None
             parts = [part for ref in refs for part in c.add_mesh(
                 ref, source.name, plain_trackside=trackside, signal_lamps=lamps, typed_finishes=not trackside,
-                typed_scenery_lighting=True, smoke_anchors=smoke_anchors)]
+                typed_scenery_lighting=True, smoke_anchors=smoke_anchors, allow_missing_texture=not trackside)]
             if trackside:
                 row["trackside"] = {"offset": trackside_number(source, "trackside"),
                                     "meshFiles": [part["file"] for part in parts]}
@@ -1822,11 +2004,14 @@ def convert(source, payload, output):
                 if night_refs:
                     row["nightMode"] = night_mode
                     row["nightMeshes"] = [part["id"] for ref in night_refs for part in c.add_mesh(
-                        ref, source.name, typed_finishes=True, typed_scenery_lighting=True)]
+                        ref, source.name, typed_finishes=True, typed_scenery_lighting=True, allow_missing_texture=True)]
                 if "soundscript" in cfg:
                     row["sound"] = scenery_sound(source, payload)
                 if smoke_anchors is not None:
                     row["smoke"] = bind_scenery_smoke(smoke, smoke_anchors)
+                if c.missing_textures:
+                    row["missingTextures"] = [dict(mesh=mesh, binding=binding, member=member)
+                                              for mesh, binding, member in sorted(c.missing_textures)]
         else:
             classification = dict(cfg, istrack=int(scalar(cfg, "istrack", 0)), isroad=int(scalar(cfg, "isroad", 0)))
             bridge = None
@@ -1884,6 +2069,8 @@ def convert(source, payload, output):
             row["spline"] = {"class": clazz, "type": str(scalar(cfg, "type", "")), "length": length,
                              "upright": int(scalar(cfg, "upright", 0)), "silent": bool(int(scalar(cfg, "is_silent", 0))),
                              "grounded": grounded, "roles": roles}
+            if bridge is None and (traffic := classic_road_traffic(source)) is not None:
+                row["spline"]["roadTraffic"] = traffic
             if invisible:
                 row["spline"]["invisibleInDriver"] = True
             if bridge is None and "visible-on-minimap" in cfg:
@@ -2264,7 +2451,8 @@ def prepare_imported_traincars(candidates, sources, reports, assets, local, temp
     return installed
 
 
-def add_sources(paths, state, assets, *, include_legacy=True, dependency_state=None):
+def add_sources(paths, state, assets, *, include_legacy=True, dependency_state=None, fixed_track_proofs=None):
+    fixed_track_proofs = fixed_track_proofs or {}
     builtin = installed_keys(assets)
     aliases = {(-1, 100614, 127)} if has_bridge_road_alias(assets, builtin) else set()
     user_data = data_root(state)
@@ -2307,9 +2495,12 @@ def add_sources(paths, state, assets, *, include_legacy=True, dependency_state=N
             result.append(record)
             try:
                 record.update(name=source.name, kind=conversion_kind(source))
+                fixed_track = fixed_track_proofs.get(source.key) if source.kind == "fixedtrack" else None
+                if fixed_track is not None:
+                    record["kind"] = "fixedtrack"
                 traincar = (source.kind == "traincar" and source.config_member and
                             source.config_member.casefold().endswith("config.chump") and not rights_restricted(source.config))
-                blocked = None if traincar else unsupported(source)
+                blocked = None if traincar or fixed_track is not None else unsupported(source)
                 conflict = (installed_family_conflict(source.key, bool(traincar), families, vehicle_names)
                             if not blocked else None)
                 if conflict:
@@ -2322,6 +2513,12 @@ def add_sources(paths, state, assets, *, include_legacy=True, dependency_state=N
                     record.update(status="unsupported", reason=blocked)
                 else:
                     deps = dict(source.dependencies())
+                    if fixed_track is not None:
+                        carried = fixed_track.carried(source)
+                        carried_families = {key[:2] for key in carried}
+                        deps["fixed-track-exact"] = set(carried)
+                        deps["kuid-table"] = list(dict.fromkeys(
+                            [key for key in deps["kuid-table"] if key[:2] not in carried_families] + carried))
                     record.update(dependencies=[label(key) for key in deps["kuid-table"]])
                     batch.setdefault(source.key, []).append((source, deps, record))
             except SOURCE_ERRORS as error:
@@ -2333,11 +2530,13 @@ def add_sources(paths, state, assets, *, include_legacy=True, dependency_state=N
             while True:
                 changed = False
                 available = dependency_keys(known_dependencies | provided, candidates) | aliases
+                exact = known_dependencies | provided | candidates.keys()
                 for key, options in list(candidates.items()):
                     viable = []
                     for option in options:
                         _, deps, record = option
-                        if any(dep not in available for dep in deps["kuid-table"]):
+                        if (any(dep not in available for dep in deps["kuid-table"]) or
+                                any(dep not in exact for dep in deps.get("fixed-track-exact", ()))):
                             record["status"] = "missing-dependencies"
                             changed = True
                         else:
@@ -2368,7 +2567,12 @@ def add_sources(paths, state, assets, *, include_legacy=True, dependency_state=N
                 output = option_path / folder
                 try:
                     source.extract(original)
-                    images, data = convert(source, original, output)
+                    fixed_track = fixed_track_proofs.get(key) if source.kind == "fixedtrack" else None
+                    if fixed_track is not None:
+                        from classic_fixed_track_placement98 import convert_fixed_track
+                        images, data = convert_fixed_track(source, original, output, fixed_track)
+                    else:
+                        images, data = convert(source, original, output)
                     if "alias" in data.get("spline", {}).get("bridge", {}):
                         classic_bridge_alias_roles(assets, source.config, config_key(source.config["alias"]))
                     check_install_tree(original, addons / source_folder(key))
@@ -2388,10 +2592,13 @@ def add_sources(paths, state, assets, *, include_legacy=True, dependency_state=N
 
         selected = exclude_missing(valid)
         available = dependency_keys(known_dependencies | provided, selected) | aliases
+        exact = known_dependencies | provided | selected.keys()
         for options in batch.values():
             for _, deps, record in options:
                 if record.get("status") == "missing-dependencies":
-                    record["missing"] = [label(dep) for dep in deps["kuid-table"] if dep not in available]
+                    required = deps.get("fixed-track-exact", ())
+                    record["missing"] = [label(dep) for dep in deps["kuid-table"]
+                                         if dep not in (exact if dep in required else available)]
         for key in sorted(selected):
             first, *duplicates = selected[key]
             for _, _, record in duplicates:
@@ -2500,11 +2707,12 @@ def publish_package(local, records, scratch, target, directory, *, expected_memb
         archive.rename(target)
 
 
-def package_sources(paths, assets, target, *, directory=False, dependency_state=None):
+def package_sources(paths, assets, target, *, directory=False, dependency_state=None, fixed_track_proofs=None):
     check_package_target(target, directory)
     with tempfile.TemporaryDirectory(dir=target.parent, prefix=".prepare-kuid-") as scratch:
         work = Path(scratch)
-        rows = add_sources(paths, work, assets, include_legacy=False, dependency_state=dependency_state)
+        rows = add_sources(paths, work, assets, include_legacy=False, dependency_state=dependency_state,
+                           fixed_track_proofs=fixed_track_proofs)
         userdata = data_root(work)
         index = userdata / "assets-index.json"
         records = json.loads(index.read_bytes())["assets"] if index.is_file() else []
@@ -2617,6 +2825,8 @@ def main():
                         help="Exact prepared ordinary spline package for a Classic route or profile; repeat as needed")
     parser.add_argument("--rule-provider", type=Path, action="append", default=[], metavar="MANIFEST.json",
                         help="Check local compiled sources for Classic authored rules during preparation; repeat as needed")
+    parser.add_argument("--fixed-track-placement-proof", type=Path, action="append", default=[], metavar="RECEIPT.json",
+                        help="Use completed original Add and Save replay for a standalone fixed-track source; repeat as needed")
     parser.add_argument("sources", nargs="+", type=Path, help="Local folders, .cdp/.cdp2 files or .ja archives")
     args = parser.parse_args()
     destination = args.package or args.package_folder
@@ -2630,6 +2840,8 @@ def main():
         parser.error("--spline-package requires a Classic route import")
     if args.rule_provider and not route_requested:
         parser.error("--rule-provider requires a Classic route import")
+    if args.fixed_track_placement_proof and (route_requested or selected_vehicle or args.prepared_traincar):
+        parser.error("--fixed-track-placement-proof requires ordinary standalone asset import")
     if route_requested:
         if args.route_track_materials is None:
             parser.error("Classic route import requires --route-track-materials")
@@ -2670,9 +2882,13 @@ def main():
                 rows = [{"kuid": label(key), "name": row["name"], "kind": "traincar",
                          "status": "installed", "manifest": str(path / "vehicle.json")}]
         else:
+            fixed_track_proofs = None
+            if args.fixed_track_placement_proof:
+                from classic_fixed_track_placement98 import load_fixed_track_proofs
+                fixed_track_proofs = load_fixed_track_proofs(args.fixed_track_placement_proof)
             rows = (package_sources(paths, assets, destination.absolute(), directory=args.package_folder is not None,
-                                    dependency_state=state if args.state_dir else None)
-                    if destination else add_sources(paths, state, assets))
+                                    dependency_state=state if args.state_dir else None, fixed_track_proofs=fixed_track_proofs)
+                    if destination else add_sources(paths, state, assets, fixed_track_proofs=fixed_track_proofs))
     except SOURCE_ERRORS as error:
         parser.exit(2, f"Local import failed: {error}\n")
     print(json.dumps({"assets": rows}, indent=2, ensure_ascii=True))

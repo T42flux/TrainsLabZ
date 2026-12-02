@@ -11,6 +11,7 @@ import struct
 import sys
 
 from read_partitioned_classic_ground98 import read_partitions
+from classic_legacy_ground98 import HEADER as GND11, read_layout as legacy_layout
 
 TOOLS = Path(__file__).resolve().parents[1] / "TrainsLabZ/tools"
 sys.path.insert(0, str(TOOLS / "content"))
@@ -31,7 +32,7 @@ class Board:
     water_words: bytes
 
 
-def decode_board(h, v, classic):
+def decode_board(h, v, classic, *, packed_normals=False):
     table, water_start = read_texture_table(classic, 0)
     water, position = read_water(classic, water_start)
     if not 0 < len(table) <= 250 or len(water) > 1296:
@@ -60,7 +61,7 @@ def decode_board(h, v, classic):
                 any(slot >= len(palette) or palette[slot] is None for slot, _, _ in layers)):
             raise ValueError(f"Invalid Classic paint references at {(h, v)}")
         height_word = b"\0" * 4 if opcode == 0xFE else classic[position:position + 4]
-        position += 0 if opcode == 0xFE else 4
+        position += 0 if opcode == 0xFE else (7 if packed_normals else 4)
         height, = struct.unpack("<f", height_word)
         if not math.isfinite(height):
             raise ValueError(f"Nonfinite Classic ground height at {(h, v)}")
@@ -72,12 +73,30 @@ def decode_board(h, v, classic):
     return Board(h, v, heights, water, palette, paint, bytes(height_words), raw_water)
 
 
+def legacy_boards(raw):
+    layout = legacy_layout(raw)
+    palette = raw[layout.palette_start:layout.palette_end]
+    count, = struct.unpack_from("<I", palette)
+    if not 1 <= count <= 250:
+        raise ValueError("Invalid GND11 shared palette size")
+    try:
+        _, end = read_texture_table(palette, 0)
+        if end != len(palette):
+            raise ValueError("Invalid GND11 shared palette extent")
+        return [decode_board(h, v, palette + raw[start:end], packed_normals=True)
+                for h, v, start, end in layout.boards]
+    except (IndexError, struct.error) as error:
+        raise ValueError("Truncated GND11 palette or board data") from error
+
+
 def source_boards(source):
     path = source / "mapfile.gnd"
     raw = path.read_bytes()
     source_hash = sha256(raw).hexdigest()
     provenance = {"mapfile.gnd": source_hash}
-    if raw[:4] == b"GND\x1c":
+    if raw.startswith(GND11):
+        boards = legacy_boards(raw)
+    elif raw[:4] == b"GND\x1c":
         index, _, partitions = read_partitions(source)
         if raw != index:
             raise ValueError("Partitioned ground index changed during preparation")
@@ -102,7 +121,7 @@ def source_boards(source):
                 raise ValueError("Independent monolithic height readback differs")
             boards.append(board)
     else:
-        raise ValueError("Expected a Classic GND13, GND14 or GND28 source")
+        raise ValueError("Expected a Classic GND11, GND13, GND14 or GND28 source")
     if not boards or len({(board.origin_h, board.origin_v) for board in boards}) != len(boards):
         raise ValueError("Empty Classic source or duplicate board coordinates")
     return raw[3], boards, provenance
