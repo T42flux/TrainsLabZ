@@ -22,7 +22,12 @@ public sealed class VehicleAnimationCatalogue
     {
         public bool AdmitsLegacyClockAbsence { get; init; }
     }
-    public sealed record Vehicle(string Kuid,IReadOnlyList<Part> Parts,IReadOnlyList<Bogie> Bogies);
+    public sealed record Vehicle(string Kuid,IReadOnlyList<Part> Parts,IReadOnlyList<Bogie> Bogies)
+    {
+        internal IReadOnlyList<InstanceCargo98> InstanceCargo { get; init; } = [];
+    }
+    internal sealed record InstanceCargo98(string Queue, IReadOnlyList<string> AttachmentPoints,
+        IReadOnlyList<Matrix4> Transforms, IReadOnlyList<int> Parts);
     private readonly Dictionary<string,Vehicle> _vehicles=new(StringComparer.Ordinal);
     private readonly Dictionary<string,Model> _models=new(StringComparer.Ordinal);
     private readonly Dictionary<string,NativeKinAnimation> _animations=new(StringComparer.Ordinal);

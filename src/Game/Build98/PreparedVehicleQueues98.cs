@@ -8,7 +8,9 @@ namespace TrainzLab.Assets;
 internal static class PreparedVehicleQueues98
 {
     internal sealed record Queue(string Name, uint Capacity, uint InitialCount,
-        SurveyorNativeKuid Product, float UnitMass, SurveyorNativeKuid? ActiveCategory, string[]? AttachmentPoints);
+        SurveyorNativeKuid Product, float UnitMass, SurveyorNativeKuid? ActiveCategory, string[]? AttachmentPoints,
+        InstanceMesh? Cargo);
+    internal sealed record InstanceMesh(string Source, string Sha256, JsonElement Parts);
 
     internal static Queue[] Read(string directory, JsonElement row, SurveyorNativeConfig body)
     {
@@ -52,14 +54,6 @@ internal static class PreparedVehicleQueues98
                 if (allowed.Fields.Count != 1 || allowed.ReadKuid("0") != requested)
                     throw new InvalidDataException("Requires an alternate filter receiver for the original allowed Products.");
             }
-            if (filter is not null || points is not null)
-            {
-                var meshTable = product.Fields.SingleOrDefault(field => field.Name == "mesh-table");
-                if (product.ReadText("instance-type") != "resource" ||
-                    (meshTable is not null && Container(meshTable).Fields.Count != 0) ||
-                    product.Fields.Any(field => field.Name == "product-texture"))
-                    throw new InvalidDataException("Requires an item-mesh or product-texture receiver for this Product.");
-            }
             string[]? attachments = null;
             if (points is not null)
             {
@@ -84,6 +78,43 @@ internal static class PreparedVehicleQueues98
             }
             else if (item.TryGetProperty("attachmentPoints", out _))
                 throw new InvalidDataException("Prepared TrainCar invents ProductQueue attachment points.");
+            InstanceMesh? cargo = null;
+            bool preparedCargo = item.TryGetProperty("instanceMesh", out var instance);
+            if (filter is not null || points is not null)
+            {
+                var meshTable = product.Fields.SingleOrDefault(field => field.Name == "mesh-table");
+                var kind = product.ReadText("instance-type");
+                bool texture = product.Fields.Any(field => field.Name == "product-texture");
+                if (kind == "instance" && !texture)
+                {
+                    if (attachments is null || attachments.Length != capacity || capacity > 256 ||
+                        meshTable is null || product.Fields.Any(field => field.Name is "script" or "class"))
+                        throw new InvalidDataException("Requires a rigid instance Product and one original point per unit.");
+                    var variants = Container(meshTable);
+                    if (variants.Fields.Count != 1 || variants.Fields[0].Name != "default")
+                        throw new InvalidDataException("Requires a multi-variant or another item-mesh receiver for this Product.");
+                    var slot = Container(variants.Fields[0]);
+                    string sourceMesh = slot.ReadText("mesh").Replace('\\', '/').ToLowerInvariant();
+                    if (!sourceMesh.EndsWith(".im", StringComparison.Ordinal) ||
+                        slot.Fields.Any(field => field.Name is not ("mesh" or "auto-create")) ||
+                        ReadQuantity(slot, "auto-create") != 1 || !preparedCargo ||
+                        sourceMesh != PreparedLocalVehicleStore98.Text(instance, "source"))
+                        throw new InvalidDataException("Prepared instance Product differs from the authored rigid mesh.");
+                    string sha = PreparedLocalVehicleStore98.Text(instance, "sourceMeshSha256");
+                    if (PreparedLocalVehicleStore98.Hash(PreparedElectricVehicle98.ReadMember(directory, row,
+                        role, sourceMesh, 64 * 1024 * 1024)) != sha)
+                        throw new InvalidDataException("Prepared instance Product differs from its original mesh digest.");
+                    var parts = instance.GetProperty("parts");
+                    if (parts.GetArrayLength() == 0 || parts.EnumerateArray().Any(part =>
+                        part.GetProperty("parent").ValueKind != JsonValueKind.Null))
+                        throw new InvalidDataException("Prepared instance Product requires rigid geometry.");
+                    cargo = new(sourceMesh, sha, parts);
+                }
+                else if (kind != "resource" || texture || (meshTable is not null && Container(meshTable).Fields.Count != 0))
+                    throw new InvalidDataException("Requires an item-mesh or product-texture receiver for this Product.");
+            }
+            if (preparedCargo && cargo is null)
+                throw new InvalidDataException("Prepared TrainCar invents instance Product geometry.");
             if (requested != physical)
             {
                 var obsolete = product.Fields.SingleOrDefault(field => field.Name == "obsolete-table");
@@ -107,7 +138,7 @@ internal static class PreparedVehicleQueues98
             }
             else if (item.TryGetProperty("activeCategory", out _))
                 throw new InvalidDataException("An empty queue cannot declare an active Product category.");
-            result.Add(new(source.Name, capacity, count, physical, mass, category, attachments));
+            result.Add(new(source.Name, capacity, count, physical, mass, category, attachments, cargo));
         }
         return result.ToArray();
     }
@@ -119,10 +150,13 @@ internal static class PreparedVehicleQueues98
         foreach (var queue in queues)
             snapshot.Queues.Add(new() { Name = queue.Name, Capacity = queue.Capacity, Quantity = queue.InitialCount,
                 ProductKuid = $"{queue.Product.User}:{queue.Product.Content}", MassPerUnit = queue.UnitMass,
-                AttachmentPoints = queue.AttachmentPoints });
+                AttachmentPoints = queue.AttachmentPoints, InstanceVariants = InitialVariants(queue) });
         if (!snapshot.Valid()) throw new InvalidDataException("Invalid prepared product inventory.");
         return snapshot;
     }
+
+    private static byte[]? InitialVariants(Queue queue)
+        => queue.Cargo is null ? null : Enumerable.Repeat((byte)1, checked((int)queue.InitialCount)).ToArray();
 
     internal static void Write(BinaryWriter writer, Queue[] queues)
     {
@@ -139,9 +173,11 @@ internal static class PreparedVehicleQueues98
                 writer.Write(queue.Product.Content);
                 writer.Write(queue.Product.PackedUser);
                 writer.Write(queue.InitialCount);
-                writer.Write(-1); // No attachment-coverage offset.
+                writer.Write(queue.Cargo is null ? -1 : 0);
             }
-            writer.Write(0u); // Attachment-coverage bytes.
+            var variants = InitialVariants(queue);
+            writer.Write((uint)(variants?.Length ?? 0));
+            if (variants is not null) writer.Write(variants);
             writer.Write(0u); // Selection word.
             // The original ProductQueue writer serializes the loaded Product's category.
             writer.Write(queue.ActiveCategory?.Content ?? uint.MaxValue);

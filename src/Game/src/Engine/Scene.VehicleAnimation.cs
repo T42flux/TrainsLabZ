@@ -178,7 +178,8 @@ public sealed partial class Scene
     /// <summary>Renderer consumption of immutable per-occurrence opacity.
     /// Null preserves an ordinary draw; an empty list hides the source slot.</summary>
     public IReadOnlyList<NativeVehicleRenderInstance>? VehicleAnimationDrawInstances(ConsistDraw draw)
-        =>_slotInstancePublications.GetValueOrDefault(draw)?.Render;
+        =>_slotInstancePublications.GetValueOrDefault(draw)?.Render ??
+            (draw.QueueInstanceCargo98 ? Array.Empty<NativeVehicleRenderInstance>() : null);
     private Matrix4 VehicleAnimationBone(int consist,int vehicle,int part,Matrix4 fallback)
         =>_sceneVehicleAnimations.TryGetValue((consist,vehicle),out var model)&&model.PartPose(part) is {} matrix?matrix:fallback;
     /// <summary>All source mesh-table instances move with the physical actor,

@@ -26,6 +26,7 @@ public sealed partial class Renderer
         Vector3 min = new(float.PositiveInfinity), max = new(float.NegativeInfinity);
         foreach (var draw in consist.Parts)
         {
+            if (draw.QueueInstanceCargo98 && (draw.SourceInstanceModels?.Count ?? 0) == 0) continue;
             Include(draw, ref min, ref max);
             if (draw.LodAlternates is { } alternates)
                 foreach (var alternate in alternates) Include(alternate, ref min, ref max);

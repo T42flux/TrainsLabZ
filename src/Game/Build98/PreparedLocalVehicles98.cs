@@ -326,8 +326,9 @@ public static partial class AssetLoader
             Path.Combine(directory, "original", "body", "config.chump"), 1024 * 1024,
             PreparedLocalVehicleStore98.Text(configPin, "sha256")));
         var fields = config.Fields;
-        var inventory = row.TryGetProperty("productQueues", out _)
-            ? PreparedVehicleQueues98.Inventory(PreparedVehicleQueues98.Read(directory, row, config)) : null;
+        var queues = row.TryGetProperty("productQueues", out _)
+            ? PreparedVehicleQueues98.Read(directory, row, config) : [];
+        var inventory = PreparedVehicleQueues98.Inventory(queues);
         string schema = PreparedLocalVehicleStore98.Text(row, "schema");
         bool electric = schema == PreparedElectricVehicle98.Schema;
         bool garratt = schema == PreparedGarrattVehicle98.Schema;
@@ -592,8 +593,31 @@ public static partial class AssetLoader
         var spanOwner = new TrainVehicle { Name = name, SourceParts = parts, Spec = spec, Length = 0, Reversed = false };
         var spans = NativeProductionVehicleInputs.Spans(spanOwner);
         var shape = Bounds();
+        var cargo = new List<VehicleAnimationCatalogue.InstanceCargo98>();
+        foreach (var queue in queues)
+        {
+            if (queue.Cargo is not { } mesh) continue;
+            string model = "local:" + key + "/product-queue/" + queue.Name;
+            skeletons.Add(model, new(mesh.Source, mesh.Sha256, [], []));
+            var partOrdinals = new List<int>();
+            foreach (var part in mesh.Parts.EnumerateArray())
+            {
+                int id = MeshId(part);
+                partOrdinals.Add(parts.Count);
+                var item = new ConsistPartData { MeshId = meshBase + id, Name = model + "/" + partOrdinals.Count,
+                    QueueInstanceCargo98 = true };
+                AddPart(item, part, id, -1, model);
+            }
+            var transforms = queue.AttachmentPoints!.Select(point =>
+            {
+                var frame = bodyFrames.Single(frame => frame.Name == point);
+                return VehicleBoneCatalogue.ToRenderMatrix(frame.Position, frame.Orientation);
+            }).ToArray();
+            cargo.Add(new(queue.Name, Array.AsReadOnly(queue.AttachmentPoints), Array.AsReadOnly(transforms),
+                partOrdinals.AsReadOnly()));
+        }
         var template = new QuickDriveVehicleTemplate(key, name, spec, parts, spans) { PreparedResource98 = resource };
-        return new(resource, manifestSha256, template, donor, new(key, occurrences, bogies),
+        return new(resource, manifestSha256, template, donor, new(key, occurrences, bogies) { InstanceCargo = cargo.AsReadOnly() },
             skeletons, clips, lod, lighting, shape, groundAttachments, PreparedLocalVehicleStore98.Text(row, "origin"),
             PreparedLocalVehicleStore98.Text(row, "company"), PreparedLocalVehicleStore98.Text(row, "description"))
         {

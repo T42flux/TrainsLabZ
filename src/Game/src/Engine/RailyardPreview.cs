@@ -157,6 +157,11 @@ public sealed class RailyardPreview : IDisposable
             catalogue.BindOriginalParts(definition,entry.Template.Parts);
             catalogue.ValidateParts(definition,entry.Template.Parts,Catalog.Visuals.Meshes);
             animation=new(catalogue,definition);
+            if (definition.InstanceCargo.Count != 0)
+            {
+                var source = Catalog.PreparedVehicles98.Single(vehicle => vehicle.Template.Kuid == entry.Kuid);
+                animation.BindProducts(NativeProductInventory.Restore(source.PreparedProducts98!));
+            }
             // The preview owns real GL resources independently of a Scene.
             // CPU decode, selection or a saved flag cannot admit animation.
             bool ready=entry.Template.Parts.All(p=>

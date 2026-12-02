@@ -1,3 +1,6 @@
+using OpenTK.Mathematics;
+using TrainzLab.Assets;
+
 namespace TrainzLab.Engine;
 
 public sealed partial class NativeVehicleAnimationModel
@@ -12,6 +15,31 @@ public sealed partial class NativeVehicleAnimationModel
     }
     private readonly List<CargoQueueBinding> _cargoQueues=[];
     private NativeProductInventory? _products;
+    private readonly Dictionary<int,IReadOnlyList<Matrix4>> _cargoInstancePoses = [];
+    private readonly List<(NativeProductInventory.Queue Queue, Action<NativeProductInventory.Queue> Refresh)> _instanceCargoListeners = [];
+
+    private void BindCargoInstances(NativeProductInventory? products)
+    {
+        foreach (var (queue, refresh) in _instanceCargoListeners) queue.QuantityChanged -= refresh;
+        _instanceCargoListeners.Clear();
+        foreach (var source in Definition.InstanceCargo)
+        {
+            foreach (int ordinal in source.Parts) _cargoInstancePoses[ordinal] = Array.Empty<Matrix4>();
+            if (products is null) continue;
+            var queue = products.Queues.SingleOrDefault(row => row.Name == source.Queue);
+            if (queue?.InstanceVariants is null || queue.AttachmentPoints is null ||
+                !queue.AttachmentPoints.SequenceEqual(source.AttachmentPoints))
+                throw new InvalidDataException("The physical ProductQueue differs from its authored instance attachments.");
+            void Update(NativeProductInventory.Queue changed)
+            {
+                var poses = Array.AsReadOnly(source.Transforms.Take(changed.InstanceVariants!.Count).ToArray());
+                foreach (int ordinal in source.Parts) _cargoInstancePoses[ordinal] = poses;
+            }
+            queue.QuantityChanged += Update;
+            _instanceCargoListeners.Add((queue, Update));
+            Update(queue);
+        }
+    }
     private void ConfigureCargoQueues()
     {
         foreach(var slot in _meshSlots.Values)
@@ -32,7 +60,9 @@ public sealed partial class NativeVehicleAnimationModel
             if(row.Queue is {} old&&row.Listener is {} listener)old.QuantityChanged-=listener;
             row.Queue=null;row.Listener=null;
         }
-        _products=products;if(products is null)return;
+        _products=products;
+        BindCargoInstances(products);
+        if(products is null)return;
         foreach(var row in _cargoQueues)
         {
             row.Queue=products.Queues.SingleOrDefault(q=>q.Name==row.Name)

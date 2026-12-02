@@ -18,6 +18,13 @@ public sealed class NativeProductInventory
             set
             {
                 if(_quantity==value)return;
+                if (MutableInstanceVariants is { } variants)
+                {
+                    if (value > Capacity) throw new InvalidDataException("Instance Product exceeds its authored attachment capacity.");
+                    int next = checked((int)value);
+                    if (next < variants.Count) variants.RemoveRange(next, variants.Count - next);
+                    while (variants.Count < next) variants.Add(1);
+                }
                 _quantity=value;QuantityChanged?.Invoke(this);
             }
         }
@@ -26,6 +33,8 @@ public sealed class NativeProductInventory
         public event Action<Queue>? QuantityChanged;
         public float MassPerUnit {get;init;}
         public IReadOnlyList<string>? AttachmentPoints {get;init;}
+        internal List<byte>? MutableInstanceVariants {get;init;}
+        internal IReadOnlyList<byte>? InstanceVariants => MutableInstanceVariants;
     }
     public List<Queue> Queues {get;}=[];
     public double Mass()
@@ -52,7 +61,9 @@ public sealed class NativeProductInventory
         public bool Valid()=>Version==1&&Queues is {Count:<=1024}&&Queues.All(q=>q is not null&&
             q.Name is {Length:>0 and <=1024}&&!q.Name.Contains('\0')&&
             q.ProductKuid is null or {Length:>0 and <=256}&&float.IsFinite(q.MassPerUnit)&&q.MassPerUnit>=0&&q.Quantity<=q.Capacity&&
-            (q.AttachmentPoints is null || q.ProductKuid is not null && QueueState.ValidAttachmentPoints(q.AttachmentPoints,q.Capacity)))&&
+            (q.AttachmentPoints is null || q.ProductKuid is not null && QueueState.ValidAttachmentPoints(q.AttachmentPoints,q.Capacity)) &&
+            (q.InstanceVariants is null || q.AttachmentPoints?.Length == q.Capacity && q.Capacity <= 256 &&
+                q.InstanceVariants.Length == q.Quantity && q.InstanceVariants.All(variant => variant == 1)))&&
             Queues.Select(q=>q.Name).Distinct(StringComparer.Ordinal).Count()==Queues.Count;
     }
     public sealed class QueueState
@@ -64,6 +75,8 @@ public sealed class NativeProductInventory
         public float MassPerUnit {get;set;}
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         public string[]? AttachmentPoints {get;set;}
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public byte[]? InstanceVariants {get;set;}
 
         internal static bool ValidAttachmentPoints(string[] points, uint capacity) =>
             points.Length > 0 && points.Length <= capacity &&
@@ -72,12 +85,13 @@ public sealed class NativeProductInventory
     }
     public Snapshot Capture()=>new(){Queues=Queues.Select(q=>new QueueState{Name=q.Name,ProductKuid=q.ProductKuid,
         Capacity=q.Capacity,Quantity=q.Quantity,MassPerUnit=q.MassPerUnit,
-        AttachmentPoints=q.AttachmentPoints?.ToArray()}).ToList()};
+        AttachmentPoints=q.AttachmentPoints?.ToArray(),InstanceVariants=q.InstanceVariants?.ToArray()}).ToList()};
     public static NativeProductInventory Restore(Snapshot state)
     {
         if(!state.Valid())throw new InvalidDataException("Invalid saved original product queues.");
         var result=new NativeProductInventory();foreach(var q in state.Queues)result.Queues.Add(new(){Name=q.Name,
             ProductKuid=q.ProductKuid,Capacity=q.Capacity,Quantity=q.Quantity,MassPerUnit=q.MassPerUnit,
-            AttachmentPoints=q.AttachmentPoints is null ? null : Array.AsReadOnly(q.AttachmentPoints.ToArray())});return result;
+            AttachmentPoints=q.AttachmentPoints is null ? null : Array.AsReadOnly(q.AttachmentPoints.ToArray()),
+            MutableInstanceVariants=q.InstanceVariants?.ToList()});return result;
     }
 }

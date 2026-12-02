@@ -128,6 +128,7 @@ public sealed class ConsistDraw
     public required string Name { get; init; }
     public required bool IsBogey { get; init; }
     internal int StockMeshId98 { get; init; } = -1;
+    internal bool QueueInstanceCargo98 { get; init; }
     private Vector3 _worldMin,_worldMax;
     private IDeferredDrawBounds? _deferredBounds;
     private bool _minDeferred,_maxDeferred;
@@ -1799,6 +1800,7 @@ public sealed partial class Scene : IDisposable
                         Name = part.Name,
                         IsBogey = part.IsBogey,
                         StockMeshId98 = part.MeshId,
+                        QueueInstanceCargo98 = part.QueueInstanceCargo98,
                         BoneMatrix=part.BoneMatrix,
                         WorldMin = lo,
                         WorldMax = hi,

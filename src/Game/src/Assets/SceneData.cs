@@ -724,6 +724,7 @@ public sealed class ConsistPartData
     public Matrix4 BoneMatrix {get;set;}=Matrix4.Identity;
 
     internal Matrix4? PreviewMount98 { get; init; }
+    internal bool QueueInstanceCargo98 { get; init; }
 
     /// <summary>Derived original body-mesh contacts; never serialized save state.</summary>
 

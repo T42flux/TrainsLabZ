@@ -104,7 +104,8 @@ public sealed partial class NativeVehicleAnimationModel
     }
     /// <summary>Per-source-slot local bone/attachment matrices, including the
     /// primary exported occurrence. Null preserves the ordinary single part.</summary>
-    public IReadOnlyList<Matrix4>? PartInstancePoses(int ordinal)=>Ready?_slotPartInstances.GetValueOrDefault(ordinal):null;
+    public IReadOnlyList<Matrix4>? PartInstancePoses(int ordinal) => Ready
+        ? _cargoInstancePoses.GetValueOrDefault(ordinal) ?? _slotPartInstances.GetValueOrDefault(ordinal) : null;
     public sealed class MeshSlotSnapshot
     {
         public string Name {get;set;}="";

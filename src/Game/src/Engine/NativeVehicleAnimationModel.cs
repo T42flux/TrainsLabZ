@@ -293,7 +293,9 @@ public sealed partial class NativeVehicleAnimationModel
         }
         PublishMeshSlotPoses();
     }
-    public Matrix4? PartPose(int ordinal)=>Ready?_parts[ordinal]:null;
+    public Matrix4? PartPose(int ordinal) => !Ready ? null :
+        _cargoInstancePoses.TryGetValue(ordinal, out var cargo) ?
+            cargo.Count == 0 ? Matrix4.Identity : cargo[0] : _parts[ordinal];
     internal bool IsDirectDriveBogiePart98(int ordinal)
         => _bogies.TryGetValue(Definition.Parts[ordinal].BogieOrdinal, out var bogie) &&
             bogie.Definition.DirectDrive != 0 && bogie.Animation is not null;
