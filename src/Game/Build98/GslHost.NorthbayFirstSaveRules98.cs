@@ -5,13 +5,14 @@ namespace TrainzLab.Engine;
 
 internal sealed record NorthbayFirstSaveRuleCheckpoint98(NorthbayFirstSaveSetup98 CompletedSetup,
     JsonElement SetupProperties, IReadOnlyList<NorthbayFirstSaveCommand98> Commands, double CleanupDelay,
-    int MiscToolsOwner, IReadOnlyList<string> PendingRules, IReadOnlyList<string> PendingLibraries);
+    int MiscToolsOwner, uint DriverModuleIdentity, IReadOnlyList<string> PendingRules, IReadOnlyList<string> PendingLibraries);
 
 public sealed partial class GslHost
 {
     private const string NorthbayFirstSaveRuntimeKey98 = "original-first-save:" + NorthbayFirstSaveState98.Identity;
     private const string NorthbayFirstSaveCleanupKey98 = NorthbayFirstSaveRuntimeKey98 + ":2";
     private NorthbayFirstSaveRuleCheckpoint98? northbayFirstSaveRules98;
+    private bool ownsNorthbayFirstSaveDriverModule98;
 
     /// <summary>Rehydrate the proved rule and library operations on a detached first-load world.</summary>
     internal NorthbayFirstSaveRuleCheckpoint98 RestoreNorthbayFirstSaveRules98(
@@ -51,14 +52,18 @@ public sealed partial class GslHost
         double cleanupDelay = CompiledSessionProperties83.Number(savedCleanup.Properties, "cleanupderailedtrainsrule.delay", double.NaN);
         if (cleanupDelay != 60) throw new InvalidDataException("The original Northbay cleanup delay differs.");
         var keys = PrepareNorthbayFirstSaveCommandKeys98(source.Commands, savedCommands.Properties, world.DriverCommandAssets);
+        PrepareNorthbayFirstSavePortal98(source, world);
         var cleanup = new CompiledSessionEffectRequest83(NorthbayFirstSaveRuntimeKey98, savedCleanup.Id,
             "CleanUpDerailedTrains", "$void@CleanUpDerailedTrains::Pause(bool)", savedCleanup.Properties,
             CompiledSessionEffectKind83.Cleanup);
-        var checkpoint = new NorthbayFirstSaveRuleCheckpoint98(source.Setup, capturedSetup.Properties,
-            source.Commands, cleanupDelay, miscTools.Id, Array.AsReadOnly(new[] { unresolved.Kuid }),
-            Array.AsReadOnly(libraries.Take(3).Select(row => row.Kuid).ToArray()));
-
+        var savedModule = libraries[2];
+        PrepareFirstSaveDriverModule98(checked((uint)savedModule.Id), savedModule.Kuid, savedModule.State, world);
         EnsureInProcessMiscTools83();
+        uint module = BindFirstSaveDriverModule98(out ownsNorthbayFirstSaveDriverModule98);
+        var checkpoint = new NorthbayFirstSaveRuleCheckpoint98(source.Setup, capturedSetup.Properties,
+            source.Commands, cleanupDelay, miscTools.Id, module, Array.AsReadOnly(new[] { unresolved.Kuid }),
+            Array.AsReadOnly(libraries.Take(2).Select(row => row.Kuid).ToArray()));
+        BindNorthbayFirstSavePortal98();
         world.DriverCommandAssets.Restore(keys);
         ApplyCompiledSessionNativeEffect83(cleanup);
         northbayFirstSaveRules98 = checkpoint;
@@ -98,7 +103,8 @@ public sealed partial class GslHost
 
     private void ResetNorthbayFirstSaveRules98()
     {
-        if (northbayFirstSaveRules98 is null) return;
+        if (northbayFirstSaveRules98 is not { } previous) return;
+        ReleaseFirstSaveDriverModule98(previous.DriverModuleIdentity, ref ownsNorthbayFirstSaveDriverModule98);
         northbayFirstSaveRules98 = null;
         directCleanupDelays83.Remove(NorthbayFirstSaveCleanupKey98);
         directCleanupPending83.Clear();

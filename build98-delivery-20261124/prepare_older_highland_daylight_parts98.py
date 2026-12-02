@@ -3,6 +3,7 @@
 import argparse
 import math
 from pathlib import Path, PurePosixPath
+import struct
 import subprocess
 from tempfile import TemporaryDirectory
 from xml.sax.saxutils import escape
@@ -11,6 +12,7 @@ from import_local_kuid98 import Conversion, config_key, flatten_mesh, parse_jirf
 from build55_crossing_anim import Kin
 from build_vehicle_animation_resources74 import skeleton
 from prepare_garratt_vehicle98 import GarrattConversion
+from prepare_highland_profile4_roster98 import RosterConversion
 from prepare_older_highland_daylight_tender98 import attachment_rows, pin, require, texture_pixels, verify_mesh_bank
 from prepare_powered_vehicle98 import PreparedSource, digest
 
@@ -24,6 +26,12 @@ SOURCES = {
               "e1eb25806f87622301c1d988beb3733368869b555aeee91ba5052249159be30d"),
     "parlor": ((648132, 100582, 4), "traincar", "dnt657wk1274.cdp",
                "907b16951d0d774e42aeb211f78c39cdaadd8e3716a59759dd7e14cf6ac78f87"),
+    "coupler": ((648132, 100204, 1), "bogey", "lwlngjdd1314.cdp",
+                         "b9bc37940ced12278729b2d40c8e7bc83ecf307231148dd972f4129dd17f6489"),
+    "corridor": ((648132, 100577, 1), "bogey", "n02bef4y1311.cdp",
+                 "9ba6ad5fbe83f826193caf52a6e375bb894f9fa25039e9f1622ef99878fe6cd8"),
+    "gs4-middle": ((591356, 100078, 0), "bogey", "by0madmk1296.cdp",
+                   "cf1d898a789454ae2802e4364d1c0926d9a6d561feb8b278b2820fc207aa5a45"),
     "marker": ((200687, 111087, 2), "texture", "0g887shx1308.cdp",
                "49bf6950ab78c2d2eaf147ddf466b211c8feffcdff5c220e065bffea6057d2ec"),
 }
@@ -39,6 +47,8 @@ def verify_binding(asset, converter, source, binding, material):
     if binding["type"] == 1 or (binding["type"] == 3 and
                                 binding["path"] == material["sourceBindings"][0]["path"]):
         texture = material["texture"]
+    elif binding["type"] == 8 and "normalTexture" in material:
+        texture = material["normalTexture"]
     else:
         finish = material.get("finish")
         require(binding["type"] == 9 and finish is not None and finish["amount"] == binding["amount"],
@@ -113,7 +123,7 @@ def prepare(cache, component, output, port_dll=None):
         if component in BODY_PINS:
             require((digest(config_data), digest(asset.read(default_member))) == BODY_PINS[component],
                     "Exact passenger config or default mesh differs")
-        converter = GarrattConversion(extracted)
+        converter = RosterConversion(extracted) if component == "coupler" else GarrattConversion(extracted)
         models, slots, clips = {}, {}, {}
         originals, authored_textures, unused_white = [], set(), set()
         for slot, declared in cfg["mesh-table"].items():
@@ -138,6 +148,14 @@ def prepare(cache, component, output, port_dll=None):
                                for binding in authored["textures"]]
                     authored_textures.update(PurePosixPath(row["texture"]).name for row in checked)
                     part["checkedTextures"] = checked
+                    if "bumpTangents" in part:
+                        binding = part["bumpTangents"]
+                        tangents = b"".join(struct.pack("<3f", x, z, -y) for x, y, z in chunk["geom"]["tangents"])
+                        offset = binding["offset"]
+                        require(len(tangents) == binding["count"] * 12 and
+                                converter.bump_bank[offset:offset + len(tangents)] == tangents,
+                                "The projected bump tangent words differ")
+                        binding["sha256"] = digest(tangents)
                 models[member] = {"sourcePin": pin(source_geom), "parts": parts,
                                   "attachments": attachment_rows(parsed)}
                 require(mesh_sha == models[member]["sourcePin"]["sha256"], "Source mesh changed during conversion")
@@ -175,9 +193,11 @@ def prepare(cache, component, output, port_dll=None):
             require(all(list(config_key(row["bogey"])) in dependencies.values() for row in bogies.values()),
                     "Bogie KUID not in exact dependency table")
         cycle = scalar(cfg, "animdist", None)
-        if kind == "bogey":
+        if component == "truck":
             require(not dependencies and set(clips) == {"default"} and cycle is not None and
                     math.isfinite(cycle) and cycle > 0, "Truck has unsupported dependency or clip layout")
+        elif kind == "bogey":
+            require(cycle is None or math.isfinite(cycle), "Invalid original bogie animation distance")
         script = scalar(cfg, "script", None)
         result = {"schema": "trainzlab-daylight-vehicle-component/1", "routeKuid": "946830:100004:0",
                   "kuid": list(key), "kind": kind, "sourceArchive": {"name": package, **pin(archive_bytes)},
@@ -186,6 +206,10 @@ def prepare(cache, component, output, port_dll=None):
                   "meshComparison": comparison, "requiredDependencies": dependencies, "originalBogies": bogies,
                   "bodyScript": {"member": script, **pin(asset.read(script.casefold()))} if script else None,
                   "massKg": scalar(cfg, "mass", None), "fullTraincarAdmitted": False}
+        tangent_bank = getattr(converter, "bump_bank", None)
+        if tangent_bank:
+            (stage / "bump_tangents.bin").write_bytes(tangent_bank)
+            result["bumpTangents"] = pin(tangent_bank)
         write_json(stage / "geometry.json", result)
         if port_dll is not None:
             # Existing binary ATCH loader verifies each model against its exact
