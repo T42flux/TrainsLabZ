@@ -60,12 +60,12 @@ internal sealed partial class ClassicSourceSceneryMaterials98(Dictionary<string,
     {
         cancellation.ThrowIfCancellationRequested();
         var input = new MaterialReader(material, meshRelativePath);
-        var (name, materialType) = ReadName(ref input);
+        var (name, materialType, version) = ReadName(ref input);
         bool finish = allowFinishes && (name.EndsWith("m.gloss", StringComparison.OrdinalIgnoreCase) ||
             name.EndsWith("m.reflect", StringComparison.OrdinalIgnoreCase));
         if (plainTrackside ? materialType != "onetex" : !finish && materialType is not ("notex" or "onetex"))
             throw input.Invalid("unsupported MATL type " + name);
-        var terms = ReadTerms(ref input);
+        var terms = ReadTerms(ref input, version);
         var (sided, opacity, ambient, diffuse, specular, emissive, shininess, count) = terms;
         var color = terms.Color;
         if (finish)
@@ -86,7 +86,10 @@ internal sealed partial class ClassicSourceSceneryMaterials98(Dictionary<string,
         }
 
         var lighting = new ClassicSceneryLighting98(ambient, specular, emissive, shininess);
-        ClassicSceneryLighting98? authoredLighting = lighting.IsDefault(diffuse) ? null : lighting;
+        // With zero specular RGB, v103's specular power cannot affect a diffuse-only renderer.
+        var diffuseLighting = version == 103 && !allowLighting && specular == Vector3.Zero
+            ? lighting with { Shininess = 0f } : lighting;
+        ClassicSceneryLighting98? authoredLighting = diffuseLighting.IsDefault(diffuse) ? null : lighting;
         if (authoredLighting is not null && !allowLighting)
             throw input.Invalid(plainTrackside ? "independent MATL lighting requires its own signal or speedboard renderer contract" :
                 "independent MATL lighting requires its own spline renderer contract");

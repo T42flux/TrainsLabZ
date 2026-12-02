@@ -16,7 +16,7 @@ public static partial class ClassicSourceGroundTextures98
         RegexOptions.CultureInvariant);
     private static readonly Regex UnknownArchive = new(@"\.tzarc(?:_[0-9]+)?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
-    private static Dictionary<string, object> BinaryConfig(byte[] bytes, int depth = 0)
+    internal static Dictionary<string, object> BinaryConfig(byte[] bytes, int depth = 0)
     {
         if (bytes.Length > MiB || depth > 40) throw new InvalidDataException("Classic config exceeds its size or nesting limits.");
         var result = new Dictionary<string, object>(StringComparer.Ordinal);
@@ -32,6 +32,8 @@ public static partial class ClassicSourceGroundTextures98
                     BinaryPrimitives.ReadUInt32LittleEndian(field.Value))),
                 1 when field.Value.Length == 4 => BinaryPrimitives.ReadInt32LittleEndian(field.Value),
                 2 when field.Value.Length == 4 => BinaryPrimitives.ReadSingleLittleEndian(field.Value),
+                // Claude, 2 Dec 2026: an empty kind-5 tag is empty text, as the host reader and config.txt `""` give.
+                5 when field.Value.Length == 0 => "",
                 _ => field.Value,
             };
             if (name.Length == 0 || name.Any(char.IsControl) || !result.TryAdd(name, value))

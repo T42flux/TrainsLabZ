@@ -8,12 +8,12 @@ internal static class ClassicSourceResourceQueues98
 {
     internal sealed record Queue(string Name, SurveyorNativeKuid Product, uint Capacity, uint InitialCount, string[]? AttachmentPoints)
     {
-        internal Dictionary<string, object> Describe(SurveyorNativeKuid? category)
+        internal Dictionary<string, object> Describe(SurveyorNativeKuid provider, SurveyorNativeKuid? category)
         {
             var requested = Wire(Product);
             var row = new Dictionary<string, object>(StringComparer.Ordinal)
             {
-                ["name"] = Name, ["capacity"] = Capacity, ["requested"] = requested, ["provider"] = requested,
+                ["name"] = Name, ["capacity"] = Capacity, ["requested"] = requested, ["provider"] = Wire(provider),
             };
             if (AttachmentPoints is not null) row.Add("attachmentPoints", AttachmentPoints);
             if (InitialCount != 0)

@@ -48,12 +48,18 @@ public sealed class NativeEditedSoundSource93
             if (!assets.TryGetProperty(kuid, out var asset))
             {
 #if TRAINZLAB_SURVEYOR_90S1
-                if (sceneAssets is null || kuid != InstalledBrickSound98.Kuid ||
-                    !pair.Value.PlacementIndices.Any(plan.Scenery.InstalledSceneryParts98.ContainsKey))
-                    continue;
-                installedBrick ??= InstalledBrickSound98.Read(sceneAssets);
-                if (installedBrick is not { } definition) continue;
-                asset = definition;
+                // Claude, 2 Dec 2026: an imported Classic scenery SoundScript (LocalScenerySounds98).
+                if (sceneAssets is not null && LocalScenerySounds98.TryDefinition(sceneAssets, kuid, out var local98))
+                    asset = local98;
+                else
+                {
+                    if (sceneAssets is null || kuid != InstalledBrickSound98.Kuid ||
+                        !pair.Value.PlacementIndices.Any(plan.Scenery.InstalledSceneryParts98.ContainsKey))
+                        continue;
+                    installedBrick ??= InstalledBrickSound98.Read(sceneAssets);
+                    if (installedBrick is not { } definition) continue;
+                    asset = definition;
+                }
 #else
                 continue;
 #endif

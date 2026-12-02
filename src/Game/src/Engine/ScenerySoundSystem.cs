@@ -129,6 +129,8 @@ public sealed partial class ScenerySoundSystem : IDisposable
         if (!assetDefinitions.TryGetProperty(InstalledBrickSound98.Kuid, out _) &&
             InstalledBrickSound98.Read(assets) is { } brick)
             soundAssets = soundAssets.Append((InstalledBrickSound98.Kuid, brick));
+        // Claude, 2 Dec 2026: imported Classic scenery SoundScripts (IMPORTER-GENERAL98.md row 4).
+        soundAssets = soundAssets.Concat(LocalScenerySounds98.Register(assets, audio, assetDefinitions));
 #endif
         foreach (var entry in soundAssets)
         {

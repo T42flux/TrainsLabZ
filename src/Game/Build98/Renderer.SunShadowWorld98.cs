@@ -75,7 +75,7 @@ public sealed partial class Renderer
     }
 
     private static bool SunShadowMaterialEligible98(SceneMaterial material)
-        => (!material.Blend || material.SunShadowAlphaCaster98) && !material.AdditiveGlow;
+        => !material.SuppressSunShadow98 && (!material.Blend || material.SunShadowAlphaCaster98) && !material.AdditiveGlow;
 
     private static Texture? SunShadowAlphaTexture98(SceneMaterial? material)
         => material is { TextureAlphaIsOpacity: true } &&

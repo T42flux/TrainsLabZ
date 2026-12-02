@@ -41,7 +41,7 @@ public static partial class ClassicSourceGroundTextures98
         internal sealed record Owner(SurveyorNativeKuid Key, string Name, string[] Dependencies,
             string Class, string Type, float Length, int Upright, bool Silent, float? Grounded, bool River,
             bool Unlit, string Body, string? Initiator, string? Divider, string? Terminator, string? Dsid,
-            ChunkySource98? Chunky, bool? VisibleOnMinimap);
+            ChunkySource98? Chunky, bool? VisibleOnMinimap, bool Invisible);
 
         internal static Owner ReadOwner(string configName, byte[] bytes, SurveyorNativeKuid? expected = null)
         {
@@ -69,10 +69,11 @@ public static partial class ClassicSourceGroundTextures98
 
             string type = Text(config, "type") ?? "";
             string normalizedType = type.Trim().ToLowerInvariant();
-            string? initiator = Reference(config, "initiator");
-            string? divider = Reference(config, "divider");
-            string? terminator = Reference(config, "terminator");
-            bool modern = config.ContainsKey("track") || config.ContainsKey("mesh-table");
+            bool modern = config.ContainsKey("track");
+            var (rigidBody, initiator, divider, terminator) = modern
+                ? ((string?)null, Reference(config, "initiator"), Reference(config, "divider"), Reference(config, "terminator"))
+                : ReadRigidRoles(config);
+            bool table = config.ContainsKey("mesh-table");
             bool rail = Integer(config, "istrack") != 0;
             bool road = Integer(config, "isroad") != 0 || normalizedType is "road" or "roads";
             bool explicitNonRail = config.ContainsKey("istrack") && !rail;
@@ -86,13 +87,18 @@ public static partial class ClassicSourceGroundTextures98
                 (_, _, "fence" or "fences") => "fence",
                 (_, _, "foliage" or "tree" or "trees") => "trees",
                 (_, _, "trackside" or "tracksides") => "other",
-                (_, _, "") when modern && explicitNonRail => "other",
+                (_, _, "") when (modern || table) && explicitNonRail => "other",
                 _ when river || initiator is not null || divider is not null || terminator is not null => "other",
                 _ => null,
             };
             if (splineClass is null)
                 throw new InvalidDataException("Legacy spline class is not present in its source config.");
-            ValidateLegacyOptions(config);
+            int invisibleFlag = Integer(config, "invisible");
+            if (invisibleFlag is not (0 or 1) || invisibleFlag == 1 && (splineClass != "rail" || modern ||
+                initiator is not null || divider is not null || terminator is not null))
+                throw new InvalidDataException("Classic spline invisible flag requires a legacy rail without end roles.");
+            bool invisible = invisibleFlag == 1;
+            ValidateLegacyOptions(config, invisible);
             bool? visibleOnMinimap = null;
             if (config.ContainsKey("visible-on-minimap"))
             {
@@ -119,8 +125,8 @@ public static partial class ClassicSourceGroundTextures98
             }
             else
             {
-                body = Reference(config, "asset-filename") ??
-                    throw new InvalidDataException("Legacy spline has no authored body mesh reference.");
+                body = rigidBody ?? (invisible ? "default.im" :
+                    throw new InvalidDataException("Legacy spline has no authored body mesh reference."));
                 length = Number(config.GetValueOrDefault("length"), "length");
             }
             if (length <= 0)
@@ -136,7 +142,7 @@ public static partial class ClassicSourceGroundTextures98
                 throw new InvalidDataException("Invalid Classic spline download-station identity.");
             return new(key, name, dependencies, splineClass, type, length, Integer(config, "upright"),
                 Integer(config, "is_silent") != 0, grounded, river, light == 0,
-                body, initiator, divider, terminator, dsid, chunky, visibleOnMinimap);
+                body, initiator, divider, terminator, dsid, chunky, visibleOnMinimap, invisible);
         }
 
         internal static Package Convert(Dictionary<string, byte[]> members, SurveyorNativeKuid? expected,
@@ -175,6 +181,8 @@ public static partial class ClassicSourceGroundTextures98
                 ["upright"] = owner.Upright, ["silent"] = owner.Silent, ["grounded"] = owner.Grounded,
                 ["roles"] = geometry.Roles,
             };
+            if (owner.Invisible)
+                spline.Add("invisibleInDriver", true);
             if (owner.VisibleOnMinimap is bool visibleOnMinimap)
                 spline.Add("visibleOnMinimap", visibleOnMinimap);
             if (owner.Chunky is { } chunky)
@@ -219,14 +227,15 @@ public static partial class ClassicSourceGroundTextures98
             }
         }
 
-        private static void ValidateLegacyOptions(Dictionary<string, object> config)
+        private static void ValidateLegacyOptions(Dictionary<string, object> config, bool invisible)
         {
             // Both the stock and the prepared direct-mesh renderer use the authored mesh's lateral coordinates.
             if (config.TryGetValue("width", out var width) && Number(width, "width") < 0)
                 throw new InvalidDataException("Classic spline width cannot be negative.");
             Default("bendy", 1);
-            Default("repeats", 1);
-            foreach (string field in new[] { "carrate", "casts_shadows", "shadows", "endlength", "invisible",
+            if (!invisible || Integer(config, "repeats", 1) != 0)
+                Default("repeats", 1);
+            foreach (string field in new[] { "carrate", "casts_shadows", "shadows", "endlength",
                          "hidden", "secret", "isfreeway", "numlanes" })
                 Default(field, 0);
             if (Integer(config, "uncached_alphas") is not (0 or 1))
@@ -263,6 +272,34 @@ public static partial class ClassicSourceGroundTextures98
                  (preview.ContainsKey("auto-create") ? Integer(preview, "auto-create") : (int?)null) != autoCreate))
                 throw new InvalidDataException("Classic track's extra mesh slot must be an identical preview mesh.");
             return (reference, Number(length, "track/mesh-length"));
+        }
+
+        internal static (string? Body, string? Initiator, string? Divider, string? Terminator)
+            ReadRigidRoles(Dictionary<string, object> config)
+        {
+            var fields = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["default"] = "asset-filename", ["initiator"] = "initiator",
+                ["divider"] = "divider", ["terminator"] = "terminator",
+            };
+            var roles = fields.ToDictionary(pair => pair.Key, pair => Reference(config, pair.Value), StringComparer.Ordinal);
+            if (!config.TryGetValue("mesh-table", out var value))
+                return (roles["default"], roles["initiator"], roles["divider"], roles["terminator"]);
+            if (value is not Dictionary<string, object> table || table.Count == 0)
+                throw new InvalidDataException("Classic rigid spline needs a passive mesh table.");
+            foreach (var (slot, entry) in table)
+            {
+                if (!fields.ContainsKey(slot) || entry is not Dictionary<string, object> mesh ||
+                    mesh.Keys.Any(field => field is not ("mesh" or "auto-create")) ||
+                    Reference(mesh, "mesh") is not { } path)
+                    throw new InvalidDataException("Classic rigid spline mesh-table role requires its own runtime support: " + slot);
+                if (mesh.ContainsKey("auto-create") && Integer(mesh, "auto-create") is not (0 or 1))
+                    throw new InvalidDataException("Invalid Classic rigid spline mesh-table auto-create flag.");
+                if (roles[slot] is { } legacy && !legacy.Equals(path, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("Classic rigid spline has conflicting references for role: " + slot);
+                roles[slot] = path;
+            }
+            return (roles["default"], roles["initiator"], roles["divider"], roles["terminator"]);
         }
 
         internal static string? Reference(Dictionary<string, object> config, string field) =>

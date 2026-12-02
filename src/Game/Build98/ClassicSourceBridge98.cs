@@ -30,7 +30,7 @@ public static partial class ClassicSourceGroundTextures98
             "kuid-table", "optional-kuid-table", "obsolete-table", "asset-filename", "type", "istrack", "isroad",
             "height", "length", "bridgetrack", "trackoffsets", "trackdirections", "istunnel", "endlength",
             "upright", "grounded", "is_silent", "initiator", "divider", "terminator", "bendy", "repeats",
-            "carrate", "light", "casts_shadows", "uncached_alphas", "script", "class", "width",
+            "carrate", "light", "casts_shadows", "uncached_alphas", "script", "class", "width", "mesh-table",
         };
         private static readonly Regex ArchivalField = new(@"^(?:category-(?:era|region)-[0-9]+|name-[a-z]{2,3})$",
             RegexOptions.CultureInvariant);
@@ -69,13 +69,21 @@ public static partial class ClassicSourceGroundTextures98
             float height = RawSpline.Number(config.GetValueOrDefault("height", 0), "height");
             if (length <= 0f)
                 throw new InvalidDataException("Classic bridge needs a positive authored segment length.");
-            // The separate end-span controls need their own renderer. These ordinary rigid decks use the module length.
-            Default("endlength", 0f);
+            float endLength = RawSpline.Number(config.GetValueOrDefault("endlength", 0), "endlength");
+            if (endLength < 0f)
+                throw new InvalidDataException("Classic bridge endlength cannot be negative.");
             Default("bendy", 1f);
             Default("repeats", 1f);
             Default("carrate", 0f);
             Default("light", 1f);
-            Default("casts_shadows", 0f);
+            bool? castsShadows = null;
+            if (config.ContainsKey("casts_shadows"))
+            {
+                int flag = RawSpline.Integer(config, "casts_shadows");
+                if (flag is not (0 or 1))
+                    throw new InvalidDataException("Classic bridge casts_shadows must be 0 or 1.");
+                castsShadows = flag == 1;
+            }
             if (config.TryGetValue("width", out var width) && RawSpline.Number(width, "width") < 0f)
                 throw new InvalidDataException("Classic bridge width cannot be negative.");
             if (RawSpline.Integer(config, "uncached_alphas") is not (0 or 1))
@@ -92,14 +100,16 @@ public static partial class ClassicSourceGroundTextures98
                     .OrderBy(value => value, StringComparer.Ordinal).ToArray();
             }
 
+            var (body, initiator, divider, terminator) = RawSpline.ReadRigidRoles(config);
+            if (endLength > 0f && (initiator is null || terminator is null || divider is not null))
+                throw new InvalidDataException("Classic bridge endlength needs both authored end roles and no divider.");
             var bridge = new LocalBridgeDefinition98(height, carried, offsets, Flag("istrack"), Flag("isroad"),
-                Flag("istunnel") == true, Hash(bytes));
+                Flag("istunnel") == true, Hash(bytes), endLength, castsShadows);
             float? grounded = config.TryGetValue("grounded", out var grounding) ? RawSpline.Number(grounding, "grounded") : null;
             return new(key, name, Text(config, "type") ?? "", length, RawSpline.Integer(config, "upright"),
                 RawSpline.Integer(config, "is_silent") != 0, grounded,
-                RawSpline.Reference(config, "asset-filename") ?? throw new InvalidDataException("Classic bridge has no authored body mesh reference."),
-                RawSpline.Reference(config, "initiator"), RawSpline.Reference(config, "divider"),
-                RawSpline.Reference(config, "terminator"), dsid, dependencies, bridge, offsetWords, directionWords);
+                body ?? throw new InvalidDataException("Classic bridge has no authored body mesh reference."),
+                initiator, divider, terminator, dsid, dependencies, bridge, offsetWords, directionWords);
 
             bool? Flag(string field) => config.ContainsKey(field) ? RawSpline.Integer(config, field) != 0 : null;
 
@@ -180,6 +190,7 @@ public static partial class ClassicSourceGroundTextures98
                     bridge = new
                     {
                         sourceSha256 = owner.Bridge.SourceSha256, height = owner.Bridge.Height,
+                        endLength = owner.Bridge.EndLength, castsShadows = owner.Bridge.CastsShadows,
                         carried = owner.Bridge.Carried.ToString(), trackoffsets = owner.OffsetWords,
                         trackdirections = owner.DirectionWords, istrack = owner.Bridge.IsTrack,
                         isroad = owner.Bridge.IsRoad, istunnel = owner.Bridge.IsTunnel,
@@ -206,7 +217,8 @@ public static partial class ClassicSourceGroundTextures98
 }
 
 internal sealed record LocalBridgeDefinition98(float Height, SurveyorNativeKuid Carried, float[] Offsets,
-    bool? IsTrack, bool? IsRoad, bool IsTunnel, string SourceSha256)
+    bool? IsTrack, bool? IsRoad, bool IsTunnel, string SourceSha256, float EndLength = 0f,
+    bool? CastsShadows = null)
 {
     internal uint Flags => Height > 0f ? 8u : 0u;
 

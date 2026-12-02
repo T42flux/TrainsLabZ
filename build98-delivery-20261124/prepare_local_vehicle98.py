@@ -11,7 +11,7 @@ import tempfile
 
 from import_local_kuid98 import (
     Conversion, JaArchive, SOURCE_ERRORS, checked_key, config_key, flatten_mesh,
-    folder_key, parse_chump, parse_jirf, safe_member, scalar, write_json,
+    folder_key, parse_jirf, project_classic_materials, read_config, rights_restricted, safe_member, scalar, write_json,
 )
 from import_local_stock98 import read_source, reject_link, source_record, vehicle_key, HEADER, SENTINEL
 
@@ -49,14 +49,10 @@ class Corpus:
         if len(options) != 1:
             raise ValueError(f"Expected one source for {asset_label(chosen)}, found {len(options)}")
         asset = options[0]
-        cfg = parse_chump(asset.read("config.chump"))
+        cfg = read_config("config.chump", asset.read("config.chump"))
         if config_key(cfg["kuid"]) != chosen:
             raise ValueError("Original config and archive KUID differ")
-        if any(str(scalar(cfg, field, "0")).lower() not in ("0", "", "false")
-               for field in ("payware", "is-payware", "payware-status", "privileges", "drm")) or any(
-                   re.search(r"\bpayware\b|\bpaid content\b|\brequires purchase\b",
-                             str(cfg.get(field, "")), re.I)
-                   for field in ("license", "description")):
+        if rights_restricted(cfg):
             raise ValueError(f"Rights-restricted source: {asset_label(chosen)}")
         return asset, cfg, chosen
 
@@ -126,7 +122,7 @@ class WagonConversion(Conversion):
         from build55_crossing_anim import im_bind_poses
 
         original = asset.read(path)
-        parsed = parse_jirf(original)
+        parsed = project_classic_materials(parse_jirf(original))
         if any(any(raw["geom"].get(tag) for tag in ("weights", "influences")) for raw in parsed["meshes"]):
             raise ValueError(f"Skinned geometry requires an additional binding: {path}")
         bindings = im_bind_poses(original) if any(mesh["geom"].get("parent") for mesh in parsed["meshes"]) else {}

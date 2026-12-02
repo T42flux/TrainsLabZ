@@ -16,6 +16,8 @@ internal sealed class LocalKuidAddons98
     internal readonly Dictionary<SurveyorNativeKuid, SurveyorGlobalPalette97f10.Entry> Scenery = new();
 #if TRAINZLAB_SURVEYOR_90S1
     internal readonly Dictionary<SurveyorNativeKuid, SurveyorS1Resource> NightScenery98 = new();
+    // Claude, 2 Dec 2026: imported scenery SoundScripts by the sound catalogue's version-less KUID.
+    internal readonly Dictionary<string, LocalScenerySound98> Sounds98 = new(StringComparer.Ordinal);
     internal readonly Dictionary<SurveyorNativeKuid, TrainzLab.Engine.InstalledSignals98.Entry> Trackside = new();
     internal int RosworthMeshOffset98 { get; set; }
     internal int ContextSceneryMeshOffset98 { get; set; }
@@ -144,6 +146,7 @@ public static partial class AssetLoader
             kind == "scenery" && SurveyorGlobalPalette97f10.TryGet(key, out _))
             throw new InvalidDataException("KUID is already present in installed content.");
 
+        bool skipBridgeSunShadow = false;
         var materialRows = row.GetProperty("materials");
         var localMaterials = ParseMaterials(materialRows);
         var authoredLighting = ClassicSceneryLighting98.ReadRows(materialRows, localMaterials, kind);
@@ -162,14 +165,26 @@ public static partial class AssetLoader
             }));
 #if TRAINZLAB_SURVEYOR_90S1
         LocalTrackSignal98? localSignal = null;
-        if (kind == "trackside" && row.GetProperty("trackside") is var trackside &&
-            trackside.TryGetProperty("signal", out var definition))
-        {
-            localSignal = ReadLocalTrackSignal98(definition, root, trackside.TryGetProperty("bufferSpeedMps", out _));
-            missing.AddRange(localSignal.Lamps.Where(lamp => !textures.ContainsKey(lamp.Texture))
-                .Select(lamp => new MaterialData { Id = lamp.Index, Name = name, Texture = lamp.Texture }));
-        }
 #endif
+        bool unlitTrackside = false;
+        if (kind == "trackside")
+        {
+            var trackside = row.GetProperty("trackside");
+            if (trackside.TryGetProperty("unlit", out var light))
+            {
+                if (light.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                    throw new InvalidDataException("A local Track Object needs a Boolean unlit value.");
+                unlitTrackside = light.GetBoolean();
+            }
+#if TRAINZLAB_SURVEYOR_90S1
+            if (trackside.TryGetProperty("signal", out var definition))
+            {
+                localSignal = ReadLocalTrackSignal98(definition, root, trackside.TryGetProperty("bufferSpeedMps", out _));
+                missing.AddRange(localSignal.Lamps.Where(lamp => !textures.ContainsKey(lamp.Texture))
+                    .Select(lamp => new MaterialData { Id = lamp.Index, Name = name, Texture = lamp.Texture }));
+            }
+#endif
+        }
         foreach (string path in missing.Select(m => m.Texture!).Distinct(StringComparer.Ordinal))
             TrainzLab.Engine.UserSessionRegistry93.NoLinks(Path.Combine(root, path["addons/".Length..]));
         // Keep the content-addressed renderer key stable across storage layouts.
@@ -204,6 +219,11 @@ public static partial class AssetLoader
                 float rotation = row.GetProperty("rotationRadians").GetSingle();
                 if (!float.IsFinite(rotation) || rotation < 0)
                     throw new InvalidDataException("Invalid scenery rotation step.");
+#if TRAINZLAB_SURVEYOR_90S1
+                // Claude, 2 Dec 2026: validate imported night parts and SoundScripts before any shared state changes.
+                LocalNightParts98(row, localMeshes.Count);
+                ReadLocalScenerySound98(row, root, key);
+#endif
                 loaded.Scenery.Add(key, new(key, name, BitConverter.SingleToUInt32Bits(rotation),
                     Enumerable.Range(meshes.Count, localMeshes.Count).ToArray()));
             }
@@ -223,6 +243,7 @@ public static partial class AssetLoader
                     : null;
                 var info = ReadLocalSpline98(spline, wire, name, meshes.Count, localMeshes.Count, bridge, chunky);
                 splines.Add(wire, info);
+                skipBridgeSunShadow = bridge?.CastsShadows == false;
             }
             foreach (var mesh in localMeshes)
             {
@@ -233,6 +254,13 @@ public static partial class AssetLoader
                     AabbMin = mesh.AabbMin, AabbMax = mesh.AabbMax
                 });
             }
+#if TRAINZLAB_SURVEYOR_90S1
+            if (kind == "scenery")
+            {
+                BindLocalNightScenery98(row, key, loaded, meshes);
+                BindLocalScenerySound98(row, root, key, loaded);
+            }
+#endif
         }
         foreach (var material in localMaterials)
             materials.Add(new MaterialData
@@ -240,6 +268,8 @@ public static partial class AssetLoader
                 Id = materials.Count, Name = material.Name, Texture = material.Texture,
                 BaseColor = material.BaseColor, DoubleSided = material.DoubleSided,
                 UnlitAlphaSurface98 = material.UnlitAlphaSurface98,
+                UnlitTrackside98 = unlitTrackside,
+                SuppressSunShadow98 = skipBridgeSunShadow,
                 ClassicLighting98 = authoredLighting.TryGetValue(material.Id, out var lighting) ? lighting : null,
                 InstalledSceneryFinish98 = authoredFinishes.TryGetValue(material.Id, out var finish)
                     ? finish.Bind(localImages.TryGetValue(finish.Map, out var environmentImage) ? environmentImage : textures[finish.Map])
@@ -307,10 +337,15 @@ public static partial class AssetLoader
             if (visibleOnMinimap == true && clazz != "rail")
                 throw new InvalidDataException("Visible nonrail splines require their own minimap renderer.");
         }
+        bool invisible = row.TryGetProperty("invisibleInDriver", out var visibilityInDriver) &&
+            visibilityInDriver.GetBoolean();
+        if (invisible && (clazz != "rail" || chunky is not null || roles.Count != 1))
+            throw new InvalidDataException("Invalid prepared invisible rail roles.");
         return new()
         {
             UsesImportedSplineRoles98 = bridge is null,
             VisibleOnMinimap98 = visibleOnMinimap,
+            InvisibleInDriver98 = invisible,
             Kuid = wire, Class = clazz, Username = name, Spline = bridge is null, SegmentLengthM = length, Meshes = meshes,
             Roles = roles, ChunkyTrack = chunky, SourceType = row.GetProperty("type").GetString() ?? "",
             Upright = row.GetProperty("upright").GetInt32(), Silent = row.GetProperty("silent").GetBoolean(),

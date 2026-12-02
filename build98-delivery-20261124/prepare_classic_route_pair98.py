@@ -11,15 +11,15 @@ import struct
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 
-from audit_trainz22_route_sources98 import restricted
 from bind_classic_profile_rules98 import bind_rules
+from classic_compact_profile_dat98 import inspect_compact_trains
 from classic_profile_obs98 import bind_profile_obs
 from prepare_classic_route_spline_inputs98 import companion_spline_role, prepare_route_spline_packages
 from classic_profile_scenery98 import bind_profile_scenery, prepare_supplied_scenery, scenery_keys
 from build_external_route_splines98 import export_geometry, track_members
 from classic_route_bridge_lanes98 import bind_bridge_lanes, verify_bridge_projection, wire_key
 from build_route_catalogues98 import main as build_catalogues
-from import_local_kuid98 import config_key, label, read_config, reparse, scalar, scan_cdp, scan_folder
+from import_local_kuid98 import config_key, label, read_config, reparse, rights_restricted, scalar, scan_cdp, scan_folder
 from classic_profile_track98 import mate_profile_track
 from plan_official_route_bindings98 import actor_records
 from prepare_classic_route_ground98 import prepare as prepare_terrain
@@ -69,8 +69,8 @@ def config_identity(bank, kind):
             raise ValueError(f"Invalid authored Trainz build for {label(key)}") from error
         if not build.is_finite() or not 0 < build <= MAX_BUILD:
             raise ValueError(f"Classic {kind} {label(key)} declares an unsupported Trainz build {build}")
-    if reason := restricted(config):
-        raise ValueError(f"Source {label(key)} is rights-restricted: {reason}")
+    if rights_restricted(config):
+        raise ValueError(f"Source {label(key)} is rights-restricted")
     return config, key
 
 
@@ -103,10 +103,20 @@ def read_profile(root, route_key):
                    member.name.casefold() not in PROFILE_FILES)
     if extra:
         raise ValueError("Unsupported native profile banks: " + ", ".join(extra))
-    bank = {name: exact_member(root, name) for name in PROFILE_FILES}
+    bank = {name: exact_member(root, name) for name in ("config.chump", "profile.dat")}
     config, key = config_identity(bank, "profile")
     if route_key == key or config_key(config["map-kuid"]) != route_key:
         raise ValueError(f"Profile {label(key)} must have its own identity and link to this exact map revision")
+    dat = bank["profile.dat"]
+    if dat.startswith(b"\x01\x00\x00\x00"):
+        groups = inspect_compact_trains(dat)
+        count = sum(row["declaredVehicles"] for row in groups)
+        gaps = [f"Classic profile {label(key)}: DAT1 requires a legacy train, rule and clock reader "
+                f"(compact train groups {len(groups)}, vehicle entries {count})"]
+        if missing := [name for name in PROFILE_FILES if not (root / name).is_file()]:
+            gaps.append("Missing native editor profile members: " + ", ".join(missing))
+        raise ValueError("\n".join(gaps))
+    bank.update((name, exact_member(root, name)) for name in PROFILE_FILES if name not in bank)
     return AuthoredProfileSource(key, config, bank)
 
 
@@ -125,7 +135,7 @@ def local_paint(paths, wanted):
             key = label(source.key)
             if key not in wanted:
                 continue
-            if source.kind != "groundtexture" or restricted(source.config) or key in providers:
+            if source.kind != "groundtexture" or rights_restricted(source.config) or key in providers:
                 raise ValueError(f"Ambiguous, restricted or non-ground source for {key}")
             providers[key] = replace(source, origin=path.name), input_sha
     if faults:
@@ -285,10 +295,19 @@ def prepare(options):
         raise ValueError("Map and profile inputs must be original loose folders")
     map_members = source_members(options.map_source)
     route_bank = {name: exact_member(options.map_source, member.name) for name, member in sorted(map_members.items())}
-    if missing := set(ROUTE_EDITOR_FILES) - route_bank.keys():
-        raise ValueError("Missing native editor map members: " + ", ".join(sorted(missing)))
     route_config, route_key = config_identity(route_bank, "map")
-    profiles = sorted((read_profile(root, route_key) for root in profile_roots), key=lambda profile: profile.key)
+    gaps = []
+    if missing := set(ROUTE_EDITOR_FILES) - route_bank.keys():
+        gaps.append("Missing native editor map members: " + ", ".join(sorted(missing)))
+    profiles = []
+    for root in profile_roots:
+        try:
+            profiles.append(read_profile(root, route_key))
+        except ValueError as error:
+            gaps.append(str(error))
+    if gaps:
+        raise ValueError("\n".join(gaps))
+    profiles.sort(key=lambda profile: profile.key)
     distinct_profile_families(profile.key for profile in profiles)
     separate = len(profiles) > 1
     stock = options.assets

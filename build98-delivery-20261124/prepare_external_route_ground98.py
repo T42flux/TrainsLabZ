@@ -12,7 +12,7 @@ import tempfile
 
 from PIL import Image
 
-from import_local_kuid98 import Conversion, authored_ground, label, reparse, scalar, scan_cdp, write_json
+from import_local_kuid98 import Conversion, authored_ground, label, reparse, rights_restricted, scan_cdp, write_json
 from plan_official_route_bindings98 import dependency_heads
 from prepare_classic_route_ground98 import COL_OFF, GRID, USABLE, source_boards
 from chump_read import decode_kuid, parse_chump
@@ -109,11 +109,7 @@ def cdp_sources(required, options):
                 continue
             if key in results or source.kind != "groundtexture":
                 raise ValueError(f"Ambiguous or non-ground resource: {key}")
-            config = source.config
-            if any(str(scalar(config, field, "0")).casefold() not in ("", "0", "false") for field in
-                   ("payware", "is-payware", "payware-status", "drm", "privileges")) or re.search(
-                r"\bpayware\b|\bpaid content\b|\brequires purchase\b", str(config.get("license", "")), re.I
-            ):
+            if rights_restricted(source.config):
                 raise ValueError(f"Ground resource has a restricted source: {key}")
             results[key] = source, actual
         if faults:

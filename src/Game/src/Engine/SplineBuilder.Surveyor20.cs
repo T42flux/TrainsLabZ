@@ -100,11 +100,14 @@ public static partial class SplineBuilder
         float mainLen=m.Z1-m.Z0,startLen=a.Z1-a.Z0,endLen=b.Z1-b.Z0,mainZ=m.Z0,startZ=a.Z0,endZ=b.Z0;
         if(asset.SourceType.Equals("Tunnels",StringComparison.OrdinalIgnoreCase))mainLen=startLen=endLen=asset.SegmentLengthM;
         if(asset.Kuid=="44482:22011"){(start,end)=(end,start);startZ=endZ=0;startLen=endLen=mainLen;}
+        bool authoredEnds = ApplyClassicBridgeCells98(asset, ref mainLen, ref startLen, ref endLen,
+            ref mainZ, ref startZ, ref endZ);
         if(!float.IsFinite(mainLen)||mainLen<=0)throw new InvalidDataException("Actual bridge module has no length.");
-        float period=asset.SegmentLengthM>1?asset.SegmentLengthM:20;
+        float period=authoredEnds||asset.SegmentLengthM>1?asset.SegmentLengthM:20;
         float mainPeriod=mainLen>1&&mainLen<period-.5f?mainLen:period;
         void Emit(List<SplineAssetMeshInfo> group,float at,float origin,float scale)
-        {foreach(var mesh in group)BendModule(assets,stats,path,length,mesh,at,origin,0,road?RoadBridgeLift:TrackLift,scale);}
+        {foreach(var mesh in group)BendModule(assets,stats,path,length,mesh,at,origin,0,road?RoadBridgeLift:TrackLift,scale,
+            extendEndPlanes: authoredEnds);}
         bool ends=road||start.Count>0&&end.Count>0&&length>=startLen+endLen+mainLen;
         if(ends)
         {
