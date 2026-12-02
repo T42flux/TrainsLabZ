@@ -42,8 +42,11 @@ public sealed partial class TrainzLabWindow
                 !HighlandEditorCheckpoint98.Matches(authoring93, highlandScope))
                 throw new InvalidDataException("The Highland editor checkpoint identifies a different editor document.");
         }
-        else if (expectedManifest is not null && !routeOnly98)
-            throw new InvalidDataException("The saved Northbay route locator points to a different editor document.");
+        else if (expectedManifest is not null &&
+            (recovery93 is not null || (sessionScope == true
+                ? !NorthbayFirstSaveEditor98.Matches(authoring93)
+                : !routeOnly98)))
+            throw new InvalidDataException("The saved Northbay locator points to a different editor document.");
         var loaded=SurveyorEditorContent.LoadBundle(nativeDirectory93,routeOnly98);var files=loaded.Bundle.EncodeFiles();
         if(!files.TryGetValue(SurveyorBoardConstruction22.RelativeFile,out var dependency))
             throw new InvalidDataException("Saved editor handoff has no actual board-construction provenance; it is not a packaged-original entry.");

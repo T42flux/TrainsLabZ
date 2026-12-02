@@ -6,13 +6,13 @@ namespace TrainzLab.Engine;
 
 internal static class NorthbayRouteEditorResume98
 {
-    private const string Marker = "northbay-route-editor98";
+    private static string Marker(bool sessionScope) => sessionScope ? "northbay-first-save-editor98" : "northbay-route-editor98";
     private const string SaveNameFormat = "yyyyMMdd-HHmmss-fffffff";
 
-    internal static (string Path, string ManifestSha256)? Read(string? stateDirectory)
+    internal static (string Path, string ManifestSha256)? Read(string? stateDirectory, bool sessionScope = false)
     {
         string root = Path.Combine(PlayerDataLayout98.LocalRoutes(stateDirectory), "surveyor");
-        string marker = Path.Combine(root, Marker);
+        string marker = Path.Combine(root, Marker(sessionScope));
         UserSessionRegistry93.NoLinks(marker);
         if (!File.Exists(marker)) return null;
         if (new FileInfo(marker).Length > 128) throw new InvalidDataException("Northbay's editor locator is too large.");
@@ -24,14 +24,15 @@ internal static class NorthbayRouteEditorResume98
         return (folder, values[1]);
     }
 
-    internal static void Write(string root, string folder, string manifest)
+    internal static void Write(string root, string folder, string manifest, bool sessionScope = false)
     {
         var name = Path.GetFileName(folder);
         if (!IsSaveName(name) || !IsHash(manifest) ||
             Path.GetFullPath(folder) != Path.GetFullPath(Path.Combine(root, name)))
             throw new InvalidDataException("Northbay's editor save is outside the normal local route directory.");
-        string marker = Path.Combine(root, Marker);
-        string temporary = Path.Combine(root, Marker + "." + Guid.NewGuid().ToString("N"));
+        string markerName = Marker(sessionScope);
+        string marker = Path.Combine(root, markerName);
+        string temporary = Path.Combine(root, markerName + "." + Guid.NewGuid().ToString("N"));
         UserSessionRegistry93.NoLinks(folder);
         UserSessionRegistry93.NoLinks(marker);
         try

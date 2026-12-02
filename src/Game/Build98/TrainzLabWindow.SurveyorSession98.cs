@@ -616,7 +616,9 @@ public sealed partial class TrainzLabWindow
                         .TryGetProperty("resolvedScriptAsset",out var identity) &&
                     identity.GetString() is { } id && art.TryGetValue(id,out var visual))
                     return new(visual.Title,RuleDescription98(id,visual,rule,ruleGraph.RuntimeSessionId),visual.Icon,depth);
-                return new(rule.Script,"",null,depth);
+                string label = _scene?.Assets.NorthbayFirstSave98 is not null
+                    ? rule.SessionDisplayLabel98 ?? rule.Script : rule.Script;
+                return new(label,"",null,depth);
             }
             profile.RuleRows98 = visible.Select(Describe).ToArray();
             profile.Options["LIST"] = profile.RuleRows98.Select(row=>row.Title).ToArray();

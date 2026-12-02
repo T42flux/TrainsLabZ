@@ -30,7 +30,7 @@ public sealed partial class GslHost
     public void SetInProcessMiscCamera83(string? vehicle,int mode,bool isInterior,int deviceFormFactor=3,bool touchInterface=true)
     {
         if(deviceFormFactor is <1 or >3)throw new ArgumentOutOfRangeException(nameof(deviceFormFactor));
-        if(directMiscReady83&&directMiscCamera83.Vehicle==vehicle&&directMiscCamera83.Mode==mode&&
+        if(directMiscReady83&&SystemMenu83 is not null&&directMiscCamera83.Vehicle==vehicle&&directMiscCamera83.Mode==mode&&
             directMiscCamera83.Interior==isInterior&&directMiscCamera83.Device==deviceFormFactor&&directMiscCamera83.Touch==touchInterface)return;
         if(mode==1&&directMiscCamera83.Mode!=1)CloseInProcessResourcePanel83(clearObserver:false);
         directMiscCamera83=new(vehicle,mode,isInterior,deviceFormFactor,touchInterface);

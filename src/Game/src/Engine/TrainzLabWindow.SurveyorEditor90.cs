@@ -279,8 +279,16 @@ public sealed partial class TrainzLabWindow
         {
             if(_shellState is not(ShellStateKind.Routes or ShellStateKind.Sessions)||_shellLoad is not null)throw new InvalidOperationException("Select content in the route/session browser first.");
             var session=explicitSource??SurveyorBrowserSession90(routes)??throw new InvalidOperationException("No selected source profile.");
-            if (NorthbayFirstSaveEditor98.Matches(session) && (routes || !editSession))
-                throw new InvalidOperationException("Use Edit Session for this exact original Northbay save.");
+            if (NorthbayFirstSaveEditor98.Matches(session))
+            {
+                if (routes || !editSession)
+                    throw new InvalidOperationException("Use Edit Session for this exact original Northbay save.");
+                if (NorthbayRouteEditorResume98.Read(_options.StateDir, sessionScope: true) is { } firstSave)
+                {
+                    ReopenSurveyorBundleScoped98(firstSave.Path, true, firstSave.ManifestSha256);
+                    return;
+                }
+            }
             if (routes && SurveyorNorthbayRouteOnly98.Matches(session) &&
                 NorthbayRouteEditorResume98.Read(_options.StateDir) is { } saved)
             {
@@ -628,6 +636,13 @@ public sealed partial class TrainzLabWindow
                 NorthbayRouteEditorResume98.Write(parent, receipt.Destination, receipt.EnvelopeManifestSha25698!);
                 _svLatestManualSave98 = null;
                 _shellMessage = "Northbay County route saved.";
+                return receipt.Destination;
+            }
+            if (_scene?.Assets.NorthbayFirstSave98 is not null)
+            {
+                NorthbayRouteEditorResume98.Write(parent, receipt.Destination, receipt.EnvelopeManifestSha25698!, sessionScope: true);
+                _svLatestManualSave98 = null;
+                _shellMessage = "Northbay County editor session saved.";
                 return receipt.Destination;
             }
             if (highland)
