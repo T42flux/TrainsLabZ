@@ -84,7 +84,11 @@ internal static class PreparedLocalVehicleStore98
             current.LocalSelection98 == candidate.LocalSelection98 &&
             current.NativeBytes.AsSpan().SequenceEqual(candidate.NativeBytes));
 
-    internal static JsonDocument Open(string directory, out SurveyorNativeKuid resource, out string manifestSha256)
+    internal static JsonDocument Open(string directory, out SurveyorNativeKuid resource, out string manifestSha256) =>
+        OpenPackage(directory, out resource, out manifestSha256, classicSteamComponent: false);
+
+    internal static JsonDocument OpenPackage(string directory, out SurveyorNativeKuid resource, out string manifestSha256,
+        bool classicSteamComponent)
     {
         byte[] bytes = Read(Path.Combine(directory, "vehicle.json"), 1024 * 1024);
         manifestSha256 = Hash(bytes);
@@ -93,8 +97,11 @@ internal static class PreparedLocalVehicleStore98
         {
             var row = document.RootElement;
             string schema = Text(row, "schema");
-            if (schema is not ("trainzlab-local-vehicle-preparation/2" or PreparedElectricVehicle98.Schema or PreparedGarrattVehicle98.Schema))
-                throw new InvalidDataException("Unknown prepared vehicle format.");
+            if (classicSteamComponent ? schema != PreparedClassicSteamComponent98.Schema :
+                schema is not ("trainzlab-local-vehicle-preparation/2" or PreparedElectricVehicle98.Schema or PreparedGarrattVehicle98.Schema))
+                throw new InvalidDataException("Unknown prepared vehicle format for this admission path.");
+            if (classicSteamComponent && row.TryGetProperty("donor", out _))
+                throw new InvalidDataException("The Classic steam model component cannot grant native stock placement.");
             resource = Kuid(row.GetProperty("kuid"));
             if (Path.GetFileName(directory) != FormattableString.Invariant($"{resource.User}-{resource.Content}-{resource.Version}"))
                 throw new InvalidDataException("Prepared vehicle directory differs from its exact resource KUID.");
@@ -226,7 +233,16 @@ public static partial class AssetLoader
 {
     internal static IReadOnlyList<PreparedLocalVehicle98> LoadPreparedVehicles98(string? state, string assets,
         List<MeshData> meshes, List<MaterialData> materials, Dictionary<string, TextureImage> textures,
-        string? preparedDirectory = null)
+        string? preparedDirectory = null) =>
+        LoadPreparedVehicleSources98(state, assets, meshes, materials, textures, preparedDirectory, classicSteamComponent: false);
+
+    internal static PreparedLocalVehicle98 LoadPreparedClassicSteamComponent98(string directory, string assets,
+        List<MeshData> meshes, List<MaterialData> materials, Dictionary<string, TextureImage> textures) =>
+        LoadPreparedVehicleSources98(null, assets, meshes, materials, textures, directory, classicSteamComponent: true).Single();
+
+    private static IReadOnlyList<PreparedLocalVehicle98> LoadPreparedVehicleSources98(string? state, string assets,
+        List<MeshData> meshes, List<MaterialData> materials, Dictionary<string, TextureImage> textures,
+        string? preparedDirectory, bool classicSteamComponent)
     {
         var vehicles = new List<PreparedLocalVehicle98>();
         string[] candidates = preparedDirectory is null ? PreparedLocalVehicleStore98.Directories(state).ToArray() : [preparedDirectory];
@@ -238,12 +254,12 @@ public static partial class AssetLoader
         {
             try
             {
-                using var document = PreparedLocalVehicleStore98.Open(directory, out var resource, out var manifestSha256);
+                using var document = PreparedLocalVehicleStore98.OpenPackage(directory, out var resource, out var manifestSha256, classicSteamComponent);
                 string key = FormattableString.Invariant($"{resource.User}:{resource.Content}");
                 if (occupied.Contains(key)) throw new InvalidDataException("Prepared vehicle duplicates an installed model.");
                 var row = document.RootElement;
                 bool garratt = PreparedLocalVehicleStore98.Text(row, "schema") == PreparedGarrattVehicle98.Schema;
-                var donor = garratt ? null : PreparedLocalVehicleStore98.ReadDonor(directory, row, resource);
+                var donor = garratt || classicSteamComponent ? null : PreparedLocalVehicleStore98.ReadDonor(directory, row, resource);
                 _ = PreparedLocalVehicleStore98.Read(Path.Combine(directory, "meshes.bin"), 64 * 1024 * 1024,
                     PreparedLocalVehicleStore98.Text(row, "meshesSha256"));
                 var (localMeshes, _) = LoadCatalogMeshes(directory, "meshes.bin");
@@ -313,10 +329,12 @@ public static partial class AssetLoader
         string schema = PreparedLocalVehicleStore98.Text(row, "schema");
         bool electric = schema == PreparedElectricVehicle98.Schema;
         bool garratt = schema == PreparedGarrattVehicle98.Schema;
+        bool classicSteam = schema == PreparedClassicSteamComponent98.Schema;
+        bool powered = electric || garratt || classicSteam;
         if (config.ReadText("kind") != "traincar" ||
             !PreparedFreshNativeStock98.OwnKuid(config, resource))
             throw new InvalidDataException("Prepared traincar differs from its exact original identity.");
-        if (electric || garratt)
+        if (powered)
         {
             if (PreparedElectricVehicle98.Number(config, "engine") != 1 || !row.GetProperty("powered").GetBoolean())
                 throw new InvalidDataException("The prepared locomotive must be powered by its original configuration.");
@@ -330,18 +348,18 @@ public static partial class AssetLoader
             throw new InvalidDataException("The prepared enginespec differs from the original wagon configuration.");
         string engineKey = FormattableString.Invariant($"{engineResource.User}:{engineResource.Content}");
         var steam = garratt ? PreparedGarrattVehicle98.Steam(directory, row) : null;
-        var engine = steam?.Engine ?? (electric ? PreparedElectricVehicle98.Engine(directory, row, engineResource) :
-            TrainPhysicsCatalog.Engine(engineKey));
+        var engine = steam?.Engine ?? (classicSteam ? PreparedClassicSteamComponent98.Engine(directory, row, engineResource) :
+            electric ? PreparedElectricVehicle98.Engine(directory, row, engineResource) : TrainPhysicsCatalog.Engine(engineKey));
         float mass = PreparedLocalVehicleStore98.Number(row.GetProperty("massKg"));
         if (engine is null || engine.Sha256 != PreparedLocalVehicleStore98.Text(row, "engineConfigSha256") ||
-            mass <= 0 || (electric || garratt) && mass != PreparedElectricVehicle98.Number(config, "mass"))
+            mass <= 0 || powered && mass != PreparedElectricVehicle98.Number(config, "mass"))
             throw new InvalidDataException("Prepared vehicle requires its exact authored enginespec and mass.");
         var spec = new VehiclePhysicsSpec { Name = name, Traincar = key, EngineKuid = engineKey,
-            Engine = engine, PreparedSteam98 = steam, MassKg = mass, Powered = electric || garratt, Source = "prepared-local-vehicle",
-            OriginalDccDisabledByte = garratt
+            Engine = engine, PreparedSteam98 = steam, MassKg = mass, Powered = powered, Source = "prepared-local-vehicle",
+            OriginalDccDisabledByte = garratt || classicSteam
                 ? NativeDccVehicleSpecification.DisabledFromEngineTag(checked((int)PreparedElectricVehicle98.Number(config, "engine")))
                 : null,
-            OriginalRealEngineByte = electric || garratt ? (byte)(PreparedElectricVehicle98.Number(config, "real-engine", 1) != 0 ? 1 : 0) : null,
+            OriginalRealEngineByte = powered ? (byte)(PreparedElectricVehicle98.Number(config, "real-engine", 1) != 0 ? 1 : 0) : null,
             TunnelCameraOffset98 = NativeDriverTunnelCamera98.ReadOffset(fields.FirstOrDefault(f => f.Name == "tunnelcamoffset")) };
         var parts = new List<ConsistPartData>();
         var occurrences = new List<VehicleAnimationCatalogue.Part>();
@@ -352,8 +370,9 @@ public static partial class AssetLoader
         var groundAttachments = new Dictionary<string, Vector3[]>(StringComparer.Ordinal);
         var bodyLevels = row.GetProperty("bodyLevels").EnumerateArray().ToArray();
         var bogeyRows = row.GetProperty("bogeys").EnumerateArray().ToArray();
-        if (bodyLevels.Length == 0 || bogeyRows.Length != (garratt ? 3 : 2))
+        if (bodyLevels.Length == 0 || !classicSteam && bogeyRows.Length != (garratt ? 3 : 2))
             throw new InvalidDataException("Incomplete prepared vehicle geometry.");
+        var classicBogieTable = classicSteam ? PreparedClassicSteamComponent98.BogieTable(config, bogeyRows.Length) : null;
         int MeshId(JsonElement part)
         {
             int index = part.GetProperty("meshId").GetInt32();
@@ -377,6 +396,12 @@ public static partial class AssetLoader
         string bodySha = PreparedLocalVehicleStore98.Text(high, "sourceMeshSha256");
         string sourceBody = PreparedLocalVehicleStore98.Text(high, "source");
         if (electric) sourceBody = sourceBody.Replace('\\', '/').ToLowerInvariant();
+        if (classicSteam)
+        {
+            var sourceSlots = PartitionedFirstSaveWire98.Nested(config, "mesh-table");
+            if (PartitionedFirstSaveWire98.Nested(sourceSlots, "default").ReadText("mesh").Replace('\\', '/').ToLowerInvariant() != sourceBody)
+                throw new InvalidDataException("Classic steam component body differs from the original mesh slot.");
+        }
         var couplers = PreparedLocalVehicleStore98.ReadCouplerFrames(directory, sourceBody, bodySha);
         if (front != -couplers.Single(frame => frame.Name == "a.limfront").Position.Y ||
             rear != couplers.Single(frame => frame.Name == "a.limback").Position.Y)
@@ -404,14 +429,16 @@ public static partial class AssetLoader
             if (clipName is not null && !string.Equals(clipName, "anim.kin", StringComparison.Ordinal))
                 throw new InvalidDataException("Invalid prepared bogey KIN path.");
             string sourceDirectory = electric || garratt ? PreparedLocalVehicleStore98.Text(bogey, "sourceDirectory") : "bogey-" + i;
-            if (garratt ? sourceDirectory != "bogey-" + i : sourceDirectory is not ("bogey-0" or "bogey-1"))
+            if (garratt ? sourceDirectory != "bogey-" + i : !classicSteam && sourceDirectory is not ("bogey-0" or "bogey-1"))
                 throw new InvalidDataException("Invalid prepared bogey source folder.");
             string truckDirectory = Path.Combine(directory, "original", sourceDirectory);
             float cycle = PreparedLocalVehicleStore98.Number(bogey.GetProperty("animationDistanceM"));
+            if (classicBogieTable is not null)
+                PreparedClassicSteamComponent98.ValidateBogie(directory, row, bogey, classicBogieTable, i, sourceDirectory, meshName, sha, clipName is not null);
             NativeKinAnimation? clip = null;
             if (clipName is null)
             {
-                if (electric || garratt || cycle != 0 || bogey.GetProperty("animationFrames").GetInt32() != 0 ||
+                if (electric || garratt || !classicSteam && cycle != 0 || bogey.GetProperty("animationFrames").GetInt32() != 0 ||
                     bogey.GetProperty("animationSha256").ValueKind != JsonValueKind.Null || File.Exists(Path.Combine(truckDirectory, "anim.kin")))
                     throw new InvalidDataException("The static truck has contradictory original animation data.");
             }
@@ -421,7 +448,7 @@ public static partial class AssetLoader
                 clip = NativeKinAnimation.Read(PreparedLocalVehicleStore98.Read(
                     Path.Combine(truckDirectory, clipName), 16 * 1024 * 1024, clipSha), clipSha);
                 if (clip.FrameCount != bogey.GetProperty("animationFrames").GetInt32() || cycle <= 0 ||
-                    garratt && clip.FramesPerSecond != PreparedLocalVehicleStore98.Number(bogey.GetProperty("animationFps")))
+                    (garratt || classicSteam) && clip.FramesPerSecond != PreparedLocalVehicleStore98.Number(bogey.GetProperty("animationFps")))
                     throw new InvalidDataException("Prepared bogey animation extent differs.");
                 clips.Add(modelKey, clip);
             }
@@ -452,16 +479,16 @@ public static partial class AssetLoader
             bool fullFrame = local.M12 != 0 || local.M21 != 0 || local.M23 != 0 || local.M32 != 0 || local.M22 != 1;
             bool fresh = row.TryGetProperty("nativePlacement", out var placement) &&
                 placement.GetString() == PreparedFreshNativeStock98.Placement;
-            if (!garratt && fullFrame && !fresh)
+            if (!garratt && fullFrame && !fresh && !classicSteam)
                 throw new NotSupportedException("This wagon's legacy donor has a non-yaw attachment.");
             // The track owner uses the authored reversal token. The parked
             // Railyard uses the full original static attachment frame.
-            float yaw = garratt ? bogey.GetProperty("reversed").GetByte() * 180f :
+            float yaw = garratt || classicSteam ? bogey.GetProperty("reversed").GetByte() * 180f :
                 MathHelper.RadiansToDegrees(MathF.Atan2(local.M31, local.M33));
             Matrix4? previewMount = garratt ? PreparedGarrattVehicle98.BogieMount(bogey, i,
                 bodyFrames.Single(frame => frame.Name == PreparedGarrattVehicle98.BogieAttachments[i]), directory, row) : null;
             var attachment = PreparedLocalVehicleStore98.Vector(bogey.GetProperty("attachmentGl"));
-            if (!garratt && fresh)
+            if (!garratt && (fresh || classicSteam))
             {
                 var frame = bodyFrames.Single(value => value.Name == FormattableString.Invariant($"a.bog{i}"));
                 if (!frame.Orientation.Select(BitConverter.SingleToUInt32Bits)
@@ -469,7 +496,7 @@ public static partial class AssetLoader
                     new Vector3(frame.Position.X, frame.Position.Z, -frame.Position.Y) != attachment ||
                     local.M31 == 0 && local.M33 == 0)
                     throw new InvalidDataException("Prepared bogey mount differs from its original TrainCar frame.");
-                if (fullFrame) previewMount = VehicleBoneCatalogue.ToRenderMatrix(frame.Position, frame.Orientation);
+                if (fullFrame || classicSteam) previewMount = VehicleBoneCatalogue.ToRenderMatrix(frame.Position, frame.Orientation);
             }
             var indices = new List<int>();
             var ground = bogey.GetProperty("groundTrainz").EnumerateArray()
@@ -490,7 +517,7 @@ public static partial class AssetLoader
                     binding = new(parent, meshName, sha, modelKey, t, r, VehicleBoneCatalogue.ToRenderMatrix(t, r));
                 }
                 var item = new ConsistPartData { MeshId = meshBase + id, Name = $"bogey{i}_{indices.Count}", IsBogey = true,
-                    Offset = garratt ? attachment : i == 0 ? frontContact : rearContact,
+                    Offset = garratt || classicSteam ? attachment : i == 0 ? frontContact : rearContact,
                     YawDeg = yaw, PreviewMount98 = previewMount,
                     BoneBinding = binding, BoneMatrix = binding?.RenderRestMatrix ?? Matrix4.Identity };
                 indices.Add(parts.Count);

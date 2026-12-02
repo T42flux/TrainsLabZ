@@ -268,8 +268,10 @@ public sealed partial class NativeObsSceneProjection93
             // build97: objects the original export positions by their serialized base (Outback level crossings: no trackside
             // offset) keep that pose; only track-attached trackside objects are re-placed on the current track.
             bool serializedBase97=attachment is null||attachment["trackside"] is null&&attachment["positionSource"]?.GetValue<string>()=="serialized-scenery-base";
-            bool retainedLegacyPose = existing &&
-                attachment?["positionSource"]?.GetValue<string>() == "original serialized scenery pose; native coordinate retained independently" &&
+            string? poseSource = attachment?["positionSource"]?.GetValue<string>();
+            bool originalModePose = actor.Tag == 0x6a6e4f62 && poseSource == "original-saved-rail-and-mode-config";
+            bool retainedLegacyPose = existing && attachment is not null &&
+                (originalModePose || poseSource == "original serialized scenery pose; native coordinate retained independently") &&
                 attachment["trackside"] is null && actor.Position == prototype.Position && actor.YawBits == prototype.YawBits &&
                 sourceCoordinate93 is { } legacy &&
                 attachment["handle"]?.GetValue<uint>() == unchecked((uint)legacy.Edge) &&
