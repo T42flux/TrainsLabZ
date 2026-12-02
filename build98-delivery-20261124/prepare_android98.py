@@ -27,6 +27,7 @@ from android_local_content_restart_host98 import apply_android_local_content_res
 from android_prepared_kuid_folder_host98 import apply_android_prepared_kuid_folder_host98
 from android_raw_classic_consist_host98 import apply_android_raw_classic_consist_host98
 from android_raw_classic_ground_host98 import apply_android_raw_classic_ground_host98
+from android_folder_only_import_picker98 import apply_android_folder_only_import_picker98
 from android_contact_shadow98 import apply_contact_shadow_gles98
 from android_blob_compaction98 import apply_android_blob_compaction98
 from android_fresh_session_content98 import fresh_session_members98
@@ -244,6 +245,8 @@ if revision98.isdecimal() and int(revision98) >= 492:
     apply_android_prepared_kuid_folder_host98(out, desktop)
     apply_android_raw_classic_consist_host98(out, desktop)
     apply_android_raw_classic_ground_host98(out, desktop)
+if revision98.isdecimal() and int(revision98) >= 756:
+    apply_android_folder_only_import_picker98(out)
 """ + anchor)
 anchor = "newProps.write(out/'NewContent.props', encoding='utf-8')"
 assert source.count(anchor) == 1
@@ -284,6 +287,7 @@ exec(compile(text, str(recipe), "exec"), {"__file__": str(recipe), "source_gener
     "apply_android_prepared_kuid_folder_host98": apply_android_prepared_kuid_folder_host98,
     "apply_android_raw_classic_consist_host98": apply_android_raw_classic_consist_host98,
     "apply_android_raw_classic_ground_host98": apply_android_raw_classic_ground_host98,
+    "apply_android_folder_only_import_picker98": apply_android_folder_only_import_picker98,
     "apply_pinned_android_layout98": apply_pinned_android_layout98,
     "apply_android_blob_compaction98": apply_android_blob_compaction98,
     "stage_asset_member": stage_asset_member, "stage_asset_destination": stage_asset_destination, "revision": revision,

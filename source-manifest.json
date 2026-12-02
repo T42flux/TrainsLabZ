@@ -1,7 +1,7 @@
 {
-  "revision": "r98-755",
+  "revision": "r98-756",
   "version": "0.9.8",
-  "upstreamDesktopManifestSha256": "8d1146ea7b39d376ea600919f7b537f2c668a398422904f1e8754e31fb03ebd9",
+  "upstreamDesktopManifestSha256": "92c3bdd2783751e31f4c529623abd905e7fa2f27f6c5ba59d54d0de6b5a5ea9b",
   "lastVerifiedAndroidSourceBase": "r98-521",
   "upstreamAndroidManifestSha256": "574a4b8cc3b8648b8b04c87364a4b131f77972944dde229f3eb9b8b6b9754bdb",
   "desktop": [
@@ -4323,11 +4323,11 @@
     },
     {
       "path": "src/Game/src/Engine/SplineBuilder.Surveyor20.cs",
-      "sha256": "d5155b24728393eaf7077b85c7c00e8c9a85cc1f3acdb9bf4c5b16a555739412"
+      "sha256": "bf04c3b4a6333c377f8240f755ad4e30f064bab5fea81f8543198a33b67e67b1"
     },
     {
       "path": "src/Game/src/Engine/SplineBuilder.cs",
-      "sha256": "3f6e56cd8f9a6089c3b7aa0cf355176d580b77f30ebc7d251b75d890e0f0d9ef"
+      "sha256": "3d11dbfd9ead73e37ca5d2dd11c091a212077f9aedfd76d8c9111b74a84f8570"
     },
     {
       "path": "src/Game/src/Engine/SteamSafetyCatalog.cs",
@@ -7215,7 +7215,7 @@
     },
     {
       "path": "src/Game/Build98/LocalKuidAddons98.cs",
-      "sha256": "3eb7e1a724151edb8ac3aae39e26a6466cf105420f1632e6606962ccee5316d8"
+      "sha256": "9184cf7f5fef183211c27d982e7d67f1d9bab58f023bf4cb3803941259ec2e6c"
     },
     {
       "path": "src/Game/Build98/Renderer.ContactShadows98.cs",
@@ -7859,7 +7859,7 @@
     },
     {
       "path": "src/Game/Build98/PreparedGarrattRearInfluences98.cs",
-      "sha256": "799206f9e824ab59f2ecfc5216a3d515f9f5c27be89973c5e13f02bd136057fe"
+      "sha256": "df9ca34101a7074edb5feb4520340cb82275f518ced41c6ea97547ff5a5fc79e"
     },
     {
       "path": "src/Game/Build98/HighlandSearchlights98.cs",
@@ -8275,7 +8275,7 @@
     },
     {
       "path": "src/Game/Build98/ClassicStaticIm98.cs",
-      "sha256": "777b09498ec9c7e4949f98db02ce94d9644f412be650f097f44cdbe12c0144d8"
+      "sha256": "6582c318978f2e07641c943db6de4559c668b33e518873cc00a632b09d95fe01"
     },
     {
       "path": "src/Game/Build98/ClassicSourceSceneryMaterials98.cs",
@@ -8299,7 +8299,7 @@
     },
     {
       "path": "src/Game/Build98/ClassicSourceSplines98.cs",
-      "sha256": "fcc3d81724770f678119c3669f806dd51c92190f8c27956b43f26dc8bc09bcbe"
+      "sha256": "03d34d5393e1c3b565b2cc50157dc43f05eb739efc0fc66dbb7a618fabc49f93"
     },
     {
       "path": "src/Game/Build98/ClassicSourceBridge98.cs",
@@ -8315,7 +8315,7 @@
     },
     {
       "path": "src/Game/Build98/SplineBuilder.ClassicImportedRoles98.cs",
-      "sha256": "3d467aa74915d15379c2e3029389f8d858e2a5d2554a055823117f4e97874ed7"
+      "sha256": "4228cd15d2b5a2c66113088dfd4182facb35ec782fc803e22e56328c1c9da073"
     },
     {
       "path": "src/Game/Build98/ClassicSourceChunkyTrack98.cs",
@@ -8331,7 +8331,7 @@
     },
     {
       "path": "src/Game/Build98/ClassicSourcePassiveVehicles98.cs",
-      "sha256": "1e8a19efc769c22da2dcbe6f0beaeeeed5a8c14f52be5a83877ddb4fa3d5099c"
+      "sha256": "493c46503b412cdf03f03d36cdba032ba58f5699637b812fc086ccdb9d94e951"
     },
     {
       "path": "src/Game/Build98/ClassicSourceSignalLabels98.cs",
@@ -8451,7 +8451,7 @@
     },
     {
       "path": "src/Game/Build98/PreparedVehicleNumbers98.cs",
-      "sha256": "5a784a69a6ced18a1b650de284ddb774bdd20a8cce7bae625331bb150dfffa6a"
+      "sha256": "1ef2e3575fd4af54fb1762a0310cda632e9ca21b8c39a42346139c46d82f7c96"
     },
     {
       "path": "src/Game/Build98/Scene.VehicleNumbers98.cs",
@@ -8459,7 +8459,7 @@
     },
     {
       "path": "src/Game/Build98/PreparedElectricCabControls98.cs",
-      "sha256": "b3064159dd26ad9c174a9c23c7ee64204414fe660c4e1fe3721fb4de12f4c6fe"
+      "sha256": "b91295ef33d1e02b00e746f7735d3d2487c83cccb3fb2659e163ae25b0e0dc2c"
     },
     {
       "path": "src/Game/Build98/NativeVehicleNumberField98.cs",
@@ -9023,7 +9023,7 @@
     },
     {
       "path": "build98-delivery-20261124/import_local_kuid98.py",
-      "sha256": "29e3b3708d8e72d6fc968ac2edcb7d64998a2eb7eae05c294dc0d3206fcf9305"
+      "sha256": "33b1a275344a473565a7b3b48cbfbda7462204712b83599e84336a301419b2f5"
     },
     {
       "path": "build98-delivery-20261124/local_ja_member_isolation98.py",
@@ -11043,7 +11043,7 @@
     },
     {
       "path": "build98-delivery-20261124/prepare_android98.py",
-      "sha256": "f6211cd9f8f10d0887834a4c8c58c2cbb03654fb2e6cc433ca04f4455009cfbe"
+      "sha256": "a0227e305e23ce1412da739dff76cc771046d566054b986c2c22d6ae62d2ffe1"
     },
     {
       "path": "build98-delivery-20261124/android_raw_classic_consist_host98.py",
@@ -12267,11 +12267,11 @@
     },
     {
       "path": "build98-delivery-20261124/Build98ClassicAudioBogieSafProbe.cs",
-      "sha256": "ff9a85387ab2ff78d1f664bae734cd7111e018d6bd6f1dd631a5028b498696ff"
+      "sha256": "254116f34bd84e896d37645edd0f9b01506983b8112e0143b31f5b1083a5403a"
     },
     {
       "path": "build98-delivery-20261124/Build98ClassicPoweredSignalRouteSafProbe.cs",
-      "sha256": "4b6a05579b295a9bf397efcdabf7093e2cc4618b506e3c6a68e44eb3cb931cdc"
+      "sha256": "411a415f44aa1bb688e9bf60e12379fee4a104828ba397d3e06b2bb0cba8aa12"
     },
     {
       "path": "build98-delivery-20261124/opus_spline_audio_batch98.py",
@@ -12707,11 +12707,35 @@
     },
     {
       "path": "build98-delivery-20261124/check_classic_raw_route_transports98.py",
-      "sha256": "f050ad950a1bf21bfc1ddce63545f4692407bb0ca3998c177e0497a6b55bc269"
+      "sha256": "eb375fa9fe0cc382a91f61a74602e466feeb36d82660d7b865befc55e48be0ee"
     },
     {
       "path": "build98-delivery-20261124/Build98WindowsImportDialogProbe.cs",
-      "sha256": "1d791f65a2cb852db9f8ae286f164e161278e1d29b5d8a2a7cb3bce2f974eb8c"
+      "sha256": "22515ae6e2e1af3c255be00e22a81b91266cacf4ff603411525a09c1df046089"
+    },
+    {
+      "path": "build98-delivery-20261124/classic_import_compatibility_r756.py",
+      "sha256": "25483afe5f62a3e624d287704d3609d0a0a4eb7534f438da9a5b5dd71f0b18df"
+    },
+    {
+      "path": "build98-delivery-20261124/classic_product_category_legacy_filename98.py",
+      "sha256": "c4b56543ff7c84ba1c97b9ce31408020a61b105b17e7b1feb086d1f8fcfb7565"
+    },
+    {
+      "path": "build98-delivery-20261124/classic_rigid_catenary98.py",
+      "sha256": "58dd3cff8b4fd6a919edb5ec4a27140bab30ffa428d104c1026cc40f1e31953a"
+    },
+    {
+      "path": "build98-delivery-20261124/classic_rigid_influences_info98.py",
+      "sha256": "808b3504e168e9a28eac05501f0e8045301eed70533c98dbeb4aa4f5ac243448"
+    },
+    {
+      "path": "build98-delivery-20261124/classic_electric_cab_attachment98.py",
+      "sha256": "2f084884aaf99a488477d1d76ca035b81544053c814dc4a6a39150d102b2599e"
+    },
+    {
+      "path": "build98-delivery-20261124/classic_legacy_number_font_prefix98.py",
+      "sha256": "494994c6e28424784e055263616cafb4c4dedbb0f07fa0446d91cd03f6b4d237"
     },
     {
       "path": "build98-delivery-20261124/classic_importer_runtime_r749.py",
@@ -13145,79 +13169,79 @@
     },
     {
       "type": "embedded resource",
-      "path": "build93-validation-20261109/desktop-r98-755/files/res97f10/surveyor_global_palette97f10.json",
+      "path": "build93-validation-20261109/desktop-r98-756/files/res97f10/surveyor_global_palette97f10.json",
       "bytes": 41936,
       "sha256": "40a1669b297110d9900a432971642007fe48a68f6eb2d47d23ce30985c5bd4a3"
     },
     {
       "type": "embedded resource",
-      "path": "build93-validation-20261109/desktop-r98-755/files/res97f10/sv97f10_clicker.png",
+      "path": "build93-validation-20261109/desktop-r98-756/files/res97f10/sv97f10_clicker.png",
       "bytes": 2243,
       "sha256": "da8c3ff1413861b5771bde519b6b6b8a46dee5f7732b0b06c9976079a8875313"
     },
     {
       "type": "embedded resource",
-      "path": "build93-validation-20261109/desktop-r98-755/files/res97f10/sv97f10_clock.png",
+      "path": "build93-validation-20261109/desktop-r98-756/files/res97f10/sv97f10_clock.png",
       "bytes": 17892,
       "sha256": "9250c1d24424c5129ccbc6e4aa60e5e6c8d662275c819ce4e02e7a62f1ec51f1"
     },
     {
       "type": "embedded resource",
-      "path": "build93-validation-20261109/desktop-r98-755/files/res97f10/sv97f10_footer_plate.png",
+      "path": "build93-validation-20261109/desktop-r98-756/files/res97f10/sv97f10_footer_plate.png",
       "bytes": 3140,
       "sha256": "b4d37627c9ec66831ce4360f18ba6ad17584d008544b09da064fb0d4de244755"
     },
     {
       "type": "embedded resource",
-      "path": "build93-validation-20261109/desktop-r98-755/files/res97f10/sv97f10_tracks.png",
+      "path": "build93-validation-20261109/desktop-r98-756/files/res97f10/sv97f10_tracks.png",
       "bytes": 472,
       "sha256": "ed59169712b3050d466de6a11f415d5ca932cb961c6e4c9ea5161bb7da6b01c5"
     },
     {
       "type": "embedded resource",
-      "path": "build93-validation-20261109/desktop-r98-755/files/res97f10/sv97f10_worldO_ed_off.png",
+      "path": "build93-validation-20261109/desktop-r98-756/files/res97f10/sv97f10_worldO_ed_off.png",
       "bytes": 2851,
       "sha256": "1cc11319cd16fbae1bd4ec789b9f904fe28dc74517b2d90104ca7c164a195ce0"
     },
     {
       "type": "embedded resource",
-      "path": "build93-validation-20261109/desktop-r98-755/files/res97f10/sv97f10_worldO_ed_on.png",
+      "path": "build93-validation-20261109/desktop-r98-756/files/res97f10/sv97f10_worldO_ed_on.png",
       "bytes": 2902,
       "sha256": "b47304851594fdcbcdf3eec0687d7e790756bbb1196a4beaa742af1490a652f5"
     },
     {
       "type": "embedded resource",
-      "path": "build93-validation-20261109/desktop-r98-755/files/res97f10/sv97f10_worldO_fnd_off.png",
+      "path": "build93-validation-20261109/desktop-r98-756/files/res97f10/sv97f10_worldO_fnd_off.png",
       "bytes": 2852,
       "sha256": "ddf3d6b13542f5edbe507c61adb15ece1dac0ef6616f4bee5fa023e62054b080"
     },
     {
       "type": "embedded resource",
-      "path": "build93-validation-20261109/desktop-r98-755/files/res97f10/sv97f10_worldO_fnd_on.png",
+      "path": "build93-validation-20261109/desktop-r98-756/files/res97f10/sv97f10_worldO_fnd_on.png",
       "bytes": 2890,
       "sha256": "7d5a18f03accb33d5cfae1ca0b2d1899c073354080b32bd680f75475924d0496"
     },
     {
       "type": "embedded resource",
-      "path": "build93-validation-20261109/desktop-r98-755/files/res97f10/sv97f10_worldO_off.png",
+      "path": "build93-validation-20261109/desktop-r98-756/files/res97f10/sv97f10_worldO_off.png",
       "bytes": 2835,
       "sha256": "11762e37c84ba84ab3cf80be4d10cc4f1deaa45371757d86a526e5f1ddc627bf"
     },
     {
       "type": "embedded resource",
-      "path": "build93-validation-20261109/desktop-r98-755/files/res97f10/sv97f10_worldO_on.png",
+      "path": "build93-validation-20261109/desktop-r98-756/files/res97f10/sv97f10_worldO_on.png",
       "bytes": 2872,
       "sha256": "ba60ea94e1f60cc156c5e4c40bac8694aacf8446023a2469a6f6296980ed5a2d"
     },
     {
       "type": "embedded resource",
-      "path": "build93-validation-20261109/desktop-r98-755/files/res97f9/hud_font_4x.png",
+      "path": "build93-validation-20261109/desktop-r98-756/files/res97f9/hud_font_4x.png",
       "bytes": 57667,
       "sha256": "e0a184c29b4f3c7e82625f376698bf7b767f7d2f4b5369dfa9e83f42ba31f715"
     },
     {
       "type": "embedded resource",
-      "path": "build93-validation-20261109/desktop-r98-755/files/res97f9/hud_android_font_4x.png",
+      "path": "build93-validation-20261109/desktop-r98-756/files/res97f9/hud_android_font_4x.png",
       "bytes": 45808,
       "sha256": "9d1c0e4dc7d5c777b51acfa857064c22d37df2d28324c830569ca909e99281d4"
     },
@@ -13265,25 +13289,25 @@
     },
     {
       "type": "embedded resource",
-      "path": "build93-validation-20261109/desktop-r98-755/files/res98/custom_bogie_wheels98.json",
+      "path": "build93-validation-20261109/desktop-r98-756/files/res98/custom_bogie_wheels98.json",
       "bytes": 9231,
       "sha256": "ce060cda641bd212fc5dc337abb2731613328dedf9220d4948f018673a6064b4"
     },
     {
       "type": "embedded resource",
-      "path": "build93-validation-20261109/desktop-r98-755/files/res97f10/sv98_radius.png",
+      "path": "build93-validation-20261109/desktop-r98-756/files/res97f10/sv98_radius.png",
       "bytes": 544,
       "sha256": "cc401aa7b1c5a86530f6737b9130f0a38d93e0c742ed7fb6feb1364bb2a1386d"
     },
     {
       "type": "embedded resource",
-      "path": "build93-validation-20261109/desktop-r98-755/files/res97f10/loading_surveyor_bg98.jpg",
+      "path": "build93-validation-20261109/desktop-r98-756/files/res97f10/loading_surveyor_bg98.jpg",
       "bytes": 26960,
       "sha256": "cd194cd959d0246bb1dcad4d28ccf8ed531e84106835742025eb5c04d7e5af37"
     },
     {
       "type": "embedded resource",
-      "path": "build93-validation-20261109/desktop-r98-755/files/res97f10/sv98_spline_arrow.png",
+      "path": "build93-validation-20261109/desktop-r98-756/files/res97f10/sv98_spline_arrow.png",
       "bytes": 1477,
       "sha256": "28c606c72fb898c7141bafd4ebc1e47a9b5d1e925f35cbe51def129dcebe0fc8"
     }

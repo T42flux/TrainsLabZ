@@ -58,12 +58,12 @@ internal static partial class Build98AndroidClassicSafProbe
     {
         var batch = JsonSerializer.Deserialize<ColdPoweredSignalRouteBatch>(File.ReadAllBytes(request))!;
         var checks = new List<object>();
-        string? failure = null;
-        try
+        var failures = new List<string>();
+        foreach (string name in batch.Cases)
         {
-            foreach (string name in batch.Cases)
+            string state = Path.Combine(ProbeText(batch.Plan, "state"), name, "UserData");
+            try
             {
-                string state = Path.Combine(ProbeText(batch.Plan, "state"), name, "UserData");
                 var row = batch.Plan[name]!;
                 string source = ProbeText(row, "path");
                 object? observed = null;
@@ -89,19 +89,22 @@ internal static partial class Build98AndroidClassicSafProbe
                     "Cold startup changed the selected source.");
                 checks.Add(new { name, state, passed = true, observed });
             }
-        }
-        catch (Exception error)
-        {
-            failure = error.ToString();
-            Console.Error.WriteLine(error);
+            catch (Exception error)
+            {
+                failures.Add(name + ": " + error);
+                checks.Add(new { name, state, passed = false, failure = error.Message });
+                Console.Error.WriteLine(error);
+            }
         }
         File.WriteAllText(Path.ChangeExtension(request, ".result.json"), JsonSerializer.Serialize(new
         {
-            passed = failure is null, processId = Environment.ProcessId, checks, failure,
-            diagnostics = TrainzLab.Engine.DebugLog.Snapshot().Where(row => row.Source == "prepared-runtime-scene")
+            passed = failures.Count == 0, processId = Environment.ProcessId, checks,
+            failure = failures.Count == 0 ? null : string.Join("\n", failures),
+            diagnostics = TrainzLab.Engine.DebugLog.Snapshot().Where(row => row.Source == "prepared-runtime-scene" ||
+                    row.Source.EndsWith(".tlkuid", StringComparison.OrdinalIgnoreCase))
                 .Select(row => row.Message).ToArray(),
         }, new JsonSerializerOptions { WriteIndented = true }));
-        return failure is null ? 0 : 1;
+        return failures.Count == 0 ? 0 : 1;
     }
 
     private static string ExactVehicle(string stock, string state, string kuid, int expectedRows)

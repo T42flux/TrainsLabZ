@@ -23,14 +23,16 @@ internal static class Build98WindowsImportDialogProbe
     public static int Main(string[] args)
     {
         string stage = Required("BUILD93_PAYLOAD");
+        string stock = Environment.GetEnvironmentVariable("B98_DIALOG_STOCK") ?? stage;
         string state = Required("B98_DIALOG_STATE");
         string output = args[1];
         Directory.CreateDirectory(output);
         string editing = Path.Combine(state, "UserData", "editing");
         string buckets = Path.Combine(editing, "hash-buckets");
         string inbox = Path.Combine(editing, "kuid-inbox");
-        string file = Required("B98_DIALOG_ARCHIVE");
-        string sourceFolder = Required("B98_DIALOG_BUCKET");
+        bool folderOnly = Environment.GetEnvironmentVariable("B98_DIALOG_FOLDER_ONLY") == "1";
+        string? file = folderOnly ? null : Path.GetFullPath(Required("B98_DIALOG_ARCHIVE"));
+        string? sourceFolder = folderOnly ? null : Path.GetFullPath(Required("B98_DIALOG_BUCKET"));
         var checks = new List<string>();
         string step = "Open Imported Content";
         Exception? failure = null;
@@ -38,11 +40,11 @@ internal static class Build98WindowsImportDialogProbe
         try
         {
             Require(!Directory.Exists(state), "Use a fresh private player state.");
-            AppContext.SetData("APP_CONTEXT_BASE_DIRECTORY", stage + Path.DirectorySeparatorChar);
-            _ = NativeLibrary.Load(Path.Combine(stage, "runtimes", "win-x64", "native", "glfw3.dll"));
+            AppContext.SetData("APP_CONTEXT_BASE_DIRECTORY", stock + Path.DirectorySeparatorChar);
+            _ = NativeLibrary.Load(Path.Combine(stock, "runtimes", "win-x64", "native", "glfw3.dll"));
             game = new TrainzLabWindow(new EngineOptions
             {
-                AssetsDir = Path.Combine(stage, "TrainzResources"), StateDir = state, LogDir = Path.Combine(output, "logs"),
+                AssetsDir = Path.Combine(stock, "TrainzResources"), StateDir = state, LogDir = Path.Combine(output, "logs"),
                 ShellMode = true, Hidden = true, ShellWidth = 1080, ShellHeight = 670,
             });
             game.Title += " - Import dialog check " + Environment.ProcessId;
@@ -58,16 +60,20 @@ internal static class Build98WindowsImportDialogProbe
             void Pump()
             {
                 GLFW.PollEvents();
+                if (Get(game, "_shellFocus") is false) Call(game, "ShellFocusChanged", true, false);
                 Call(game, "OnUpdateFrame", Frame);
                 Call(game, "OnRenderFrame", Frame);
                 Thread.Sleep(5);
             }
-            void Click(string id)
+            bool HasControl(string id)
             {
                 Call(game, "LayoutShellControls");
                 var ui = ((IEnumerable)Get(game, "_shellControls")!).Cast<object>();
-                Require(ui.Any(button => Equals(Get(button, "Id"), id) && Get(button, "Enabled") is true),
-                    "Missing enabled control " + id);
+                return ui.Any(button => Equals(Get(button, "Id"), id) && Get(button, "Enabled") is true);
+            }
+            void Click(string id)
+            {
+                Require(HasControl(id), "Missing enabled control " + id);
                 Call(game, "ShellSyntheticClick", id);
             }
             void Select(string control, string title, string? selection)
@@ -89,32 +95,51 @@ internal static class Build98WindowsImportDialogProbe
             }
             Pump();
             Click("main-content");
-            Pump();
-            step = "Open and cancel the actual Windows file picker";
-            Select("imported98-import", "Import asset file", null);
-            Require(!Directory.Exists(inbox) || !Directory.EnumerateFileSystemEntries(inbox).Any(),
-                "Cancel added an inbox entry.");
-            step = "Select the exact original CDP through the Windows file picker";
-            Select("imported98-import", "Import asset file", file);
-            Require(Hash(Path.Combine(inbox, Path.GetFileName(file))) == Hash(file), "The queued archive differs from the original.");
+            var opening = Stopwatch.StartNew();
+            while (!Equals(Get(game, "ImportedPageActive98"), true))
+            {
+                if (opening.Elapsed > TimeSpan.FromSeconds(8))
+                    throw new TimeoutException("Imported Content did not open. " + Get(game, "_shellMessage"));
+                Pump();
+            }
+            if (folderOnly)
+            {
+                step = "Imported Content offers folder import and no file action";
+                Require(HasControl("imported98-import-folder") && !HasControl("imported98-import"),
+                    "Expected a folder action with no file action.");
+                checks.Add(step);
+            }
+            else if (file is not null)
+            {
+                step = "Open and cancel the actual Windows file picker";
+                Select("imported98-import", "Import asset file", null);
+                Require(!Directory.Exists(inbox) || !Directory.EnumerateFileSystemEntries(inbox).Any(),
+                    "Cancel added an inbox entry.");
+                step = "Select the exact original CDP through the Windows file picker";
+                Select("imported98-import", "Import asset file", file);
+                Require(Hash(Path.Combine(inbox, Path.GetFileName(file))) == Hash(file), "The queued archive differs from the original.");
+            }
             step = "Open the Windows folder picker and initialize exactly five empty buckets";
-            Select("imported98-import-folder", "Import asset folder", null);
+            Select("imported98-import-folder", folderOnly ? "Import KUID or hash folder" : "Import asset folder", null);
             Require(Directory.GetDirectories(buckets).Select(Path.GetFileName).Order().SequenceEqual(Starter) &&
                 Directory.GetDirectories(buckets).All(path => !Directory.EnumerateFileSystemEntries(path).Any()),
                 "Expected only five empty starter buckets.");
-            string custom = Path.Combine(buckets, "hash-af");
-            var members = Directory.GetFiles(sourceFolder, "*", SearchOption.AllDirectories)
-                .ToDictionary(path => Path.GetRelativePath(sourceFolder, path), Hash);
-            foreach (string member in members.Keys)
+            if (sourceFolder is not null)
             {
-                string destination = Path.Combine(custom, member);
-                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-                File.Copy(Path.Combine(sourceFolder, member), destination);
+                string custom = Path.Combine(buckets, "hash-af");
+                var members = Directory.GetFiles(sourceFolder, "*", SearchOption.AllDirectories)
+                    .ToDictionary(path => Path.GetRelativePath(sourceFolder, path), Hash);
+                foreach (string member in members.Keys)
+                {
+                    string destination = Path.Combine(custom, member);
+                    Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+                    File.Copy(Path.Combine(sourceFolder, member), destination);
+                }
+                step = "Select a custom hash bucket through the Windows folder picker";
+                Select("imported98-import-folder", "Import asset folder", custom);
+                Require(members.Count > 0 && members.All(member => Hash(Path.Combine(inbox, "hash-af", member.Key)) == member.Value &&
+                    Hash(Path.Combine(custom, member.Key)) == member.Value), "The queued bucket changed the original data.");
             }
-            step = "Select a custom hash bucket through the Windows folder picker";
-            Select("imported98-import-folder", "Import asset folder", custom);
-            Require(members.Count > 0 && members.All(member => Hash(Path.Combine(inbox, "hash-af", member.Key)) == member.Value &&
-                Hash(Path.Combine(custom, member.Key)) == member.Value), "The queued bucket changed the original data.");
         }
         catch (Exception error)
         {
@@ -131,7 +156,7 @@ internal static class Build98WindowsImportDialogProbe
         }
         File.WriteAllText(Path.Combine(output, "picker-result.json"), JsonSerializer.Serialize(new
         {
-            passed = failure is null, stage, assembly = Hash(typeof(TrainzLabWindow).Assembly.Location),
+            passed = failure is null, stage, stock, assembly = Hash(typeof(TrainzLabWindow).Assembly.Location),
             step, checks, error = failure?.ToString(),
         }, new JsonSerializerOptions { WriteIndented = true }));
         return failure is null ? 0 : 1;
@@ -171,7 +196,7 @@ internal static class Build98WindowsImportDialogProbe
         }
         Require(SendMessage(edit, 0x000c, 0, path) != 0, "Cannot enter the selected path.");
         nint ok = GetDlgItem(dialog, 1);
-        Require(ok != 0 && PostMessage(dialog, 0x111, 1, ok), "Cannot submit the selection.");
+        Require(ok != 0 && PostMessage(ok, 0x00f5, 0, 0), "Cannot submit the selection.");
     }
 
     private static bool Owned(nint hwnd) => hwnd != 0 && GetWindowThreadProcessId(hwnd, out uint pid) != 0 &&

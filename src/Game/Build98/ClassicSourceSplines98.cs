@@ -135,7 +135,7 @@ public static partial class ClassicSourceGroundTextures98
             if (length <= 0)
                 throw new InvalidDataException("Classic spline needs a positive authored segment length.");
             bool rigidLegacyRoad = config.TryGetValue("bendy", out var bendy) && Number(bendy, "bendy") == 0f;
-            if (rigidLegacyRoad && (splineClass != "road" || normalizedType == "catenary" || modern ||
+            if (rigidLegacyRoad && (splineClass != "road" || modern ||
                 chunky is not null || length < .1f ||
                 initiator is not null || divider is not null || terminator is not null))
                 throw new InvalidDataException("Classic spline field requires its own runtime support: bendy");

@@ -151,9 +151,28 @@ internal static partial class Build98AndroidClassicSafProbe
         var horn = ReceiverValue(receiver, "HornAudio");
         var numbers = ReceiverValue(receiver, "AlphaNumbers98");
         var cab = ReceiverValue(receiver, "ClassicElectricCab98");
-        Require((horn is not null) == authored && (numbers is not null) == authored && (cab is not null) == authored,
+        Require((horn is not null) == authored && (cab is not null) == authored,
             "Original and retained legacy electric branches differ.");
-        if (!authored) return new { key, samples = bank.Count, authored };
+        if (!authored)
+        {
+            string? prefix = row["legacyFonts"]?.GetValue<string>();
+            if (prefix is null) return new { key, samples = bank.Count, authored };
+            Require(numbers is not null, "The original pre-2.5 number bank was lost.");
+            var legacyFonts = (TrainzLab.Assets.TextureImage?[][])ReceiverValue(numbers!, "Fonts")!;
+            Require(legacyFonts.Length == 2 && legacyFonts.All(font => font.Length == 10),
+                "The original pre-2.5 number font extents differ.");
+            for (int i = 0; i < legacyFonts.Length; i++)
+                for (int digit = 0; digit < legacyFonts[i].Length; digit++)
+                    Require(legacyFonts[i][digit]?.Path == FormattableString.Invariant($"{prefix}/alphanumber_{digit}{(char)('a' + i)}.tga"),
+                        "The original pre-2.5 glyph was lost or replaced.");
+            var legacySurfaces = (System.Collections.IEnumerable)ReceiverValue(numbers!, "Surfaces")!;
+            var names = legacySurfaces.Cast<object>().Select(pair => ReceiverValue(pair, "Value")!)
+                .Select(surface => $"{ReceiverValue(surface, "Position")}:{ReceiverValue(surface, "Font")}").Order().ToArray();
+            Require(names.SequenceEqual(new[] { "4:0", "4:1", "5:0", "5:1", "6:0", "6:1" }),
+                "The original pre-2.5 number surface selection differs.");
+            return new { key, samples = bank.Count, authored, glyphs = legacyFonts.Sum(font => font.Length), slots = names };
+        }
+        Require(numbers is not null, "The original Class 87 number bank was lost.");
 
         Require((string)ReceiverValue(horn!, "SourceKey")! == ProbeText(row, "hornKuid") &&
             (bool)ReceiverValue(horn!, "TwoPart")!, "Original two-part horn identity differs.");

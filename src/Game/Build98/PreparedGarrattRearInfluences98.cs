@@ -43,7 +43,11 @@ internal sealed record PreparedGarrattRearInfluences98(
                 throw new InvalidDataException("Classic rigid INFL prepared geometry differs from its authored chunk.");
         }
         using var source = new MemoryStream(influences[0].ToArray(), writable: false);
-        return ReadBank(source, meshName, sha, animation, meshIds, meshes, clip, exactGarratt: false);
+        var binding = ReadBank(source, meshName, sha, animation, meshIds, meshes, clip, exactGarratt: false);
+        for (int i = 0; i < parts.Length; i++)
+            if (parts[i].RigidInfluence != (binding.Parts[i] is not null))
+                throw new InvalidDataException("Classic GEOM rigid declaration and INFL owner disagree.");
+        return binding;
     }
 
     private static PreparedGarrattRearInfluences98 ReadBank(Stream source, string meshName, string sha, string animation,

@@ -2069,6 +2069,17 @@ def convert(source, payload, output):
             row["spline"] = {"class": clazz, "type": str(scalar(cfg, "type", "")), "length": length,
                              "upright": int(scalar(cfg, "upright", 0)), "silent": bool(int(scalar(cfg, "is_silent", 0))),
                              "grounded": grounded, "roles": roles}
+            if (bridge is None and clazz == "road" and row["spline"]["type"].strip().casefold() == "catenary" and
+                    "bendy" in cfg and float(scalar(cfg, "bendy")) == 0):
+                if ("track" in cfg or {"chunky_mesh", "chunky_info"} & cfg.keys() or length < 0.1 or
+                        set(roles) != {"body"} or grounded != 0 or row["spline"]["upright"] != 0 or
+                        float(scalar(cfg, "repeats", 1)) not in (0, 1)):
+                    raise ValueError("Classic rigid catenary requires one body, neutral grounded and upright, and one repeat")
+                if not source.config_member or not source.config_bytes:
+                    raise ValueError("Classic rigid catenary requires its original config member")
+                config_leaf = posixpath.basename(source.config_member.replace("\\", "/"))
+                row["spline"]["legacyRigidRoad"] = dict(
+                    config=config_leaf, configSha256=hashlib.sha256(source.config_bytes).hexdigest())
             if bridge is None and (traffic := classic_road_traffic(source)) is not None:
                 row["spline"]["roadTraffic"] = traffic
             if invisible:
