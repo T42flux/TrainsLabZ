@@ -37,6 +37,7 @@ public static partial class ClassicSourceGroundTextures98
         private static readonly HashSet<string> ProductFields = new(StringComparer.Ordinal)
         {
             "mass", "instance-type", "product-category", "mesh-table", "icon-texture", "allows-mixing", "product-texture",
+            "asset-filename",
         };
         private static readonly HashSet<string> CategoryFields = new(StringComparer.Ordinal) { "asset-filename" };
         private static readonly HashSet<string> EngineSoundFields = new(StringComparer.Ordinal)
@@ -203,10 +204,10 @@ public static partial class ClassicSourceGroundTextures98
         {
             if (config.GetValueOrDefault("kuid") is not SurveyorNativeKuid exact || exact != key)
                 throw new InvalidDataException("Raw Classic resource requires its full original KUID in config: " + key);
-            // Legacy stock Product categories carry this name in config without supplying a file member.
-            if (kind == "product-category" && config.TryGetValue("asset-filename", out var filename) &&
+            // The legacy asset name is metadata here. Product artwork has separate authored file references.
+            if (config.TryGetValue("asset-filename", out var filename) &&
                 (filename is not string text || string.IsNullOrWhiteSpace(text) || text.Any(char.IsControl)))
-                throw new InvalidDataException($"Raw Classic product-category {key} has invalid asset-filename text.");
+                throw new InvalidDataException($"Raw Classic {kind} {key} has invalid asset-filename text.");
 
             SurveyorNativeKuid? category = null;
             if (kind == "product")

@@ -1,9 +1,9 @@
-"""Decode verified FT2E v8 and Trainz 12 JIRF block texture layouts."""
+"""Decode verified FT2E v8 and Trainz 12 JIRF texture layouts."""
 
 import io
 import struct
 
-from texture_decode import decode_dxt1
+from texture_decode import decode_bgra8, decode_dxt1
 
 
 STANDARD_HEADER_MODE = b"\0\x01\x03\x03\x01"
@@ -66,13 +66,18 @@ def decode_pc_baked_texture(blob, *, header_mode=STANDARD_HEADER_MODE):
     return decode_dxt1({"width": width, "height": height, "mips": [blocks]})
 
 
-def is_jirf_block_texture(blob):
-    return (len(blob) >= 40 and blob[:4] == b"JIRF" and blob[8:16] == b"MMTFINFO"
-            and struct.unpack_from("<I", blob, 36)[0] in (10, 12))
+def is_jirf_baked_texture(blob):
+    if len(blob) < 40 or blob[:4] != b"JIRF" or blob[8:16] != b"MMTFINFO":
+        return False
+    hint = struct.unpack_from("<I", blob, 36)[0]
+    if hint in (1, 3):
+        # Other uncompressed container layouts already use the legacy host decoder.
+        return len(blob) >= 116 and struct.unpack_from("<3I", blob, 16) == (96, 0x108, 0)
+    return hint in (10, 12)
 
 
-def decode_jirf_block_texture(blob):
-    if (len(blob) < 116 or not is_jirf_block_texture(blob)
+def decode_jirf_baked_texture(blob):
+    if (len(blob) < 116 or not is_jirf_baked_texture(blob)
             or struct.unpack_from("<I", blob, 4)[0] != len(blob) - 8
             or struct.unpack_from("<I", blob, 16)[0] != 96):
         raise ValueError("Invalid JIRF baked texture frame")
@@ -84,6 +89,7 @@ def decode_jirf_block_texture(blob):
     if levels != max(width, height).bit_length():
         raise ValueError("Unsupported JIRF baked texture mip count")
     cursor = 116
+    bgra = codec in (1, 3)
     block_size = 16 if codec == 12 else 8
     for level in range(levels - 1, -1, -1):
         if len(blob) - cursor < 8 or blob[cursor:cursor + 4] != b"MMAP":
@@ -91,7 +97,7 @@ def decode_jirf_block_texture(blob):
         size = struct.unpack_from("<I", blob, cursor + 4)[0]
         cursor += 8
         w, h = max(1, width >> level), max(1, height >> level)
-        extent = ((w + 3) // 4) * ((h + 3) // 4) * block_size
+        extent = w * h * 4 if bgra else ((w + 3) // 4) * ((h + 3) // 4) * block_size
         if size != extent or extent > len(blob) - cursor:
             raise ValueError(f"Invalid JIRF baked texture mip {level} extent")
         if level == 0:
@@ -99,6 +105,9 @@ def decode_jirf_block_texture(blob):
         cursor += extent
     if cursor != len(blob):
         raise ValueError("Unexpected JIRF baked texture tail")
+    info = {"width": width, "height": height, "mips": [blocks]}
+    if bgra:
+        return decode_bgra8(info)
     if codec == 12:
         return decode_bc3(width, height, blocks)
-    return decode_dxt1({"width": width, "height": height, "mips": [blocks]})
+    return decode_dxt1(info)

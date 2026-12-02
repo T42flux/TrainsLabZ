@@ -13,27 +13,50 @@ using TrainzLab.Engine.Surveyor.TrainAuthoring;
 string fixture = Path.GetFullPath(Environment.GetEnvironmentVariable("B98_RAW_QUEUE_FIXTURE") ?? args[0]);
 string output = Path.GetFullPath(args[1]);
 string assets = Path.GetFullPath(Environment.GetEnvironmentVariable("B98_RAW_QUEUE_ASSETS") ?? args[2]);
-bool baseline = args.Contains("--baseline");
-bool coldReplay = args.Contains("--cold-replay");
-using var specification = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(fixture, "fixture.json")));
+bool baseline = args.Contains("--baseline") || Environment.GetEnvironmentVariable("B98_RAW_QUEUE_BASELINE") == "1";
+string? windowReceipt = Environment.GetEnvironmentVariable("B98_RAW_QUEUE_COLD_WINDOW_RECEIPT");
+bool coldReplay = args.Contains("--cold-replay") || windowReceipt is not null;
+string manifest = Environment.GetEnvironmentVariable("B98_RAW_QUEUE_MANIFEST") ?? "fixture.json";
+using var specification = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(fixture, manifest)));
 var spec = specification.RootElement;
-string wagon = spec.GetProperty("wagon").GetString()!, product = spec.GetProperty("product").GetString()!,
+string wagon = spec.GetProperty("wagon").GetString()!, defaultProduct = spec.GetProperty("product").GetString()!,
     category = spec.GetProperty("category").GetString()!;
 string leaf = wagon.Replace(':', '-');
-float mass = spec.GetProperty("unitMass").GetSingle();
+float defaultMass = spec.GetProperty("unitMass").GetSingle();
 const BindingFlags PrivateStatic = BindingFlags.Static | BindingFlags.NonPublic;
 const BindingFlags AnyInstance = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
 var startup = typeof(AssetLoader).GetMethod("ApplyDesktopLocalContentAtStartup98", PrivateStatic)!;
 var loader = typeof(AssetLoader).GetMethod("LoadPreparedVehicles98", PrivateStatic)!;
 var results = new List<object>();
 TrainPhysicsCatalog.Load(assets);
+string? windowState = null, windowProduct = null, savedTrainBank = null, savedTrainHash = null;
+if (windowReceipt is not null)
+{
+    using var visible = JsonDocument.Parse(File.ReadAllBytes(windowReceipt));
+    var run = visible.RootElement;
+    Require(!baseline && run.GetProperty("passed").GetBoolean() &&
+        run.GetProperty("assembly").GetString() == Digest(File.ReadAllBytes(typeof(AssetLoader).Assembly.Location)),
+        "Cold window replay requires a passing receipt for the exact assembly.");
+    windowState = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(windowReceipt))!, "state", "UserData");
+    var checks = run.GetProperty("checks").EnumerateArray().ToArray();
+    windowProduct = checks.Select(check => check.GetProperty("facts"))
+        .First(facts => facts.ValueKind == JsonValueKind.Object && facts.TryGetProperty("product", out _))
+        .GetProperty("product").GetString();
+    var saved = checks.Select(check => check.GetProperty("facts"))
+        .Single(facts => facts.ValueKind == JsonValueKind.Object && facts.TryGetProperty("envelope", out _));
+    savedTrainBank = Path.Combine(saved.GetProperty("envelope").GetString()!, "native", "route", "mapfile.trc");
+    savedTrainHash = saved.GetProperty("trcSha256").GetString();
+}
 
 foreach (var test in spec.GetProperty("cases").EnumerateObject())
 foreach (bool archive in new[] { false, true })
 {
+    string product = test.Value.TryGetProperty("product", out var caseProduct) ? caseProduct.GetString()! : defaultProduct;
+    if (windowState is not null && (archive || caseProduct.ValueKind != JsonValueKind.String || product != windowProduct)) continue;
+    float mass = test.Value.TryGetProperty("unitMass", out var caseMass) ? caseMass.GetSingle() : defaultMass;
     string transport = archive ? "cdp2" : "folder";
     string input = Path.Combine(fixture, test.Name);
-    string state = Path.Combine(output, test.Name + "-" + transport, "UserData");
+    string state = windowState ?? Path.Combine(output, test.Name + "-" + transport, "UserData");
     string? expected = test.Name switch
     {
         "missing-category" => "needs exact product-category " + category,
@@ -75,9 +98,11 @@ foreach (bool archive in new[] { false, true })
     string[] queued = Directory.Exists(state) ? Directory.GetFiles(state, "*.tlkuid", SearchOption.AllDirectories) : [];
     if (baseline || expected is not null)
     {
-        bool valid = baseline ? detail?.Contains("Unsupported authored Classic kind", StringComparison.Ordinal) == true ||
-            detail?.Contains("field requires another receiver: queues", StringComparison.Ordinal) == true
-            : detail?.Contains(expected!, StringComparison.Ordinal) == true;
+        var reason = baseline && test.Value.TryGetProperty("baselineRefusal", out var configuredBaseline)
+            ? configuredBaseline.GetString() : baseline ? null : expected;
+        bool valid = reason is not null ? detail?.Contains(reason, StringComparison.Ordinal) == true :
+            detail?.Contains("Unsupported authored Classic kind", StringComparison.Ordinal) == true ||
+            detail?.Contains("field requires another receiver: queues", StringComparison.Ordinal) == true;
         Require(valid && queued.Length == 0, $"{test.Name}/{transport}: {detail}");
         results.Add(new { test = test.Name, transport, detail, queued = 0 });
         continue;
@@ -154,10 +179,13 @@ foreach (bool archive in new[] { false, true })
 }
 
 string runtime = typeof(AssetLoader).Assembly.Location;
+if (savedTrainBank is not null)
+    Require(results.Count == 1 && Digest(File.ReadAllBytes(savedTrainBank)) == savedTrainHash,
+        "The window state did not reopen with its exact wagon and saved train bank.");
 File.WriteAllText(Path.Combine(output, coldReplay ? "cold-result.json" : "result.json"), JsonSerializer.Serialize(new
 {
     passed = true, cases = results.Count, baseline, coldReplay, runtime, runtimeSha256 = Digest(File.ReadAllBytes(runtime)),
-    producer = typeof(ClassicSourceImports98).Assembly.Location, results,
+    producer = typeof(ClassicSourceImports98).Assembly.Location, windowReceipt, savedTrainHash, results,
 }, new JsonSerializerOptions { WriteIndented = true }));
 Console.WriteLine($"PASS {results.Count} raw Classic resource queue cases");
 

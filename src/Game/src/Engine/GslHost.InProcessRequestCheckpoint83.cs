@@ -144,7 +144,7 @@ public sealed partial class GslHost
                 var (car,_)=RequestRestoreCar83(pair.Key);
                 var prepared = context.Assets.PreparedVehicles98.SingleOrDefault(
                     vehicle => vehicle.Template.Kuid == car.Spec.Traincar);
-                if (prepared?.ClassicSteamCab98 is { } local)
+                if (prepared?.PreparedCabControls98 is { } local)
                     cabin = new(car, local.Source, local.Digest);
                 else
                 {

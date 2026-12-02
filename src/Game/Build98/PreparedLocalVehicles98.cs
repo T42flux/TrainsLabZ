@@ -41,6 +41,8 @@ internal sealed record PreparedLocalVehicle98(
     internal CabControlSources.Interior? GarrattCabSource98 { get; init; }
     internal (CabControlSources.Interior Source, string Digest)? ClassicSteamCab98 { get; init; }
     internal (CabControlSources.Interior Source, string Digest)? ClassicElectricCab98 { get; init; }
+    internal (CabControlSources.Interior Source, string Digest)? PreparedCabControls98 =>
+        ClassicSteamCab98 ?? ClassicElectricCab98;
     internal PreparedClassicCabAudio98? ClassicElectricCabAudio98 { get; init; }
     internal PreparedClassicCabAudio98? ClassicSteamCabAudio98 { get; init; }
     internal GarrattCabNamedSound98? GarrattCabSounds98 { get; init; }

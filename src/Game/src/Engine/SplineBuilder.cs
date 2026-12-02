@@ -3069,6 +3069,7 @@ public static partial class SplineBuilder
             (int Item, int End, List<int> Connector)>();
         for (int a = 0; !noRuns && a < items.Count; a++)
         {
+            if (items[a].Asset.LocalBridge98 is { UsesLegacyRailEndCells: true }) continue;
             if (!items[a].IndexRun)
                 continue;
             for (int end = 0; end < 2; end++)
@@ -3359,7 +3360,9 @@ public static partial class SplineBuilder
             cover.Add((seat, seat + len));
         }
 
-        if (useEnds)
+        bool classicEnds = SeatClassicRailBridgeEndCells98(asset, length, (role, seat, cellLength, scale) =>
+            Emit(role == "initiator" ? start : role == "terminator" ? end : main, 0f, seat, cellLength, scale));
+        if (!classicEnds && useEnds)
         {
             Emit(start, startZ0, 0f, startLen);
             float interior = MathF.Max(0f, length - startLen - endLen);
@@ -3372,7 +3375,7 @@ public static partial class SplineBuilder
             }
             Emit(end, endZ0, length - endLen, endLen);
         }
-        else
+        else if (!classicEnds)
         {
             int slots = Math.Max(1, (int)(asset.SourceType.Equals("Bridges", StringComparison.OrdinalIgnoreCase)
                 ? MathF.Floor(length / mainPeriod) : MathF.Round(length / mainPeriod)));
@@ -3527,6 +3530,26 @@ public static partial class SplineBuilder
 
     /// <summary>Local Z span of a module group's meshes (origin at z=0 for the
     /// current assets, but the start/end steel pieces carry z0 != 0).</summary>
+    private static bool SeatClassicRailBridgeEndCells98(SplineAssetInfo asset, float length,
+        Action<string, float, float, float> emit)
+    {
+        if (asset.LocalBridge98 is not { UsesLegacyRailEndCells: true } bridge) return false;
+
+        // TrackBridge reserves each authored end only while a positive body
+        // interval remains, then truncates the interior divided by its period.
+        // BridgeSpec draws both end roles at their authored scale.
+        float head = bridge.EndLength < length ? bridge.EndLength : 0f;
+        float tail = bridge.EndLength < length - head ? bridge.EndLength : 0f;
+        float interior = length - head - tail;
+        int count = Math.Max(1, (int)(interior / asset.SegmentLengthM));
+        float step = interior / count;
+        if (head > 0f) emit("initiator", 0f, head, 1f);
+        for (int cell = 0; cell < count; cell++)
+            emit("body", head + cell * step, step, step / asset.SegmentLengthM);
+        if (tail > 0f) emit("terminator", length - tail, tail, 1f);
+        return true;
+    }
+
     private static bool ApplyClassicBridgeCells98(SplineAssetInfo asset,
         ref float body, ref float start, ref float end, ref float bodyOrigin, ref float startOrigin, ref float endOrigin)
     {

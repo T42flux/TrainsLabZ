@@ -1,7 +1,7 @@
 param(
     [Parameter(Mandatory)] [string]$Runtime,
     [Parameter(Mandatory)] [string]$Output,
-    [ValidateSet('baseline','inbox','visible','prepared-visible','materials-visible','diesel-folder','diesel-cdp2','resource-queue-visible','animated-bogie-visible')] [string]$Case = 'baseline',
+    [ValidateSet('baseline','inbox','visible','prepared-visible','materials-visible','diesel-folder','diesel-cdp2','resource-queue-visible','bulk-product-visible','animated-bogie-visible')] [string]$Case = 'baseline',
     [ValidateSet('center','left','right')] [string]$Slot = 'left',
     [string]$Fixture = "$PSScriptRoot/raw-classic-passive-wagon-fixture98-r5",
     [string]$MaterialsFixture = "$PSScriptRoot/r727-authored-raw-vehicle-material-fixture",
@@ -22,6 +22,8 @@ $source = if ($Case -eq 'animated-bogie-visible') {
     Join-Path $PSScriptRoot 'classic-raw-animated-bogie-window.generated.cs'
 } elseif ($Case -eq 'resource-queue-visible') {
     Join-Path $PSScriptRoot 'classic-raw-resource-queue-window.generated.cs'
+} elseif ($Case -eq 'bulk-product-visible') {
+    Join-Path $PSScriptRoot 'classic-bulk-product-window.generated.cs'
 } elseif ($Case -in 'diesel-folder','diesel-cdp2') {
     Join-Path $PSScriptRoot 'classic-raw-basic-diesel-window.generated.cs'
 } elseif ($Case -eq 'materials-visible') {
@@ -44,7 +46,7 @@ $references = @(
     fixture = Get-FileHash (Join-Path $fixtureRoot 'fixture.json')
     materialsFixture = if ($Case -eq 'materials-visible') { Get-FileHash (Join-Path $MaterialsFixture 'fixture.json') }
     dieselFixture = if ($Case -in 'diesel-folder','diesel-cdp2') { Get-FileHash (Join-Path $DieselFixture 'fixture.json') }
-    resourceQueueFixture = if ($Case -eq 'resource-queue-visible') { Get-FileHash (Join-Path $ResourceQueueFixture 'fixture.json') }
+    resourceQueueFixture = if ($Case -in 'resource-queue-visible','bulk-product-visible') { Get-FileHash (Join-Path $ResourceQueueFixture 'fixture.json') }
     animatedBogieFixture = if ($Case -eq 'animated-bogie-visible') { Get-FileHash (Join-Path $AnimatedBogieFixture 'fixture.json') }
     assets = $assetRoot
     case = $Case

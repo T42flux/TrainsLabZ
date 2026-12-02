@@ -9,14 +9,17 @@ param(
     [string] $PlayerInbox,
     [switch] $PositiveOnly,
     [switch] $StageOnly,
-    [switch] $RecoverStale
+    [switch] $RecoverStale,
+    [switch] $IsolateStockDuplicates
 )
 
 $ErrorActionPreference = 'Stop'
 if ($LegacyPendingRecovery -and -not $FolderOnly) { throw 'Legacy pending recovery requires -FolderOnly.' }
 if ($InstalledBuckets -and $FolderOnly) { throw 'Choose one probe mode.' }
 if ($InstalledBuckets -and -not $PlayerInbox) { throw 'Provide the read-only player inbox path.' }
-if (($PositiveOnly -or $StageOnly -or $RecoverStale) -and -not $InstalledBuckets) { throw 'The selected phase restriction requires -InstalledBuckets.' }
+if (($PositiveOnly -or $StageOnly -or $RecoverStale -or $IsolateStockDuplicates) -and -not $InstalledBuckets) {
+    throw 'The selected controls require -InstalledBuckets.'
+}
 $workspace = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $py = 'C:/Users/tracy/AppData/Local/Programs/Python/Python310/python.exe'
 $runner = Join-Path $workspace 'TrainsLabZ/tools/migration/run_native_check83.py'
@@ -28,6 +31,20 @@ $env:B98_WIN_SELECTION_FIXTURE = (Resolve-Path -LiteralPath $Fixture).Path
 $env:B98_WIN_SELECTION_ASSETS = (Resolve-Path -LiteralPath (Join-Path $stage 'TrainzResources')).Path
 if (Test-Path -LiteralPath $Output) { throw 'Choose a fresh output directory.' }
 $proof = (New-Item -Path $Output -ItemType Directory).FullName
+if ($IsolateStockDuplicates) {
+    $stockPath = Join-Path $env:B98_WIN_SELECTION_ASSETS 'prebuilt/assets-index.json'
+    $stock = Get-Content -Raw -LiteralPath $stockPath | ConvertFrom-Json -NoEnumerate
+    $fixtureStock = Join-Path $proof 'private-stock'
+    $fixturePrebuilt = New-Item -ItemType Directory -Path (Join-Path $fixtureStock 'prebuilt')
+    $excludeSpeedboard = { $_[0] -eq -1 -and $_[1] -eq 101003 -and $_[2] -eq 127 }
+    $excluded = @($stock.assets | Where-Object -FilterScript $excludeSpeedboard)
+    if ($excluded.Count -ne 1) { throw 'Expected an exact stock speedboard duplicate.' }
+    $stock.assets = @($stock.assets | Where-Object { -not (& $excludeSpeedboard) })
+    $stock | ConvertTo-Json -Depth 6 -Compress | Set-Content -LiteralPath (Join-Path $fixturePrebuilt.FullName 'assets-index.json')
+    [pscustomobject]@{ source = (Get-FileHash -LiteralPath $stockPath).Hash; excluded = $excluded } |
+        ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $proof 'private-stock-source.json')
+    $env:B98_WIN_SELECTION_ASSETS = $fixtureStock
+}
 $cache = Join-Path $proof 'probe-cache'
 $env:B98_WIN_SELECTION_PROOF = $proof
 $env:B98_WIN_SELECTION_LEGACY_PENDING = if ($LegacyPendingRecovery) { '1' } else { '0' }

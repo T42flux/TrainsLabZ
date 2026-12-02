@@ -1023,11 +1023,11 @@ class Conversion:
             return rgba
         if filename.endswith(".texture"):
             blob = self.files[filename].read_bytes()
-            from pc_baked_texture98 import decode_jirf_block_texture, decode_pc_baked_texture, is_jirf_block_texture
+            from pc_baked_texture98 import decode_jirf_baked_texture, decode_pc_baked_texture, is_jirf_baked_texture
             if blob.startswith(b"FT2E"):
                 rgba = decode_pc_baked_texture(blob)
-            elif is_jirf_block_texture(blob):
-                rgba = decode_jirf_block_texture(blob)
+            elif is_jirf_baked_texture(blob):
+                rgba = decode_jirf_baked_texture(blob)
             else:
                 rgba, _, _, _ = decode_texture(blob)
             return Image.fromarray(rgba)
