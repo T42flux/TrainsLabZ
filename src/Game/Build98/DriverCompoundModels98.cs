@@ -19,6 +19,8 @@ internal static class DriverCompoundModels98
         var (catalogue, _) = InstalledTrackObjects98.CatalogueContext(assets.AssetsDir);
         ReadPack(DirectoryName, assets.LocalAddons98.DriverCompoundMeshOffset98, assets.LocalAddons98.DriverCompoundMeshCount98);
         ReadPack(IndustryDirectoryName, assets.LocalAddons98.DriverIndustryMeshOffset98, assets.LocalAddons98.DriverIndustryMeshCount98);
+        foreach (var (key, entry) in assets.LocalAddons98.FixedTrack98)
+            if (entry.HasTrack(assets)) result.Add(key.ToString(), entry.Model);
         return result;
 
         void ReadPack(string directory, int? offset, int count)

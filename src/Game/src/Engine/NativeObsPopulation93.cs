@@ -69,8 +69,8 @@ public sealed class NativeObsPopulation93
         return false;
     }
 
-    // MOIndustry, MOCrossing and MOTurntable share original virtual +0x80.
-    internal static bool OwnsCompositeTracks98(uint tag) => tag is 0x6d494e44 or 0x6f624372 or 0x74744f62;
+    // Compound Actor1 subtypes carry their own ordered native stretches.
+    internal static bool OwnsCompositeTracks98(uint tag) => tag is 0x6d494e44 or 0x6f624372 or 0x74744f62 or 0x6d465854;
 
     internal static IReadOnlyList<uint> CompositeMergeTrackIds98(NativeObsActor93 actor)
     {

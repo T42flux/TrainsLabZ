@@ -31,6 +31,7 @@ public static partial class ClassicSourceGroundTextures98
             "height", "length", "bridgetrack", "trackoffsets", "trackdirections", "istunnel", "endlength",
             "upright", "grounded", "is_silent", "initiator", "divider", "terminator", "bendy", "repeats",
             "carrate", "light", "casts_shadows", "uncached_alphas", "script", "class", "width", "mesh-table", "alias",
+            "visible-on-minimap",
         };
         private static readonly Regex ArchivalField = new(@"^(?:category-(?:era|region)-[0-9]+|name-[a-z]{2,3})$",
             RegexOptions.CultureInvariant);
@@ -115,6 +116,14 @@ public static partial class ClassicSourceGroundTextures98
             if (endLength > 0f && (initiator is null || terminator is null || divider is not null))
                 throw new InvalidDataException("Classic bridge endlength needs both authored end roles and no divider.");
             bool? isTrack = Flag("istrack"), isRoad = Flag("isroad");
+            bool? visibleOnMinimap = null;
+            if (config.ContainsKey("visible-on-minimap"))
+            {
+                if (RawSpline.Integer(config, "visible-on-minimap") != 1 || isTrack != true || isRoad == true ||
+                    offsets.Length == 0)
+                    throw new InvalidDataException("Classic bridge minimap visibility requires its own runtime support.");
+                visibleOnMinimap = true;
+            }
             bool isTunnel = Flag("istunnel") == true;
             string type = Text(config, "type") ?? "";
             int upright = RawSpline.Integer(config, "upright");
@@ -125,7 +134,7 @@ public static partial class ClassicSourceGroundTextures98
                 normalizedType is not ("bridge" or "bridges")))
                 throw new InvalidDataException("Classic bridge field requires its own runtime support: bendy");
             var bridge = new LocalBridgeDefinition98(height, carried, offsets, isTrack, isRoad, isTunnel,
-                Hash(bytes), endLength, castsShadows, legacyRailEndCells);
+                Hash(bytes), endLength, castsShadows, legacyRailEndCells, visibleOnMinimap);
             float? grounded = config.TryGetValue("grounded", out var grounding) ? RawSpline.Number(grounding, "grounded") : null;
             return new(key, name, type, length, upright,
                 RawSpline.Integer(config, "is_silent") != 0, grounded,
@@ -276,7 +285,7 @@ public static partial class ClassicSourceGroundTextures98
 
 internal sealed record LocalBridgeDefinition98(float Height, SurveyorNativeKuid Carried, float[] Offsets,
     bool? IsTrack, bool? IsRoad, bool IsTunnel, string SourceSha256, float EndLength = 0f,
-    bool? CastsShadows = null, bool UsesLegacyRailEndCells = false)
+    bool? CastsShadows = null, bool UsesLegacyRailEndCells = false, bool? VisibleOnMinimap = null)
 {
     internal uint Flags => Height > 0f ? 8u : 0u;
 

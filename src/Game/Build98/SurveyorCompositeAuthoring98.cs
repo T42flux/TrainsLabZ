@@ -90,11 +90,19 @@ namespace TrainzLab.Engine.Surveyor.ManagedS1
             return result;
         }
 
+        internal static IReadOnlyDictionary<string, SurveyorCompositeShape98> Shapes(SceneAssets assets)
+        {
+            var result = new Dictionary<string, SurveyorCompositeShape98>(Shapes(assets.AssetsDir), StringComparer.Ordinal);
+            foreach (var (key, entry) in assets.LocalAddons98.FixedTrack98)
+                if (entry.HasTrack(assets)) result.Add(key.ToString(), entry.Shape);
+            return result;
+        }
+
         internal static IReadOnlyList<SurveyorS1Resource> Palette(SceneAssets assets)
         {
             var models = DriverCompoundModels98.Read(assets);
             var result = new List<SurveyorS1Resource>();
-            foreach (var item in Shapes(assets.AssetsDir))
+            foreach (var item in Shapes(assets))
             {
                 if (!models.TryGetValue(item.Key, out var model)) continue;
                 byte[] original = item.Value.OriginalObs.ToArray();
@@ -103,8 +111,9 @@ namespace TrainzLab.Engine.Surveyor.ManagedS1
                     throw new InvalidDataException("Compound catalogue model and OBS resource differ.");
                 var parts = model.Parts.Select(part => (part.MeshId, assets.Meshes[part.MeshId],
                     part.BindPose is { } pose ? Scene.CrossingFrame(pose.ToArray()) : Matrix4.Identity)).ToArray();
-                // These original configs have no rotation-step override.
-                result.Add(SurveyorS1Resource.FromScenePrototype97(key, model.Name, 0x3c8efa35, parts));
+                uint rotation = assets.LocalAddons98.FixedTrack98.TryGetValue(key, out var fixedTrack)
+                    ? fixedTrack.Rotation : 0x3c8efa35;
+                result.Add(SurveyorS1Resource.FromScenePrototype97(key, model.Name, rotation, parts));
             }
             return result;
         }
@@ -172,7 +181,7 @@ namespace TrainzLab.Engine.Surveyor.EditorIntegration
 
         private SurveyorCompositeShape98? CompoundShape98(SurveyorNativeKuid key)
         {
-            _compoundShapes98 ??= InstalledSurveyorCompounds98.Shapes(_actualScene18.Assets.AssetsDir);
+            _compoundShapes98 ??= InstalledSurveyorCompounds98.Shapes(_actualScene18.Assets);
             return _compoundShapes98.GetValueOrDefault(key.ToString());
         }
 

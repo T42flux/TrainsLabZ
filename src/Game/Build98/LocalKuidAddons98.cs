@@ -28,6 +28,7 @@ internal sealed class LocalKuidAddons98
     internal int? FreshSignalMeshOffset98 { get; set; }
     internal int? FreshDecorationMeshOffset98 { get; set; }
     internal int? FixedTrackMarkMeshOffset98 { get; set; }
+    internal readonly Dictionary<SurveyorNativeKuid, LocalFixedTrack98> FixedTrack98 = new();
     internal int? DriverCompoundMeshOffset98 { get; set; }
     internal int DriverCompoundMeshCount98 { get; set; }
     internal int? DriverIndustryMeshOffset98 { get; set; }
@@ -153,7 +154,7 @@ public static partial class AssetLoader
         string name = row.GetProperty("name").GetString() ?? key.ToString();
         string kind = row.GetProperty("kind").GetString() ?? "";
         string wire = FormattableString.Invariant($"{unchecked((int)key.PackedUser)}:{key.Content}");
-        if (kind is not ("scenery" or "track" or "trackside" or "groundtexture"))
+        if (kind is not ("scenery" or "track" or "trackside" or "groundtexture" or "fixedtrack"))
             throw new InvalidDataException("Unknown converted add-on kind.");
         if (kind == "track" && splines.ContainsKey(wire) ||
             kind == "scenery" && SurveyorGlobalPalette97f10.TryGet(key, out _))
@@ -168,7 +169,7 @@ public static partial class AssetLoader
         var localMaterials = ParseMaterials(materialRows);
         var authoredLighting = ClassicSceneryLighting98.ReadRows(materialRows, localMaterials, kind);
         var authoredFinishes = ReadClassicMeshFinishes98(materialRows, localMaterials);
-        if (authoredFinishes.Count != 0 && kind is not ("scenery" or "track"))
+        if (authoredFinishes.Count != 0 && kind is not ("scenery" or "track" or "fixedtrack"))
             throw new InvalidDataException("Classic mesh finishes require ordinary scenery or spline geometry.");
         if (localMaterials.Count == 0 || localMaterials.Any(m => !LocalTexturePath98(m.Texture) ||
             !float.IsFinite(m.BaseColor.X) || !float.IsFinite(m.BaseColor.Y) ||
@@ -296,6 +297,11 @@ public static partial class AssetLoader
             else if (kind == "trackside")
                 loaded.Trackside.Add(key, ReadLocalTrackside98(row.GetProperty("trackside"), key, name,
                     meshes.Count, localMeshes.Count, localSignal));
+            else if (kind == "fixedtrack")
+                loaded.FixedTrack98.Add(key, ReadLocalFixedTrack98(row, root, key, name, meshes.Count, localMeshes));
+#else
+            else if (kind == "fixedtrack")
+                throw new NotSupportedException("Classic fixed-track requires native compound authoring.");
 #endif
             else
             {
@@ -440,14 +446,17 @@ public static partial class AssetLoader
         // Original 0x5b9e80 passes binary32 +0 to 0x871a80 for an absent
         // grounded tag. Preserve that default for earlier converted roads too.
         if (clazz == "road") grounded ??= 0f;
-        bool? visibleOnMinimap = null;
+        bool? visibleOnMinimap = bridge?.VisibleOnMinimap;
         if (row.TryGetProperty("visibleOnMinimap", out var visibility))
         {
             if (visibility.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
                 throw new InvalidDataException("Invalid prepared spline minimap visibility.");
-            visibleOnMinimap = visibility.GetBoolean();
-            if (visibleOnMinimap == true && clazz != "rail")
+            bool preparedVisibility = visibility.GetBoolean();
+            if (visibleOnMinimap is bool authoredVisibility && authoredVisibility != preparedVisibility)
+                throw new InvalidDataException("Prepared Classic bridge minimap visibility differs from its original config.");
+            if (preparedVisibility && clazz != "rail" && visibleOnMinimap != true)
                 throw new InvalidDataException("Visible nonrail splines require their own minimap renderer.");
+            visibleOnMinimap = preparedVisibility;
         }
         bool invisible = row.TryGetProperty("invisibleInDriver", out var visibilityInDriver) &&
             visibilityInDriver.GetBoolean();

@@ -403,7 +403,7 @@ public static partial class AssetLoader
             string original = stockDonor ? "stock" : traincar ? "vehicles/" + leaf : PortableOriginalFolder98(key);
             string converted = traincar || stockDonor ? original : "converted/" + leaf;
             if (row.GetProperty("folder").GetString() != original || row.GetProperty("converted").GetString() != converted ||
-                kind is not ("scenery" or "track" or "trackside" or "groundtexture" or "traincar" or "consist" or "stockdonor" or
+                kind is not ("scenery" or "track" or "trackside" or "groundtexture" or "traincar" or "consist" or "stockdonor" or "fixedtrack" or
                     ClassicSourceGroundTextures98.HtmlAsset.Kind or ClassicSourceGroundTextures98.DriverCharacter.Kind or
                     ClassicSourceGroundTextures98.DriverMesh.Kind) ||
                 stockDonor && rows.GetArrayLength() != 1)

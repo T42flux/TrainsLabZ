@@ -26,9 +26,15 @@ public static partial class ClassicSourceGroundTextures98
             object value = field.Kind switch
             {
                 0 => BinaryConfig(Envelope(field.Value), depth + 1),
-                3 when depth == 0 && name == "license" => ClassicSourceConsists98.ReadNativeText(field.Value, allowLegacyLicense: true),
-                // Some original configs omit the body of this optional metadata field.
-                3 when depth == 0 && name == "organisation" && field.Value.Length == 0 => "",
+                3 when depth == 0 && name == "license" => field.Value.Length == 0 ? "" :
+                    ClassicSourceConsists98.ReadNativeText(field.Value, allowLegacyLicense: true),
+                // Older archives can encode empty author and contact metadata as zero-byte strings.
+                3 when depth == 0 && field.Value.Length == 0 &&
+                    name is "author" or "organisation" or "contact-email" or "contact-website" => "",
+                // Old CDPs can store one non-UTF-8 byte in this optional contact field.
+                // Keep it opaque in the parsed metadata as well as in the retained original config.
+                3 when depth == 0 && name == "contact-website" &&
+                    field.Value is [>= 0x80, 0] => field.Value,
                 3 => NativeText(field.Value),
                 13 when field.Value.Length == 8 => NormalizeKey(new(
                     BinaryPrimitives.ReadUInt32LittleEndian(field.Value.AsSpan(4)),

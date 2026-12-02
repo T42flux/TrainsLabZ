@@ -24,9 +24,9 @@ public sealed partial class SurveyorTrackGraph20
 {
     private readonly Dictionary<uint, (SurveyorNativeKuid Resource, uint Flags)> _createdCompositeSpans98 = new();
 
-    // The original stationary attached-track writer emits 0x54 for a solid
-    // piece and 0x94 for its other authored track role in these assets.
-    private static bool CompositeSpanFlags98(uint flags) => flags is 0x54u or 0x94u;
+    // Original fixed-track Add emits 0x84. Crossings, turntables and
+    // industries retain their own stationary attached-track roles.
+    private static bool CompositeSpanFlags98(uint flags) => flags is 0x54u or 0x84u or 0x94u;
 
     internal SurveyorCompositeTrackPlacement98 CreateCompositeTracks98(SurveyorCompositeTrackPlan98 plan, byte layer)
     {

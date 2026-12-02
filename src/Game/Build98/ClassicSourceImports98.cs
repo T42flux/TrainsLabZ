@@ -215,6 +215,7 @@ public static partial class ClassicSourceImports98
             string kind = ClassicSourceGroundTextures98.ReadOwnerKind(configName, bytes);
             return IsRouteOwner(kind) || kind is "groundtexture" or "consist" or "scenery" or "track" or "bridge" or "mospeedboard" or "mosignal" or "mojunction" ||
                 kind is ClassicSourceGroundTextures98.HtmlAsset.Kind or ClassicSourceGroundTextures98.DriverCharacter.Kind or
+                    ClassicSourceGroundTextures98.RawFixedTrack98.Kind or
                     ClassicSourceGroundTextures98.DriverMesh.Kind ||
                     RawVehicle.IsKind(kind) ? kind :
                 throw new InvalidDataException("Unsupported authored Classic kind: " + kind);
@@ -230,7 +231,7 @@ public static partial class ClassicSourceImports98
         {
             "track" => ClassicSourceSplines98.ValidateOwnerMetadata(configName, config, expected),
             "bridge" => ClassicSourceBridge98.ValidateOwnerMetadata(configName, config, expected),
-            "scenery" or "mospeedboard" or "mosignal" or "mojunction" => ClassicStaticScenery98.ValidateOwnerMetadata(configName, config, expected),
+            "scenery" or "mospeedboard" or "mosignal" or "mojunction" or ClassicSourceGroundTextures98.RawFixedTrack98.Kind => ClassicStaticScenery98.ValidateOwnerMetadata(configName, config, expected),
             "groundtexture" => ClassicSourceGroundTextures98.ValidateOwnerMetadata(configName, config, expected),
             ClassicSourceGroundTextures98.HtmlAsset.Kind => ClassicSourceGroundTextures98.HtmlAsset.ReadOwner(configName, config, expected).Key,
             ClassicSourceGroundTextures98.DriverCharacter.Kind => ClassicSourceGroundTextures98.DriverCharacter.ReadOwner(configName, config, expected).Key,
@@ -244,7 +245,7 @@ public static partial class ClassicSourceImports98
         {
             "track" => ClassicSourceSplines98.ConvertOwner(files, key, downloadStationId, cancellation),
             "bridge" => ClassicSourceBridge98.ConvertOwner(files, key, downloadStationId, cancellation),
-            "scenery" or "mospeedboard" or "mosignal" or "mojunction" => ClassicStaticScenery98.ConvertOwner(files, key, downloadStationId, cancellation),
+            "scenery" or "mospeedboard" or "mosignal" or "mojunction" or ClassicSourceGroundTextures98.RawFixedTrack98.Kind => ClassicStaticScenery98.ConvertOwner(files, key, downloadStationId, cancellation),
             "groundtexture" => ClassicSourceGroundTextures98.ConvertOwner(files, key, downloadStationId, cancellation),
             ClassicSourceGroundTextures98.HtmlAsset.Kind => ClassicSourceGroundTextures98.HtmlAsset.Prepare(files, key, downloadStationId, cancellation),
             ClassicSourceGroundTextures98.DriverCharacter.Kind => ClassicSourceGroundTextures98.DriverCharacter.Prepare(files, key, downloadStationId, cancellation),

@@ -112,7 +112,7 @@ public sealed class SurveyorNativeRecords
         // with empty script root: version/color/script-byte + actor-common + name.
         bool admitted = tag == 0x6d4f424a;
 #if TRAINZLAB_SURVEYOR_90S1
-        bool compound = tag is 0x6f624372 or 0x74744f62 or 0x6d494e44;
+        bool compound = ManagedS1.SurveyorCompositeObs98.IsSupportedTag(tag);
         admitted |= compound;
 #endif
         if (!admitted || length < 44 || NativeBytes.U32(b, start) != 4) return false;

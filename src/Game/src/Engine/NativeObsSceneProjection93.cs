@@ -123,17 +123,18 @@ public sealed partial class NativeObsSceneProjection93
                     if (manual.Hidden) foreach (int index in manual.PlacementIndices) hidden.Add(index);
                     continue;
                 }
-                if (!originalActor && actor.Tag is (0x6f624372 or 0x74744f62 or 0x6d494e44))
+                if (!originalActor && NativeObsPopulation93.OwnsCompositeTracks98(actor.Tag))
                 {
                     if (installedSignalAssets98 is not null) compoundModels ??= DriverCompoundModels98.Read(installedSignalAssets98);
                     var model = compoundModels?.GetValueOrDefault(actor.Resource.ToString());
                     bool industry = actor.Tag == 0x6d494e44;
                     if (!industry || model?.Kind == "industry")
                     {
-                        var specs = industry
-                            ? (industrySpecs ??= LoadDriverCompoundSpecs98(originals.MapDirectory93, industry: true))
-                            : (compoundSpecs ??= LoadDriverCompoundSpecs98(originals.MapDirectory93));
-                        if (!specs.TryGetValue(actor.Resource.ToString(), out var compoundSpec))
+                        var compoundSpec = actor.Tag == LocalFixedTrack98.ActorTag
+                            ? LocalFixedTrackSpec98(installedSignalAssets98, actor.Resource) : industry
+                            ? (industrySpecs ??= LoadDriverCompoundSpecs98(originals.MapDirectory93, industry: true)).GetValueOrDefault(actor.Resource.ToString())
+                            : (compoundSpecs ??= LoadDriverCompoundSpecs98(originals.MapDirectory93)).GetValueOrDefault(actor.Resource.ToString());
+                        if (compoundSpec is null)
                             throw new NotSupportedException("Unverified original compound asset: " + actor.Resource);
                         var compound = ProjectDriverCompound98(actor, compoundSpec, bundle, binding,
                             originalPlacements, sourceRecords, placements, placementPrototypes, hidden, rows, model);
@@ -402,8 +403,9 @@ public sealed partial class NativeObsSceneProjection93
             .SelectMany(owner => owner.SpinnerPlacements.Select(index => (index, owner.Projection.Actor.Key)))
             .ToDictionary(part => part.index, part => part.Key);
         DriverCrossingParts98 = DriverCrossingParts(addedCompounds);
-        DriverIndustryOwners98 = addedCompounds.Where(owner => owner.Spec.Kind == "industry")
-            .Select(owner => new NativeRouteResourceAcquisition.SceneOwner("DNIm", owner.Projection.Actor.IdOffset + 4,
+        DriverOtherCompoundOwners98 = addedCompounds.Where(owner => owner.Spec.Kind is "industry" or "fixedtrack")
+            .Select(owner => new NativeRouteResourceAcquisition.SceneOwner(owner.Spec.Kind == "industry" ? "DNIm" : "TXFm",
+                owner.Projection.Actor.IdOffset + 4,
                 NativeDomainBytes93.Kuid(owner.Projection.Actor.Resource), owner.Links.Select(link => link.Id).ToArray(),
                 owner.Projection.PlacementIndices) { Bank98 = Bank(owner.Projection.Actor.Key) }).ToArray();
         if (addedCompounds.Any(owner => owner.Spec.Kind == "mocrossing") &&

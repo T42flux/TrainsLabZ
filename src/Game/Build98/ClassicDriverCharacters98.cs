@@ -82,7 +82,7 @@ public static partial class ClassicSourceGroundTextures98
             Owner owner = ReadOwner(config, files[config], key);
             string texture = files.ContainsKey(owner.Face) ? owner.Face : owner.Face + ".txt";
             if (!files.ContainsKey(texture)) throw new InvalidDataException("Missing authored driver face texture: " + owner.Face);
-            byte[] portrait = PrepareSceneryTexture(files, texture, cancellation);
+            byte[] portrait = EncodePng(ReadTexture(files, texture, cancellation, allowNoTiling: true));
             string original = OriginalFolder(key), converted = Converted(key);
             var prepared = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
             foreach (var (path, value) in files)
