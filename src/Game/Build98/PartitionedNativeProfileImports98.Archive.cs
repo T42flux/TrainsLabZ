@@ -79,6 +79,7 @@ public static partial class PartitionedNativeProfileImports98
             {
                 if (File.Exists(source) && Path.GetExtension(source).Equals(".zip", StringComparison.OrdinalIgnoreCase))
                 {
+                    if (PreparedRuntimeScenes98.IsWindowsSceneArchive98(source)) continue;
                     if (!TryQueueArchive(state, source, CancellationToken.None))
                         _ = PreparedLegacyMapImports98.TryQueueArchive(state, source, CancellationToken.None);
                 }

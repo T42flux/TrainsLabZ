@@ -27,10 +27,14 @@ public static partial class PreparedRuntimeScenes98
         TryQueueMembers(state, receipt, openMember, null, cancellation);
 
     public static bool TryQueueArchive(string state, string filename, CancellationToken cancellation)
+        => TryQueueArchive(state, filename, cancellation, windowsPending: null);
+
+    private static bool TryQueueArchive(string? state, string filename, CancellationToken cancellation, string? windowsPending)
     {
         cancellation.ThrowIfCancellationRequested();
         UserSessionRegistry93.NoLinks(filename);
-        using var stream = File.OpenRead(filename);
+        var sharing = windowsPending is null ? FileShare.Read : FileShare.Read | FileShare.Delete;
+        using var stream = new FileStream(filename, FileMode.Open, FileAccess.Read, sharing);
         if (stream.Length > LocalKuidPackage98.MaximumArchiveBytes)
             throw new InvalidDataException("The prepared scene ZIP exceeds the import archive limit.");
         System.IO.Compression.ZipArchive? archive = null;
@@ -62,12 +66,23 @@ public static partial class PreparedRuntimeScenes98
                 expandedBytes += entry.Length;
             }
             using var manifest = receipt.Open();
-            return TryQueueMembers(state, manifest, member => entries.GetValueOrDefault(member)?.Open(), entries.Keys, cancellation);
+            bool queued = TryQueueMembers(state, manifest, member => entries.GetValueOrDefault(member)?.Open(),
+                entries.Keys, cancellation, windowsPending);
+            if (queued && windowsPending is not null)
+            {
+                string original = Member(windowsPending, WindowsOriginal98);
+                Directory.CreateDirectory(original);
+                stream.Position = 0;
+                string digest = Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
+                PublishSelector98(Member(windowsPending, WindowsOriginalDigest98), digest);
+                File.Move(filename, Path.Combine(original, Path.GetFileName(filename)));
+            }
+            return queued;
         }
     }
 
-    private static bool TryQueueMembers(string state, Stream receipt, Func<string, Stream?> openMember,
-        IReadOnlyCollection<string>? archiveMembers, CancellationToken cancellation)
+    private static bool TryQueueMembers(string? state, Stream receipt, Func<string, Stream?> openMember,
+        IReadOnlyCollection<string>? archiveMembers, CancellationToken cancellation, string? windowsPending = null)
     {
         byte[] bytes;
         using (var data = new MemoryStream())
@@ -85,7 +100,7 @@ public static partial class PreparedRuntimeScenes98
             throw new InvalidDataException("The prepared scene ZIP differs from its declared member set.");
         string inbox = Inbox(state);
         string digest = Hash(bytes);
-        string target = Path.Combine(inbox, ".queued", digest);
+        string target = windowsPending ?? Path.Combine(inbox, ".queued", digest);
         UserSessionRegistry93.NoLinks(target);
         if (!Directory.Exists(target))
         {
@@ -120,6 +135,7 @@ public static partial class PreparedRuntimeScenes98
         if (queued.Digest != digest || queued.Files.Any(file => HashFile(Member(target, file.Key)) != file.Value))
             throw new InvalidDataException("Queued prepared scene differs from its original receipt.");
         cancellation.ThrowIfCancellationRequested();
+        if (windowsPending is not null) return true;
         using var gate = OpenStartupLock98(Store98(state), cancellation);
         string withdrawal = Withdrawal98(inbox, queued.Map, digest);
         UserSessionRegistry93.NoLinks(withdrawal);
@@ -150,6 +166,7 @@ public static partial class PreparedRuntimeScenes98
             UserSessionRegistry93.NoLinks(inbox);
             string store = Store98(state);
             using var gate = OpenStartupLock98(store);
+            if (OperatingSystem.IsWindows()) ImportWindowsSceneArchives98(state, inbox);
             string view = ResolveLocked(stock, inbox, store);
             string fullView = Path.TrimEndingDirectorySeparator(Path.GetFullPath(view));
             if (!string.Equals(fullView, Path.TrimEndingDirectorySeparator(Path.GetFullPath(stock)),
@@ -565,7 +582,7 @@ public static partial class PreparedRuntimeScenes98
                 if (CreateLink(target, source)) return;
                 int error = Marshal.GetLastWin32Error();
                 failed[index].Error = error;
-                if (!CrossVolumeLinkError(error)) loop.Break();
+                if (!CanUseCopyBank98(error)) loop.Break();
             }
             catch (Exception error)
             {
@@ -584,7 +601,10 @@ public static partial class PreparedRuntimeScenes98
         }
     }
 
-    private static bool CrossVolumeLinkError(int error) => error == (OperatingSystem.IsWindows() ? 17 : 18);
+    private static bool CanUseCopyBank98(int error) =>
+        error == (OperatingSystem.IsWindows() ? 17 : 18) || IsLinkSaturated98(error);
+
+    private static bool IsLinkSaturated98(int error) => OperatingSystem.IsWindows() && error == 1142;
 
     private static void LinkOrCopy(string source, string target, string store) =>
         LinkOrCopyCore98(source, target, store, null);
@@ -597,14 +617,14 @@ public static partial class PreparedRuntimeScenes98
 
     private static void CompleteFailedLink(string source, string target, string store, int error, VerifiedCopyBank98? bankProof)
     {
-        if (!CrossVolumeLinkError(error))
+        if (!CanUseCopyBank98(error))
             throw new IOException("Failed to link prepared runtime asset: " + target, new Win32Exception(error));
         string digest = HashFile(source);
         string bank = Path.Combine(store, "shared-copy", digest);
         UserSessionRegistry93.NoLinks(bank);
         if (bankProof?.Contains(bank) == true)
         {
-            LinkCheckedCopy98(target, bank);
+            LinkCheckedCopy98(target, bank, digest);
             return;
         }
         if (!File.Exists(bank))
@@ -634,7 +654,7 @@ public static partial class PreparedRuntimeScenes98
         else
         {
             if (HashFile(bank) != digest) throw new IOException("Failed to admit the shared cross-volume runtime asset: " + target);
-            LinkCheckedCopy98(target, bank);
+            LinkCheckedCopy98(target, bank, digest);
         }
     }
 
@@ -648,7 +668,7 @@ public static partial class PreparedRuntimeScenes98
             // Hash the published bank unless both simultaneously open handles prove it is the file just checked.
             if ((verifiedPending is null || !SameCopyIdentity98(verifiedPending, handle)) && HashStream98(handle) != digest)
                 throw new IOException("Failed to admit the shared cross-volume runtime asset: " + target);
-            LinkCheckedCopy98(target, bank);
+            LinkCheckedCopy98(target, bank, digest);
             if (bankProof is not null)
             {
                 bankProof.Hold(bank, handle);
@@ -658,9 +678,32 @@ public static partial class PreparedRuntimeScenes98
         finally { handle?.Dispose(); }
     }
 
-    private static void LinkCheckedCopy98(string target, string bank)
+    private static void LinkCheckedCopy98(string target, string bank, string digest)
     {
-        if (!CreateLink(target, bank)) throw new IOException("Failed to admit the shared cross-volume runtime asset: " + target);
+        if (CreateLink(target, bank)) return;
+        int error = Marshal.GetLastWin32Error();
+        if (!IsLinkSaturated98(error))
+            throw new IOException("Failed to admit the shared cross-volume runtime asset: " + target, new Win32Exception(error));
+
+        // This digest is already verified. Publish a separate checked file without retrying either saturated inode.
+        string pending = Path.Combine(Path.GetDirectoryName(target)!, ".link-overflow-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            File.Copy(bank, pending);
+            if (HashFile(pending) != digest)
+                throw new InvalidDataException("Link-limited prepared asset differs from its verified source: " + target);
+            File.Move(pending, target);
+        }
+        finally
+        {
+            if (File.Exists(pending))
+            {
+                var attributes = File.GetAttributes(pending);
+                if ((attributes & FileAttributes.ReadOnly) != 0)
+                    File.SetAttributes(pending, attributes & ~FileAttributes.ReadOnly);
+                File.Delete(pending);
+            }
+        }
     }
 
     private sealed class VerifiedCopyBank98 : IDisposable
