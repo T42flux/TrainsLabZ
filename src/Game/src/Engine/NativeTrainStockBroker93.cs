@@ -62,6 +62,12 @@ public sealed class NativeTrainStockBroker93
                 // Capture identity and bytes in one open. A saved construction
                 // independently verifies its packaged descriptor or local pin.
                 byte[] bytes = File.ReadAllBytes(file);
+                // Profile4 owners bind to their own route, queues and placement
+                // tables in HighlandTrainAuthoring98. This shared donor broker
+                // takes the distinct profile3 train blocks and route TRCs.
+                if (name == "profile.dat" && bytes.Length >= sizeof(uint) &&
+                    System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(bytes) == 4)
+                    continue;
                 string sha = NativeTrainAuthoringBank93.Hash(bytes);
                 if (requested is null || requested.Contains(sha))
                     banks.Add((new(member, name == "profile.dat", bytes) { InstalledPath98 = file }, sha));
