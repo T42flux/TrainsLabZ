@@ -1218,10 +1218,14 @@ public sealed partial class TrainzLabWindow
     {
         var d = NewSurveyorDialog96("Properties"); d.Hidden.Add("EDGS");
         string nameKey; string info; byte currentLayer; bool session; Action<byte>? moveLayer = null;
+        SurveyorEditorActor? sceneryNameActor = null;
         if (context is SurveyorEditorActor actor)
         {
             var record = editor.ReadActor(actor); session = actor.Session; currentLayer = record.Layer;
             nameKey = (actor.Session ? "s:" : "r:") + actor.Id;
+            if (record.Tag == TrainzLab.Assets.ClassicSceneryActorNames98.MapObject &&
+                _scene?.Assets.LocalAddons98.SceneryNames98.ContainsKey(record.Asset) == true)
+                sceneryNameActor = actor;
             info = "<b>" + editor.ResourceName96(record.Asset) + "</b>\nAsset: <kuid:" + record.Asset.User + ":" + record.Asset.Content + ">\n" +
                    $"Position: board {record.Position.SectorX},{record.Position.SectorY}  x {record.Position.X:0.0} m  y {record.Position.Y:0.0} m\nHeight: {record.Position.Z:0.00} m\n" +
                    $"Direction: {BitConverter.UInt32BitsToSingle(record.YawBits) * 180 / MathF.PI:0.0} degrees\nLayer: {SurveyorLayerNameOf96(editor, record.Layer)}";
@@ -1236,7 +1240,8 @@ public sealed partial class TrainzLabWindow
                    $"Length: {(b - a).Length:0.0} m\nGradient: {(run > .01f ? (b.Y - a.Y) / run * 100 : 0):0.00}%\nEnd heights: {a.Y:0.00} m / {b.Y:0.00} m";
         }
         else return;
-        SetText96(d, "NAME", desktop.Extras96.Names.GetValueOrDefault(nameKey, ""));
+        SetText96(d, "NAME", sceneryNameActor is { } named
+            ? editor.SceneryActorName98(named) : desktop.Extras96.Names.GetValueOrDefault(nameKey, ""));
         d.Dynamic["LYRL"] = () => "Layer:";
         var rows = editor.Layers(session ? 2 : 1).ToArray();
         d.Options["LYRS"] = rows.Select(SurveyorLayerName96).ToArray();
@@ -1244,8 +1249,14 @@ public sealed partial class TrainzLabWindow
         d.Dynamic["HTML"] = () => info.Replace("<b>", "").Replace("</b>", "");
         d.Ok = () =>
         {
-            string name = Text96(d, "NAME").Trim();
             int chosen = d.Choice.GetValueOrDefault("LYRS", 0);
+            if (sceneryNameActor is { } scenery)
+            {
+                byte layer = (uint)chosen < (uint)rows.Length ? rows[chosen].Slot : currentLayer;
+                ApplySurveyorPropertiesEdit98(d, editor, () => editor.SetSceneryActorProperties98(scenery, Text96(d, "NAME"), layer));
+                return;
+            }
+            string name = Text96(d, "NAME").Trim();
             if (moveLayer is { } applyLayer && chosen >= 0 && chosen < rows.Length && rows[chosen].Slot != currentLayer &&
                 !ApplySurveyorPropertiesEdit98(d, editor, () => applyLayer(rows[chosen].Slot)))
                 return;

@@ -109,7 +109,8 @@ internal sealed partial class SurveyorEditorScene : IDisposable
                 (entry.Occurrence.Key.Session ? _originalProfileDrawnScenery98 : _originalDrawnScenery98)
                     .Add(entry.Occurrence.Key.Id);
         scene.SurveyorMissingScenery98 = ReadMissingScenery98;
-        if (scene.Assets.LocalAddons98.Trackside.Values.Any(entry => entry.LocalSignal98?.WorldName98 is not null))
+        if (scene.Assets.LocalAddons98.SceneryNames98.Count > 0 ||
+            scene.Assets.LocalAddons98.Trackside.Values.Any(entry => entry.LocalSignal98?.WorldName98 is not null))
             scene.SurveyorWorldSignalNames98 = AppendWorldSignalNames98;
         // Session binds actual current-source terrain before initial publication21.
     }
@@ -151,6 +152,9 @@ internal sealed partial class SurveyorEditorScene : IDisposable
             var tracksideInstances = new List<TracksideInstance98>();
             var signalSlots = new Dictionary<SurveyorEditorActor, SurveyorSignalLamps98.Occurrence>();
             var poseSlots = new Dictionary<SurveyorS1Instance,(SceneryBatch Batch,int Slot)>(ReferenceEqualityComparer.Instance);
+            var sceneryNameSlots = new List<SceneryNameSlot98>();
+            var namedActors = new HashSet<SurveyorEditorActor>();
+            var sceneryNames = _scene.Assets.LocalAddons98.SceneryNames98;
             var instances=route.Instances.Select(r=>(Session:false,Row:r))
                 .Concat(session.Instances.Select(r=>(Session:true,Row:r)))
                 .Where(item=>(layers.EffectiveFlags(item.Row.Layer)&4)==0);
@@ -170,6 +174,11 @@ internal sealed partial class SurveyorEditorScene : IDisposable
                 {
                     if (rows[i].Animation97f11 is null && !_route.Catalog.TracksideTemplates97.ContainsKey(rows[i].Resource))
                         poseSlots.Add(rows[i],(batch,i));
+                    if (!rows[i].Night && sceneryNames.TryGetValue(rows[i].Resource, out var sceneryStyle))
+                    {
+                        var actor = new SurveyorEditorActor(entries[i].Session, rows[i].ActorId);
+                        if (namedActors.Add(actor)) sceneryNameSlots.Add(new(actor, sceneryStyle, batch, i));
+                    }
                     if (_route.Catalog.TracksideTemplates97.ContainsKey(rows[i].Resource))
                     {
                         var key = new SurveyorEditorActor(entries[i].Session,rows[i].ActorId);
@@ -218,6 +227,7 @@ internal sealed partial class SurveyorEditorScene : IDisposable
             _scene.SurveyorAnimations97f11 = animations;
             _tracksideSlots98 = tracksideSlots;
             _plainPoseSlots98 = poseSlots;
+            _sceneryNameSlots98 = sceneryNameSlots;
             _signalSlots98 = signalSlots.Values.ToArray();
             _tracksideInstances98 = tracksideInstances;
             _tracksideHeadingBatches98.Clear();

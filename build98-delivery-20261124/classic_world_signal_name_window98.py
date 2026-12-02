@@ -239,10 +239,12 @@ def swiss_fixture(source):
             {
                 var member = new NativeDomainKey93("route/mapfile.obs", actor.Id);
                 bool projected = projection.Actors.TryGetValue(member, out var placement) &&
-                    placement.Actor.Resource == row.Key && placement.Actor.Name == row.Name && placement.PlacementIndices.Count == 1;
-                check("F2 restores the saved signal actor and exact frame for " + row.Wire, projected &&
-                    Frame(reopenedObs.Records.Single(item => item.Id == actor.Id), reopened)
-                        .SequenceEqual(Frame(manualObs.Records.Single(item => item.Id == actor.Id), manual)), actor.Id);
+                    placement.Actor.Resource == row.Key && placement.Actor.Tag == 0x73674f62u &&
+                    placement.Actor.Name == row.Name && placement.PlacementIndices.Count > 0;
+                bool sourceFrame = Frame(reopenedObs.Records.Single(item => item.Id == actor.Id), reopened)
+                    .SequenceEqual(Frame(manualObs.Records.Single(item => item.Id == actor.Id), manual));
+                check("F2 restores the saved signal actor and exact frame for " + row.Wire, projected && sourceFrame,
+                    new { actor.Id, Projected = projected, PlacementCount = placement?.PlacementIndices.Count, SourceFrame = sourceFrame });
             }
             return;
         }

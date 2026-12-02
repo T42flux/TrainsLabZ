@@ -442,8 +442,14 @@ public sealed class ImportedContentInventory98
     }
 
     private static string Creator98(SurveyorNativeConfig? config)
-        => config is not null && config.Fields.Any(field => field.Name == "author" && field.Kind == 3)
-            ? config.ReadText("author").Trim() : "";
+    {
+        if (config is null) return "";
+        var fields = config.Fields.Where(field => field.Name == "author").ToArray();
+        if (fields.Length != 1 || fields[0] is not { Kind: 3, Value.Length: > 0 } author) return "";
+        string creator = "";
+        TryRead(() => creator = ClassicSourceConsists98.ReadNativeText(author.Value, allowLegacyMetadata: true).Trim());
+        return creator;
+    }
 
     private static string? AuthoredCategory98(SurveyorNativeConfig? config, string configText)
     {

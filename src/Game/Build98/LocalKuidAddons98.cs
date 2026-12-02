@@ -18,6 +18,7 @@ internal sealed class LocalKuidAddons98
 #if TRAINZLAB_SURVEYOR_90S1
     internal readonly Dictionary<SurveyorNativeKuid, SurveyorS1Resource> NightScenery98 = new();
     internal readonly Dictionary<SurveyorNativeKuid, TrainzLab.Engine.PlacedSceneryPfxCatalog27.Resource> Smoke98 = new();
+    internal readonly Dictionary<SurveyorNativeKuid, TracksideWorldName98> SceneryNames98 = new();
     // Claude, 2 Dec 2026: imported scenery SoundScripts by the sound catalogue's version-less KUID.
     internal readonly Dictionary<string, LocalScenerySound98> Sounds98 = new(StringComparer.Ordinal);
     internal readonly Dictionary<SurveyorNativeKuid, TrainzLab.Engine.InstalledSignals98.Entry> Trackside = new();
@@ -286,11 +287,13 @@ public static partial class AssetLoader
                 LocalNightParts98(row, localMeshes.Count);
                 ReadLocalScenerySound98(row, root, key);
                 var smoke = ClassicSourceGroundTextures98.RawScenerySmoke98.ReadInstalled(row, key);
+                var sceneryName = ClassicSceneryActorNames98.ReadPortable(row);
 #endif
                 loaded.Scenery.Add(key, new(key, name, BitConverter.SingleToUInt32Bits(rotation),
                     Enumerable.Range(meshes.Count, localMeshes.Count).ToArray()));
 #if TRAINZLAB_SURVEYOR_90S1
                 if (smoke is not null) loaded.Smoke98.Add(key, smoke);
+                if (sceneryName is not null) loaded.SceneryNames98.Add(key, sceneryName);
 #endif
             }
 #if TRAINZLAB_SURVEYOR_90S1
