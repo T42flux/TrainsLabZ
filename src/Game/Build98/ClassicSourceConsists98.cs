@@ -26,9 +26,9 @@ public static class ClassicSourceConsists98
     private static readonly Regex LocalizedText = new(
         @"^(username|description)-[a-z]{2,3}$", RegexOptions.CultureInvariant);
 
-    private sealed record Member(string Path, byte[] Bytes, string Sha256);
-    private sealed record Converted(LocalPreparedConsist98 Consist, string[] Dependencies, Member Original, Member Description);
-    private readonly ref struct Frame(string name, byte kind, ReadOnlySpan<byte> body, ReadOnlySpan<byte> encoded)
+    internal sealed record Member(string Path, byte[] Bytes, string Sha256);
+    internal sealed record Converted(LocalPreparedConsist98 Consist, string[] Dependencies, Member Original, Member Description);
+    internal readonly ref struct Frame(string name, byte kind, ReadOnlySpan<byte> body, ReadOnlySpan<byte> encoded)
     {
         internal readonly string Name = name;
         internal readonly byte Kind = kind;
@@ -153,9 +153,9 @@ public static class ClassicSourceConsists98
     private static bool IsConfig(string name) => name.Equals("config.chump", StringComparison.OrdinalIgnoreCase);
     private static bool HasConfig(string[] entries) => entries.Any(path =>
         IsConfig(Path.GetFileName(path)) || Path.GetFileName(path).Equals("config.txt", StringComparison.OrdinalIgnoreCase));
-    private static bool IsKuidLeaf(string name) => name.StartsWith("kuid ", StringComparison.OrdinalIgnoreCase) ||
+    internal static bool IsKuidLeaf(string name) => name.StartsWith("kuid ", StringComparison.OrdinalIgnoreCase) ||
         name.StartsWith("kuid2 ", StringComparison.OrdinalIgnoreCase);
-    private static bool IsBucket(string name) => name.Length == 7 && name.StartsWith("hash-", StringComparison.OrdinalIgnoreCase) &&
+    internal static bool IsBucket(string name) => name.Length == 7 && name.StartsWith("hash-", StringComparison.OrdinalIgnoreCase) &&
         Uri.IsHexDigit(name[5]) && Uri.IsHexDigit(name[6]);
 
     private static void ValidateConfigPath(string name)
@@ -169,7 +169,7 @@ public static class ClassicSourceConsists98
                 throw new InvalidDataException("Classic hash source must use hash-XX/KUID/config.chump.");
     }
 
-    private static void RequireConfigPathIdentity(string name, SurveyorNativeKuid key)
+    internal static void RequireConfigPathIdentity(string name, SurveyorNativeKuid key)
     {
         string[] parts = name.Split('/');
         if (parts.Length > 1 && IsKuidLeaf(parts[^2]))
@@ -177,6 +177,12 @@ public static class ClassicSourceConsists98
         if (parts.Length > 2 && IsBucket(parts[^3]) &&
             !AssetLoader.ImportedContentOriginal98(key).StartsWith(parts[^3] + "/", StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("The Classic hash bucket differs from the binary config KUID.");
+    }
+
+    internal static void RequireArchiveIdentity(string name, SurveyorNativeKuid key)
+    {
+        if (name.StartsWith('<') && name.EndsWith('>')) name = name[1..^1];
+        RequireIdentity(ArchiveIdentity.Match(name), key);
     }
 
     private static void RequireIdentity(Match owner, SurveyorNativeKuid key)
@@ -238,7 +244,7 @@ public static class ClassicSourceConsists98
         return converted;
     }
 
-    private static (HashSet<SurveyorNativeKuid>? Contents, HashSet<SurveyorNativeKuid> References) ReadPackageEnvelope(
+    internal static (HashSet<SurveyorNativeKuid>? Contents, HashSet<SurveyorNativeKuid> References) ReadPackageEnvelope(
         ReadOnlySpan<byte> data, CancellationToken cancellation)
     {
         var names = new HashSet<string>(StringComparer.Ordinal);
@@ -358,7 +364,7 @@ public static class ClassicSourceConsists98
         return data[16..];
     }
 
-    private static Frame Next(ReadOnlySpan<byte> remaining)
+    internal static Frame Next(ReadOnlySpan<byte> remaining)
     {
         if (remaining.Length < 6) throw new InvalidDataException("Truncated Classic ACS$ field.");
         uint length = BinaryPrimitives.ReadUInt32LittleEndian(remaining);
@@ -372,7 +378,7 @@ public static class ClassicSourceConsists98
         return new(name, source[kind], source[(kind + 1)..], source);
     }
 
-    private static string ReadNativeText(ReadOnlySpan<byte> bytes)
+    internal static string ReadNativeText(ReadOnlySpan<byte> bytes)
     {
         if (bytes.IsEmpty || bytes[^1] != 0 || bytes[..^1].Contains((byte)0))
             throw new InvalidDataException("Classic metadata requires a single NUL-terminated string.");
@@ -380,7 +386,7 @@ public static class ClassicSourceConsists98
         catch (DecoderFallbackException error) { throw new InvalidDataException("Invalid UTF-8 in Classic metadata.", error); }
     }
 
-    private static Converted ConvertConfig(byte[] bytes, string label)
+    internal static Converted ConvertConfig(byte[] bytes, string label)
     {
         if (bytes.Length is < 16 or > MaximumConfigBytes)
             throw new InvalidDataException("Classic config.chump must be a complete ACS$ document within 1 MiB.");
@@ -456,7 +462,7 @@ public static class ClassicSourceConsists98
         }
     }
 
-    private static void Publish(string userData, List<Converted> converted, CancellationToken cancellation)
+    internal static void Publish(string userData, List<Converted> converted, CancellationToken cancellation)
     {
         if (converted.Count == 0) throw new InvalidDataException("Classic source contains no config-only consists.");
         var rows = converted.OrderBy(asset => asset.Consist.Key.User).ThenBy(asset => asset.Consist.Key.Content)
@@ -477,14 +483,21 @@ public static class ClassicSourceConsists98
             members = members.ToDictionary(member => member.Path, member => new { size = member.Bytes.Length, sha256 = member.Sha256 },
                 StringComparer.Ordinal)
         });
-        if (manifest.Length > 4 * MaximumConfigBytes)
-            throw new InvalidDataException("Classic consist package manifest exceeds 4 MiB.");
+        QueuePreparedMembers(userData, "classic-consists-", manifest, members, cancellation);
 
+        static string Parent(string name) => name[..name.LastIndexOf('/')];
+    }
+
+    internal static void QueuePreparedMembers(string userData, string prefix, byte[] manifest,
+        IEnumerable<Member> members, CancellationToken cancellation)
+    {
+        if (manifest.Length > 4 * MaximumConfigBytes)
+            throw new InvalidDataException("Classic source package manifest exceeds 4 MiB.");
         cancellation.ThrowIfCancellationRequested();
         string inbox = Path.Combine(userData, "editing", "kuid-inbox");
         UserSessionRegistry93.NoLinks(inbox);
         Directory.CreateDirectory(inbox);
-        string target = Path.Combine(inbox, "classic-consists-" + Hash(manifest) + LocalKuidPackage98.Extension);
+        string target = Path.Combine(inbox, prefix + Hash(manifest) + LocalKuidPackage98.Extension);
         UserSessionRegistry93.NoLinks(target);
         string scratch = Path.Combine(inbox, Guid.NewGuid().ToString("N") + ".copying");
         try
@@ -520,8 +533,6 @@ public static class ClassicSourceConsists98
             }
         }
         finally { File.Delete(scratch); }
-
-        static string Parent(string name) => name[..name.LastIndexOf('/')];
     }
 
     private static byte[] ReadConfigStream(Stream stream, CancellationToken cancellation)

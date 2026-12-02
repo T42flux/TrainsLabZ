@@ -16,7 +16,13 @@ def main():
     parser.add_argument("fixture", type=Path)
     parser.add_argument("out", type=Path)
     parser.add_argument("--envelopes", type=Path)
+    parser.add_argument("--ground-fixture", type=Path)
+    parser.add_argument("--mixed-fixture", type=Path)
+    parser.add_argument("--stock", type=Path)
     args = parser.parse_args()
+    ground_inputs = (args.ground_fixture, args.mixed_fixture, args.stock)
+    if any(ground_inputs) and not all(ground_inputs):
+        parser.error("Ground restart checks need --ground-fixture, --mixed-fixture and --stock together.")
     source_out = args.out.with_name(args.out.name + "-source")
     if args.out.exists() or source_out.exists():
         parser.error("Use a fresh output directory.")
@@ -32,9 +38,15 @@ def main():
     if activity.count(begin) != 1 or activity.count(end) != 1 or probe.count(marker) != 1:
         raise ValueError("Android Activity probe boundaries differ.")
     dispatch = activity[activity.index(begin):activity.index(end)].rstrip()
-    for call in ("ClassicSourceConsists98.TryQueue(", "ClassicSourceConsists98.QueueConfigs("):
+    unified = "ClassicSourceImports98.TryQueue(" in dispatch
+    calls = ("ClassicSourceImports98.TryQueue(", "ClassicSourceImports98.QueueFolder(") if unified else (
+        "ClassicSourceConsists98.TryQueue(", "ClassicSourceConsists98.QueueConfigs(")
+    for call in calls:
         if dispatch.count(call) != 1:
             raise ValueError(f"Generated Activity lost {call}.")
+    if args.ground_fixture and (not unified or
+            activity.count("AssetLoader.ApplyAndroidLocalContentAtStartup98(runtimeAssets, userData)") != 1):
+        raise ValueError("Ground checks require the generated unified picker and its Android startup owner.")
 
     source_out.mkdir(parents=True)
     source = source_out / "Build98AndroidClassicSafProbe.generated.cs"
@@ -49,6 +61,13 @@ def main():
     if args.envelopes:
         env["B98_ANDROID_CLASSIC_SAF_ENVELOPES"] = str(args.envelopes.resolve())
         receipt["envelopeFixtures"] = env["B98_ANDROID_CLASSIC_SAF_ENVELOPES"]
+    if args.ground_fixture:
+        env["B98_ANDROID_CLASSIC_GROUND_FIXTURE"] = str(args.ground_fixture.resolve())
+        env["B98_ANDROID_CLASSIC_MIXED_FIXTURE"] = str(args.mixed_fixture.resolve())
+        env["B98_ANDROID_CLASSIC_SAF_STOCK"] = str(args.stock.resolve())
+        receipt.update(groundFixture=env["B98_ANDROID_CLASSIC_GROUND_FIXTURE"],
+                       mixedFixture=env["B98_ANDROID_CLASSIC_MIXED_FIXTURE"],
+                       stock=env["B98_ANDROID_CLASSIC_SAF_STOCK"])
     (source_out / "generated-methods.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
     command = [sys.executable, "-B", str(runner), "--source", str(source),
                "--candidate", str(args.desktop_runtime), "--out", str(args.out)]

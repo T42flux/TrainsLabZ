@@ -1,0 +1,277 @@
+using System.Buffers.Binary;
+using System.Security.Cryptography;
+using System.Text.Json;
+using TrainzLab.Engine.Surveyor.Native;
+
+namespace TrainzLab.Assets;
+
+/// <summary>Prepares supported Classic grounds and consists through the existing portable KUID queue.</summary>
+public static partial class ClassicSourceImports98
+{
+    private const int MiB = 1024 * 1024;
+    private const int MaximumConfigBytes = MiB;
+    public const int MaximumAssets = 256;
+    public const int MaximumMembers = 8192;
+    public const int MaximumMemberBytes = 64 * MiB;
+    public const int MaximumSourceBytes = 256 * MiB;
+    public const int MaximumPathLength = 450;
+    public const int MaximumPathDepth = 40;
+    public static string PreparationHint => ClassicSourceConsists98.PreparationHint;
+
+    /// <summary>Queues a recognized ACS$ source. Only a different signature returns false.</summary>
+    public static bool TryQueue(string userData, Stream source, CancellationToken cancellation = default)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        Span<byte> header = stackalloc byte[16];
+        if (source.ReadAtLeast(header[..4], 4, throwOnEndOfStream: false) != 4 ||
+            !header[..4].SequenceEqual("ACS$"u8)) return false;
+        if (source.ReadAtLeast(header[4..], 12, throwOnEndOfStream: false) != 12 ||
+            BinaryPrimitives.ReadUInt32LittleEndian(header[4..]) > 1 || BinaryPrimitives.ReadUInt32LittleEndian(header[8..]) != 0 ||
+            BinaryPrimitives.ReadUInt32LittleEndian(header[12..]) > MaximumSourceBytes - header.Length)
+            throw new InvalidDataException("Invalid or oversized Classic ACS$ header.");
+        int declared = BinaryPrimitives.ReadInt32LittleEndian(header[12..]);
+        if (source.CanSeek && source.Length - source.Position != declared)
+            throw new InvalidDataException("Classic ACS$ source extent differs from its header.");
+        var body = ClassicSourceGroundTextures98.ReadBounded(source, declared, cancellation);
+        if (body.Length != declared) throw new InvalidDataException("Truncated Classic ACS$ source.");
+        PrepareDocument(header, body, cancellation).Publish(userData, cancellation);
+        return true;
+    }
+
+    /// <summary>Receives all files in the selected source directory, named relative to that directory.</summary>
+    public static void QueueFolder(string userData, string rootName, IEnumerable<(string Name, Func<Stream> Open)> members,
+        CancellationToken cancellation = default)
+    {
+        string root = SourcePath(rootName);
+        if (root.Contains('/')) throw new InvalidDataException("Expected one Classic selected directory name.");
+        var files = new Dictionary<string, Func<Stream>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (name, open) in members)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            string path = SourcePath(name);
+            if (files.Count == MaximumMembers || !files.TryAdd(path, open))
+                throw new InvalidDataException("Too many or repeated Classic source members: " + path);
+        }
+        CheckFileDirectoryCollisions(files);
+        var groups = GroupFolder(root, files);
+        var batch = new Batch();
+        var budget = new SourceBudget();
+        foreach (var (owner, filesByName) in groups)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            string configName = ConfigName(filesByName)!;
+            using var configStream = filesByName[configName]();
+            byte[] config = budget.Read(configStream, MaximumConfigBytes, cancellation);
+            string kind = ReadKind(configName, config);
+            string provenance = owner + "/" + configName;
+            if (kind == "consist")
+            {
+                if (filesByName.Count != 1 || !IsBinary(configName))
+                    throw new InvalidDataException("A raw Classic consist folder must contain only its binary config.chump.");
+                var consist = ClassicSourceConsists98.ConvertConfig(config, provenance);
+                ClassicSourceConsists98.RequireConfigPathIdentity(provenance, consist.Consist.Key);
+                batch.AddConsist(consist);
+                continue;
+            }
+
+            var key = ClassicSourceGroundTextures98.ValidateOwnerMetadata(configName, config);
+            ClassicSourceConsists98.RequireConfigPathIdentity(provenance, key);
+            var source = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase) { [configName] = config };
+            foreach (var (name, open) in filesByName)
+            {
+                if (name.Equals(configName, StringComparison.OrdinalIgnoreCase)) continue;
+                using var stream = open();
+                source.Add(name, budget.Read(stream, IsConfig(name) ? MaximumConfigBytes : MaximumMemberBytes, cancellation));
+            }
+            batch.AddGround(ClassicSourceGroundTextures98.ConvertOwner(source, key, null, cancellation));
+        }
+        batch.Publish(userData, cancellation);
+    }
+
+    private static Dictionary<string, Dictionary<string, Func<Stream>>> GroupFolder(string root,
+        Dictionary<string, Func<Stream>> files)
+    {
+        bool selectedBucket = root.StartsWith("hash-", StringComparison.OrdinalIgnoreCase);
+        if (selectedBucket && !ClassicSourceConsists98.IsBucket(root))
+            throw new InvalidDataException("Malformed Classic selected hash bucket name.");
+        if (!selectedBucket && ConfigName(files) is not null)
+            return new(StringComparer.OrdinalIgnoreCase) { [root] = files };
+        if (ClassicSourceConsists98.IsKuidLeaf(root))
+            throw new InvalidDataException("The selected Classic KUID folder has no direct config.");
+
+        var groups = new Dictionary<string, Dictionary<string, Func<Stream>>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (path, open) in files)
+        {
+            string[] parts = path.Split('/');
+            bool childBucket = parts[0].StartsWith("hash-", StringComparison.OrdinalIgnoreCase);
+            if (selectedBucket && (parts.Length < 2 || !ClassicSourceConsists98.IsKuidLeaf(parts[0])) ||
+                childBucket && (selectedBucket || parts.Length < 3 || !ClassicSourceConsists98.IsBucket(parts[0]) ||
+                    !ClassicSourceConsists98.IsKuidLeaf(parts[1])) || parts.Length < 2)
+                throw new InvalidDataException("Classic source folders must use a loose owner or hash-XX/KUID layout: " + path);
+
+            string owner = selectedBucket ? root + "/" + parts[0] : childBucket ? parts[0] + "/" + parts[1] : parts[0];
+            if (!groups.TryGetValue(owner, out var bank))
+            {
+                if (groups.Count == MaximumAssets) throw new InvalidDataException("Classic source has more than 256 assets.");
+                groups.Add(owner, bank = new(StringComparer.OrdinalIgnoreCase));
+            }
+            bank.Add(string.Join('/', parts.AsSpan(childBucket ? 2 : 1).ToArray()), open);
+        }
+        if (groups.Count == 0 || groups.Values.Any(bank => ConfigName(bank) is null))
+            throw new InvalidDataException("Classic source has an empty or unsupported owner folder.");
+        return groups;
+    }
+
+    private static string? ConfigName<T>(Dictionary<string, T> files) =>
+        files.Keys.FirstOrDefault(IsBinary) ?? files.Keys.FirstOrDefault(name => name.Equals("config.txt", StringComparison.OrdinalIgnoreCase));
+
+    private static bool IsBinary(string name) => name.Equals("config.chump", StringComparison.OrdinalIgnoreCase);
+    private static bool IsConfig(string name) => IsBinary(name) || name.Equals("config.txt", StringComparison.OrdinalIgnoreCase);
+
+    private static string ReadKind(string configName, byte[] bytes)
+    {
+        try
+        {
+            string kind = ClassicSourceGroundTextures98.ReadOwnerKind(configName, bytes);
+            return kind is "groundtexture" or "consist" ? kind :
+                throw new InvalidDataException("Unsupported authored Classic kind: " + kind);
+        }
+        catch (Exception error) when (error is NotSupportedException or ArgumentException or EndOfStreamException or OverflowException)
+        {
+            throw new InvalidDataException("Invalid authored Classic config: " + error.Message, error);
+        }
+    }
+
+    private static string SourcePath(string path)
+    {
+        string normalized = ClassicSourceGroundTextures98.SourcePath(path);
+        if (normalized.Length > MaximumPathLength || normalized.Count(character => character == '/') >= MaximumPathDepth)
+            throw new InvalidDataException("Classic source member path exceeds its bounds: " + path);
+        return normalized;
+    }
+
+    private static void CheckFileDirectoryCollisions<T>(Dictionary<string, T> files)
+    {
+        foreach (string path in files.Keys)
+            for (int slash = path.IndexOf('/'); slash >= 0; slash = path.IndexOf('/', slash + 1))
+                if (files.ContainsKey(path[..slash]))
+                    throw new InvalidDataException("A Classic member is also used as a folder: " + path[..slash]);
+    }
+
+    private sealed class SourceBudget
+    {
+        private int bytes, count;
+        internal int RemainingBytes => MaximumSourceBytes - bytes;
+
+        internal byte[] Read(Stream source, int maximum, CancellationToken cancellation)
+        {
+            Reserve(0);
+            byte[] data = ClassicSourceGroundTextures98.ReadBounded(source, Math.Min(maximum, MaximumSourceBytes - bytes), cancellation);
+            bytes += data.Length;
+            return data;
+        }
+
+        internal void Reserve(int extent)
+        {
+            if (count >= MaximumMembers || extent < 0 || extent > MaximumSourceBytes - bytes)
+                throw new InvalidDataException("Classic original members exceed the aggregate source limits.");
+            count++;
+            bytes += extent;
+        }
+    }
+
+    private static SurveyorNativeKuid Key(ClassicSourceGroundTextures98.Registration row) => new(row.Content,
+        (unchecked((uint)row.User) & 0x1ffffff) | (row.Version << 25));
+
+    private sealed class Batch
+    {
+        private readonly List<ClassicSourceConsists98.Converted> consists = [];
+        private readonly List<ClassicSourceGroundTextures98.Registration> rows = [];
+        private readonly Dictionary<string, ClassicSourceConsists98.Member> members = new(StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<SurveyorNativeKuid> keys = [];
+        private int contentsBytes;
+        private long decodedBytes;
+
+        internal void AddConsist(ClassicSourceConsists98.Converted asset)
+        {
+            var key = asset.Consist.Key;
+            Add(new(key.User, key.Content, key.Version, asset.Consist.Name, "consist",
+                Parent(asset.Original.Path), Parent(asset.Description.Path), asset.Dependencies));
+            AddMember(asset.Original);
+            AddMember(asset.Description);
+            consists.Add(asset);
+        }
+
+        internal void AddGround(ClassicSourceGroundTextures98.Package asset)
+        {
+            Add(asset.Rows.Single());
+            foreach (var (path, bytes) in asset.Members)
+            {
+                if (path == "package.json") continue;
+                if (path.StartsWith("textures/", StringComparison.Ordinal) && !members.ContainsKey(path))
+                {
+                    int width = BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(16)), height = BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(20));
+                    if ((decodedBytes += (long)width * height * 4) > 128L * MiB)
+                        throw new InvalidDataException("Classic prepared textures exceed 128 MiB decoded.");
+                }
+                AddMember(new(path, bytes, Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant()));
+            }
+        }
+
+        internal void CheckArchiveEnvelope(HashSet<SurveyorNativeKuid>? declared, HashSet<SurveyorNativeKuid> references)
+        {
+            if (declared is not null && !declared.SetEquals(keys))
+                throw new InvalidDataException("The Classic CDP contents table differs from the included configs.");
+            var available = new HashSet<SurveyorNativeKuid>(keys);
+            available.UnionWith(rows.SelectMany(row => row.Dependencies).Select(AssetLoader.ImportedContentKey98));
+            if (!references.IsSubsetOf(available))
+                throw new InvalidDataException("The Classic CDP declares package-only dependencies outside the asset configs.");
+        }
+
+        internal void Publish(string userData, CancellationToken cancellation)
+        {
+            if (rows.Count == 0) throw new InvalidDataException("Classic source contains no supported assets.");
+            if (rows.Count == consists.Count)
+            {
+                ClassicSourceConsists98.Publish(userData, consists, cancellation);
+                return;
+            }
+            var ordered = members.Values.OrderBy(member => member.Path, StringComparer.Ordinal).ToArray();
+            byte[] manifest = JsonSerializer.SerializeToUtf8Bytes(new
+            {
+                schema = "trainzlab-prepared-kuid/1",
+                assets = rows.OrderBy(row => row.User).ThenBy(row => row.Content).ThenBy(row => row.Version).Select(row => new
+                {
+                    user = row.User, content = row.Content, version = row.Version, name = row.Name,
+                    kind = row.Kind, folder = row.Folder, converted = row.Converted, dependencies = row.Dependencies,
+                }),
+                members = ordered.ToDictionary(member => member.Path,
+                    member => new { size = member.Bytes.Length, sha256 = member.Sha256 }, StringComparer.Ordinal),
+            });
+            ClassicSourceConsists98.QueuePreparedMembers(userData, "classic-source-", manifest, ordered, cancellation);
+        }
+
+        private void Add(ClassicSourceGroundTextures98.Registration row)
+        {
+            if (rows.Count == MaximumAssets || !keys.Add(Key(row)))
+                throw new InvalidDataException("Too many or repeated exact Classic KUIDs: " + Key(row));
+            rows.Add(row);
+        }
+
+        private void AddMember(ClassicSourceConsists98.Member member)
+        {
+            if (members.TryGetValue(member.Path, out var prior))
+            {
+                if (member.Path.StartsWith("textures/", StringComparison.Ordinal) &&
+                    member.Path == prior.Path && member.Bytes.AsSpan().SequenceEqual(prior.Bytes)) return;
+                throw new InvalidDataException("Repeated Classic prepared member: " + member.Path);
+            }
+            if (members.Count == MaximumMembers || member.Bytes.Length > MaximumSourceBytes - contentsBytes)
+                throw new InvalidDataException("Classic package exceeds the aggregate prepared limits.");
+            members.Add(member.Path, member);
+            contentsBytes += member.Bytes.Length;
+        }
+
+        private static string Parent(string path) => path[..path.LastIndexOf('/')];
+    }
+}

@@ -1,0 +1,147 @@
+using System.Buffers.Binary;
+using System.Text.RegularExpressions;
+
+namespace TrainzLab.Assets;
+
+public static partial class ClassicSourceImports98
+{
+    private static Batch PrepareDocument(ReadOnlySpan<byte> header, byte[] body, CancellationToken cancellation)
+    {
+        ReadOnlySpan<byte> assets = default;
+        bool foundAssets = false;
+        ReadOnlySpan<byte> remaining = body;
+        while (!remaining.IsEmpty)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var frame = ClassicSourceConsists98.Next(remaining);
+            remaining = remaining[frame.Encoded.Length..];
+            if (frame.Name != "assets") continue;
+            if (foundAssets || frame.Kind != 0 || frame.Body.IsEmpty)
+                throw new InvalidDataException("Invalid, empty or repeated Classic CDP assets container.");
+            foundAssets = true;
+            assets = frame.Body;
+        }
+
+        var batch = new Batch();
+        if (!foundAssets)
+        {
+            if (body.Length > MaximumConfigBytes - header.Length)
+                throw new InvalidDataException("Classic config.chump exceeds 1 MiB.");
+            var config = new byte[header.Length + body.Length];
+            header.CopyTo(config);
+            body.CopyTo(config, header.Length);
+            if (ReadKind("config.chump", config) != "consist")
+                throw new InvalidDataException("A Classic ground texture requires its companion files.");
+            batch.AddConsist(ClassicSourceConsists98.ConvertConfig(config, "config.chump"));
+            return batch;
+        }
+
+        var (contents, references) = ClassicSourceConsists98.ReadPackageEnvelope(body, cancellation);
+        // Count and check owner frames before allocating any asset payload.
+        int count = 0;
+        remaining = assets;
+        while (!remaining.IsEmpty)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var frame = ClassicSourceConsists98.Next(remaining);
+            if (frame.Kind != 0 || ++count > MaximumAssets)
+                throw new InvalidDataException("Invalid Classic CDP asset container or count.");
+            remaining = remaining[frame.Encoded.Length..];
+        }
+        var budget = new SourceBudget();
+        while (!assets.IsEmpty)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var owner = ClassicSourceConsists98.Next(assets);
+            PrepareArchiveOwner(owner.Name, owner.Body, batch, budget, cancellation);
+            assets = assets[owner.Encoded.Length..];
+        }
+        batch.CheckArchiveEnvelope(contents, references);
+        return batch;
+    }
+
+    private static void PrepareArchiveOwner(string owner, ReadOnlySpan<byte> source, Batch batch,
+        SourceBudget budget, CancellationToken cancellation)
+    {
+        var transport = new HashSet<string>(StringComparer.Ordinal);
+        string? downloadStationId = null;
+        bool compressed = false;
+        ReadOnlySpan<byte> files = default;
+        using var config = new MemoryStream();
+        while (!source.IsEmpty)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var field = ClassicSourceConsists98.Next(source);
+            source = source[field.Encoded.Length..];
+            if (field.Name is not ("files" or "compression" or "dsid"))
+            {
+                long extent = 16 + config.Length + field.Encoded.Length;
+                if (extent > MaximumConfigBytes || extent > budget.RemainingBytes)
+                    throw new InvalidDataException("The embedded Classic config exceeds its source limits.");
+                config.Write(field.Encoded);
+                continue;
+            }
+            if (!transport.Add(field.Name)) throw new InvalidDataException("Repeated Classic CDP transport metadata.");
+            switch (field.Name)
+            {
+                case "files" when field.Kind == 0:
+                    files = field.Body;
+                    break;
+                case "compression" when field.Kind == 3 &&
+                    (field.Body.SequenceEqual("LZSS\0"u8) || field.Body.SequenceEqual("LZSS\0\0"u8)):
+                    compressed = true;
+                    break;
+                case "dsid" when field.Kind == 3 && field.Body.Length <= 24:
+                    downloadStationId = ClassicSourceConsists98.ReadNativeText(field.Body);
+                    if (Regex.IsMatch(downloadStationId, @"^[0-9]{1,10}:-?[0-9]{1,10}$", RegexOptions.CultureInvariant)) break;
+                    throw new InvalidDataException("Invalid Classic CDP download-station identity.");
+                default:
+                    throw new InvalidDataException("Unsupported Classic CDP transport metadata: " + field.Name);
+            }
+        }
+        budget.Reserve(16 + (int)config.Length);
+        byte[] bytes = ClassicSourceGroundTextures98.Envelope(config.GetBuffer().AsSpan(0, (int)config.Length));
+        const string name = "config.chump";
+        if (ReadKind(name, bytes) == "consist")
+        {
+            if (!files.IsEmpty) throw new InvalidDataException("A Classic CDP consist must have only its binary config.chump.");
+            var converted = ClassicSourceConsists98.ConvertConfig(bytes, owner);
+            ClassicSourceConsists98.RequireArchiveIdentity(owner, converted.Consist.Key);
+            batch.AddConsist(converted);
+            return;
+        }
+
+        var key = ClassicSourceGroundTextures98.ValidateOwnerMetadata(name, bytes);
+        ClassicSourceConsists98.RequireArchiveIdentity(owner, key);
+        if (files.IsEmpty || !compressed) throw new InvalidDataException("Classic CDP ground texture requires an LZSS file bank.");
+        var input = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase) { [name] = bytes };
+        ReadFiles(files, "", input, budget, cancellation);
+        CheckFileDirectoryCollisions(input);
+        batch.AddGround(ClassicSourceGroundTextures98.ConvertOwner(input, key, downloadStationId, cancellation));
+    }
+
+    private static void ReadFiles(ReadOnlySpan<byte> remaining, string prefix, Dictionary<string, byte[]> input,
+        SourceBudget budget, CancellationToken cancellation)
+    {
+        while (!remaining.IsEmpty)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var file = ClassicSourceConsists98.Next(remaining);
+            remaining = remaining[file.Encoded.Length..];
+            string name = SourcePath(prefix + file.Name);
+            if (file.Kind == 0)
+            {
+                ReadFiles(file.Body, name + "/", input, budget, cancellation);
+                continue;
+            }
+            if (file.Kind != 4 || file.Body.Length < 5 || input.ContainsKey(name) ||
+                name.Equals("config.json", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Invalid or repeated Classic CDP file member: " + name);
+            uint extent = BinaryPrimitives.ReadUInt32LittleEndian(file.Body);
+            int maximum = IsConfig(name) ? MaximumConfigBytes : MaximumMemberBytes;
+            if (extent > maximum) throw new InvalidDataException("Classic CDP file exceeds its member limit: " + name);
+            budget.Reserve((int)extent);
+            input.Add(name, ClassicSourceGroundTextures98.DecodeFile(file.Body[4..], (int)extent, name, cancellation));
+        }
+    }
+}
