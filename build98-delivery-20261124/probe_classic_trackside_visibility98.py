@@ -17,21 +17,22 @@ EXPECTED_SHA = "c4f0d3215ef3c10fd2ee817b425ff8403793fe24b59e8b764091ba8d14527a66
 GOT = 0xE0C9BC
 FLAG = 0x400
 SPEED_FLAG = 0x2000
+BUFFER_FLAG = 0x8000
 EDITOR_CONTEXT = 0xF144D0
 DRIVER_CONTEXT = 0xF142A0
 
 
-def load_policy(native, decoded_value):
+def load_policy(native, decoded_value, independent_flag):
     spec = native.alloc(0x300)
-    native.write(spec + 0x190, FLAG | SPEED_FLAG)
+    native.write(spec + 0x190, FLAG | independent_flag)
     native.uc.reg_write(UC_ARM_REG_R7, spec)
     native.uc.reg_write(UC_ARM_REG_R0, decoded_value)
     native.uc.emu_start(0x4DA7F4, 0x4DA81C, count=32)
     if native.uc.reg_read(UC_ARM_REG_PC) != 0x4DA81C:
         raise RuntimeError("Original visibility bit branch did not complete")
     result = native.read(spec + 0x190)
-    if result != SPEED_FLAG | (FLAG if decoded_value else 0):
-        raise RuntimeError("Original visibility value or unrelated speed flag changed")
+    if result != independent_flag | (FLAG if decoded_value else 0):
+        raise RuntimeError("Original visibility value or independent movement flag changed")
     return result
 
 
@@ -67,7 +68,7 @@ def actor_visible(native, flags, driver, editor):
     return result
 
 
-def main(output):
+def main(output, rail_end):
     binary = BINARY.read_bytes()
     digest = sha256(binary).hexdigest()
     if digest != EXPECTED_SHA or binary[0xC8D7EC:0xC8D7FA] != b"surveyor-only\0":
@@ -76,9 +77,12 @@ def main(output):
     if (native.read(GOT + native.read(0x4DA9D8)) != 0xF15060 or
             native.read(GOT + native.read(0x4DDBE0)) != 0x11EF2C):
         raise RuntimeError("Original tag or mode predicate reference differs")
+    independent_flag = BUFFER_FLAG if rail_end else SPEED_FLAG
+    if rail_end and native.read(0x4BCC60) != 0xE3A0A902:
+        raise RuntimeError("Original buffer blocking flag instruction differs")
     rows = []
     for value in (0, 1):
-        flags = load_policy(native, value)
+        flags = load_policy(native, value, independent_flag)
         for driver, editor in ((0, 0), (1, 0), (0, 1), (1, 1)):
             rows.append(dict(decodedValue=value, flags=hex(flags), driverContext=bool(driver),
                              editorContext=bool(editor), reachesVisualAttachment=actor_visible(native, flags, driver, editor)))
@@ -86,6 +90,7 @@ def main(output):
         json.dump(dict(elfSha256=digest, exactString="0xc8d7ec", tagStorage="0xf15060",
                        sourceReader="0x4da7d8", sourceFlag="0x400", actorReader="0x4dd9e4",
                        visualAttachmentTest="0x4dda30", modePredicate="0x11ef2c",
+                       independentMovementFlag=hex(independent_flag),
                        scope="Original ARM flag and visual-eligibility decisions. Supplies decoded values and the scene context.",
                        rows=rows), stream, indent=2)
         stream.write("\n")
@@ -94,4 +99,6 @@ def main(output):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
-    main(parser.parse_args().output)
+    parser.add_argument("--rail-end", action="store_true")
+    arguments = parser.parse_args()
+    main(arguments.output, arguments.rail_end)

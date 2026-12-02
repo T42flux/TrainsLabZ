@@ -4,15 +4,23 @@ param(
     [Parameter(Mandatory)] [string] $Fixture,
     [Parameter(Mandatory)] [string] $Output,
     [switch] $FolderOnly,
-    [switch] $LegacyPendingRecovery
+    [switch] $LegacyPendingRecovery,
+    [switch] $InstalledBuckets,
+    [string] $PlayerInbox,
+    [switch] $PositiveOnly,
+    [switch] $StageOnly
 )
 
 $ErrorActionPreference = 'Stop'
 if ($LegacyPendingRecovery -and -not $FolderOnly) { throw 'Legacy pending recovery requires -FolderOnly.' }
+if ($InstalledBuckets -and $FolderOnly) { throw 'Choose one probe mode.' }
+if ($InstalledBuckets -and -not $PlayerInbox) { throw 'Provide the read-only player inbox path.' }
+if (($PositiveOnly -or $StageOnly) -and -not $InstalledBuckets) { throw 'The selected phase restriction requires -InstalledBuckets.' }
 $workspace = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $py = 'C:/Users/tracy/AppData/Local/Programs/Python/Python310/python.exe'
 $runner = Join-Path $workspace 'TrainsLabZ/tools/migration/run_native_check83.py'
-$sourceName = if ($FolderOnly) { 'Build98WindowsKuidFolderSelectionProbe.cs' } else { 'Build98WindowsImportSelectionProbe.cs' }
+$sourceName = if ($InstalledBuckets) { 'Build98WindowsInstalledBucketProbe.cs' }
+    elseif ($FolderOnly) { 'Build98WindowsKuidFolderSelectionProbe.cs' } else { 'Build98WindowsImportSelectionProbe.cs' }
 $source = Join-Path $PSScriptRoot $sourceName
 $stage = (Resolve-Path -LiteralPath $Candidate).Path
 $env:B98_WIN_SELECTION_FIXTURE = (Resolve-Path -LiteralPath $Fixture).Path
@@ -22,6 +30,8 @@ $proof = (New-Item -Path $Output -ItemType Directory).FullName
 $cache = Join-Path $proof 'probe-cache'
 $env:B98_WIN_SELECTION_PROOF = $proof
 $env:B98_WIN_SELECTION_LEGACY_PENDING = if ($LegacyPendingRecovery) { '1' } else { '0' }
+$env:B98_WIN_BUCKET_PLAYER_INBOX = if ($InstalledBuckets) { (Resolve-Path -LiteralPath $PlayerInbox).Path } else { $null }
+$env:B98_WIN_BUCKET_POSITIVE_ONLY = if ($PositiveOnly) { '1' } else { '0' }
 $env:BUILD93_PAYLOAD = $stage
 $env:DOTNET_CLI_HOME = Join-Path $proof 'dotnet-home'
 $env:DOTNET_SKIP_FIRST_TIME_EXPERIENCE = '1'
@@ -36,12 +46,14 @@ runner = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(runner)
 runner.CACHE = Path(sys.argv[2])
 runner.REPRO_ENV = (*runner.REPRO_ENV, "B98_WIN_SELECTION_PHASE", "B98_WIN_SELECTION_PROOF",
-                    "B98_WIN_SELECTION_FIXTURE", "B98_WIN_SELECTION_ASSETS", "B98_WIN_SELECTION_LEGACY_PENDING")
+                    "B98_WIN_SELECTION_FIXTURE", "B98_WIN_SELECTION_ASSETS", "B98_WIN_SELECTION_LEGACY_PENDING",
+                    "B98_WIN_BUCKET_PLAYER_INBOX", "B98_WIN_BUCKET_POSITIVE_ONLY")
 raise SystemExit(runner.main(sys.argv[3:]))
 '@
 
 $flags = @('--source', $source, '--candidate', $stage, '--compiler-mode', 'sdk', '--cache-wait-seconds', '10')
-foreach ($phase in @('stage', 'publish', 'cold')) {
+$phases = if ($StageOnly) { @('stage') } else { @('stage', 'publish', 'cold') }
+foreach ($phase in $phases) {
     $env:B98_WIN_SELECTION_PHASE = $phase
     $result = Join-Path $proof $phase
     $launch | & $py -B - $runner $cache @flags --out $result

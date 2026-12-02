@@ -410,7 +410,7 @@ public static partial class AssetLoader
             NumberedSteamAudio98 = numberedSteam,
             Engine = engine, PreparedSteam98 = steam, MassKg = mass, Powered = powered, Source = "prepared-local-vehicle",
             VerifiedNoEngineSoundSpec98 = !powered || (diesel && dieselAudio is null),
-            OriginalDccDisabledByte = garratt || classicSteam || diesel
+            OriginalDccDisabledByte = powered
                 ? NativeDccVehicleSpecification.DisabledFromEngineTag(checked((int)PreparedElectricVehicle98.Number(config, "engine")))
                 : null,
             OriginalRealEngineByte = powered ? (byte)(PreparedElectricVehicle98.Number(config, "real-engine", 1) != 0 ? 1 : 0) : null,
