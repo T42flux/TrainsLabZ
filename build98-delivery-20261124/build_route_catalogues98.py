@@ -46,6 +46,7 @@ from source_semantics62 import _base  # noqa: E402
 from stage_northbay_navigation98 import authored_policy, verify_native  # noqa: E402
 from classic_map_names98 import HEADER8, build_map_names  # noqa: E402
 from classic_attached_scene98 import prepare_attached_scene  # noqa: E402
+from classic_installed_trackside98 import KIND as INSTALLED_TRACKSIDE, prepare_installed_trackside  # noqa: E402
 from classic_obs8_actor_rows98 import (NULL_RESOURCE, merge_obs8_attachments, obs8_actor_rows,
                                       validate_trackside_provider_bindings)  # noqa: E402
 from classic_compound_scene98 import prepare_compound_scene  # noqa: E402
@@ -68,7 +69,7 @@ LEDGER = ("source_attachments.json", "source_scenery.json", "external-map-names.
 INPUTS = ("source_attachments.json", "trackside_scripts.json", "authored_route.trk")
 ALL_KINDS = ("trackDirection", "trackTriggerRanges", "junctionTriggerRanges", "signalAdmission",
              "commodityProducts", "industryAttachments", "portalAttachments", "scenerySounds",
-             "lighting", "lightingProfiles", "bufferSpeeds")
+             "lighting", "lightingProfiles", "bufferSpeeds", INSTALLED_TRACKSIDE)
 # Kinds this tool does not derive yet. Declared pending so every run lists them.
 NOT_YET = {
     "signalAdmission": "default MOSignal admission is not derived by build_route_catalogues98.py yet",
@@ -279,7 +280,8 @@ def authored_buffer_speeds(providers):
 
 
 def build(assets, map_id, config_paths, elf, scene_changes=None, compound_layout=None,
-          industry_source=None, product_bindings=None, sound_samples=None, attachment_projections=()):
+          industry_source=None, product_bindings=None, sound_samples=None, attachment_projections=(),
+          installed_trackside_reference=None):
     if Path(map_id).name != map_id or map_id in ("", ".", ".."):
         raise ValueError("Expected a single map folder name")
     scene_changes = {} if scene_changes is None else scene_changes
@@ -322,6 +324,12 @@ def build(assets, map_id, config_paths, elf, scene_changes=None, compound_layout
     compound_changes, receipt["compounds"] = prepare_compound_scene(assets, directory, route_kuid, raw, track,
                                                                     scene_changes, compound_layout)
     scene_changes.update(compound_changes)
+    if installed_trackside_reference is not None:
+        installed, changes, receipt["installedTrackside"] = prepare_installed_trackside(
+            map_id, effective_bytes, installed_trackside_reference)
+        if installed is not None:
+            files[INSTALLED_TRACKSIDE] = ("catalogues/installed-trackside-placements.json", installed, None)
+            scene_changes.update(changes)
     attachments = effective_read("source_attachments.json")["instances"]
     name_data = build_map_names(raw, track, route_kuid)
     receipt["names"] = dict(actors=len(name_data["actors"]), cameras=len(name_data["cameras"]))
@@ -593,6 +601,27 @@ def build(assets, map_id, config_paths, elf, scene_changes=None, compound_layout
     return files, pending, gaps, receipt
 
 
+PLAYTEST_ROUTE_MEMBERS = (
+    "authored_route.trk", "source_scenery.json", "scenery_assembly.json", "source_attachments.json",
+    "trackside_scripts.json", "speedboards.json", "crossing_data.json", "special_records.json",
+    "curve_geometry.json", "link_handles.json",
+)
+
+
+def playtest_source_pins(assets, map_id, staged):
+    prefix = f"maps/{map_id}/"
+    pins = {}
+    for name in PLAYTEST_ROUTE_MEMBERS:
+        if name in staged:
+            pins[prefix + name] = sha256(staged[name]).hexdigest()
+        elif (path := assets / prefix / name).is_file():
+            pins[prefix + name] = sha256(path.read_bytes()).hexdigest()
+    bridge = "catalog/source_bridge_specs.json"
+    if (assets / bridge).is_file():
+        pins[bridge] = sha256((assets / bridge).read_bytes()).hexdigest()
+    return pins
+
+
 def write(assets, map_id, files, pending, receipt, replace=False, scene_changes=None, sound_samples=None):
     directory = assets / "maps" / map_id
     declaration_path = directory / "route-catalogues.json"
@@ -605,7 +634,8 @@ def write(assets, map_id, files, pending, receipt, replace=False, scene_changes=
         outputs[relative] = data
         catalogues[kind] = dict(file=relative, sha256=sha256(data).hexdigest(), **({"format": form} if form else {}))
     declaration = dict(schema=SCHEMA, map=map_id, catalogues=catalogues,
-                       pending={kind: why for kind, why in pending.items() if kind not in catalogues})
+                       pending={kind: why for kind, why in pending.items() if kind not in catalogues},
+                       playtestSources=playtest_source_pins(assets, map_id, outputs))
     declared = (json.dumps(declaration, indent=2) + "\n").encode()
     receipt = dict(receipt, declarationSha256=sha256(declared).hexdigest(), catalogues=catalogues,
                    pending=declaration["pending"],
@@ -648,6 +678,8 @@ def main(argv=None):
     parser.add_argument("--compound-layout", type=Path, help="installed turntable layout captured from this source route and catalogue")
     parser.add_argument("--attachment-projection", type=Path, action="append", default=[],
                         help="original Junction coordinates projected by the native route traversal")
+    parser.add_argument("--installed-trackside-reference", type=Path,
+                        help="verified same-map scene with captured installed Trackside placement poses")
     parser.add_argument("--industry-source", type=Path, help="typed industry source evidence bound to this original route")
     parser.add_argument("--product-bindings", type=Path, help="product revision selections bound to this original route")
     parser.add_argument("--replace", action="store_true")
@@ -656,7 +688,7 @@ def main(argv=None):
     scene_changes, sound_samples = {}, {}
     files, pending, gaps, receipt = build(args.assets, args.map, config_paths, args.elf, scene_changes,
         args.compound_layout, args.industry_source, args.product_bindings, sound_samples,
-        [read(path) for path in args.attachment_projection])
+        [read(path) for path in args.attachment_projection], args.installed_trackside_reference)
     declaration, receipt = write(args.assets, args.map, files, pending, receipt, args.replace, scene_changes, sound_samples)
     print(json.dumps(dict(map=args.map, catalogues={k: v["file"] for k, v in declaration["catalogues"].items()},
                           pending=declaration["pending"], gaps=gaps,

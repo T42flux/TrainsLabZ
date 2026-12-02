@@ -32,7 +32,7 @@ public sealed class UserNativeTopologyInput93
     public UserNativeTopologyInput93(string authenticatedSceneRoot,string mapId,IReadOnlyDictionary<string,byte[]> original,IReadOnlyDictionary<string,byte[]> current,IReadOnlyDictionary<string,string> authenticatedPins,NativeRemainingSourceInput93? remaining=null)
     {
         sceneRoot=Path.GetFullPath(authenticatedSceneRoot);map=mapId;pins=new System.Collections.ObjectModel.ReadOnlyDictionary<string,string>(authenticatedPins.ToDictionary(p=>p.Key,p=>p.Value,StringComparer.Ordinal));
-        Snapshot=new(original,current,mapId==NativeRouteContent111.NewRoute97f1);Composition=new(Snapshot.RouteTrack,Snapshot.SessionTrack);
+        Snapshot=new(original,current,mapId==NativeRouteContent111.NewRoute97f1,remaining?.RouteOnly98 == true);Composition=new(Snapshot.RouteTrack,Snapshot.SessionTrack);
         Remaining93=remaining;
         if(remaining is not null)
         {
@@ -148,7 +148,8 @@ public sealed class UserNativeTopologyInput93
         byte[] originalTrack=Read("authored_route.trk");
         if(NativeEditedSnapshot93.Hash(originalTrack)!=route.Sha256)throw new InvalidDataException("Original native curve proof belongs to another source graph.");
         if (map == NativeRouteContent111.Rosworth) GpuUploadQueue.CollectCompletedBuildPhase();
-        var footprint = new UserTrackMetadataFootprint93(sceneRoot, map, pins, collectCurveOwners: Remaining93 is null);
+        var footprint = new UserTrackMetadataFootprint93(sceneRoot, map, pins, collectCurveOwners: Remaining93 is null,
+            routeOnly98: Remaining93?.RouteOnly98 == true);
         if(Remaining93 is null)
         {
             var baseline=UserTrackCurveBuilder93.Build(original,route,terrain,originalTrack);

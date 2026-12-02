@@ -15,7 +15,7 @@ public sealed class UserTrackMetadataFootprint93
         : this(assets, map, authenticatedPins, true) { }
 
     internal UserTrackMetadataFootprint93(string assets, string map, IReadOnlyDictionary<string, string> authenticatedPins,
-        bool collectCurveOwners)
+        bool collectCurveOwners, bool routeOnly98 = false)
     {
         string PathOf(string relative)
         {
@@ -53,6 +53,7 @@ public sealed class UserTrackMetadataFootprint93
                 "source_attachments.json", "trackside_scripts.json", "crossing_data.json", "special_records.json" })
                 Verify(prefix + name);
             Verify("catalog/source_bridge_specs.json");
+            if (routeOnly98) return;
             using var sessions = Read(index);
             if (sessions.RootElement.GetProperty("schema").GetString() != "original-authored-session-placements/1")
                 throw new InvalidDataException("Unknown actual session-placement schema.");

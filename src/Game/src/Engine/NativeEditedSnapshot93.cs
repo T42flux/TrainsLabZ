@@ -19,9 +19,13 @@ public sealed class NativeEditedSnapshot93
     public NativeJunctionBank93 RouteJunctions {get;}
     public NativeJunctionBank93 SessionJunctions {get;}
     public NativeEditedSnapshot93(IReadOnlyDictionary<string,byte[]> original,IReadOnlyDictionary<string,byte[]> edited,bool allowNewBookmark98=false)
+        : this(original,edited,allowNewBookmark98,false) { }
+
+    internal NativeEditedSnapshot93(IReadOnlyDictionary<string,byte[]> original,IReadOnlyDictionary<string,byte[]> edited,
+        bool allowNewBookmark98,bool routeOnly98)
     {
         const string companion="port/surveyor-board-construction-v1.bin";
-        RemainingDomains93=new(original,edited,allowNewBookmark98);current=edited.Where(p=>p.Key!=companion).ToDictionary(p=>p.Key,p=>(byte[])p.Value.Clone(),StringComparer.Ordinal);
+        RemainingDomains93=new(original,edited,allowNewBookmark98,routeOnly98);current=edited.Where(p=>p.Key!=companion).ToDictionary(p=>p.Key,p=>(byte[])p.Value.Clone(),StringComparer.Ordinal);
         const string bookmark=SurveyorNativeBookmarks98.File;
         bool created=SurveyorNativeBookmarks98.AdmitNew(original,current,allowNewBookmark98);
         if(original.Count+(created?1:0)!=current.Count||original.Keys.Any(k=>!current.ContainsKey(k)))throw new InvalidDataException("Mixed native source must retain the complete original member set.");

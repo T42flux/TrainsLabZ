@@ -894,7 +894,8 @@ public sealed partial class TrainzLabWindow
         => BeginShellLoadWithReview98(session,publishedIdentity,browserRestorePage,null);
 
     private void BeginShellLoadWithReview98(ShellSession session,UserSessionSaveIdentity93? publishedIdentity,
-        BrowserRestorePage98? browserRestorePage,UserNativeEnvelopeResult93? f2Review)
+        BrowserRestorePage98? browserRestorePage,UserNativeEnvelopeResult93? f2Review,
+        Func<SceneAssets, SceneAssets>? routePlaytest98 = null)
     {
 #if TRAINZLAB_SURVEYOR_90S1
         bool editorLoad94=_surveyorPending90 is not null;
@@ -998,6 +999,7 @@ public sealed partial class TrainzLabWindow
                 if(userPlan93 is not null&&session.RouteId==NativeRouteContent111.NewRoute97f1&&Path.Combine(userPlan93.Native.UserNativeDirectory,"route","mapfile.gnd") is{}gnd97f1&&File.Exists(gnd97f1))
                     assets=assets.WithBlankRouteGround97f1(File.ReadAllBytes(gnd97f1));
                 if(userPlan93 is not null)assets=userPlan93.PrepareTopologySource93(assets, closedGeometry);
+                if (routePlaytest98 is not null) assets = routePlaytest98(assets);
                 if(userPlan93?.Native.Track93 is{}track93)assets=track93.PrepareColdSource(assets);
                 if(userPlan93?.Native.TerrainHeight93 is{}height93)assets=height93.PrepareColdSource(assets);
                 var userScenery93=userPlan93?.PrepareSceneryForActualScene(assets);

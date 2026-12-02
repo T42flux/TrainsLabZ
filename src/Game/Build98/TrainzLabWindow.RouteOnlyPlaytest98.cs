@@ -1,0 +1,97 @@
+#if TRAINZLAB_SURVEYOR_90S1
+using System.Text.Json;
+using TrainzLab.Assets;
+using TrainzLab.Engine.Surveyor.Backend22;
+using TrainzLab.Engine.Surveyor.EditorIntegration;
+using TrainzLab.Engine.Surveyor.Native;
+using TrainzLab.Engine.Surveyor.TrainAuthoring;
+
+namespace TrainzLab.Engine;
+
+public sealed partial class TrainzLabWindow
+{
+    private void StartRouteOnlyPlaytest98()
+    {
+        var source = _surveyorSceneSession90 ?? throw new InvalidOperationException("No map-only source is open in Surveyor.");
+        if (!SurveyorNorthbayRouteOnly98.Matches(source))
+            throw new InvalidDataException("Surveyor cannot identify the original map-only source.");
+        string? envelope = SaveSurveyorCopy98();
+        if (envelope is null) return;
+        var locator = NorthbayRouteEditorResume98.Read(_options.StateDir);
+        if (locator is not { } saved || !StringComparer.OrdinalIgnoreCase.Equals(saved.Path, envelope))
+            throw new InvalidDataException("The map-only editor did not publish the requested save.");
+        var original = ReadSurveyorContent90(source, true, out var originalBundle);
+        if (!original.RouteOnly98 || originalBundle is null)
+            throw new InvalidDataException("The original map-only bundle is unavailable.");
+        var (document, currentPath) = SurveyorAuthoringStore93.OpenEnvelope98(saved.Path, saved.ManifestSha256);
+        if (!SurveyorNorthbayRouteOnly98.Matches(document) || document.RuleGraph is not null ||
+            document.Rules.Length != 0 || document.ProfileJunctions98 is { Length: > 0 })
+            throw new InvalidDataException("A map-only playtest cannot launch an authored session.");
+        var current = SurveyorEditorContent.LoadBundle(currentPath, routeOnly98: true).Bundle.EncodeFiles();
+        var baseline = originalBundle.EncodeFiles();
+        var pins = new Dictionary<string, string>(original.Pins, StringComparer.OrdinalIgnoreCase);
+        AddPlaytestSourcePins98(original.SceneAssetsRoot, source.RouteId, pins);
+        var native = PrepareRouteOnlyPlaytest98(source.RouteId, original.SceneAssetsRoot, baseline, current, pins, document);
+        _surveyorDiscardAuthorized90 = true;
+        BeginShellLoadWithReview98(source, null, null, null, assets =>
+        {
+            RequireRouteOnlyBoardSource98(assets, native, baseline, current, document.SourceSha256);
+            return new NativeTopologySceneConsumer93(native).Prepare(assets);
+        });
+    }
+
+    // Route-owned catalogue inputs pin the effective Classic scene alongside the
+    // original route editor descriptor, including after a scene-only rebuild.
+    private static void AddPlaytestSourcePins98(string root, string map, IDictionary<string, string> pins)
+    {
+        string directory = Path.Combine(root, "maps", map);
+        using var declaration = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(directory, RouteCatalogues98.FileName)));
+        var entry = declaration.RootElement;
+        if (entry.GetProperty("schema").GetString() != RouteCatalogues98.Schema || entry.GetProperty("map").GetString() != map ||
+            !entry.TryGetProperty("playtestSources", out var sources))
+            throw new InvalidDataException("The Classic route has no declared map-only playtest source pins.");
+        foreach (var member in sources.EnumerateObject())
+        {
+            if (!member.Name.StartsWith("maps/" + map + "/", StringComparison.Ordinal) &&
+                member.Name != "catalog/source_bridge_specs.json")
+                throw new InvalidDataException("A map-only playtest input is outside its route.");
+            string path = SurveyorMember90(root, member.Name);
+            string sha = member.Value.GetString() ?? "";
+            if (sha.Length != 64 || sha.Any(value => !Uri.IsHexDigit(value)) ||
+                pins.TryGetValue(path, out string? previous) && !StringComparer.OrdinalIgnoreCase.Equals(previous, sha))
+                throw new InvalidDataException("A map-only playtest input changed its packaged source identity: " + member.Name);
+            pins[path] = sha;
+        }
+    }
+
+    private UserNativeTopologyInput93 PrepareRouteOnlyPlaytest98(string map, string assets,
+        IReadOnlyDictionary<string, byte[]> baseline, IReadOnlyDictionary<string, byte[]> current,
+        Dictionary<string, string> pins, SurveyorAuthoringDocument93 document)
+    {
+        var authority = document.TrainAuthoring93;
+        var donorHashes = (authority?.Constructions ?? []).Where(row => row.Composition is not null)
+            .SelectMany(row => row.Composition!.Members).Select(row => row.SourceSha256).ToHashSet(StringComparer.Ordinal);
+        string state = UserSessionSourceCoordinator93.StateRoot(_options.StateDir);
+        var donors = LocalClass47Stock98.Installed(assets, map, state, donorHashes);
+        UserNativeEnvelopeAdmission93.VerifySharedTrainStockPins98(_options.AssetsDir, donors, pins);
+        var remaining = new NativeRemainingSourceInput93(assets, map, baseline, current, pins, authority, donors,
+            state, _options.AssetsDir, stockMoves: document.StockJunctionMoves98, routeOnly98: true);
+        return new UserNativeTopologyInput93(assets, map, baseline, current, pins, remaining);
+    }
+
+    private static void RequireRouteOnlyBoardSource98(SceneAssets assets, UserNativeTopologyInput93 topology,
+        IReadOnlyDictionary<string, byte[]> baseline, IReadOnlyDictionary<string, byte[]> current, string sourceSha)
+    {
+        var ground = new SurveyorNativeGround(baseline["route/mapfile.gnd"]);
+        string context = assets.MapId + "@" + SurveyorNorthbayRouteOnly98.Context + "@" + sourceSha;
+        byte[] companion = current[SurveyorBoardConstruction22.RelativeFile];
+        var composition = SurveyorBoardConstruction22.Decode(companion, current);
+        if (composition.CanonicalContext22.CanonicalContext != context)
+            throw new InvalidDataException("The map-only board checkpoint belongs to another original route.");
+        _ = new SurveyorBoardSource22(context, baseline["route/mapfile.trk"], ground, assets.Terrain,
+            current, companion, null, out var edited);
+        if (topology.Snapshot.ChangedMembers.Contains("route/mapfile.gnd"))
+            topology.BindBoardSurface98(edited, baseline["route/mapfile.gnd"], assets.Terrain);
+    }
+}
+#endif

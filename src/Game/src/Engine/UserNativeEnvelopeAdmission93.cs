@@ -458,7 +458,7 @@ public static class UserNativeEnvelopeAdmission93
     }
     private static byte[] Read(string path,int maximum)
     {UserSessionRegistry93.NoLinks(path);using var file=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read|FileShare.Delete);if(file.Length>maximum)throw new InvalidDataException("Native input exceeds bounded extent.");byte[] bytes=new byte[checked((int)file.Length)];file.ReadExactly(bytes);return bytes;}
-    private static void VerifySharedTrainStockPins98(string assets,
+    internal static void VerifySharedTrainStockPins98(string assets,
         IReadOnlyList<Surveyor.TrainAuthoring.NativeTrainStockSource93> donors, Dictionary<string, string> pins)
     {
         foreach (var donor in donors)

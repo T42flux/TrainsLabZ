@@ -21,18 +21,25 @@ public sealed class NativeEditorHydrationContract93
     private readonly NativeEditorTrainHydration93? trainConstruction;
     private readonly IReadOnlyList<NativeVehicleSource93> constructedVehicles;
     private readonly string? constructedSourceHash;
+    private readonly bool routeOnly98;
     public bool UsesTrainConstruction93=>trainConstruction is not null;
     public IReadOnlyList<NativeVehicleSource93> ConstructedVehicles93=>constructedVehicles;
     public IReadOnlyDictionary<string,string> CurrentNativeHashes {get;}
     public int ProtectedIntrinsicActors {get;}
     public NativeEditorHydrationContract93(IReadOnlyDictionary<string,byte[]> original,IReadOnlyDictionary<string,byte[]> current,NativeTrainAuthoringSave93? trainAuthority=null,IReadOnlyList<NativeTrainStockSource93>? installedStock=null,
-        IReadOnlyList<TrainzLab.Engine.Surveyor.EditorIntegration.SurveyorProfileJunctionEdit98>? points98=null)
+        IReadOnlyList<TrainzLab.Engine.Surveyor.EditorIntegration.SurveyorProfileJunctionEdit98>? points98=null,
+        bool routeOnly98=false)
     {
+        this.routeOnly98 = routeOnly98;
+        if (routeOnly98 && (original.ContainsKey("session/profile.dat") || current.ContainsKey("session/profile.dat") || points98 is { Count: > 0 }))
+            throw new InvalidDataException("Map-only hydration cannot own a saved session population.");
         if(trainAuthority is not null)
         {
-            trainConstruction=new NativeEditorTrainHydration93(original["route/mapfile.trc"],original["session/profile.dat"],trainAuthority,current["route/mapfile.trc"],current["session/profile.dat"],installedStock,points98);
-            trainConstruction.RequireNative(current["route/mapfile.trc"],current["session/profile.dat"]);
-            var population=new NativeVehiclePopulation93(current);constructedVehicles=population.Vehicles;constructedSourceHash=population.SourceSha256;
+            byte[] originalProfile = routeOnly98 ? [] : original["session/profile.dat"];
+            byte[] currentProfile = routeOnly98 ? [] : current["session/profile.dat"];
+            trainConstruction=new NativeEditorTrainHydration93(original["route/mapfile.trc"],originalProfile,trainAuthority,current["route/mapfile.trc"],currentProfile,installedStock,points98,routeOnly98);
+            trainConstruction.RequireNative(current["route/mapfile.trc"],currentProfile);
+            var population=new NativeVehiclePopulation93(current,routeOnly98);constructedVehicles=population.Vehicles;constructedSourceHash=population.SourceSha256;
             // No invented OriginalLayer/body for newly constructed members.
             // The typed branch consumes the complete current population below.
             Vehicles=Array.Empty<NativeVehicleLayerHydration93>();
@@ -42,13 +49,18 @@ public sealed class NativeEditorHydrationContract93
         constructedVehicles=Array.Empty<NativeVehicleSource93>();
         var route=new SurveyorTrainLayers20(original["route/mapfile.trc"]);
         route.ValidateSave(original["route/mapfile.trc"],current["route/mapfile.trc"]);
-        var profile=new SurveyorProfileTrains20(original["session/profile.dat"]);
-        var trainProfile=NativeProfileJunctions98.RequireAndStrip(original["session/profile.dat"],current["session/profile.dat"],points98);
-        profile.ValidateSave(original["session/profile.dat"],trainProfile);
         var rows=new List<NativeVehicleLayerHydration93>();
         Project("route/mapfile.trc",original["route/mapfile.trc"],current["route/mapfile.trc"],route.Members,new SurveyorTrainLayers20(current["route/mapfile.trc"]).Members,rows);
-        profile.RequireRetirementAuthority();var actualProfile=new SurveyorProfileTrains20(current["session/profile.dat"]);actualProfile.RequireRetirementAuthority();
-        Project("session/profile.dat",original["session/profile.dat"],current["session/profile.dat"],profile.Members,actualProfile.Members,rows);
+        if (!routeOnly98)
+        {
+            var profile=new SurveyorProfileTrains20(original["session/profile.dat"]);
+            var trainProfile=NativeProfileJunctions98.RequireAndStrip(original["session/profile.dat"],current["session/profile.dat"],points98);
+            profile.ValidateSave(original["session/profile.dat"],trainProfile);
+            profile.RequireRetirementAuthority();
+            var actualProfile=new SurveyorProfileTrains20(current["session/profile.dat"]);
+            actualProfile.RequireRetirementAuthority();
+            Project("session/profile.dat",original["session/profile.dat"],current["session/profile.dat"],profile.Members,actualProfile.Members,rows);
+        }
         Vehicles=rows.AsReadOnly();
         }
         int protectedActors=0;
@@ -121,7 +133,7 @@ public sealed class NativeEditorHydrationContract93
     public void RequireCurrent(IReadOnlyDictionary<string,byte[]> current)
     {
         if(current.Count!=CurrentNativeHashes.Count||current.Any(p=>!CurrentNativeHashes.TryGetValue(p.Key,out var hash)||Sha(p.Value)!=hash))throw new InvalidDataException("Hydration source changed after the authorable-field proof.");
-        trainConstruction?.RequireNative(current["route/mapfile.trc"],current["session/profile.dat"]);
+        trainConstruction?.RequireNative(current["route/mapfile.trc"],routeOnly98 ? [] : current["session/profile.dat"]);
     }
     public void RequireLayerConsumers93(NativeVehicleSceneProjection93 actual)
         =>RequireNormalFactory93(actual);
