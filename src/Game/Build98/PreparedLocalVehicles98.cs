@@ -306,6 +306,8 @@ public static partial class AssetLoader
             Path.Combine(directory, "original", "body", "config.chump"), 1024 * 1024,
             PreparedLocalVehicleStore98.Text(configPin, "sha256")));
         var fields = config.Fields;
+        var inventory = row.TryGetProperty("productQueues", out _)
+            ? PreparedVehicleQueues98.Inventory(PreparedVehicleQueues98.Read(directory, row, config)) : null;
         string schema = PreparedLocalVehicleStore98.Text(row, "schema");
         bool electric = schema == PreparedElectricVehicle98.Schema;
         bool garratt = schema == PreparedGarrattVehicle98.Schema;
@@ -545,6 +547,7 @@ public static partial class AssetLoader
             PreparedLocalVehicleStore98.Text(row, "company"), PreparedLocalVehicleStore98.Text(row, "description"))
         {
             MeshSlots = slots.ToArray(),
+            PreparedProducts98 = inventory,
             AttachmentLod98 = garratt ? PreparedGarrattVehicle98.AttachmentLod(row, parts, bogies) : null,
             Interior = electric ? PreparedElectricVehicle98.Cab(directory, row, config, meshBase, meshes) : null,
             RenderAttachment = electric ? PreparedElectricVehicle98.CabMounts(directory, config, key, sourceBody, bodySha) : null,

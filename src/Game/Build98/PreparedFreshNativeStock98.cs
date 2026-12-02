@@ -40,7 +40,7 @@ internal static class PreparedFreshNativeStock98
         var fields = body.Fields;
         var engineResource = body.ReadKuid("enginespec");
         if (body.ReadText("kind") != "traincar" || !OwnKuid(body, resource) ||
-            fields.Any(field => field.Name is "queue" or "queues" or "script" or "class") ||
+            fields.Any(field => field.Name is "queue" or "script" or "class") ||
             engineResource != PreparedLocalVehicleStore98.Kuid(row.GetProperty("enginespec")) ||
             engine.ReadKuid("kuid") != engineResource || engine.ReadText("kind") != "engine")
             throw new InvalidDataException("Fresh placement requires an unscripted, queue-free TrainCar and its non-steam Engine source.");
@@ -84,7 +84,7 @@ internal static class PreparedFreshNativeStock98
         writer.Write(102u);
         WriteName(writer, "");
         writer.Write(false); // Unscripted.
-        writer.Write(0u); // No product queues.
+        PreparedVehicleQueues98.Write(writer, PreparedVehicleQueues98.Read(directory, row, body));
         writer.Write(2u);
         writer.Write((byte)0x80);
         writer.Write(0u);
