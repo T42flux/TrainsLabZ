@@ -966,13 +966,18 @@ public static class SnapshotStore
     }
 
     /// <summary>Identity validation against the freshly loaded map export.
-    /// Map id, route kuid/revision, session kuid and every source/graph hash
-    /// must match; any mismatch refuses the restore and leaves the runtime
-    /// untouched.</summary>
+    /// Map id, route kuid/revision, session kuid and source/graph hashes
+    /// identify a restore. A declared scenery-only append may prove the exact
+    /// predecessor manifest while keeping the other source checks in force.</summary>
     public static bool ValidateIdentity(SessionSnapshotDoc doc,
-        SceneAssets assets, out string error)
+        SceneAssets assets, out string error) => ValidateIdentity(doc, assets, out error, out _);
+
+    internal static bool ValidateIdentity(SessionSnapshotDoc doc, SceneAssets assets, out string error,
+        out ClassicStaticScenerySaveCompatibility98.Proof? sceneryAppend)
     {
         error = "";
+        sceneryAppend = null;
+        ClassicStaticScenerySaveCompatibility98.Proof? acceptedSceneryAppend = null;
         SnapshotIdentity expected = SnapshotIdentityBuilder.Capture(assets);
         SnapshotIdentity got = doc.Identity;
         if (got.PreparedRuntimeSceneSha256 != expected.PreparedRuntimeSceneSha256)
@@ -1018,6 +1023,7 @@ public static class SnapshotStore
                 $"{expected.SessionKuid}";
             return false;
         }
+        string? previousManifest = null, currentManifest = null;
         foreach ((string name, string? hash) in expected.FileSha256)
         {
             if (!got.FileSha256.TryGetValue(name, out string? stored))
@@ -1025,15 +1031,30 @@ public static class SnapshotStore
                 error = $"snapshot has no hash for {name}";
                 return false;
             }
-            if (!string.Equals(stored, hash, StringComparison.Ordinal))
+            if (string.Equals(stored, hash, StringComparison.Ordinal)) continue;
+            if (name == "manifest.json" && stored is not null && hash is not null)
             {
-                error = $"snapshot {name} hash mismatch " +
-                    $"(saved {Short(stored)}, loaded {Short(hash)})";
-                return false;
+                previousManifest = stored;
+                currentManifest = hash;
+                continue;
             }
+            error = $"snapshot {name} hash mismatch " +
+                $"(saved {Short(stored)}, loaded {Short(hash)})";
+            return false;
+        }
+        if (previousManifest is not null && (doc.UserSession93 is not null || doc.RoutePlaytest98 is not null ||
+            !ClassicStaticScenerySaveCompatibility98.TryMatch(assets, got, expected, previousManifest, currentManifest,
+                out acceptedSceneryAppend)))
+        {
+            error = $"snapshot manifest.json hash mismatch " +
+                $"(saved {Short(previousManifest)}, loaded {Short(currentManifest)})";
+            return false;
         }
         if (string.IsNullOrEmpty(doc.VmStatics))
+        {
+            sceneryAppend = acceptedSceneryAppend;
             return true;
+        }
         try
         {
             using JsonDocument vm = JsonDocument.Parse(doc.VmStatics);
@@ -1058,6 +1079,7 @@ public static class SnapshotStore
             error = "embedded vm statics is not valid json: " + e.Message;
             return false;
         }
+        sceneryAppend = acceptedSceneryAppend;
         return true;
     }
 

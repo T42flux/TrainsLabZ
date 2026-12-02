@@ -624,7 +624,12 @@ public sealed partial class SurveyorS1Source : IDisposable
                 constructorKey = resource.Key;
             }
             byte[] expected=Construct(id,constructorKey,actor.Position,actor.YawBits,actor.Layer);
-            if(!edited.AsSpan(r.Offset,20+r.PayloadLength).SequenceEqual(expected))throw new InvalidDataException("Added actor changed unproved constructor/script/name/color fields.");
+            bool matchesConstructor = edited.AsSpan(r.Offset, 20 + r.PayloadLength).SequenceEqual(expected);
+#if TRAINZLAB_SURVEYOR_90S1
+            if (!matchesConstructor)
+                matchesConstructor = MatchesNamedSceneryConstructor98(expected, edited, r);
+#endif
+            if(!matchesConstructor)throw new InvalidDataException("Added actor changed unproved constructor/script/name/color fields.");
             restored=WithMembership(restored,id,null);
         }
         foreach(uint id in oldIds.Except(newIds))
@@ -654,6 +659,7 @@ public sealed partial class SurveyorS1Source : IDisposable
 #endif
 #if TRAINZLAB_SURVEYOR_90S1
         restored=NormalizeStockJunctionMoves98(original,edited,restored,beforeRows,afterRows);
+        restored=NormalizeSceneryNameEdits98(original,beforeRows,restored);
 #endif
         var restore=Parse(restored);
         foreach(uint id in oldIds.Intersect(newIds))

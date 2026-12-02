@@ -5,13 +5,21 @@ using TrainzLab.Engine;
 
 namespace TrainzLab.Assets;
 
+internal sealed record ExternalSceneryActorBank98(string ObsSha256, IReadOnlyDictionary<uint, string> Actors);
+
+public sealed partial class SceneAssets
+{
+    internal IReadOnlyList<ExternalSceneryActorBank98> ExternalSceneryActorBanks98 { get; init; } = [];
+}
+
 public static partial class AssetLoader
 {
     private const string NorthbayRouteKuid98 = "44700:829045:1";
 
     private static void AppendNorthbayScenery98(string mapDirectory, string catalogue, JsonElement map,
         AuthoredTerrainData? terrain, List<MaterialData> materials, List<MeshData> meshes,
-        Dictionary<string, TextureImage> textures, List<SceneryPlacementData> placements)
+        Dictionary<string, TextureImage> textures, List<SceneryPlacementData> placements,
+        List<ExternalSceneryActorBank98> actorBanks)
     {
         if (!map.TryGetProperty("externalNorthbayScenery98", out var declaration))
             return;
@@ -22,14 +30,15 @@ public static partial class AssetLoader
             map.GetProperty("sourceRoute").GetProperty("kuid").GetString() != NorthbayRouteKuid98)
             throw new InvalidDataException("Northbay scenery requires the exact TS10 route and source terrain.");
         AppendExternalScenery98(mapDirectory, catalogue, declaration, NorthbayRouteKuid98, sourceObsHash,
-            terrain, materials, meshes, textures, placements);
+            terrain, materials, meshes, textures, placements, actorBanks);
     }
 
     private const string HighlandRouteKuid98 = "852338:100184:0";
 
     private static void AppendHighlandScenery98(string mapDirectory, string catalogue, JsonElement map,
         AuthoredTerrainData? terrain, List<MaterialData> materials, List<MeshData> meshes,
-        Dictionary<string, TextureImage> textures, List<SceneryPlacementData> placements)
+        Dictionary<string, TextureImage> textures, List<SceneryPlacementData> placements,
+        List<ExternalSceneryActorBank98> actorBanks)
     {
         if (!map.TryGetProperty("externalHighlandScenery98", out var declaration))
             return;
@@ -43,12 +52,13 @@ public static partial class AssetLoader
         if (names.Records.Count != 2885 || !names.SourceHashes.ContainsKey("native-source/route/mapfile_index.obs"))
             throw new InvalidDataException("Highland scenery requires the original actor partition bank.");
         AppendExternalScenery98(mapDirectory, catalogue, declaration, HighlandRouteKuid98, obs,
-            terrain, materials, meshes, textures, placements);
+            terrain, materials, meshes, textures, placements, actorBanks);
     }
 
     private static void AppendClassicScenerySupplement98(string mapId, string mapDirectory, string catalogue,
         JsonElement map, AuthoredRouteData? route, AuthoredTerrainData? terrain, List<MaterialData> materials,
-        List<MeshData> meshes, Dictionary<string, TextureImage> textures, List<SceneryPlacementData> placements)
+        List<MeshData> meshes, Dictionary<string, TextureImage> textures, List<SceneryPlacementData> placements,
+        List<ExternalSceneryActorBank98> actorBanks)
     {
         var source = RouteCatalogues98.Find(mapId)?.Catalogues.GetValueOrDefault("classicScenerySupplement");
         if (source is null) return;
@@ -79,7 +89,7 @@ public static partial class AssetLoader
                 16 * 1024 * 1024, sha);
         }
         AppendExternalScenery98(mapDirectory, catalogue, proof, routeKuid, obs, terrain, materials, meshes,
-            textures, placements, bank);
+            textures, placements, actorBanks, bank);
         if (placements.Count - first != additional)
             throw new InvalidDataException("Classic scenery supplement has an unexpected number of placement parts.");
     }
@@ -87,7 +97,7 @@ public static partial class AssetLoader
     private static void AppendExternalScenery98(string mapDirectory, string catalogue, JsonElement declaration,
         string route, string sourceObsHash, AuthoredTerrainData terrain, List<MaterialData> materials,
         List<MeshData> meshes, Dictionary<string, TextureImage> textures, List<SceneryPlacementData> placements,
-        string assetBank = "external-scenery")
+        List<ExternalSceneryActorBank98> actorBanks, string assetBank = "external-scenery")
     {
         bool highland = route == HighlandRouteKuid98;
         string directory = Path.Combine(mapDirectory, assetBank);
@@ -132,18 +142,18 @@ public static partial class AssetLoader
         if (count != meshCount)
             throw new InvalidDataException("Northbay scenery model count differs from its receipt.");
 
-        var identities = new HashSet<uint>();
+        var identities = new Dictionary<uint, string>(actors.GetArrayLength());
         Span<uint> words = stackalloc uint[7];
         foreach (var actor in actors.EnumerateArray())
         {
             string? tag = actor.GetArrayLength() == 11 ? actor[2].GetString() : null;
-            if (tag is not ("sbom" or "JBOm") ||
-                !identities.Add(actor[0].GetUInt32()) || !models.TryGetValue(actor[1].GetString()!, out var binding) ||
-                binding.Actors <= 0)
+            string? kuid = tag is "sbom" or "JBOm" ? actor[1].GetString() : null;
+            if (kuid is null || !identities.TryAdd(actor[0].GetUInt32(), kuid) ||
+                !models.TryGetValue(kuid, out var binding) || binding.Actors <= 0)
                 throw new InvalidDataException("Invalid or duplicate Northbay scenery actor.");
             for (int i = 0; i < words.Length; i++) words[i] = actor[4 + i].GetUInt32();
             var pose = DecodeExternalSceneryPose98(words, terrain.Grids, savedElevation: highland);
-            models[actor[1].GetString()!] = (binding.Meshes, binding.Actors - 1);
+            models[kuid] = (binding.Meshes, binding.Actors - 1);
             foreach (int mesh in binding.Meshes)
                 placements.Add(new()
                 {
@@ -153,6 +163,7 @@ public static partial class AssetLoader
         }
         if (models.Values.Any(binding => binding.Actors != 0))
             throw new InvalidDataException("Northbay scenery actor counts differ from the original model binding.");
+        actorBanks.Add(new(sourceObsHash, identities));
     }
 
     internal static (Vector3 Position, Quaternion Orientation, float YawDegrees) DecodeNorthbaySceneryPose98(

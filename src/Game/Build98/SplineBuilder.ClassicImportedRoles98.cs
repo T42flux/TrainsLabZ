@@ -35,9 +35,9 @@ public static partial class SplineBuilder
         if (length < 1e-4f) return;
 
         var body = ImportedSplineModule(assets, asset, "body");
-        if (asset.RigidLegacyRoad98)
+        if (asset.RigidLegacyRoad98 || asset.RigidLegacyOther98)
         {
-            EmitRigidLegacyRoad98(assets, stats, asset, body.Meshes, chain, arc, preserveHeight, conform);
+            EmitRigidLegacySpline98(assets, stats, asset, body.Meshes, chain, arc, preserveHeight, conform);
             return;
         }
         var start = ImportedSplineModule(assets, asset, "initiator");
@@ -82,7 +82,7 @@ public static partial class SplineBuilder
         }
     }
 
-    private static void EmitRigidLegacyRoad98(SceneAssets assets, SplineBuildStats stats, SplineAssetInfo asset,
+    private static void EmitRigidLegacySpline98(SceneAssets assets, SplineBuildStats stats, SplineAssetInfo asset,
         List<SplineAssetMeshInfo> body, Vector3[] samples, float[] arc, bool[]? preserveHeight, bool conform)
     {
         if (body.Count == 0) return;
@@ -120,6 +120,7 @@ public static partial class SplineBuilder
                     }
                     foreach (uint index in source.Indices) indices.Add(first + index);
                     if (UsesClassicRigidCatenary98(asset)) stats.WirePieces++;
+                    else if (asset.RigidLegacyOther98) stats.OtherPieces++;
                     else stats.RoadPieces++;
                 }
             }

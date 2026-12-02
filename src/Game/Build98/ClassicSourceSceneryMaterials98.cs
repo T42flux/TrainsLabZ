@@ -55,7 +55,8 @@ internal sealed partial class ClassicSourceSceneryMaterials98(Dictionary<string,
         AddMaterial(material, meshRelativePath, allowLighting: true, allowFinishes: false);
 
     internal (int MaterialIndex, string Name) AddScenery(ReadOnlySpan<byte> material, string meshRelativePath) =>
-        AddMaterial(material, meshRelativePath, allowLighting: true, allowFinishes: true, allowMissingTexture: true);
+        AddMaterial(material, meshRelativePath, allowLighting: true, allowFinishes: true,
+            allowMissingTexture: true, allowSceneryOneTex: true);
 
     internal (int MaterialIndex, string Name) AddSpline(ReadOnlySpan<byte> material, string meshRelativePath,
         bool allowAuthoredWorldTerms) =>
@@ -65,7 +66,8 @@ internal sealed partial class ClassicSourceSceneryMaterials98(Dictionary<string,
         AddMaterial(material, meshRelativePath, allowLighting: true, allowFinishes: false, plainTrackside: true);
 
     private (int MaterialIndex, string Name) AddMaterial(ReadOnlySpan<byte> material, string meshRelativePath,
-        bool allowLighting, bool allowFinishes, bool plainTrackside = false, bool allowMissingTexture = false)
+        bool allowLighting, bool allowFinishes, bool plainTrackside = false, bool allowMissingTexture = false,
+        bool allowSceneryOneTex = false)
     {
         cancellation.ThrowIfCancellationRequested();
         var input = new MaterialReader(material, meshRelativePath);
@@ -105,7 +107,7 @@ internal sealed partial class ClassicSourceSceneryMaterials98(Dictionary<string,
         if (authoredLighting is not null && (!lighting.IsValid || !ClassicSceneryLighting98.ValidColor(diffuse)))
             throw input.Invalid("invalid authored MATL lighting values");
 
-        string? reference = ReadDiffuse(ref input, name, materialType, count);
+        string? reference = ReadDiffuse(ref input, name, materialType, count, allowSceneryOneTex);
         try
         {
             string path = reference is null ? "" : ResolveTexture(reference, meshRelativePath, allowMissingTexture);

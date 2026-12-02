@@ -54,10 +54,11 @@ public static class NormalSessionCandidateService
         => Build(scene,network,doc,soundPose93,null);
 
     internal static Result Build(Scene scene, TrackNetwork network,
-        SessionSnapshotDoc doc,UserScenerySoundPosePlan93? soundPose93,OpenedUserSession93? verifiedUserSession93)
+        SessionSnapshotDoc doc,UserScenerySoundPosePlan93? soundPose93,OpenedUserSession93? verifiedUserSession93,
+        ClassicStaticScenerySaveCompatibility98.Proof? sceneryAppend = null)
         => BuildCore98(scene.Assets, network, scene.Turntables.Tables, scene.CrossingVisuals, doc,
             crossing => scene.SetCrossingVisual(crossing.Kuid, crossing.Position, crossing.Closed, 0, crossing.NativeOwner98),
-            soundPose93, verifiedUserSession93);
+            soundPose93, verifiedUserSession93, sceneryAppend);
 
     /// <summary>Headless-capable overload: the same candidate construction from the loaded
     /// assets, the live network and the renderer-owned turntable/crossing lists. The window
@@ -79,14 +80,17 @@ public static class NormalSessionCandidateService
     private static Result BuildCore98(SceneAssets assets, TrackNetwork network,
         IReadOnlyList<TurntableNetwork.Table> tables, IReadOnlyList<CrossingVisual> crossings,
         SessionSnapshotDoc doc, Action<CrossingVisual>? publishCrossing, UserScenerySoundPosePlan93? soundPose93,
-        OpenedUserSession93? verifiedUserSession93 = null)
+        OpenedUserSession93? verifiedUserSession93 = null, ClassicStaticScenerySaveCompatibility98.Proof? sceneryAppend = null)
     {
         ArgumentNullException.ThrowIfNull(assets);
         ArgumentNullException.ThrowIfNull(network);
         ArgumentNullException.ThrowIfNull(tables);
         ArgumentNullException.ThrowIfNull(crossings);
         ArgumentNullException.ThrowIfNull(doc);
-        ScenerySoundSystem.ValidateContinuation(assets,doc.SceneryAudio,doc.SimClock,soundPose93);
+        if (doc.Native is not null && assets.NativeSplineIdentities && sceneryAppend is null &&
+            !SnapshotStore.ValidateIdentity(doc, assets, out string identityError, out sceneryAppend))
+            throw new InvalidDataException(identityError);
+        ScenerySoundSystem.ValidateContinuation(assets,doc.SceneryAudio,doc.SimClock,soundPose93,sceneryAppend);
         // M2.1: the typed continuation block is part of the coordinated save state, so it
         // validates inside this detached candidate (before the caller publishes anything).
         // A malformed typed block or a PendingEvents mirror that lost/invented an event
@@ -129,8 +133,6 @@ public static class NormalSessionCandidateService
         bool verifiedEditedUserSource = false;
         if(doc.Native is { } migration && assets.NativeSplineIdentities)
         {
-            if(!SnapshotStore.ValidateIdentity(doc,assets,out string identityError))
-                throw new InvalidDataException(identityError);
             if(assets.RouteQuickDrive115 is {} routeOnly && !assets.HasVerifiedRouteOnlyPopulation98)
             {
                 // This domain has no authored profile/vehicle export. Validate its
@@ -520,7 +522,8 @@ public static class NormalSessionCandidateService
             // refuse here, before any turntable/network/candidate commit is published.
             if(native.Junctions is null)
                 native.Junctions=NativeJunctionController.RecoverLegacySave(assets,network,savedPointRows);
-            NativeContinuation.ValidateForRestore(native,candidate,assets,allowActiveClones:true);
+            NativeContinuation.ValidateForRestoreWithSceneryProof98(native,candidate,assets,
+                allowActiveClones:true,sceneryAppend);
         }
         VehicleSoundScriptSystem.ValidateContinuation(assets,doc.VehicleAudio,doc.SimClock,candidate);
         return new Result(candidate,restoredDrivers,commits,

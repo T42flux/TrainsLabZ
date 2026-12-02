@@ -23,7 +23,7 @@ public static partial class ClassicSourceGroundTextures98
 
         internal static readonly Declaration None = new("none", []);
 
-        internal static Declaration Read(Dictionary<string, object> config)
+        internal static Declaration Read(Dictionary<string, object> config, bool allowUnlinkedHome = false)
         {
             string mode = Text(config, "nightmode") ?? "none";
             if (mode is not ("none" or "lamp" or "home" or "Home" or "HOME"))
@@ -52,7 +52,9 @@ public static partial class ClassicSourceGroundTextures98
                     references.Add(Reference(mesh, "mesh"));
                 }
             }
-            if (references.Count == 0)
+            // ANG1 0x50c888 skips each mesh-table slot without an authored night parent.
+            // A linked home scenery mesh with no night slot continues to draw its ordinary parts.
+            if (references.Count == 0 && !(allowUnlinkedHome && (mode is "home" or "Home" or "HOME")))
                 throw new InvalidDataException("Classic scenery night mode has no authored night mesh.");
             return new(mode, references);
         }

@@ -543,24 +543,28 @@ public static partial class AssetLoader
                 localAddons98, meshes, placements);
             LoadNativeAttachments(mapDir, placements);
         }
-        AppendNorthbayScenery98(mapDir, catalogDir, mapMan, authoredTerrain, materials, meshes, textures, placements);
-        AppendHighlandScenery98(mapDir, catalogDir, mapMan, authoredTerrain, materials, meshes, textures, placements);
+        var externalSceneryActorBanks98 = new List<ExternalSceneryActorBank98>();
+        AppendNorthbayScenery98(mapDir, catalogDir, mapMan, authoredTerrain, materials, meshes, textures,
+            placements, externalSceneryActorBanks98);
+        AppendHighlandScenery98(mapDir, catalogDir, mapMan, authoredTerrain, materials, meshes, textures,
+            placements, externalSceneryActorBanks98);
         if (highlandPlacementBase98)
             AppendHighlandPlacementBase98(mapDir, catalogDir, mapMan, highlandPlacement98, authoredTerrain, materials, meshes, textures, placements);
         var highlandStaticExpansion98 = AppendHighlandStaticExpansion98(mapDir, catalogDir, mapMan, authoredTerrain,
-            materials, meshes, textures, placements);
+            materials, meshes, textures, placements, externalSceneryActorBanks98);
         var highlandTurntables98 = AppendHighlandTurntableVisuals98(mapDir, catalogDir, mapMan, authoredRoute, meshes, placements);
         var highlandSearchlights = AppendHighlandTracksideVisuals98(assetsDir, mapDir, catalogDir, mapMan,
             authoredRoute, materials, meshes, textures, placements);
         AppendNorthbayPhysicalTrackside98(mapDir, catalogDir, mapMan, authoredRoute, materials, meshes, textures, placements);
         highlandStaticExpansion98 = AppendHighlandLinkedCars98(mapDir, catalogDir, mapMan, authoredTerrain,
-            materials, meshes, textures, placements, highlandStaticExpansion98);
-        AppendHighlandSupportTowers98(mapDir, catalogDir, mapMan, authoredTerrain, materials, meshes, textures, placements);
+            materials, meshes, textures, placements, highlandStaticExpansion98, externalSceneryActorBanks98);
+        AppendHighlandSupportTowers98(mapDir, catalogDir, mapMan, authoredTerrain, materials, meshes, textures,
+            placements, externalSceneryActorBanks98);
         AppendNorthbayWaterFilling98(assetsDir, mapDir, catalogDir, materials, meshes, textures, placements);
         var northbayNightMeshes98 = AppendNorthbayNightScenery98(mapDir, catalogDir, mapMan, authoredTerrain,
-            materials, meshes, textures, placements);
+            materials, meshes, textures, placements, externalSceneryActorBanks98);
         AppendClassicScenerySupplement98(mapId, mapDir, catalogDir, mapMan, authoredRoute, authoredTerrain,
-            materials, meshes, textures, placements);
+            materials, meshes, textures, placements, externalSceneryActorBanks98);
 #if TRAINZLAB_SURVEYOR_90S1
         AppendClassicFixedTrackShapes98(mapId, mapDir, catalogDir, mapMan, authoredRoute, materials, meshes, textures, placements);
 #endif
@@ -603,6 +607,7 @@ public static partial class AssetLoader
             HighlandProceduralTrack98 = highlandProcedural98,
             HighlandStaticExpansion98 = highlandStaticExpansion98,
             NorthbayNightMeshes98 = northbayNightMeshes98,
+            ExternalSceneryActorBanks98 = externalSceneryActorBanks98,
             HighlandSearchlights98 = highlandSearchlights,
             HighlandTurntableVisuals98 = highlandTurntables98,
             SourceBridgeSpecifications = SourceBridgeSpecifications.IncludeLocalBridges98(

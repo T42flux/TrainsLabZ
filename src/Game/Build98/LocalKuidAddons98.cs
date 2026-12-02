@@ -103,7 +103,8 @@ public static partial class AssetLoader
                         FormattableString.Invariant($"{user}-{content}-{version}"));
                     string? kind = row.TryGetProperty("kind", out var kindValue) ? kindValue.GetString() : null;
                     if (kind is "traincar" or ClassicSourceGroundTextures98.HtmlAsset.Kind or
-                        ClassicSourceGroundTextures98.DriverCharacter.Kind or ClassicSourceGroundTextures98.DriverMesh.Kind) continue;
+                        ClassicSourceGroundTextures98.DriverCharacter.Kind or ClassicSourceGroundTextures98.DriverMesh.Kind or
+                        ClassicSourceGroundTextures98.ModelLibrary98.Kind) continue;
                     if (kind == "consist")
                     {
                         var dependencies = row.GetProperty("dependencies").EnumerateArray()
@@ -316,8 +317,10 @@ public static partial class AssetLoader
                         PortablePath98(root, PortableOriginalFolder98(key)), key, profile, materialRows, localMaterials, materials.Count)
                     : null;
                 var info = ReadLocalSpline98(spline, wire, name, meshes.Count, localMeshes.Count, bridge, chunky);
-                if (spline.TryGetProperty("legacyRigidRoad", out var rigidSource))
-                    CheckLocalRigidRoad98(PortablePath98(root, PortableOriginalFolder98(key)), key, info, rigidSource);
+                if (spline.TryGetProperty("legacyRigidRoad", out var rigidRoad))
+                    CheckLocalRigidSpline98(PortablePath98(root, PortableOriginalFolder98(key)), key, info, rigidRoad, "road");
+                if (spline.TryGetProperty("legacyRigidOther", out var rigidOther))
+                    CheckLocalRigidSpline98(PortablePath98(root, PortableOriginalFolder98(key)), key, info, rigidOther, "other");
                 splines.Add(wire, info);
                 skipBridgeSunShadow = bridge?.CastsShadows == false;
             }
@@ -384,29 +387,30 @@ public static partial class AssetLoader
         return path.AsSpan(prefix.Length, 64).IndexOfAnyExcept("0123456789abcdef".AsSpan()) < 0;
     }
 
-    private static void CheckLocalRigidRoad98(string original, SurveyorNativeKuid key, SplineAssetInfo asset, JsonElement source)
+    private static void CheckLocalRigidSpline98(string original, SurveyorNativeKuid key, SplineAssetInfo asset,
+        JsonElement source, string expectedClass)
     {
         string configName = source.GetProperty("config").GetString()!;
         if (configName.ToLowerInvariant() is not ("config.chump" or "config.txt"))
-            throw new InvalidDataException("Invalid original config for a prepared Classic rigid road.");
+            throw new InvalidDataException("Invalid original config for a prepared Classic rigid spline.");
         string path = Path.Combine(original, configName);
         TrainzLab.Engine.UserSessionRegistry93.NoLinks(path);
         using var stream = File.OpenRead(path);
         byte[] bytes = ClassicSourceGroundTextures98.ReadBounded(stream, 1024 * 1024, CancellationToken.None);
         if (!Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes))
             .Equals(source.GetProperty("configSha256").GetString(), StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("Classic rigid road source config SHA-256 mismatch.");
+            throw new InvalidDataException("Classic rigid spline source config SHA-256 mismatch.");
         var owner = ClassicSourceGroundTextures98.RawSpline.ReadOwner(configName, bytes, key);
-        if (!owner.RigidLegacyRoad || asset.Class != owner.Class || asset.SegmentLengthM != owner.Length ||
-            !asset.SourceType.Equals(owner.Type, StringComparison.OrdinalIgnoreCase) ||
+        if (!owner.RigidLegacy || asset.Class != expectedClass || asset.Class != owner.Class ||
+            asset.SegmentLengthM != owner.Length || !asset.SourceType.Equals(owner.Type, StringComparison.OrdinalIgnoreCase) ||
             asset.GroundedOffsetM != owner.Grounded || asset.Upright != owner.Upright ||
             asset.Roles.Count != 1 || !asset.Roles.ContainsKey("body"))
-            throw new InvalidDataException("Prepared Classic rigid road disagrees with its authored body or config.");
+            throw new InvalidDataException("Prepared Classic rigid spline disagrees with its authored body or config.");
         var files = OriginalMembers(original).Distinct(StringComparer.OrdinalIgnoreCase)
             .ToDictionary(member => member, _ => Array.Empty<byte>(), StringComparer.OrdinalIgnoreCase);
-        string body = ClassicStaticIm98.ResolveMember(files, owner.Body, "rigid road");
+        string body = ClassicStaticIm98.ResolveMember(files, owner.Body, "rigid spline");
         if (asset.Meshes.Any(piece => !string.Equals(piece.File, body, StringComparison.OrdinalIgnoreCase)))
-            throw new InvalidDataException("Prepared Classic rigid road disagrees with its authored body or config.");
+            throw new InvalidDataException("Prepared Classic rigid spline disagrees with its authored body or config.");
     }
 
     private static SplineAssetInfo ReadLocalSpline98(JsonElement row, string wire, string name, int offset, int count,
@@ -469,6 +473,7 @@ public static partial class AssetLoader
         {
             UsesImportedSplineRoles98 = bridge is null,
             RigidLegacyRoad98 = row.TryGetProperty("legacyRigidRoad", out _),
+            RigidLegacyOther98 = row.TryGetProperty("legacyRigidOther", out _),
             VisibleOnMinimap98 = visibleOnMinimap,
             InvisibleInDriver98 = invisible,
             Kuid = wire, Class = clazz, Username = name, Spline = bridge is null, SegmentLengthM = length, Meshes = meshes,

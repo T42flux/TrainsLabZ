@@ -6,7 +6,8 @@ public static partial class AssetLoader
 {
     private static void AppendHighlandSupportTowers98(string mapDirectory, string catalogue,
         JsonElement map, AuthoredTerrainData? terrain, List<MaterialData> materials, List<MeshData> meshes,
-        Dictionary<string, TextureImage> textures, List<SceneryPlacementData> placements)
+        Dictionary<string, TextureImage> textures, List<SceneryPlacementData> placements,
+        List<ExternalSceneryActorBank98> actorBanks)
     {
         if (!map.TryGetProperty("externalHighlandSupportTowers98", out var declaration)) return;
         const string bank = "external-highland-support-towers";
@@ -35,7 +36,7 @@ public static partial class AssetLoader
             throw new InvalidDataException("Unpinned Highland tower material override.");
         int firstMesh = meshes.Count;
         AppendExternalScenery98(mapDirectory, catalogue, declaration, HighlandRouteKuid98, obs, terrain,
-            materials, meshes, textures, placements, bank);
+            materials, meshes, textures, placements, actorBanks, bank);
         if (meshes.Count != firstMesh + 2 || placements.Count != 1161)
             throw new InvalidDataException("The Highland tower placement extent changed.");
     }
@@ -45,7 +46,7 @@ public static partial class AssetLoader
     private static HighlandStaticExpansion98? AppendHighlandLinkedCars98(string mapDirectory, string catalogue,
         JsonElement map, AuthoredTerrainData? terrain, List<MaterialData> materials, List<MeshData> meshes,
         Dictionary<string, TextureImage> textures, List<SceneryPlacementData> placements,
-        HighlandStaticExpansion98? expansion)
+        HighlandStaticExpansion98? expansion, List<ExternalSceneryActorBank98> actorBanks)
     {
         if (!map.TryGetProperty("externalHighlandLinkedCars98", out var declaration))
             return expansion;
@@ -72,7 +73,7 @@ public static partial class AssetLoader
         int meshStart = meshes.Count;
         int placementStart = placements.Count;
         AppendExternalScenery98(mapDirectory, catalogue, declaration, HighlandRouteKuid98, Obs, terrain,
-            materials, meshes, textures, placements, Bank);
+            materials, meshes, textures, placements, actorBanks, Bank);
         if (meshes.Count - meshStart != source.GetProperty("meshes").GetInt32() ||
             placements.Count - placementStart != source.GetProperty("placementParts").GetInt32())
             throw new InvalidDataException("Unexpected Highland linked scenery geometry total.");

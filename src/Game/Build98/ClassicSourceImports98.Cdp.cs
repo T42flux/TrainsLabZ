@@ -125,25 +125,23 @@ public static partial class ClassicSourceImports98
 
         var expected = ClassicSourceConsists98.ArchiveOwnerKey(owner);
         var vehicle = RawVehicle.IsKind(kind) ? RawVehicle.ReadOwner(kind, name, bytes, expected) : null;
-        var key = vehicle?.Key ?? (IsRouteOwner(kind)
+        var scenery = kind == "scenery" ? ClassicSourceGroundTextures98.RawScenery.ReadOwner(name, bytes, expected) : null;
+        var key = vehicle?.Key ?? scenery?.Key ?? (IsRouteOwner(kind)
             ? ClassicSourceGroundTextures98.ReadRawRouteOwnerKey98(kind, name, bytes, expected)
             : ValidateCompanionOwner(kind, name, bytes, expected));
         ClassicSourceConsists98.RequireArchiveIdentity(owner, key);
         bool configOnly = RawVehicle.IsConfigOnlyKind(kind);
         if (configOnly && !files.IsEmpty)
             throw new InvalidDataException($"A raw Classic {kind} must contain only its original config.chump.");
-        if ((!configOnly && kind is not ("engine" or "product") && files.IsEmpty) || (!files.IsEmpty && !compressed))
+        if ((!configOnly && kind is not ("engine" or "product") && files.IsEmpty && scenery?.MeshLibrary98 is null) ||
+            (!files.IsEmpty && !compressed))
             throw new InvalidDataException($"Classic CDP {kind} requires an LZSS file bank.");
         var input = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase) { [name] = bytes };
         ReadFiles(files, "", input, kind, budget, cancellation);
         CheckFileDirectoryCollisions(input);
         if (vehicle is not null) batch.AddVehicleSource(new(vehicle, input, downloadStationId), cancellation);
         else if (IsRouteOwner(kind)) batch.AddRouteSource(kind, key, input);
-        else
-        {
-            batch.AddPrepared(ConvertCompanionOwner(kind, input, key, downloadStationId, cancellation));
-            if (kind == "groundtexture") batch.AddRoutePaint(key, input);
-        }
+        else batch.AddCompanion(kind, scenery, key, input, downloadStationId, cancellation);
     }
 
     private static void ReadFiles(ReadOnlySpan<byte> remaining, string prefix, Dictionary<string, byte[]> input,

@@ -270,6 +270,12 @@ public static partial class AssetLoader
                         converted, row.Key, row.IndexRow["name"]!.GetValue<string>(), row.Dependencies.Select(key => key.ToString()));
                     continue;
                 }
+                if (row.Kind == ClassicSourceGroundTextures98.ModelLibrary98.Kind)
+                {
+                    _ = ClassicSourceGroundTextures98.ModelLibrary98.InstalledMembers(PortablePath98(scratch, row.Original),
+                        converted, row.Key, row.IndexRow["name"]!.GetValue<string>(), row.Dependencies.Select(key => key.ToString()));
+                    continue;
+                }
                 if (row.Kind == ClassicSourceGroundTextures98.DriverMesh.Kind)
                 {
                     _ = ClassicSourceGroundTextures98.DriverMesh.ReadInstalled(PortablePath98(scratch, row.Original),
@@ -405,7 +411,7 @@ public static partial class AssetLoader
             if (row.GetProperty("folder").GetString() != original || row.GetProperty("converted").GetString() != converted ||
                 kind is not ("scenery" or "track" or "trackside" or "groundtexture" or "traincar" or "consist" or "stockdonor" or "fixedtrack" or
                     ClassicSourceGroundTextures98.HtmlAsset.Kind or ClassicSourceGroundTextures98.DriverCharacter.Kind or
-                    ClassicSourceGroundTextures98.DriverMesh.Kind) ||
+                    ClassicSourceGroundTextures98.DriverMesh.Kind or ClassicSourceGroundTextures98.ModelLibrary98.Kind) ||
                 stockDonor && rows.GetArrayLength() != 1)
                 throw new InvalidDataException($"Invalid package paths or kind for {key}.");
             var references = row.GetProperty("dependencies");
@@ -488,7 +494,8 @@ public static partial class AssetLoader
                     folder == owner.Original || (owner.Kind == "consist" ? member == "consist.json" :
                         owner.Kind == ClassicSourceGroundTextures98.DriverCharacter.Kind
                             ? member is "asset.json" or ClassicSourceGroundTextures98.DriverCharacter.PortraitMember
-                            : member == "asset.json" || owner.Kind != ClassicSourceGroundTextures98.DriverMesh.Kind && member == "meshes.bin");
+                            : member == "asset.json" || owner.Kind is not (ClassicSourceGroundTextures98.DriverMesh.Kind or
+                                ClassicSourceGroundTextures98.ModelLibrary98.Kind) && member == "meshes.bin");
             }
             else if (ordinary)
                 allowed = name == "textures/" + hash + ".png";
@@ -511,7 +518,8 @@ public static partial class AssetLoader
             bool consist = asset.Kind == "consist";
             if (!exactNames.Contains(asset.Converted + (consist ? "/consist.json" : "/asset.json")) ||
                 !consist && asset.Kind is not ("groundtexture" or ClassicSourceGroundTextures98.HtmlAsset.Kind or
-                    ClassicSourceGroundTextures98.DriverCharacter.Kind or ClassicSourceGroundTextures98.DriverMesh.Kind) &&
+                    ClassicSourceGroundTextures98.DriverCharacter.Kind or ClassicSourceGroundTextures98.DriverMesh.Kind or
+                    ClassicSourceGroundTextures98.ModelLibrary98.Kind) &&
                     !exactNames.Contains(asset.Converted + "/meshes.bin") ||
                 asset.Kind == ClassicSourceGroundTextures98.DriverCharacter.Kind &&
                     !exactNames.Contains(asset.Converted + "/" + ClassicSourceGroundTextures98.DriverCharacter.PortraitMember) ||

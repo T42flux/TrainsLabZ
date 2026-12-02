@@ -68,6 +68,7 @@ public sealed record NativeNormalSessionRequest
     /// and refused for a fresh session: the fresh path binds the authored initial seeds, the
     /// restored path binds the save's CURRENT state and never re-applies those seeds.</summary>
     public SnapshotNativeContinuation? Restored { get; init; }
+    internal ClassicStaticScenerySaveCompatibility98.Proof? SceneryAppend98 { get; init; }
     /// <summary>Explicit data-only import of an interpreter-era save. Its
     /// physical/native continuation remains authoritative; genuinely absent
     /// graph/router services are admitted through current source constructors.
@@ -386,8 +387,8 @@ public sealed partial class NativeNormalSession : IDisposable
         if (restored)
             // This session IS the ordinary restore path: it owns the post-composition clone
             // and deferred-owner lifecycle, so it authorizes the saved split-manager restore.
-            NativeContinuation.ValidateForRestore(request.Restored!, world, request.Assets,
-                allowActiveClones: true);
+            NativeContinuation.ValidateForRestoreWithSceneryProof98(request.Restored!,world,request.Assets,
+                allowActiveClones:true,request.SceneryAppend98);
         if (world.NativeWorld is not null)
             throw new InvalidOperationException(
                 "The native world is already installed on this session; do not compose it twice.");
@@ -705,7 +706,8 @@ public sealed partial class NativeNormalSession : IDisposable
             legacySourceImport,request.LegacyGraphOnlyImport83,restored,includeProfileObjects,request.Restored);
         var junctionScriptBinding=(constructSourceGraph||request.Restored?.World.TrackGraph?.Junctions is not null)
             ?world.BindSourceJunctionScripts(assets,route,junctionController):null;
-        world.InitializeNativeTrackGraphContext(constructSourceGraph,request.Restored?.World.TrackGraph,junctionScriptBinding);
+        world.InitializeNativeTrackGraphWithSceneryProof98(constructSourceGraph,request.Restored?.World.TrackGraph,
+            junctionScriptBinding,request.SceneryAppend98);
 #if TRAINZLAB_SURVEYOR_90S1
         if (request.Restored?.World.TrackGraph is null && world.SourceTrackGraph is { } markerGraph98)
             TrackPriorityMarkerState98.RestoreGraph(assets, markerGraph98);

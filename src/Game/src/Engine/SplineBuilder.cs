@@ -1750,6 +1750,7 @@ public static partial class SplineBuilder
         if (assets.Other is not { } spline) return;
         int[] runAt = RunLookup(spline.VertexCount, assets.OtherStyles);
         var sourceEnds = OtherSplineSourceEnds98(assets, spline);
+        EmitRigidOtherSpans98(assets, spline, stats);
         foreach (List<int> chain in Chains(spline))
         {
             // Split mixed chains at the actual authored style boundary.
@@ -1765,6 +1766,7 @@ public static partial class SplineBuilder
                 List<int> section = chain.GetRange(first, last-first+1);
                 first = last;
                 SplineAssetInfo asset = assets.SplineAssets[kuid];
+                if (asset.RigidLegacyOther98) continue;
                 if (asset.Roles.Count == 0)
                     throw new InvalidDataException($"Unrendered other spline {kuid}: no authored file roles");
                 if (asset.Roles.TryGetValue("divider", out var divider) &&
@@ -1834,6 +1836,31 @@ public static partial class SplineBuilder
                     Module(end, endAt, length - endAt, lastIsSourceStart == true || terminatorOutward);
                 stats.Notes.Add($"other {kuid}: authored roles, full {length:F1} m section");
             }
+        }
+    }
+
+    private static void EmitRigidOtherSpans98(SceneAssets assets, TrackData bank, SplineBuildStats stats)
+    {
+        if (!assets.SplineAssets.Values.Any(asset => asset.RigidLegacyOther98)) return;
+        foreach (var link in assets.LinkHandles)
+        {
+            if (link.Class != "other" || !assets.SplineAssets.TryGetValue(link.Kuid, out var asset) ||
+                !asset.RigidLegacyOther98)
+                continue;
+            if (!assets.SourceLinkPaths.TryGetValue(link.Handle, out var path) || path.Length < 2 ||
+                path.Any(vertex => (uint)vertex >= (uint)bank.VertexCount))
+                throw new InvalidDataException($"Rigid spline handle {link.Handle} has no native path.");
+            var points = path.Select(bank.Vertex).ToList();
+            var start = new Vector3(link.A[0], link.A[1], link.A[2]);
+            var end = new Vector3(link.B[0], link.B[1], link.B[2]);
+            if ((points[0] - start).Length >= .01f || (points[^1] - end).Length >= .01f)
+            {
+                if ((points[^1] - start).Length >= .01f || (points[0] - end).Length >= .01f)
+                    throw new InvalidDataException($"Rigid spline handle {link.Handle} has different native endpoints.");
+                points.Reverse();
+            }
+            // ANG1 TrackStretch seats cells over each native span, including spans joined at a shared knot.
+            EmitImportedClassSpline98(assets, stats, asset, points, null, 0f, false, null, null);
         }
     }
 

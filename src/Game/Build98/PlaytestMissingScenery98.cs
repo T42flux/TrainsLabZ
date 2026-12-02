@@ -80,10 +80,15 @@ namespace TrainzLab.Engine
                         MissingSceneryOccurrence98.IsFinite(row.RenderPosition))
                     .Select(row => new MissingSceneryOccurrence98(row.Actor.Resource, row.RenderPosition)).ToArray();
             if (RouteCatalogues98.Find(Assets.MapId) is null) return [];
-            return ReadOriginalMissingScenery98(NativeEffectiveMetadata93.DirectoryFor(Assets), Assets.MapId);
+            return ReadMissingSceneryWithExternalOwners98(NativeEffectiveMetadata93.DirectoryFor(Assets),
+                Assets.MapId, Assets.ExternalSceneryActorBanks98);
         }
 
-        internal static IReadOnlyList<MissingSceneryOccurrence98> ReadOriginalMissingScenery98(string directory, string map)
+        internal static IReadOnlyList<MissingSceneryOccurrence98> ReadOriginalMissingScenery98(string directory, string map) =>
+            ReadMissingSceneryWithExternalOwners98(directory, map, []);
+
+        internal static IReadOnlyList<MissingSceneryOccurrence98> ReadMissingSceneryWithExternalOwners98(
+            string directory, string map, IReadOnlyList<ExternalSceneryActorBank98> actorBanks)
         {
             string obsPath = Path.Combine(directory, "native-source", "route", "mapfile.obs");
             string drawPath = Path.Combine(directory, "source_scenery.json");
@@ -120,9 +125,11 @@ namespace TrainzLab.Engine
                     .Where(row => (!row.TryGetProperty("bank", out var bank) || bank.GetString() != "session") &&
                         row.GetProperty("placementIndices").GetArrayLength() > 0)
                     .Select(row => row.GetProperty("recordId").GetUInt32()).ToHashSet();
+                var external = actorBanks.Where(bank => bank.ObsSha256 == obsHash).ToArray();
                 var missing = new List<MissingSceneryOccurrence98>();
                 foreach (var row in new SurveyorNativeRecords(bytes, 0, 9).Records)
-                    if (!drawn.Contains(row.Id) && MissingSceneryOccurrence98.TryReadOriginal(bytes, row, out var marker))
+                    if (!drawn.Contains(row.Id) && MissingSceneryOccurrence98.TryReadOriginal(bytes, row, out var marker) &&
+                        !external.Any(bank => bank.Actors.TryGetValue(row.Id, out var kuid) && kuid == marker.Resource.ToString()))
                         missing.Add(marker);
                 if (missing.Count > 0)
                     Console.Error.WriteLine($"Missing scenery in {map}: {missing.Count} placed actors, " +

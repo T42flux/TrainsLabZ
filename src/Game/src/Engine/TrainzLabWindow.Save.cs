@@ -338,7 +338,8 @@ public sealed partial class TrainzLabWindow
             doc.Ui.ManagerCameras89?.Validate(doc.Native);
             var legacyOrdinaryInput85=LegacyOrdinaryLoadInput85.Read(ShellSavePath,DriverSourceAssetsRoot93,doc);
             m2DocForRefusal=doc;
-            if(!SnapshotStore.ValidateIdentity(doc,_scene.Assets,out error))throw new InvalidDataException(error);
+            if(!SnapshotStore.ValidateIdentity(doc,_scene.Assets,out error,out var sceneryAppend))
+                throw new InvalidDataException(error);
             if(!double.IsFinite(doc.SimClock)||doc.SimClock<0)throw new InvalidDataException("Invalid saved clock");
             if(!double.IsFinite(doc.EnvironmentTimeHours)||doc.EnvironmentTimeHours<0||doc.EnvironmentTimeHours>=24)
                 throw new InvalidDataException("Invalid saved environment time");
@@ -355,7 +356,8 @@ public sealed partial class TrainzLabWindow
             _gslHost?.Poll();
             ProcessGsl();
             if(_gslHost is {} currentHost)currentHost.ApplyDriverCommandAssetRequests(_sim);
-            var candidateState=NormalSessionCandidateService.Build(_scene,_network,doc,UserScenerySoundPlan93,verifiedUserSession93);
+            var candidateState=NormalSessionCandidateService.Build(_scene,_network,doc,UserScenerySoundPlan93,
+                verifiedUserSession93,sceneryAppend);
             var restoredSelection149=RestoredCameraSelection149.Prepare(candidateState.Candidate,candidateState.Candidate.Trains,doc);
             legacyOrdinaryInput85?.ValidateDetachedDocument(doc);
             sceneRoster=_scene.PrepareQuickDriveRestoreActors(candidateState.Candidate);
@@ -514,11 +516,11 @@ public sealed partial class TrainzLabWindow
             // CURRENT state (no initial seed is reapplied). A save without it -- an older save
             // or a session that never composed the native world -- keeps the documented legacy
             // policy: the application mover continues from the readback mirror.
-            StartNativeNormalWorld(NativeNormalSessionOrigin.Restored,doc.Native);
+            StartNativeNormalWorldWithSceneryProof98(NativeNormalSessionOrigin.Restored,doc.Native,sceneryAppend);
             RestoreSourceCameraSave89(doc.Ui.ManagerCameras89);
             _cabRestoreBoundary89.Restore(_sim,_clock,doc.Native?.World.CabControls?.Select(c=>c.Vehicle));
             if(doc.SceneryAudio is {} sceneryContinuation&&_sceneryAudio is {} scenery)
-                scenery.RestoreContinuation(sceneryContinuation);
+                scenery.RestoreContinuation(sceneryContinuation,sceneryAppend);
             if(doc.VehicleAudio is {} vehicleContinuation&&_vehicleSoundScripts is {} vehicleAudio)
                 vehicleAudio.RestoreContinuation(vehicleContinuation);
             _audio?.PauseAll();

@@ -454,7 +454,8 @@ public sealed partial class TrainzLabWindow
                     new SurveyorNativeRecords(obs,0,9).Records.Select(r=>r.Id).ToHashSet()){AnimationPart97f11=_scene.SurveyorSceneryPartAt97f11,
                         TracksidePlacementFrames98=PreparePaletteInput98("trackside frames", () =>
                             NativeTracksideHeading98.SourcePlacementFrames(actualEditorAssets26)),
-                        LocalScenery98=_scene.Assets.LocalAddons98.Scenery,
+                        LocalScenery98=actualEditorAssets26.LocalAddons98.Scenery,
+                        LocalSceneryNames98=actualEditorAssets26.LocalAddons98.SceneryNames98.Keys,
                         CompoundPalette98=PreparePaletteInput98("compound assets", () =>
                             TrainzLab.Engine.Surveyor.ManagedS1.InstalledSurveyorCompounds98.Palette(actualEditorAssets26)),
                         BuiltInMeshCount98=_scene.Assets.LocalAddons98.BuiltInMeshCount98,

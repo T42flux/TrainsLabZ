@@ -105,17 +105,59 @@ namespace TrainzLab.Engine.Surveyor.ManagedS1
             return ActorNameEncoding98.GetString(_bytes, field + 4, length - 1);
         }
 
+        private bool TryEditableSceneryName98(byte[] bytes, SurveyorNativeRecord row, out int field, out int length)
+        {
+            field = length = 0;
+            if (row.Tag != ClassicSceneryActorNames98.MapObject || !_catalog.NamedScenery98.Contains(row.Asset) ||
+                row.PayloadLength < 44 || bytes[row.PayloadOffset + 8] != 0)
+                return false;
+            field = SurveyorObsLayerAuthority25.Read(bytes, row).LayerOffset + 1;
+            length = NativeBytes.Size(NativeBytes.U32(bytes, field), 1024 * 1024);
+            if ((long)field + 4 + length != (long)row.PayloadOffset + row.PayloadLength ||
+                bytes.AsSpan(field + 4, length - 1).Contains((byte)0))
+                throw new InvalidDataException("Imported scenery name does not occupy its exact native Actor1 field.");
+            _ = ActorNameEncoding98.GetCharCount(bytes, field + 4, length - 1);
+            return true;
+        }
+
+        private bool MatchesNamedSceneryConstructor98(byte[] expected, byte[] edited, SurveyorNativeRecord row)
+        {
+            if (!TryEditableSceneryName98(edited, row, out int field, out _)) return false;
+            int nameOffset = field - row.Offset;
+            // The payload length may follow the name. Identity, constructor color, script and
+            // every other Actor1 byte must still be the exact normal constructor.
+            return nameOffset == expected.Length - 5 &&
+                edited.AsSpan(row.Offset, 16).SequenceEqual(expected.AsSpan(0, 16)) &&
+                edited.AsSpan(row.PayloadOffset, nameOffset - 20).SequenceEqual(expected.AsSpan(20, nameOffset - 20));
+        }
+
+        private byte[] NormalizeSceneryNameEdits98(byte[] original, IReadOnlyDictionary<uint, SurveyorNativeRecord> before,
+            byte[] restored)
+        {
+            if (_catalog.NamedScenery98.Count == 0) return restored;
+            // Replacing a name changes later offsets. Start with the last retained record.
+            foreach (var current in Parse(restored).Records.Reverse())
+            {
+                if (!before.TryGetValue(current.Id, out var prior) || prior.Asset != current.Asset || prior.Tag != current.Tag ||
+                    !TryEditableSceneryName98(original, prior, out int oldField, out int oldLength) ||
+                    !TryEditableSceneryName98(restored, current, out int field, out int length)) continue;
+                var name = original.AsSpan(oldField + 4, oldLength);
+                if (!name.SequenceEqual(restored.AsSpan(field + 4, length)))
+                    restored = SurveyorNativeRecords.ReplaceActor1Name98(restored, current, field, name);
+            }
+            return restored;
+        }
+
         internal void SetSceneryActorProperties98(uint id, string name, byte layer)
         {
             Ready();
             Layer(layer);
             var actor = Actor(id);
             var row = ObsRow98(id);
-            if (actor.Tag != ClassicSceneryActorNames98.MapObject || _bytes[row.PayloadOffset + 8] != 0)
-                throw new NotSupportedException("The object name editor requires an ordinary unscripted MapObject record.");
-            string previous = SceneryActorName98(id);
+            if (!TryEditableSceneryName98(_bytes, row, out int field, out int length))
+                throw new NotSupportedException("The object name editor requires an unscripted MapObject with an installed scenery name effect.");
+            string previous = ActorNameEncoding98.GetString(_bytes, field + 4, length - 1);
             if (name == previous && layer == actor.Layer) return;
-            int field = SurveyorObsLayerAuthority25.Read(_bytes, row).LayerOffset + 1;
             var next = SurveyorNativeRecords.ReplaceActor1Name98(_bytes, row, field, ActorNameEncoding98.GetBytes(name + "\0"));
             next[field - 1] = layer;
             Apply(next, [id], "Scenery properties");
