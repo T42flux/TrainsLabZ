@@ -14,8 +14,10 @@ public sealed partial class GslHost
     {
         var identity=assets.RouteQuickDrive115??throw new InvalidDataException("No actual route-only launch identity.");
         identity.Validate(assets);
+        bool hasMapStock = assets.HasVerifiedRouteOnlyPopulation98 &&
+            world.Trains.Sum(train => train.Vehicles.Count) == assets.NativeRemainingPlan93!.Vehicles.Members.Count;
         if(!IsInProcess83||_frameInFlight||CurrentSession is not null||!double.IsFinite(clock)||clock<0||
-            assets.Consists.Count!=0||world.Trains.Count!=0||
+            !hasMapStock && (assets.Consists.Count!=0||world.Trains.Count!=0)||
             compiledSessions83?.Sessions.Values.Any(s=>s.State!=CompiledSessionState83.Registered)==true)
             throw new InvalidOperationException("Route default construction requires a fresh empty world/host.");
         if(!ReferenceEquals(NativeServiceWorld,world))BindNativeWorld(world);

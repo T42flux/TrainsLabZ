@@ -21,7 +21,8 @@ public sealed partial class TrainSim
     {
         var identity=assets.RouteQuickDrive115??throw new InvalidDataException("No route-only world identity.");
         identity.Validate(assets);
-        if(assets.Consists.Count!=0||assets.AuthoredSession is not null||assets.NativeVehicleInitialInputs is not null||
+        if(assets.Consists.Count!=0&&!assets.HasVerifiedRouteOnlyPopulation98||
+            assets.AuthoredSession is not null||assets.NativeVehicleInitialInputs is not null||
             RouteQuickDriveDomain115 is not null&&RouteQuickDriveDomain115!=identity)
             throw new InvalidDataException("Contradictory route-only world domain.");
         RouteQuickDriveDomain115=identity;

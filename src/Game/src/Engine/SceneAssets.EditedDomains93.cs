@@ -6,6 +6,10 @@ namespace TrainzLab.Assets;
 public sealed partial class SceneAssets
 {
     public NativeRemainingScenePlan93? NativeRemainingPlan93 {get;private set;}
+
+    internal bool HasVerifiedRouteOnlyPopulation98 => NativeRemainingPlan93 is { } plan &&
+        !plan.Source.Hashes.ContainsKey("session/profile.dat") && plan.Vehicles.Consists.Count == Consists.Count;
+
     public SceneAssets WithEditedDomains93(NativeRemainingScenePlan93 plan)
     {
         if(NativeRemainingPlan93 is not null)throw new InvalidOperationException("Current native domains already have a scene source owner.");
