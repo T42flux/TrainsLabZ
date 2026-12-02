@@ -132,11 +132,14 @@ public static class NativeRouteResourceAcquisition
                     : NativeObsPopulation93.ReadBank93(member,
                         File.ReadAllBytes(Path.Combine(dir, "native-source", "route", "mapfile.obs")))
                         .ToDictionary(actor => actor.Key);
+                var seen = new HashSet<NativeDomainKey93>();
                 foreach (var track in fixedTracks)
                 {
                     var key = new NativeDomainKey93(member, track.GetProperty("recordId").GetUInt32());
-                    if (Bank(track) != "route" || !actors.TryGetValue(key, out var actor))
-                        throw new InvalidDataException("Fixed track has no matching original route actor: " + key);
+                    if (Bank(track) != "route" || !seen.Add(key) || !actors.TryGetValue(key, out var actor) ||
+                        !records.TryGetValue(("route", "TXFm", actor.IdOffset + 4), out var ledger) ||
+                        ledger.GetProperty("sourceKuid").GetString() != actor.Resource.ToString())
+                        throw new InvalidDataException("Fixed track has no unique matching original route actor: " + key);
                     var handles = ValidateFixedTrackOwner98(actor, track, authored.Links);
                     Add("route", "TXFm", actor.IdOffset + 4, NativeDomainBytes93.Kuid(actor.Resource), handles);
                 }

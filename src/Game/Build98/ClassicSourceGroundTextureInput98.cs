@@ -27,6 +27,8 @@ public static partial class ClassicSourceGroundTextures98
             {
                 0 => BinaryConfig(Envelope(field.Value), depth + 1),
                 3 when depth == 0 && name == "license" => ClassicSourceConsists98.ReadNativeText(field.Value, allowLegacyLicense: true),
+                // Some original configs omit the body of this optional metadata field.
+                3 when depth == 0 && name == "organisation" && field.Value.Length == 0 => "",
                 3 => NativeText(field.Value),
                 13 when field.Value.Length == 8 => NormalizeKey(new(
                     BinaryPrimitives.ReadUInt32LittleEndian(field.Value.AsSpan(4)),

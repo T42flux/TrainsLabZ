@@ -458,6 +458,8 @@ public static partial class AssetLoader
             throw new InvalidDataException("The prepared coupler offsets differ from the original attachment frames.");
         var bodyFrames = PreparedLocalVehicleStore98.ReadAttachmentFrames(directory, sourceBody, bodySha);
         bool scriptedElectricLamps = row.TryGetProperty("lamps", out var lampManifest);
+        if (electric && !scriptedElectricLamps && fields.Any(field => field.Name is "fonts" or "fonts-path"))
+            throw new InvalidDataException("Prepared electric requires an authored TrainCar alpha number receiver.");
         var authoredElectricHeadlights = electric && !scriptedElectricLamps
             ? PreparedAuthoredElectricHeadlights98.Read(config, bodyFrames) : null;
         spec.PreparedBodyAttachments98 = bodyFrames.ToDictionary(frame => frame.Name,
@@ -485,6 +487,8 @@ public static partial class AssetLoader
             if (garratt ? sourceDirectory != "bogey-" + i : !classicSteam && sourceDirectory is not ("bogey-0" or "bogey-1"))
                 throw new InvalidDataException("Invalid prepared bogey source folder.");
             string truckDirectory = Path.Combine(directory, "original", sourceDirectory);
+            if (electric)
+                PreparedElectricVehicle98.ValidateBogieProvider(directory, row, bogey, config, i, sourceDirectory, meshName, sha);
             float cycle = PreparedLocalVehicleStore98.Number(bogey.GetProperty("animationDistanceM"));
             if (classicBogieTable is not null)
                 PreparedClassicSteamComponent98.ValidateBogie(directory, row, bogey, classicBogieTable, i, sourceDirectory, meshName, sha, clipName is not null);
@@ -605,6 +609,8 @@ public static partial class AssetLoader
                 config.ReadKuid("pantograph") != pantoConfig.ReadKuid("kuid") || pantoConfig.ReadText("kind") != "pantograph")
                 throw new InvalidDataException("Prepared pantograph identity differs from the source traincar.");
             string mesh = PreparedLocalVehicleStore98.Text(panto, "sourceMesh");
+            if (electric && !scriptedElectricLamps && mesh.EndsWith(".pm", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Prepared electric requires the authored progressive pantograph receiver.");
             string meshSha = PreparedLocalVehicleStore98.Text(panto, "sourceMeshSha256");
             if (PreparedLocalVehicleStore98.Hash(PreparedElectricVehicle98.ReadMember(directory, row,
                 "pantograph", mesh, 64 * 1024 * 1024)) != meshSha)

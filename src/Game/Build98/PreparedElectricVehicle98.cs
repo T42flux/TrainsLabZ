@@ -30,6 +30,34 @@ internal static class PreparedElectricVehicle98
         return PreparedLocalVehicleStore98.Read(path, maximum, PreparedLocalVehicleStore98.Text(digest, "sha256"));
     }
 
+    internal static void ValidateBogieProvider(string directory, JsonElement row, JsonElement bogey,
+        SurveyorNativeConfig traincar, int ordinal, string sourceDirectory, string mesh, string sha)
+    {
+        var requested = PreparedLocalVehicleStore98.Kuid(bogey.GetProperty("requested"));
+        var physical = PreparedLocalVehicleStore98.Kuid(bogey.GetProperty("source"));
+        var provider = ReadConfig(directory, row, sourceDirectory);
+        if (provider.ReadText("kind") != "bogey" || provider.ReadKuid("kuid") != physical ||
+            (requested != physical && (requested.Version != 0 || requested.User != physical.User ||
+                requested.Content != physical.Content)) ||
+            PreparedLocalVehicleStore98.Hash(ReadMember(directory, row, sourceDirectory, mesh, 64 * 1024 * 1024)) != sha)
+            throw new InvalidDataException("Prepared electric truck differs from its original bogey provider.");
+
+        if (!traincar.Fields.Any(field => field.Name == "bogeys"))
+        {
+            if (traincar.ReadKuid(ordinal == 0 ? "bogey" : "bogey-1") != requested)
+                throw new InvalidDataException("Prepared electric truck differs from its original bogey request.");
+            return;
+        }
+        var table = PartitionedFirstSaveWire98.Nested(traincar, "bogeys");
+        var mount = PartitionedFirstSaveWire98.Nested(table,
+            (table.Fields.Count == 1 ? 0 : ordinal).ToString(CultureInfo.InvariantCulture));
+        string reference = mount.Fields.Any(field => field.Name == "bogey-kuid") ? "bogey-kuid" : "bogey";
+        float reversal = Number(mount, "reversed", -1);
+        bool carried = bogey.TryGetProperty("reversed", out var flag) && flag.ValueKind != JsonValueKind.Null;
+        if (mount.ReadKuid(reference) != requested || (carried ? flag.GetByte() != reversal : reversal >= 0))
+            throw new InvalidDataException("Prepared electric truck differs from its original bogey request or reversal.");
+    }
+
     internal static EngineData Engine(string directory, JsonElement row, SurveyorNativeKuid resource)
     {
         var config = ReadConfig(directory, row, "engine");
