@@ -37,7 +37,7 @@ public sealed partial class GslHost
         if(CompiledSessionProperties83.Find(request.Properties,"drivers")is{}rows)
             foreach(var row in rows.EnumerateObject().Where(x=>int.TryParse(x.Name,out _)).OrderBy(x=>int.Parse(x.Name)))
             {
-                var p=row.Value;string name=CompiledSessionProperties83.Text(p,"name"),kuid=CompiledSessionProperties83.Text(p,"driver");
+                var p=row.Value;string name=CompiledSessionProperties83.Text(p,"name"),kuid=world.NativeDrivers.ResolveAuthoredDriver98(p);
                 string vehicleName=CompiledSessionProperties83.Text(p,"vehicle");
                 var commands=CompiledSessionProperties83.Find(p,"driver-commands")??JsonSerializer.SerializeToElement(new{});
                 if(DecodeInProcessQueue83(commands).Any(c=>!world.DriverCommandAssets.IsInstalled(c.Kuid)))throw new InvalidDataException("DriverSetup references an absent command asset.");
@@ -98,8 +98,7 @@ public sealed partial class GslHost
                     var car=ResolveDriverSetupVehicle98(world,definition);
                     // Source FindAsset(null/unknown) produces no actor, but the
                     // first valid vehicle still establishes the external camera.
-                    using var catalog=JsonDocument.Parse(File.ReadAllBytes(_driverLifecycleCatalog!));
-                    if(catalog.RootElement.GetProperty("drivers").EnumerateArray().Any(d=>d.GetProperty("kuid").GetString()==definition.Kuid))
+                    if(world.NativeDrivers.HasDriverAsset98(definition.Kuid))
                     {
                         var made=JsonSerializer.SerializeToElement(ApplyInProcessDriverLifecycle83(JsonSerializer.SerializeToElement(new{action="create",kuid=definition.Kuid})));
                         string driver=made.GetProperty("driver").GetString()!;

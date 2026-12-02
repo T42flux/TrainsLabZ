@@ -787,6 +787,7 @@ void main()
     public void Draw(Scene scene, Camera camera, float aspect, bool wireframe,
         bool debugFlat, IReadOnlyList<SignalLampDraw>? lamps = null)
     {
+        scene.UpdateVehicleNumbers98();
         bool trace = TraceWorldDraw97f11 && scene.Assets.MapId == NativeRouteContent111.Rosworth &&
             ++_traceWorldDraw97f11 <= 4;
         long lastTiming = trace ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;

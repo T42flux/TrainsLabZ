@@ -20,14 +20,45 @@ internal sealed record PreparedGarrattRearInfluences98(
             Path.Combine(directory, "original", sourceDirectory, TenderMesh), 1024 * 1024, TenderSha);
         var chunk = InfluenceChunk(bytes);
         using var source = new MemoryStream(bytes, chunk.Offset, chunk.Length, writable: false);
+        return ReadBank(source, meshName, sha, animation, meshIds, meshes, clip, exactGarratt: true);
+    }
+
+    internal static PreparedGarrattRearInfluences98 ReadClassic(byte[] original, string meshName, string sha,
+        string animation, int[] meshIds, List<MeshData> meshes, NativeKinAnimation clip)
+    {
+        if (meshIds.Distinct().Count() != meshIds.Length || PreparedLocalVehicleStore98.Hash(original) != sha)
+            throw new InvalidDataException("Classic rigid INFL source or prepared mesh identity differs.");
+        var influences = new List<ReadOnlyMemory<byte>>();
+        var parts = ClassicStaticIm98.ReadBounded(original, meshName, ClassicStaticIm98.MaximumMemberBytes, default,
+            lampAttachments: [], allowTangents: true, legacyInfluences: influences);
+        if (parts.Length != meshIds.Length || influences.Count != 1)
+            throw new InvalidDataException("Classic rigid bogey source lacks one matching INFL bank.");
+        for (int i = 0; i < parts.Length; i++)
+        {
+            var sourcePart = parts[i];
+            var mesh = meshes[meshIds[i]];
+            if (sourcePart.ChunkId != i || sourcePart.Parent is not null ||
+                !sourcePart.Indices.AsSpan().SequenceEqual(mesh.Indices) ||
+                !sourcePart.Vertices.AsSpan().SequenceEqual(mesh.Vertices))
+                throw new InvalidDataException("Classic rigid INFL prepared geometry differs from its authored chunk.");
+        }
+        using var source = new MemoryStream(influences[0].ToArray(), writable: false);
+        return ReadBank(source, meshName, sha, animation, meshIds, meshes, clip, exactGarratt: false);
+    }
+
+    private static PreparedGarrattRearInfluences98 ReadBank(Stream source, string meshName, string sha, string animation,
+        int[] meshIds, List<MeshData> meshes, NativeKinAnimation clip, bool exactGarratt)
+    {
         using var reader = new BinaryReader(source);
-        var bones = new VehicleAnimationCatalogue.Bone[24];
+        uint version = reader.ReadUInt32();
+        int countBones = reader.ReadInt32();
+        if (version != 100 || (exactGarratt ? countBones != 24 : countBones is < 1 or > 256))
+            throw new InvalidDataException("Unexpected rigid bogey INFL version or bone count.");
+        var bones = new VehicleAnimationCatalogue.Bone[countBones];
         var world = new Matrix4[bones.Length];
         var bindings = new VehicleBoneBinding?[meshIds.Length];
         var named = new Dictionary<string, int>(StringComparer.Ordinal);
         int assigned = 0;
-        if (reader.ReadUInt32() != 100 || reader.ReadInt32() != bones.Length)
-            throw new InvalidDataException("Unexpected Garratt tender INFL version or bone count.");
         for (int i = 0; i < bones.Length; i++)
         {
             string name = SourceName(reader);
@@ -39,6 +70,8 @@ internal sealed record PreparedGarrattRearInfluences98(
 
             var translation = Vector(reader);
             Vector3 x = Vector(reader), y = Vector(reader), z = Vector(reader);
+            if (!exactGarratt && (x != Vector3.UnitX || y != Vector3.UnitY || z != Vector3.UnitZ))
+                throw new InvalidDataException("Classic rigid INFL rotation needs bone-local tangent projection.");
             // INFL stores its source rotation by columns. In the row-vector
             // matrix each stored column is one row before converting to GL.
             var local = new Matrix4(x.X, x.Y, x.Z, 0, y.X, y.Y, y.Z, 0,
@@ -69,8 +102,9 @@ internal sealed record PreparedGarrattRearInfluences98(
                 assigned += count;
             }
         }
-        if (source.Position != source.Length || assigned != 6183 || bindings.Count(part => part is not null) != 34)
-            throw new InvalidDataException("Garratt tender influence extent or coverage differs.");
+        if (source.Position != source.Length ||
+            (exactGarratt ? assigned != 6183 || bindings.Count(part => part is not null) != 34 : assigned == 0))
+            throw new InvalidDataException("Rigid bogey influence extent or coverage differs.");
         return new(bones, bindings);
     }
 

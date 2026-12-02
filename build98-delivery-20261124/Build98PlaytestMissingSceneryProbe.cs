@@ -82,12 +82,21 @@ if (typeof(Scene).GetMethod("ReadOriginalMissingScenery98", Static) is { } readC
     finally { Console.SetError(previous); }
     Check(yardMarkers.Length == 0 && reports.ToString().Length == 0,
         "The exact empty generic yard reads without markers or a missing-field warning");
-    var olderMarkers = ((IEnumerable)readCold.Invoke(null, [map, "highland-valley-industries-legacy"])!)
+    const string paired = "D:/moved-from-C/trainsimarchive/TrainsLabZ/artifacts/build93-validation-20261109/" +
+        "r672-two-classic-routes-local/TrainzResources/maps";
+    const string olderMap = "highland-valley-industries-legacy";
+    var olderMarkers = ((IEnumerable)readCold.Invoke(null, [Path.Combine(paired, olderMap), olderMap])!)
         .Cast<object>().ToArray();
     Check(cases.All(entry => olderMarkers.Any(occurrence =>
         (SurveyorNativeKuid)marker.GetProperty("Resource")!.GetValue(occurrence)! == entry.Kuid &&
         (Vector3)marker.GetProperty("Position")!.GetValue(occurrence)! == entry.Position)),
-        "The historical ledger with its embedded hash reports both real Older Highland markers");
+        "The authenticated Older Highland ledger reports both real scenery markers");
+    const string northbayMap = "northbay-county-ts10";
+    var northbayMarkers = ((IEnumerable)readCold.Invoke(null, [Path.Combine(paired, northbayMap), northbayMap])!)
+        .Cast<object>().ToArray();
+    Check(northbayMarkers.Any(occurrence =>
+        (SurveyorNativeKuid)marker.GetProperty("Resource")!.GetValue(occurrence)! == new SurveyorNativeKuid(27979, 44700)),
+        "The exact Northbay OBS8 and its embedded ledger hash admit the reported scenery group");
 }
 
 const string Name = "8123456-196432-2";

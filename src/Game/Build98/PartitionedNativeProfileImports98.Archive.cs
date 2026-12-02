@@ -112,7 +112,7 @@ public static partial class PartitionedNativeProfileImports98
         }
     }
 
-    private static bool IsClassicSourceDrop98(string source)
+    internal static bool IsClassicSourceDrop98(string source)
     {
         if (File.Exists(source))
             return Path.GetExtension(source).Equals(".cdp", StringComparison.OrdinalIgnoreCase) ||

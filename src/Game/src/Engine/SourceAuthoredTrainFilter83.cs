@@ -91,6 +91,8 @@ public sealed partial class GslHost
             using var catalog=JsonDocument.Parse(File.ReadAllBytes(path));
             foreach(var row in catalog.RootElement.GetProperty("drivers").EnumerateArray())
                 directDriverAssetNames83[row.GetProperty("kuid").GetString()!]=row.GetProperty("name").GetString()!;
+            foreach (var row in TrainzLab.Assets.ClassicSourceGroundTextures98.DriverCharacter.ReadLocal(ClassicHtmlStateDirectory98))
+                directDriverAssetNames83.TryAdd(row.RuntimeKey, row.Name);
         }
     }
     public IReadOnlyList<TrainVehicle> SelectCompiledSessionVehicles83(CompiledSessionEffectRequest83 request)

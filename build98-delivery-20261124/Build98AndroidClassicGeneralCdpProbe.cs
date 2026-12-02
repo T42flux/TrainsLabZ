@@ -31,6 +31,7 @@ internal static class Build98AndroidClassicGeneralCdpProbe
         {
             "smoke-start" => "Classic scenery smoke0: requires 1 value(s) in start",
             "other-attachment" => "Classic scenery smoke: the source mesh declares an attachment with another runtime owner",
+            "standalone-mesh" => "Unsupported authored Classic kind: mesh",
             _ => throw new ArgumentException("Unknown full Carz CDP test expectation"),
         };
         bool cold = args.Length == 6 && args[5] == "--cold";

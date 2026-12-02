@@ -53,7 +53,7 @@ def main():
     parser.add_argument("audit", type=Path, help="Original Classic privileges audit")
     parser.add_argument("gas_station", type=Path, help="Exact authorized original gas station CDP")
     parser.add_argument("output", type=Path, help="Fresh output and private state directory")
-    parser.add_argument("--carz-gate", choices=("smoke-start", "other-attachment"), default="smoke-start",
+    parser.add_argument("--carz-gate", choices=("smoke-start", "other-attachment", "standalone-mesh"), default="smoke-start",
                         help="Expected refusal for the full multi-owner Carz archive")
     opts = parser.parse_args()
     prepared, runtime, stock, audit, gas = (source.resolve(strict=True) for source in

@@ -67,7 +67,9 @@ public sealed partial class NativeVehicleSceneProjection93
                 var seed=new AuthoredVehicleSeed(1,SourceSha256,source.VehicleMemberSha256(car.Member),car.CoordinateOffset,(uint)car.Coordinate.Edge,BitConverter.SingleToUInt32Bits(car.Coordinate.Distance),car.Coordinate.Flipped,(uint)resolved.Coordinate.Edge,BitConverter.SingleToUInt32Bits(resolved.Coordinate.Distance),resolved.Coordinate.Flipped,car.Legacy);seed.Validate();
                 var parts=model.Parts.Select(p=>new ConsistPartData{MeshId=p.MeshId,Name=p.Name,IsBogey=p.IsBogey,QueueInstanceCargo98=p.QueueInstanceCargo98,
                     Offset=p.Offset,YawDeg=p.YawDeg,BoneBinding=p.BoneBinding,BoneMatrix=p.BoneMatrix,OriginalContact0=p.OriginalContact0,OriginalContact1=p.OriginalContact1,OriginalCouplerFront=p.OriginalCouplerFront,OriginalCouplerRear=p.OriginalCouplerRear}).ToList();
-                int vi=cars.Count;cars.Add(new(){Name=car.Name,TraincarKuid=key,PreparedPhysics98=model.Spec.Source=="prepared-local-vehicle"?model.Spec:null,Position=position,WorldYawDeg=yaw,Parts=parts,AuthoredSeed=seed});members.Add(new(ci,vi,car,seed,model));layerByVehicle.Add((ci,vi),car.Layer);
+                var number = car.ReadRunningNumberField98();
+                int vi=cars.Count;cars.Add(new(){Name=car.Name,TraincarKuid=key,PreparedPhysics98=model.Spec.Source=="prepared-local-vehicle"?model.Spec:null,Position=position,WorldYawDeg=yaw,Parts=parts,AuthoredSeed=seed,
+                    AuthoredRunningNumber98 = number.Length == 0 ? null : NativeVehicleNumberField98.Logical(number)});members.Add(new(ci,vi,car,seed,model));layerByVehicle.Add((ci,vi),car.Layer);
             }
             consists.Add(new(){Name=train.Key.ToString(),Position=cars[0].Position,WorldYawDeg=cars[0].WorldYawDeg,Vehicles=cars});
         }

@@ -67,6 +67,11 @@ public sealed partial class TrainzLabWindow
     private void EnsureSurveyorRuleImage98(string file)
     {
         if(_ui is not { } ui||_shellArt.ContainsKey(file))return;
+        if (file.StartsWith(TrainzLab.Assets.ClassicSourceGroundTextures98.DriverCharacter.PortraitPrefix, StringComparison.Ordinal))
+        {
+            _ = Art(file);
+            return;
+        }
         string path=Path.Combine(_options.AssetsDir,"ui",file);
         if(File.Exists(path))_shellArt.Add(file,ui.Load(path));
     }

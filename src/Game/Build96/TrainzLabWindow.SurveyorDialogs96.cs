@@ -334,6 +334,8 @@ public sealed partial class TrainzLabWindow
                     }
                 });
             }
+            if (key == "HTML" && dialog.Commands.TryGetValue("running-number98", out var numberEdit))
+                Hit("running-number98", x + 6 * k, y + 4 * k, w - 12 * k, 18 * k, numberEdit);
             if (key == "PWEA" && dialog.Commands.TryGetValue(key, out var weatherOptions))
                 Hit("weather-options", x, y, w, h, weatherOptions);
             switch (e.Kind)
@@ -847,7 +849,17 @@ public sealed partial class TrainzLabWindow
                     NativeWell(x, y, w, h, k);
                     string text = dialog.Dynamic.TryGetValue(key, out var f) ? f() : "";
                     ui.BeginClip(x + 3 * k, y + 3 * k, w - 6 * k, h - 6 * k);
-                    try { DialogTextBlock96(text, x + 6 * k, y + 4 * k, w - 12 * k, h - 8 * k, ts, "l", white, true); } finally { ui.EndClip(); }
+                    try
+                    {
+                        float top = y + 4 * k;
+                        if (dialog.Dynamic.TryGetValue("running-number98", out var number))
+                        {
+                            ui.AndroidText(x + 6 * k, top, number(), yellow, ts);
+                            top += 18 * k;
+                        }
+                        DialogTextBlock96(text, x + 6 * k, top, w - 12 * k, h - (top - y) - 4 * k, ts, "l", white, true);
+                    }
+                    finally { ui.EndClip(); }
                     break;
                 }
                 case "editbox":
@@ -1332,12 +1344,47 @@ public sealed partial class TrainzLabWindow
         SetText96(d, "NAME", original);
         d.Dynamic["LYRL"] = () => "";
         d.Dynamic["HTML"] = () => string.Join("\n", train.Vehicles.Select((v, i) => (i + 1) + ". " + (v.Name.Length > 0 ? v.Name : "<kuid:" + v.Resource.User + ":" + v.Resource.Content + ">") + (v.Reversed ? "  (reversed)" : "")));
+        var frame = train.Vehicles[ordinal];
+        if (frame.RunningNumber98 is not null && _scene?.Assets.PreparedVehicles98.Any(vehicle =>
+                vehicle.Resource == frame.Resource && vehicle.AlphaNumbers98 is not null) == true)
+        {
+            string Current() => editor.NativeTrains93.First(t => t.Key == key).Vehicles[ordinal].RunningNumber98!;
+            d.Dynamic["running-number98"] = () => SurveyorDialogs96.All["EditRN"].Title + "  " + Current();
+            d.Commands["running-number98"] = () => OpenSurveyorRunningNumber98(d, editor, key, ordinal, Current());
+        }
         d.Ok = () =>
         {
             string name = Text96(d, "NAME").Trim();
             if (name != original) editor.RenameNativeTrainVehicle93(key, ordinal, name);
         };
         ShowSurveyorDialog96(d);
+    }
+
+    private void OpenSurveyorRunningNumber98(SvDialog96 properties, SurveyorEditorSession editor,
+        NativeEditorTrainKey93 key, int ordinal, string original)
+    {
+        var dialog = NewSurveyorDialog96("EditRN");
+        SetText96(dialog, "NAME", original);
+        if (!_pointerRouter.IsTouch) dialog.Focus = "NAME";
+        dialog.Commands["CNCL"] = () => CloseSurveyorDialog96(false);
+        dialog.Commands["OKAY"] = () =>
+        {
+            string number = Text96(dialog, "NAME");
+            if (number != original && (number.Length > 6 || number.Any(digit => !char.IsAsciiDigit(digit))))
+            {
+                dialog.Status = "Enter up to six digits.";
+                return;
+            }
+            CloseSurveyorDialog96(true);
+        };
+        dialog.Cancel = () => ShowSurveyorDialog96(properties);
+        dialog.Ok = () =>
+        {
+            string number = Text96(dialog, "NAME");
+            if (number != original) editor.SetNativeTrainRunningNumber98(key, ordinal, number);
+            ShowSurveyorDialog96(properties);
+        };
+        ShowSurveyorDialog96(dialog);
     }
 
     private void OpenSurveyorFind96(SurveyorEditorDesktop desktop, SurveyorEditorSession editor)

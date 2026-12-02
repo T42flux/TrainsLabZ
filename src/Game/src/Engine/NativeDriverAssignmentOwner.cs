@@ -46,6 +46,32 @@ public sealed class NativeDriverAssignmentOwner
         Reconcile();
     }
 
+    internal void LoadLocalCatalogue98(string? stateDirectory)
+    {
+        foreach (var row in TrainzLab.Assets.ClassicSourceGroundTextures98.DriverCharacter.ReadLocal(stateDirectory))
+            _catalog.TryAdd(row.RuntimeKey, new() { Kuid = row.RuntimeKey, Name = row.Name, Portrait = row.Image });
+    }
+
+    internal bool HasDriverAsset98(string key) => _catalog.ContainsKey(key);
+
+    internal string ResolveAuthoredDriver98(JsonElement properties)
+    {
+        return CompiledSessionProperties83.Find(properties, "driver") is { } identity
+            ? ResolveDriverAsset98(identity) : "";
+    }
+
+    internal string ResolveDriverAsset98(JsonElement identity)
+    {
+        string key = CompiledSessionProperties83.Scalar(identity);
+        if (identity.ValueKind == JsonValueKind.Object && identity.TryGetProperty("version", out var revision) &&
+            uint.TryParse(CompiledSessionProperties83.Scalar(revision), out uint version) && version <= 127)
+        {
+            string exact = FormattableString.Invariant($"{key}:{version}");
+            if (_catalog.ContainsKey(exact)) return exact;
+        }
+        return key;
+    }
+
     public void BindPool(Dictionary<string,DriverAssignment> pool)
     {_windowPool=pool;foreach(var row in pool.Values)Adopt(row);Reconcile();}
     private void Adopt(DriverAssignment driver)

@@ -517,6 +517,9 @@ public static partial class AssetLoader
             localAddons98.FixedTrackMarkMeshOffset98 = LoadPortableCatalogueGeometry98(
                 objectsCatalogue, markers, materials, meshes, textures, out _);
 #endif
+        var carriedSplineAliases98 = ClassicCarriedSplineAliases98(splineAssets, externalSplineLod98);
+        foreach (var (requested, provider) in carriedSplineAliases98)
+            splineAssets.Add(requested, provider);
         var preparedVehicles98 = LoadPreparedVehicles98(addonStateDir, assetsDir, meshes, materials, textures);
         preparedVehicles98 = LoadHighlandSleeper98(mapDir, preparedVehicles98, meshes, materials, textures);
         preparedVehicles98 = LoadHighlandFreight98(mapDir, preparedVehicles98, meshes, materials, textures);
@@ -637,6 +640,7 @@ public static partial class AssetLoader
             Bridges2 = bridges2,
             LegacyBridges = legacyBridges,
             SplineAssets = splineAssets,
+            CarriedSplineAliases98 = carriedSplineAliases98.Keys.ToHashSet(StringComparer.Ordinal),
             LocalAddons98 = localAddons98,
             PreparedVehicles98 = preparedVehicles98,
             LocalClass47Donor98 = TrainzLab.Engine.Surveyor.TrainAuthoring.LocalClass47Stock98.Load(addonStateDir),
@@ -689,7 +693,7 @@ public static partial class AssetLoader
                 Consists = consists.Count,
                 ConsistVehicles = consists.Sum(c => c.Vehicles.Count),
                 ConsistParts = consists.Sum(c => c.Vehicles.Sum(v => v.Parts.Count)),
-                SplineAssets = splineAssets.Count,
+                SplineAssets = splineAssets.Count - carriedSplineAliases98.Count,
             },
         };
 #if TRAINZLAB_SURVEYOR_90S1

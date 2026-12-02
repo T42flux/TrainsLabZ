@@ -91,7 +91,7 @@ public sealed partial class Scene
                     var draw=group.Parts[start+i];var spec=Assets.Materials[draw.Material.Id];
                     ready=draw.Mesh.IsGpuResident;
                     if(spec.Texture is {} required)
-                        ready&=Assets.Textures.ContainsKey(required)&&draw.Material.Texture is {IsGpuResident:true};
+                        ready&=Assets.Textures.ContainsKey(required)&&draw.OriginalMaterial98.Texture is {IsGpuResident:true};
                 }
                 if(!ready){model.ReleaseResources("Required PC mesh or authored texture is not GPU-resident.");_vehicleAnimationAdmissions.Remove(key);continue;}
                 _vehicleAnimationAdmissions[key]=new(model,source.Parts,group.Parts.GetRange(start,count).ToArray());

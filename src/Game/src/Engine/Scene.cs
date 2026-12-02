@@ -19,11 +19,20 @@ public sealed class SceneMaterial
     internal bool AmbientOnly98 { get; init; }
     public required int Id { get; init; }
     public required string Name { get; init; }
-    public Texture? Texture { get; init; }
+    private Texture? _texture;
+    public Texture? Texture { get => _texture; init => _texture = value; }
+    internal SceneMaterial WithNumberTexture98(Texture texture)
+    {
+        var material = (SceneMaterial)MemberwiseClone();
+        material._texture = texture;
+        material._alphaCut = TextureAlphaIsOpacity && texture.HasAlpha && BaseColor.W >= 1f;
+        return material;
+    }
     public Vector4 BaseColor { get; init; } = Vector4.One;
     public bool DoubleSided { get; init; }
     public bool Blend { get; init; }       // baseColor.a < 1 -> alpha blend
-    public bool AlphaCut { get; init; }    // texture carries meaningful alpha
+    private bool _alphaCut;
+    public bool AlphaCut { get => _alphaCut; init => _alphaCut = value; }    // texture carries meaningful alpha
     internal bool SunShadowAlphaCaster98 { get; init; }
     internal bool SuppressSunShadow98 { get; init; }
     /// <summary>Signal asset material: the head textures carry the G/A/R lamp
@@ -126,7 +135,9 @@ public sealed class ConsistDraw
     public Matrix4 BoneMatrix {get;set;}=Matrix4.Identity;
     public bool Hidden { get; set; }
     public required Mesh Mesh { get; init; }
-    public required SceneMaterial Material { get; init; }
+    internal SceneMaterial OriginalMaterial98 { get; private init; } = null!;
+    internal SceneMaterial? NumberMaterial98 { get; set; }
+    public required SceneMaterial Material { get => NumberMaterial98 ?? OriginalMaterial98; init => OriginalMaterial98 = value; }
     public required Matrix4 Model { get; set; }
     public required string Name { get; init; }
     public required bool IsBogey { get; init; }

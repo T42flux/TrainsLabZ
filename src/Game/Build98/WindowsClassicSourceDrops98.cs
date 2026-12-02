@@ -57,7 +57,7 @@ internal static class WindowsClassicSourceDrops98
         else File.Move(source, target);
     }
 
-    private static IEnumerable<(string Name, Func<Stream> Open)> FolderMembers(string root)
+    internal static IEnumerable<(string Name, Func<Stream> Open)> FolderMembers(string root)
     {
         var directories = new Stack<string>();
         directories.Push(root);

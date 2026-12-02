@@ -311,6 +311,7 @@ public string? GroundTexturePath94(SurveyorNativeKuid key)=>_groundTextures18.Te
 internal string? LocalGroundName98(SurveyorNativeKuid key)=>_actualScene18.Assets.LocalAddons98.GroundNames.GetValueOrDefault(key);
 internal string? LocalGroundRegion98(SurveyorNativeKuid key)=>_actualScene18.Assets.LocalAddons98.ClassicGround98.GetValueOrDefault(key).Region;
 public IReadOnlyList<SurveyorNativeKuid> TrackPalette18=>_actualScene18.Assets.SplineAssets
+    .Where(p => !_actualScene18.Assets.CarriedSplineAliases98.Contains(p.Key))
     .Where(p=>p.Value.ChunkyTrack is not null || _actualScene18.Assets.HasSplineGeometry98(p.Value) &&
         (p.Value.Class is "rail" or "road" or "fence" or "wire" or "trees" or "other" ||
          BridgeGuideGeometry97f11.AuthoringPlan(_actualScene18.Assets, p.Value) is not null)).Select(p=>

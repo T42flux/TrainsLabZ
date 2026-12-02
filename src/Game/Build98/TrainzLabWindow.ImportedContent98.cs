@@ -15,6 +15,7 @@ public sealed partial class TrainzLabWindow
     private Task<ImportedContentInventory98>? _importedRead98;
     private bool _importedReadStale98;
     private Task<string>? _importedRemoval98;
+    private Task<string?>? _importedWindowsImport98;
     private ImportedContentInventory98? _importedInventory98;
     private IReadOnlyList<ImportedContentRow98> _importedRows98 = [];
     private ImportedContentRow98? _importedSelected98;
@@ -50,6 +51,20 @@ public sealed partial class TrainzLabWindow
 
     private void UpdateImportedContent98()
     {
+        if (_importedWindowsImport98 is { IsCompleted: true } import)
+        {
+            _importedWindowsImport98 = null;
+            try
+            {
+                _importedStatus98 = import.GetAwaiter().GetResult() is null
+                    ? null : "Queued. Restart TrainzLab to install.";
+            }
+            catch (Exception error)
+            {
+                DebugLog.Add(DebugSeverity.Error, "local-asset-import", error.ToString());
+                _importedStatus98 = error.Message;
+            }
+        }
         if (!ImportedPageActive98) return;
         if (_importedRemoval98 is { IsCompleted: true } removal)
         {
@@ -157,7 +172,7 @@ public sealed partial class TrainzLabWindow
         float top = frame.Y + 48 * d, height = frameBottom - 5 * d - top;
         var list = new ImportedRect98(left, top, split - left - (_importedSelected98 is null ? 0 : 10 * d), height);
         var details = new ImportedRect98(split + d, top, MathF.Max(0, right - split - d), height);
-        float actionWidth = (LocalKuidImportAvailable98 ? 3 : 2) * 87 * d;
+        float actionWidth = (WindowsLocalKuidPicker98 ? 477 : (LocalKuidImportAvailable98 ? 3 : 2) * 87) * d;
         var search = new ImportedRect98(left, frame.Y + 11 * d, right - left - actionWidth, 29 * d);
         float footerTop = frameBottom + 11 * d;
         var footer = new ImportedRect98(frame.X + 6 * d, footerTop, frame.W - 12 * d,
@@ -184,7 +199,16 @@ public sealed partial class TrainzLabWindow
             () => { _importedSearch98.Clear(); FilterImportedContent98(); });
         Button("refresh", "Refresh", new(actionLeft + 87 * d, search.Y, 80 * d, search.H), RefreshImportedContent98,
             enabled: _importedRead98 is null);
-        if (LocalKuidImportAvailable98)
+        if (WindowsLocalKuidPicker98)
+        {
+            bool ready = _importedWindowsImport98 is null;
+            Button("import", "Import file", new(actionLeft + 174 * d, search.Y, 103 * d, search.H),
+                OpenLocalKuidImport98, enabled: ready);
+            Button("import-folder", "Import folder", new(actionLeft + 284 * d, search.Y, 113 * d, search.H),
+                () => StageWindowsLocalImport98(folder: true), enabled: ready);
+            Button("inbox", "Inbox", new(actionLeft + 404 * d, search.Y, 66 * d, search.H), OpenLocalKuidInbox98);
+        }
+        else if (LocalKuidImportAvailable98)
             Button("import", "Import", new(actionLeft + 174 * d, search.Y, 80 * d, search.H), OpenLocalKuidImport98);
 
         int visible = ImportedVisibleRows98(list, row);

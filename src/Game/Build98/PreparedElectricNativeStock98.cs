@@ -115,7 +115,10 @@ internal static class PreparedElectricNativeStock98
     {
         // Vehicle11 stores a second position and a quaternion after the
         // stationary vehicle fields. Keep the imported frame on the edited rail.
-        int position = frame.CoordinateOffset + TracksidePoseOffset;
+        var number = NativeVehicleNumberField98.Read(record.AsSpan(frame.BodyOffset, frame.BodyLength),
+            frame.CoordinateOffset - frame.BodyOffset);
+        if (number.IsEmpty) throw new InvalidDataException("The electric placement has no original Vehicle11 frame.");
+        int position = frame.CoordinateOffset + TracksidePoseOffset + number.Length - 5;
         record.AsSpan(frame.ActorOffset + 1, 16).CopyTo(record.AsSpan(position, 16));
         float yaw = BitConverter.UInt32BitsToSingle(edit.YawBits);
         var rotation = NativeBodyOrientation.Look(new(MathF.Sin(yaw), MathF.Cos(yaw), 0), Vector3.UnitZ);

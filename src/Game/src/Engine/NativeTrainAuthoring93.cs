@@ -4,7 +4,11 @@ using TrainzLab.Engine.Surveyor.ManagedS1;
 
 namespace TrainzLab.Engine.Surveyor.TrainAuthoring;
 
-public sealed record NativeTrainVehicleEdit93(int Ordinal,string Name,byte Layer,NativeTrackCoordinate Coordinate,TrainzLab.Engine.Surveyor.Native.SurveyorNativeCoordinate Position,uint YawBits,bool Reversed);
+public sealed record NativeTrainVehicleEdit93(int Ordinal,string Name,byte Layer,NativeTrackCoordinate Coordinate,TrainzLab.Engine.Surveyor.Native.SurveyorNativeCoordinate Position,uint YawBits,bool Reversed)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? RunningNumber98 { get; init; }
+}
 public sealed record NativeTrainConstruction93(NativeEditorTrainKey93 Target,NativeEditorTrainKey93 Template,string TemplateSha256,NativeTrainVehicleEdit93[] Vehicles,bool Deleted=false,NativeTrainComposition93? Composition=null);
 public sealed record NativeTrainAuthoringSave93(string Schema,string OriginalRouteSha256,string OriginalProfileSha256,string RouteSha256,string ProfileSha256,NativeTrainConstruction93[] Constructions,
     [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -126,7 +130,9 @@ public sealed class NativeTrainAuthoring93
     {
         Ready();var existing=Trains.Single(t=>t.Key==key);var source=edits.TryGetValue(key,out var prior)?prior.Template:key;
         if(!templates.TryGetValue(source,out var template))throw new InvalidDataException("Edited train lost its native source template.");
-        Change(()=>{var recipe=new NativeTrainConstruction93(key,source,template.Description.Sha256,placements.ToArray(),Composition:prior?.Composition);ApplyRecipe(recipe);edits[key]=recipe;});
+        var edited = placements.Select(edit => edit.RunningNumber98 is not null || (uint)edit.Ordinal >= (uint)existing.Vehicles.Count
+            ? edit : edit with { RunningNumber98 = existing.Vehicles[edit.Ordinal].RunningNumber98 }).ToArray();
+        Change(()=>{var recipe=new NativeTrainConstruction93(key,source,template.Description.Sha256,edited,Composition:prior?.Composition);ApplyRecipe(recipe);edits[key]=recipe;});
     }
     public NativeEditorTrainKey93 AddStock93(NativeTrainStockKey93 member,bool session,byte layer,IReadOnlyList<NativeTrainVehicleEdit93> placements)
     {
@@ -362,6 +368,7 @@ public sealed class NativeTrainAuthoring93
             if (recipe.Composition is { } current && PreparedElectricNativeStock98.IsSource(
                     stock.Require(current.Members[edit.Ordinal]).Stock.InstalledMember))
                 PreparedElectricNativeStock98.WritePlacementPose(bytes, v, edit);
+            if (edit.RunningNumber98 is { } number) bytes = NativeTrainAuthoringBank93.SetRunningNumber98(bytes, v, number);
             bytes=NativeTrainAuthoringBank93.Rename(bytes,v,edit.Name);
         }
         if(recipe.Vehicles.Select(v=>v.Ordinal).Distinct().Count()!=recipe.Vehicles.Length)throw new InvalidDataException("Duplicated native vehicle ordinal in authoring receipt.");
@@ -414,7 +421,7 @@ public sealed class NativeTrainAuthoring93
                     record[p + 28] = layers[index];
                     return new NativeTrainVehicleEdit93(vehicle.Ordinal, vehicle.Name, layers[index], vehicle.Coordinate,
                         TrainzLab.Engine.Surveyor.Native.SurveyorNativeCoordinate.Read(record, p),
-                        NativeTrainAuthoringBank93.U(record, p + 16), vehicle.Reversed);
+                        NativeTrainAuthoringBank93.U(record, p + 16), vehicle.Reversed) { RunningNumber98 = vehicle.RunningNumber98 };
                 }).ToArray();
                 if (source != target)
                 {

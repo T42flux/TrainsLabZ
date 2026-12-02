@@ -6,7 +6,8 @@ namespace TrainzLab.Engine;
 public static partial class SplineBuilder
 {
     private static bool UsesClassicImportedRoles98(SplineAssetInfo asset) =>
-        asset.UsesImportedSplineRoles98 && asset.Roles.Count > 1 && asset.Class is "road" or "fence" or "rail";
+        asset.UsesImportedSplineRoles98 && (asset.RigidLegacyRoad98 || asset.Roles.Count > 1) &&
+        asset.Class is "road" or "fence" or "rail";
 
     private sealed record ImportedSplineModule98(List<SplineAssetMeshInfo> Meshes, float Origin, float Width);
 
@@ -31,6 +32,11 @@ public static partial class SplineBuilder
         if (length < 1e-4f) return;
 
         var body = ImportedSplineModule(assets, asset, "body");
+        if (asset.RigidLegacyRoad98)
+        {
+            EmitRigidLegacyRoad98(assets, stats, asset, body.Meshes, chain, arc, preserveHeight, conform);
+            return;
+        }
         var start = ImportedSplineModule(assets, asset, "initiator");
         var divider = ImportedSplineModule(assets, asset, "divider");
         var end = ImportedSplineModule(assets, asset, "terminator");
@@ -70,6 +76,62 @@ public static partial class SplineBuilder
                 if (road) stats.RoadPieces++;
                 else stats.FencePieces++;
             }
+        }
+    }
+
+    private static void EmitRigidLegacyRoad98(SceneAssets assets, SplineBuildStats stats, SplineAssetInfo asset,
+        List<SplineAssetMeshInfo> body, Vector3[] samples, float[] arc, bool[]? preserveHeight, bool conform)
+    {
+        if (body.Count == 0) return;
+        float length = arc[^1];
+        // ANG1 TrackStretch 0x606a2c seats at span/count. TrackSpec 0x5b50f8 and 0x5b4f18
+        // orient from adjacent positions and scale the authored local longitudinal axis about its origin.
+        int count = Math.Max(1, checked((int)(length / asset.SegmentLengthM)));
+        float step = length / count;
+        float scale = step / asset.SegmentLengthM;
+        TerrainData? terrain = conform ? assets.Terrain : null;
+        Vector3 position = SampleSeat(0f);
+        for (int cell = 0; cell < count; cell++)
+        {
+            Vector3 next = SampleSeat(cell + 1 == count ? length : (cell + 1) * step);
+            Vector3 direction = next - position;
+            if (direction.LengthSquared > 1e-8f)
+            {
+                Matrix4 frame = Orient(direction.Normalized());
+                foreach (var piece in body)
+                {
+                    MeshData source = assets.Meshes[piece.MeshId];
+                    var (vertices, indices) = stats.BentBucket(source.MaterialId, position);
+                    uint first = (uint)(vertices.Count / MeshData.VertexStrideFloats);
+                    var words = source.Vertices;
+                    for (int at = 0; at < words.Length; at += MeshData.VertexStrideFloats)
+                    {
+                        Vector3 local = new(words[at], words[at + 1], words[at + 2] * scale);
+                        Vector3 world = position + Vector3.TransformVector(local, frame);
+                        Vector3 normal = new(words[at + 3], words[at + 4], words[at + 5] / scale);
+                        normal = Vector3.TransformVector(normal, frame);
+                        if (normal.LengthSquared > 0f) normal.Normalize();
+                        vertices.Add(world.X); vertices.Add(world.Y); vertices.Add(world.Z);
+                        vertices.Add(normal.X); vertices.Add(normal.Y); vertices.Add(normal.Z);
+                        vertices.Add(words[at + 6]); vertices.Add(words[at + 7]);
+                    }
+                    foreach (uint index in source.Indices) indices.Add(first + index);
+                    stats.RoadPieces++;
+                }
+            }
+            position = next;
+        }
+
+        Vector3 SampleSeat(float distance)
+        {
+            int segment = ChainSegment20261106(arc, samples.Length, distance);
+            float span = arc[segment + 1] - arc[segment];
+            Vector3 seat = span > 0f ? Vector3.Lerp(samples[segment], samples[segment + 1],
+                Math.Clamp((distance - arc[segment]) / span, 0f, 1f)) : samples[segment];
+            if (preserveHeight?[segment] != true && terrain is { Sections.Count: > 0 } &&
+                terrain.SampleSurfaceHeight(seat.X, seat.Z) is float ground)
+                seat.Y = ground;
+            return seat;
         }
     }
 

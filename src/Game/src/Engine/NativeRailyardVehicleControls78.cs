@@ -77,7 +77,7 @@ public sealed class NativeRailyardVehicleControls78
                 { Horn = PreparedGarrattAudio98.HornId, HasPantograph = vehicle.MeshSlots.Length != 0 };
         if (vehicle.ElectricAudio is { } audio)
             _vehicles[audio.Key] = PreparedElectricLamps98.PreviewHeadlights(vehicle, _vehicles[audio.Key] with
-                { Horn = audio.HornId, HasPantograph = vehicle.MeshSlots.Length != 0 });
+                { Horn = vehicle.HornAudio?.HornId ?? audio.HornId, HasPantograph = vehicle.MeshSlots.Length != 0 });
     }
 
     internal void AddPreparedWagon98(string key) => _vehicles.Add(key,

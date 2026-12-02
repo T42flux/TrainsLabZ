@@ -270,6 +270,19 @@ public static partial class AssetLoader
                         converted, row.Key, row.IndexRow["name"]!.GetValue<string>(), row.Dependencies.Select(key => key.ToString()));
                     continue;
                 }
+                if (row.Kind == ClassicSourceGroundTextures98.DriverMesh.Kind)
+                {
+                    _ = ClassicSourceGroundTextures98.DriverMesh.ReadInstalled(PortablePath98(scratch, row.Original),
+                        converted, row.Key, row.IndexRow["name"]!.GetValue<string>(), row.Dependencies.Select(key => key.ToString()));
+                    continue;
+                }
+                if (row.Kind == ClassicSourceGroundTextures98.DriverCharacter.Kind)
+                {
+                    _ = CheckPortablePng98(Path.Combine(converted, ClassicSourceGroundTextures98.DriverCharacter.PortraitMember));
+                    _ = ClassicSourceGroundTextures98.DriverCharacter.ReadInstalled(PortablePath98(scratch, row.Original),
+                        converted, row.Key, row.IndexRow["name"]!.GetValue<string>(), row.Dependencies.Select(key => key.ToString()));
+                    continue;
+                }
                 var payload = Path.Combine(converted, "asset.json");
                 using (var description = JsonDocument.Parse(File.ReadAllBytes(payload)))
                     if (description.RootElement.GetProperty("kind").GetString() != row.Kind)
@@ -391,7 +404,8 @@ public static partial class AssetLoader
             string converted = traincar || stockDonor ? original : "converted/" + leaf;
             if (row.GetProperty("folder").GetString() != original || row.GetProperty("converted").GetString() != converted ||
                 kind is not ("scenery" or "track" or "trackside" or "groundtexture" or "traincar" or "consist" or "stockdonor" or
-                    ClassicSourceGroundTextures98.HtmlAsset.Kind) ||
+                    ClassicSourceGroundTextures98.HtmlAsset.Kind or ClassicSourceGroundTextures98.DriverCharacter.Kind or
+                    ClassicSourceGroundTextures98.DriverMesh.Kind) ||
                 stockDonor && rows.GetArrayLength() != 1)
                 throw new InvalidDataException($"Invalid package paths or kind for {key}.");
             var references = row.GetProperty("dependencies");
@@ -472,7 +486,9 @@ public static partial class AssetLoader
                 string member = name[(folder.Length + 1)..];
                 allowed = owner.Kind == "traincar" ? PortableTraincarMember98(name, owner.Original, hash) :
                     folder == owner.Original || (owner.Kind == "consist" ? member == "consist.json" :
-                        member is "asset.json" or "meshes.bin");
+                        owner.Kind == ClassicSourceGroundTextures98.DriverCharacter.Kind
+                            ? member is "asset.json" or ClassicSourceGroundTextures98.DriverCharacter.PortraitMember
+                            : member == "asset.json" || owner.Kind != ClassicSourceGroundTextures98.DriverMesh.Kind && member == "meshes.bin");
             }
             else if (ordinary)
                 allowed = name == "textures/" + hash + ".png";
@@ -494,8 +510,11 @@ public static partial class AssetLoader
             }
             bool consist = asset.Kind == "consist";
             if (!exactNames.Contains(asset.Converted + (consist ? "/consist.json" : "/asset.json")) ||
-                !consist && asset.Kind is not ("groundtexture" or ClassicSourceGroundTextures98.HtmlAsset.Kind) &&
+                !consist && asset.Kind is not ("groundtexture" or ClassicSourceGroundTextures98.HtmlAsset.Kind or
+                    ClassicSourceGroundTextures98.DriverCharacter.Kind or ClassicSourceGroundTextures98.DriverMesh.Kind) &&
                     !exactNames.Contains(asset.Converted + "/meshes.bin") ||
+                asset.Kind == ClassicSourceGroundTextures98.DriverCharacter.Kind &&
+                    !exactNames.Contains(asset.Converted + "/" + ClassicSourceGroundTextures98.DriverCharacter.PortraitMember) ||
                 !result.Keys.Any(name => name.StartsWith(asset.Original + "/", StringComparison.Ordinal) &&
                     (name[(asset.Original.Length + 1)..].Equals("config.chump", StringComparison.OrdinalIgnoreCase) ||
                      name[(asset.Original.Length + 1)..].Equals("config.txt", StringComparison.OrdinalIgnoreCase))))

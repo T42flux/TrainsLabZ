@@ -122,7 +122,28 @@ public static partial class AssetLoader
         }
         if (audioDisposition != "source-pinned")
             throw new InvalidDataException("Unknown Classic cab control-audio declaration.");
-        byte[] table = Read(sound + "cabin.txt", 128 * 1024);
+        var audio = ReadClassicCabAudio98(provider, interior, configHash, sound,
+            member => files.TryGetProperty(member, out var hash) ? hash.GetString() : null, Read);
+        return new(cab, attachment, mounted, controlsMetadata.Sha256, meshes, materials, newImages, audio);
+    }
+
+    private static PreparedClassicCabAudio98? ReadClassicElectricCabAudio98(string directory, JsonElement row,
+        CabControlSources.Interior controls)
+    {
+        var original = row.GetProperty("sources").GetProperty("interior");
+        var members = original.GetProperty("members");
+        const string sound = "sound/";
+        if (!members.TryGetProperty(sound + "cabin.txt", out _)) return null;
+        var provider = PreparedLocalVehicleStore98.Kuid(original.GetProperty("kuid"));
+        return ReadClassicCabAudio98(provider, controls.Kuid, controls.ConfigSha256, sound,
+            member => members.TryGetProperty(member, out var hash) ? PreparedLocalVehicleStore98.Text(hash, "sha256") : null,
+            (member, maximum) => PreparedElectricVehicle98.ReadMember(directory, row, "interior", member, maximum));
+    }
+
+    private static PreparedClassicCabAudio98 ReadClassicCabAudio98(SurveyorNativeKuid provider, string interior,
+        string configHash, string sound, Func<string, string?> pin, Func<string, int, byte[]> read)
+    {
+        byte[] table = read(sound + "cabin.txt", 128 * 1024);
         var audioRows = new List<CabSoundSources.Row>();
         var samples = new Dictionary<string, CabSoundSources.Sample>(StringComparer.Ordinal);
         var waves = new Dictionary<string, byte[]>(StringComparer.Ordinal);
@@ -137,17 +158,15 @@ public static partial class AssetLoader
             string id = FormattableString.Invariant($"cab-local:{provider}:{tokens[2].ToLowerInvariant()}");
             audioRows.Add(new(tokens[0], tokens[1], id));
             if (samples.ContainsKey(id)) continue;
-            if (!tokens[2].EndsWith(".wav", StringComparison.OrdinalIgnoreCase) ||
-                !files.TryGetProperty(member, out var hash))
+            string? hash = pin(member);
+            if (!tokens[2].EndsWith(".wav", StringComparison.OrdinalIgnoreCase) || hash is null)
             {
                 samples.Add(id, new(id, true, null, null));
                 continue;
             }
-            waves.Add(id, Read(member, 16 * 1024 * 1024));
-            samples.Add(id, new(id, false, member, hash.GetString()));
+            waves.Add(id, read(member, 16 * 1024 * 1024));
+            samples.Add(id, new(id, false, member, hash));
         }
-        var audio = new PreparedClassicCabAudio98(new(interior, configHash, audioRows, samples),
-            PreparedLocalVehicleStore98.Hash(table), waves);
-        return new(cab, attachment, mounted, controlsMetadata.Sha256, meshes, materials, newImages, audio);
+        return new(new(interior, configHash, audioRows, samples), PreparedLocalVehicleStore98.Hash(table), waves);
     }
 }

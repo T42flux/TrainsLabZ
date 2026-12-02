@@ -4,7 +4,7 @@ using TrainzLab.Engine.Surveyor.Native;
 
 namespace TrainzLab.Engine;
 
-internal sealed record PreparedElectricAudio98(string Key, string HornKuid,
+internal sealed record PreparedElectricAudio98(string Key, string? HornKuid,
     IReadOnlyDictionary<string, byte[]> Samples)
 {
     internal string HornId => "local_horn_" + Key.Replace(':', '_');
@@ -19,13 +19,16 @@ internal sealed record PreparedElectricAudio98(string Key, string HornKuid,
     internal static PreparedElectricAudio98 Read(string directory, JsonElement row, SurveyorNativeConfig body)
     {
         var description = row.GetProperty("audio");
-        var horn = description.GetProperty("horn");
+        bool legacyHorn = description.TryGetProperty("horn", out var horn);
+        if (legacyHorn == row.TryGetProperty("hornSound", out _))
+            throw new InvalidDataException("Prepared electric requires one original horn source recipe.");
         var engine = description.GetProperty("engine");
-        var hornKuid = Check(horn, "hornsound");
+        string? hornKuid = legacyHorn ? Check(horn, "hornsound").ToString() : null;
         _ = Check(engine, "enginesound");
         var samples = new Dictionary<string, byte[]>(StringComparer.Ordinal);
-        foreach (string role in new[] { "horn", "idle" })
-            Add(samples, horn.GetProperty("samples").GetProperty(role), "hornsound", role + ".wav", role);
+        if (legacyHorn)
+            foreach (string role in new[] { "horn", "idle" })
+                Add(samples, horn.GetProperty("samples").GetProperty(role), "hornsound", role + ".wav", role);
         for (int notch = 1; notch <= 8; notch++)
         {
             string level = notch.ToString(CultureInfo.InvariantCulture);
@@ -38,7 +41,7 @@ internal sealed record PreparedElectricAudio98(string Key, string HornKuid,
                     FormattableString.Invariant($"down {notch} - {notch - 1}.wav"), FormattableString.Invariant($"down_{notch}_{notch - 1}"));
         }
         var traincar = body.ReadKuid("kuid");
-        return new(FormattableString.Invariant($"{traincar.User}:{traincar.Content}"), hornKuid.ToString(), samples);
+        return new(FormattableString.Invariant($"{traincar.User}:{traincar.Content}"), hornKuid, samples);
 
         SurveyorNativeKuid Check(JsonElement descriptor, string kind)
         {
@@ -169,15 +172,19 @@ public sealed partial class AudioEngine
             if (vehicle.DieselAudio is { } diesel) BindPreparedDiesel98(diesel);
             if (vehicle.HornAudio is { } horn) BindPreparedHorn98(horn);
             if (vehicle.Template.Spec.NumberedSteamAudio98 is { } steam) BindPreparedSteamRpm98(steam);
-            if (vehicle.ElectricAudio is not { } audio || _horns.ContainsKey(audio.HornId)) continue;
+            if (vehicle.ElectricAudio is not { } audio || _traincarEngine.GetValueOrDefault(audio.Key) == audio.EngineTag)
+                continue;
             foreach (var (role, bytes) in audio.Samples)
                 BindPreparedSample98(audio.Voice(role), bytes);
-            string start = audio.Voice("horn");
-            string idle = audio.Voice("idle");
-            _horns.Add(audio.HornId, new(audio.HornId, start, idle, null, 1, "start-loop", false,
-                null, audio.HornKuid, "horn.wav", NativePlayback: "two-part"));
-            _hornClipToMain.Add(start, audio.HornId);
-            _traincarHorn.Add(audio.Key, audio.HornId);
+            if (audio.HornKuid is { } originalHorn)
+            {
+                string start = audio.Voice("horn");
+                string idle = audio.Voice("idle");
+                _horns.Add(audio.HornId, new(audio.HornId, start, idle, null, 1, "start-loop", false,
+                    null, originalHorn, "horn.wav", NativePlayback: "two-part"));
+                _hornClipToMain.Add(start, audio.HornId);
+                _traincarHorn.Add(audio.Key, audio.HornId);
+            }
             _traincarEngine.Add(audio.Key, audio.EngineTag);
             Prewarm(audio.Samples.Keys.Select(audio.Voice));
         }

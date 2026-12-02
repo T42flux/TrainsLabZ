@@ -98,7 +98,12 @@ public sealed partial class GslHost
     public void BindNativeWorld(TrainSim world)
     {
         ArgumentNullException.ThrowIfNull(world);
-        if(_driverLifecycleCatalog is {} path)world.NativeDrivers.LoadCatalog(path);
+        if (_driverLifecycleCatalog is { } path)
+        {
+            world.NativeDrivers.LoadCatalog(path);
+            if (!ReferenceEquals(_nativeDriverOwner, world.NativeDrivers))
+                world.NativeDrivers.LoadLocalCatalogue98(ClassicHtmlStateDirectory98);
+        }
         if (_nativeDriverOwner is { } prior)
         {
             prior.DriverTrainChanged98=null;

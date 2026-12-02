@@ -52,7 +52,8 @@ public static class NativeTrainPlacement93
         {
             var source=rows[i];bool reversed=source.Reversed^reverse;var c=coordinates[i];
             if(reversed){if(!route.TryLength(c.Edge,out float length))throw new InvalidDataException("Current native vehicle coordinate lost its owning curve.");c=c with{Distance=length-c.Distance,Flipped=!c.Flipped};}
-            edits.Add(DescribeAt98(route, i==0&&firstName is not null?firstName:source.Name, i, layer, c, reversed));
+            edits.Add(DescribeAt98(route, i==0&&firstName is not null?firstName:source.Name, i, layer, c, reversed)
+                with { RunningNumber98 = source.RunningNumber98 });
         }
         return edits.AsReadOnly();
     }
