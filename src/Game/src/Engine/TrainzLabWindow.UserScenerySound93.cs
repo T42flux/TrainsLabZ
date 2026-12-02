@@ -2,7 +2,7 @@ namespace TrainzLab.Engine;
 
 public sealed partial class TrainzLabWindow
 {
-    private UserScenerySoundPosePlan93? UserScenerySoundPlan93=>_activeUserSession93?.Native.SceneryConversion?.SoundPlan;
+    private UserScenerySoundPosePlan93? UserScenerySoundPlan93=>_activeUserSession93?.Native.ScenerySoundPlan98;
     private bool HasUserScenerySoundRequirement93=>UserScenerySoundPlan93?.RequiresConsumer==true;
     // Root InitScenerySounds: immediately after constructing actual _sceneryAudio,
     // before ANY Tick/Event/RestoreContinuation on that owner.

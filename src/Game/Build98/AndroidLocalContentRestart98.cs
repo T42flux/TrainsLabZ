@@ -31,7 +31,7 @@ public static partial class AssetLoader
             string index = PlayerDataLayout98.LocalIndex(state);
             AdmitLocalKuidInbox98(assets, userData, legacy, index, result, new(StringComparer.Ordinal), null, startup: true);
             if (removals is not null && Directory.Exists(removals))
-                ApplyAndroidLocalRemovals98(state, userData, removals, legacy, index, result);
+                ApplyAndroidLocalRemovals98(assets, state, userData, removals, legacy, index, result);
         }
         catch (Exception error) when (LocalAddonDataError98(error))
         {
@@ -42,6 +42,12 @@ public static partial class AssetLoader
     }
 
     internal static string QueueAndroidLocalRemoval98(string? state, string kuid)
+        => QueueAndroidLocalRemovalCore98(null, state, kuid);
+
+    internal static string QueueAndroidLocalRemovalFromAssets98(string assets, string? state, string kuid)
+        => QueueAndroidLocalRemovalCore98(assets, state, kuid);
+
+    private static string QueueAndroidLocalRemovalCore98(string? assets, string? state, string kuid)
     {
         try
         {
@@ -52,7 +58,8 @@ public static partial class AssetLoader
                 string legacy = Path.Combine(PlayerDataLayout98.LocalAddons(state), "index.json");
                 string indexPath = PlayerDataLayout98.LocalIndex(state);
                 var index = ReadPortableIndex98(indexPath);
-                var row = AndroidRemovalTarget98(state, index, legacy, key);
+                var row = AndroidRemovalTarget98(state, index, legacy, key,
+                    assets is null ? null : new(() => AndroidRemovalStock98(assets, userData)));
                 if (row is null) return "This asset is outside the portable removal store.";
                 string pending = AndroidRemovalsDirectory98(userData);
                 UserSessionRegistry93.NoLinks(pending);
@@ -72,7 +79,7 @@ public static partial class AssetLoader
         }
     }
 
-    private static void ApplyAndroidLocalRemovals98(string state, string userData, string pending, string legacy,
+    private static void ApplyAndroidLocalRemovals98(string assets, string state, string userData, string pending, string legacy,
         string indexPath, LocalKuidAddons98 result)
     {
         lock (KuidInboxGate98)
@@ -84,6 +91,7 @@ public static partial class AssetLoader
             string lockPath = Path.Combine(local, "import.lock");
             UserSessionRegistry93.NoLinks(lockPath);
             using var importLock = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            var stock = new Lazy<HashSet<SurveyorNativeKuid>>(() => AndroidRemovalStock98(assets, userData));
             foreach (string marker in Directory.EnumerateFiles(pending, "*.json").Order(StringComparer.Ordinal))
             {
                 try
@@ -92,7 +100,7 @@ public static partial class AssetLoader
                         ?? throw new InvalidDataException("The local content removal request is empty.");
                     var key = PortableKey98(request.Kuid);
                     var index = ReadPortableIndex98(indexPath);
-                    var row = AndroidRemovalTarget98(state, index, legacy, key);
+                    var row = AndroidRemovalTarget98(state, index, legacy, key, stock);
                     // A previous startup can have published this index before consuming its request.
                     if (row is not null)
                     {
@@ -115,7 +123,15 @@ public static partial class AssetLoader
         }
     }
 
-    private static JsonObject? AndroidRemovalTarget98(string? state, JsonObject index, string legacy, SurveyorNativeKuid key)
+    private static HashSet<SurveyorNativeKuid> AndroidRemovalStock98(string assets, string userData)
+    {
+        var known = PortableBuiltIns98(assets);
+        known.UnionWith(PortablePreparedVehicleKeys98(userData));
+        return known;
+    }
+
+    private static JsonObject? AndroidRemovalTarget98(string? state, JsonObject index, string legacy,
+        SurveyorNativeKuid key, Lazy<HashSet<SurveyorNativeKuid>>? stock)
     {
         var current = CheckedRows(index);
         var row = current.SingleOrDefault(item => IndexedKuid98(item) == key);
@@ -123,18 +139,33 @@ public static partial class AssetLoader
         var old = ReadPortableIndex98(legacy);
         if (PortableIndexKeys98(old).Contains(key))
             throw new InvalidDataException($"{key} also belongs to the legacy add-on store.");
-        foreach (var dependent in current.Concat(CheckedRows(old)))
+        var retained = current.Concat(CheckedRows(old)).Where(item => !ReferenceEquals(item, row)).ToArray();
+        bool SameFamily(SurveyorNativeKuid other) => other.User == key.User && other.Content == key.Content;
+        bool? baseStillAvailable = null;
+        bool RemovalLosesReference98(SurveyorNativeKuid requested)
         {
-            if (ReferenceEquals(dependent, row)) continue;
+            if (requested.Version != 0) return requested == key;
+            if (!SameFamily(requested)) return false;
+            baseStillAvailable ??= retained.Any(item => SameFamily(IndexedKuid98(item))) ||
+                stock?.Value.Any(candidate => candidate != key && SameFamily(candidate)) == true;
+            return baseStillAvailable == false;
+        }
+
+        foreach (var dependent in retained)
+        {
             var dependencies = dependent["dependencies"] as JsonArray
                 ?? throw new InvalidDataException("Could not verify the dependencies in the installed asset index.");
-            if (dependencies.Any(reference => PortableKey98(reference?.GetValue<string>()) == key))
-                throw new InvalidDataException($"Installed asset {IndexedKuid98(dependent)} requires {key}.");
+            foreach (var reference in dependencies)
+            {
+                var requested = PortableKey98(reference?.GetValue<string>());
+                if (RemovalLosesReference98(requested))
+                    throw new InvalidDataException($"Installed asset {IndexedKuid98(dependent)} requires {requested}; removing {key} leaves no match.");
+            }
         }
         string kind = row["kind"]?.GetValue<string>() ?? "";
-        if (kind is not ("scenery" or "track" or "groundtexture"))
-            throw new InvalidDataException("This asset kind does not use the portable scenery, spline or paint store.");
-        CheckAndroidRetainedWorlds98(state, key, kind);
+        if (kind is not ("scenery" or "track" or "groundtexture" or "consist"))
+            throw new InvalidDataException("This asset kind does not use the portable add-on store.");
+        CheckAndroidRetainedWorlds98(state, key, kind, RemovalLosesReference98);
         return row;
 
         static IEnumerable<JsonObject> CheckedRows(JsonObject packageIndex) => packageIndex["assets"]!.AsArray()
@@ -150,7 +181,8 @@ public static partial class AssetLoader
         return PortableKey98(author, id, revision);
     }
 
-    private static void CheckAndroidRetainedWorlds98(string? state, SurveyorNativeKuid key, string kind)
+    private static void CheckAndroidRetainedWorlds98(string? state, SurveyorNativeKuid key, string kind,
+        Func<SurveyorNativeKuid, bool> losesDeclaredReference)
     {
         string sessionStore = PlayerDataLayout98.UserSessions(state);
         string owner = Path.TrimEndingDirectorySeparator(Path.GetFullPath(PlayerDataLayout98.UserData(state)));
@@ -217,7 +249,7 @@ public static partial class AssetLoader
         bool ConfigUses(string member)
         {
             var config = new SurveyorNativeConfig(PreparedLocalVehicleStore98.Read(member, 1024 * 1024));
-            return ImportedContentInventory98.ConfigReferences(config, default).ContainsKey(key);
+            return ImportedContentInventory98.ConfigReferences(config, default).Keys.Any(losesDeclaredReference);
         }
 
         bool GroundUses(string member)

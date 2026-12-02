@@ -251,8 +251,11 @@ public static partial class AssetLoader
 
             // Validate every destination before the first move. Any orphan from an interrupted publication
             // is reused only if every path and byte agrees with this exact package.
+            var textureMembers = previewMaterials.Select(material => material.Texture)
+                .Where(LocalTexturePath98).Select(texture => texture!["addons/".Length..])
+                .Where(members.ContainsKey).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal);
             var paths = incoming.SelectMany(row => new[] { row.Original, row.Converted })
-                .Concat(members.Keys.Where(name => name.StartsWith("textures/", StringComparison.Ordinal))).ToArray();
+                .Concat(textureMembers).ToArray();
             foreach (string name in paths) CheckPortableDestination98(scratch, local, name);
             foreach (string name in paths) PublishPortableMember98(scratch, local, name);
 

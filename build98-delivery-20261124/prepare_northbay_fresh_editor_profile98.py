@@ -234,25 +234,38 @@ def verified_gossen_orebin_state(actors):
                       preTickActorBodies=len(ids), initializedChildProperties=False)
 
 
-def verified_initialized_gossen_state(actors):
-    capture_sha = "84f17b334654a2514fb3b57dbbe3f12c1277ddd7df6827f619cb1b4131cec0f8"
-    body_sha = "16aed365ae2b510b8c058a7fdf582ab2b2481d25184569b38acd5879d40e53c1"
-    capture = json.loads(pinned(HERE / "northbay-gossen-orebin-registry-r2-queued-activation.json", capture_sha))
+INITIALIZED_INDUSTRIES = {
+    "gossen-orebin": ("northbay-gossen-orebin-registry-r2-queued-activation.json",
+        "84f17b334654a2514fb3b57dbbe3f12c1277ddd7df6827f619cb1b4131cec0f8", "77573:24159:2", [77573, 24159, 3], 5, 1, 1272,
+        "16aed365ae2b510b8c058a7fdf582ab2b2481d25184569b38acd5879d40e53c1"),
+    "tng-coal-mine": ("northbay-tng-coal-mine-registry-r3-activated.json",
+        "2466199cde293a2d85cf492ea3e7c05f366552ac17101b8bd9dbc77d2f0aac27", "77573:24155:2", [77573, 24155, 2], 2, 1, 1234,
+        "310799099e138efa0428eaa7cf78761305e212d7591cab4bfe47be447a23f441"),
+    "old-lucky-mill": ("northbay-old-lucky-mill-registry-r1-queued-activation.json",
+        "bd1938be3b05ecc4b20d7cd404704cb93098fcc514dedfe28ead3b87666f19ec", "77573:24103:4", [77573, 24103, 4], 1, 22, 7728,
+        "767bbc761ce935116e20d8834401c6cb5d9e37b38b77976542e1f0a13d118a4e"),
+}
+
+
+def verified_initialized_industry(actors, fixture):
+    filename, capture_sha, wire, selected, actor_count, queues, size, body_sha = fixture
+    capture = json.loads(pinned(HERE / filename, capture_sha))
     source = capture["authoredPlacement"]
     activation = source["scriptActivation"]
     before, after = activation["before"], activation["after"]
     body = bytes.fromhex(source["actors"][0]["hex"])
-    require(capture["passed"] and capture["placedLookup"]["nativeResource"] == [77573, 24159, 3] and
+    require(capture["passed"] and capture["placedLookup"]["nativeResource"] == selected and
+            capture["spec"] == dict(vtable="0xdea088", hasScriptClass=True, queueCount=queues) and
             activation["coordinator"]["entry"] == "0x779248" and
             activation["coordinator"]["state"]["status"] == "executed" and
-            len(before) == len(after) == len({row["instance"] for row in after.values()}) == 5 and
+            len(before) == len(after) == len({row["instance"] for row in after.values()}) == actor_count and
             all(row["instance"] == "0x0" for row in before.values()) and
             all(row["instance"] != "0x0" and row["nodeFlags"] & 15 == 7 and row["scriptDispatchGuard"] == 0
                 for row in after.values()) and
-            sum(event.get("signature") == "$void@TrainzGameObject::Init(Asset)" for event in activation["dispatch"]) == 5 and
-            len(body) == 1272 and digest(body) == body_sha and body[9] == 1,
-            "Original Gossen lifecycle or initialized actor state differs")
-    rows, ids = pack_verified_industry_rows(actors, source, "77573:24159:2", 5, body)
+            sum(event.get("signature") == "$void@TrainzGameObject::Init(Asset)" for event in activation["dispatch"]) == actor_count and
+            len(body) == size and digest(body) == body_sha and body[9] == 1,
+            f"Original lifecycle or initialized actor state differs for {wire}")
+    rows, ids = pack_verified_industry_rows(actors, source, wire, actor_count, body)
     return rows, dict(receiptSha256=capture_sha, actorIds=ids, bodySha256=body_sha,
                       initializedChildProperties=True, initializations=len(ids))
 
@@ -349,7 +362,8 @@ def prepare(source, assets):
     water_rows, water_control = verified_water_placement_control(actors, water_queue, water_recipe)
     princess_rows, princess_evidence = verified_princess_mine_state(actors)
     gossen_rows, gossen_evidence = verified_gossen_orebin_state(actors)
-    initialized_gossen, initialized_gossen_evidence = verified_initialized_gossen_state(actors)
+    initialized = {name: verified_initialized_industry(actors, fixture)
+                   for name, fixture in INITIALIZED_INDUSTRIES.items()}
     tng_rows, tng_evidence = verified_tng_coal_mine_state(actors)
     default_rows, default_evidence = verified_default_actor_state(actors)
     outputs = {
@@ -367,10 +381,10 @@ def prepare(source, assets):
         "evidence/water-dat-compatibility-rows.bin": water_rows,
         "evidence/princess-mine-dat-rows.bin": princess_rows,
         "evidence/gossen-orebin-dat-rows.bin": gossen_rows,
-        "evidence/gossen-orebin-initialized-rows.bin": initialized_gossen,
         "evidence/tng-coal-mine-dat-rows.bin": tng_rows,
         "evidence/typed-default-actor-records.bin": default_rows,
     }
+    outputs.update({f"evidence/{name}-initialized-rows.bin": recorded[0] for name, recorded in initialized.items()})
     summary = dict(schema="trainzlab-northbay-fresh-editor-profile-inputs/1", map=MAP, routeKuid=ROUTE,
                    profileKuid=PROFILE, runtimeSessionId="fresh-session-" + MAP,
                    originalProfileKuid=None, completeDat=False, originalSource=str(source),
@@ -396,7 +410,7 @@ def prepare(source, assets):
                        dict(index=2, owner="session train controls", verifiedEmpty=True, bytes=0),
                        dict(index=3, owner="route actor state", resolved=False, waterEvidence=water_evidence,
                             princessMineEvidence=princess_evidence, gossenOreBinEvidence=gossen_evidence,
-                            initializedGossenEvidence=initialized_gossen_evidence,
+                            initializedIndustryEvidence={name: recorded[1] for name, recorded in initialized.items()},
                             tngCoalMineEvidence=tng_evidence, defaultActorEvidence=default_evidence),
                        dict(index=4, owner="route script-library state", resolved=False),
                        dict(index=5, owner="clock owner", bytes=len(empty_clock), sha256=digest(empty_clock)),

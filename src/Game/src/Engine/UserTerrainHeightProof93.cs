@@ -48,6 +48,33 @@ public sealed class UserTerrainHeightProof93
         if(snapshot.OriginalGndSha256!=OriginalGroundSha256||snapshot.CurrentGndSha256!=CurrentGroundSha256)throw new InvalidDataException("Existing terrain surface consumer returned another native source cohort.");
         return snapshot;
     }
+    internal bool MatchesOriginalTerrain98(string map, AuthoredTerrainData? terrain)
+    {
+        if (terrain is null || terrain.RouteSha256 != OriginalTrackSha256) return false;
+        if (terrain.SourceSha256 == OriginalGroundSha256) return true;
+
+        // The Highland editor's pinned GND14 carries the same height words as
+        // the authored classic partitions. The two containers keep distinct identities.
+        if (map != HighlandProfile4Placement98.Map || OriginalTrackSha256 != HighlandProfile4Placement98.TrackSha ||
+            OriginalGroundSha256 != "e6b3ae14660b40d38cbdb26328ffd0bd4d8ccae96b1cbbae3c68af2d3a6e7993" ||
+            terrain.SourceSha256 != "ccf77a0c2bcb3ee9182ee6501d0b4e2cdc3b099321288d4bd3f1a513e427ed34" ||
+            terrain.Sha256 != "df46dd5a726bc0777331f2f0872892cef7b2ef23d3dba7bc7912445f1936b766")
+            return false;
+
+        var source = new SurveyorNativeGround(original);
+        if (source.Sections.Count != terrain.Grids.Count) return false;
+        foreach (var board in source.Sections)
+        {
+            uint sector = (ushort)board.X | ((uint)(ushort)board.Y << 16);
+            if (!terrain.Grids.TryGetValue(sector, out var grid) || grid.Heights.Count != 76 * 76) return false;
+            for (int y = 0; y < 76; ++y)
+                for (int x = 0; x < 76; ++x)
+                    if (source.HeightBitsAt97f11(board.X, board.Y, x, y) !=
+                        BitConverter.SingleToUInt32Bits(grid.Heights[y * 76 + x])) return false;
+        }
+        return true;
+    }
+
     public SurveyorNativeGround CurrentNative()=>new(current);
     public void RequireNative(IReadOnlyDictionary<string,byte[]> files)
     {if(!files.TryGetValue("route/mapfile.gnd",out var gnd)||!gnd.AsSpan().SequenceEqual(current)||!files.TryGetValue("route/mapfile.trk",out var trk)||!trk.AsSpan().SequenceEqual(track))throw new InvalidDataException("Terrain height proof differs from actual native GND/TRK.");}

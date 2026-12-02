@@ -16,13 +16,16 @@ internal sealed class HighlandSavedScenery98
     private readonly byte[] profileView;
     private readonly string sceneRoot;
     private readonly uint[] actors;
+    internal UserScenerySoundPosePlan93? SoundPlan { get; }
 
-    private HighlandSavedScenery98(string sceneRoot, byte[] routeView, byte[] profileView, uint[] actors)
+    private HighlandSavedScenery98(string sceneRoot, byte[] routeView, byte[] profileView, uint[] actors,
+        UserScenerySoundPosePlan93? soundPlan)
     {
         this.sceneRoot = sceneRoot;
         this.routeView = (byte[])routeView.Clone();
         this.profileView = (byte[])profileView.Clone();
         this.actors = actors;
+        SoundPlan = soundPlan;
     }
 
     internal static HighlandSavedScenery98 Prepare(string sceneRoot, IReadOnlyDictionary<string, string> pins,
@@ -60,11 +63,25 @@ internal sealed class HighlandSavedScenery98
             .Select(row => row.GetProperty("id").GetUInt32()).ToHashSet();
         if (movable.Count != source.GetProperty("movableActors").GetInt32())
             throw new InvalidDataException("Highland Driver scenery has an incomplete move authority.");
-        uint[] actors = SurveyorHighlandObsEditor98.ReviewMovePositions98(originalView, edited[RouteMember], movable)
-            .Select(row => row.Actor).ToArray();
-        if (actors.Length == 0)
+        var sound = UserScenerySoundPosePlan93.TryOpenHighland98(sceneRoot);
+        IReadOnlyDictionary<uint, UserScenerySoundPosePlan93.HighlandSoundActor98>? paired = null;
+        if (sound is not null)
+        {
+            const string resourcesFile = "resources/index.json";
+            using var resources = JsonDocument.Parse(ReadPinned(resourcesFile, 64 * 1024, members.GetProperty(resourcesFile).GetString()!));
+            paired = sound.AdmitHighlandActors98(owners.RootElement, resources.RootElement, originalView);
+            movable.UnionWith(paired.Keys);
+        }
+        var edits = SurveyorHighlandObsEditor98.ReviewMovePositions98(originalView, edited[RouteMember], movable);
+        if (edits.Count == 0)
             throw new InvalidDataException("Changed Highland scene has no admitted translations.");
-        return new(sceneRoot, edited[RouteMember], edited[ProfileMember], actors);
+        if (paired is not null)
+            foreach (var edit in edits)
+                if (paired.TryGetValue(edit.Actor, out var actor))
+                    sound!.AddHighlandMove98(actor, edit.Before, edit.After);
+        if (sound?.RequiresConsumer == true) sound.Seal();
+        else sound = null;
+        return new(sceneRoot, edited[RouteMember], edited[ProfileMember], edits.Select(edit => edit.Actor).ToArray(), sound);
     }
 
     internal IReadOnlyList<(int Placement, Vector3 Position)> Bind(SceneAssets assets, string originalBundle)

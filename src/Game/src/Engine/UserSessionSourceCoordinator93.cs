@@ -102,12 +102,12 @@ public sealed class UserSessionLoadPlan93
         }
         var launch=opened.OpenLaunch(SourceAssetsRoot,CataloguePath,stockAchievementPath);
         var restore=RestorePath is null?null:opened.OpenLaunch(SourceAssetsRoot,CataloguePath,stockAchievementPath);
-        launch.AttachScenerySoundPlan93(Native.SceneryConversion?.SoundPlan);
+        launch.AttachScenerySoundPlan93(Native.ScenerySoundPlan98);
         launch.AttachWater93(Native.WaterConversion);restore?.AttachWater93(Native.WaterConversion);
         launch.AttachHeight93(Native.TerrainHeight93);restore?.AttachHeight93(Native.TerrainHeight93);
         launch.AttachTrack93(Native.Track93);restore?.AttachTrack93(Native.Track93);
         launch.AttachTopology93(TopologyConsumer93);restore?.AttachTopology93(TopologyConsumer93);
-        restore?.AttachScenerySoundPlan93(Native.SceneryConversion?.SoundPlan);
+        restore?.AttachScenerySoundPlan93(Native.ScenerySoundPlan98);
         cancel.ThrowIfCancellationRequested();Opened=opened;Launch=launch;RestoreLaunch=restore;
     }
 }

@@ -13,6 +13,7 @@ public sealed partial class TrainzLabWindow
     private const string ImportedDetailsPrefix98 = "details-";
     private readonly NativeSettingsEditor _importedSearch98 = new(false, 256);
     private Task<ImportedContentInventory98>? _importedRead98;
+    private bool _importedReadStale98;
     private Task<string>? _importedRemoval98;
     private ImportedContentInventory98? _importedInventory98;
     private IReadOnlyList<ImportedContentRow98> _importedRows98 = [];
@@ -36,7 +37,11 @@ public sealed partial class TrainzLabWindow
 
     private void RefreshImportedContent98()
     {
-        if (_importedRead98 is not null) return;
+        if (_importedRead98 is not null)
+        {
+            _importedReadStale98 = true;
+            return;
+        }
         string assets = _options.AssetsDir;
         string? state = _options.StateDir;
         _importedStatus98 = null;
@@ -54,10 +59,16 @@ public sealed partial class TrainzLabWindow
         if (_importedRead98 is { IsCompleted: true } completed)
         {
             _importedRead98 = null;
+            bool repeat = _importedReadStale98;
+            _importedReadStale98 = false;
             try
             {
-                _importedInventory98 = completed.GetAwaiter().GetResult();
-                FilterImportedContent98(resetScroll: false);
+                var inventory = completed.GetAwaiter().GetResult();
+                if (!repeat)
+                {
+                    _importedInventory98 = inventory;
+                    FilterImportedContent98(resetScroll: false);
+                }
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or
                 InvalidDataException or System.Text.Json.JsonException)
@@ -65,6 +76,7 @@ public sealed partial class TrainzLabWindow
                 DebugLog.Add(DebugSeverity.Warning, "imported-content", error.Message);
                 _importedStatus98 = "Could not read imported content. " + error.Message;
             }
+            if (repeat) RefreshImportedContent98();
         }
         string? path = _importedSelected98?.ThumbnailPath;
         if (path == _importedPreviewPath98) return;
@@ -214,13 +226,13 @@ public sealed partial class TrainzLabWindow
                 new(footer.X + footer.W - 193 * d, footer.Y + (footer.H - 41 * d) / 2, 193 * d, 41 * d),
                 () => OpenImportedRailyard98(vehicle));
         else if (_options.PickLocalKuidPackage98 is not null &&
-            _importedSelected98 is { Kind: "scenery" or "track" or "groundtexture" } portable)
+            _importedSelected98 is { Kind: "scenery" or "track" or "groundtexture" or "consist" } portable)
             Button("remove", "Remove on Restart",
                 new(footer.X + footer.W - 193 * d, footer.Y + (footer.H - 41 * d) / 2, 193 * d, 41 * d),
                 () =>
                 {
                     _importedStatus98 = "Checking whether this asset can be removed...";
-                    _importedRemoval98 = Task.Run(() => AssetLoader.QueueAndroidLocalRemoval98(_options.StateDir, portable.Kuid));
+                    _importedRemoval98 = Task.Run(() => AssetLoader.QueueAndroidLocalRemovalFromAssets98(_options.AssetsDir, _options.StateDir, portable.Kuid));
                 }, enabled: _importedRemoval98 is null);
 
         void SortButton(string id, string label, ImportedSort98 sort, float x, float width) =>

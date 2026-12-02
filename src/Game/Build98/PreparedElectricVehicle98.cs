@@ -189,6 +189,7 @@ internal static class PreparedElectricVehicle98
         if (camera.Any(value => !float.IsFinite(value)))
             throw new InvalidDataException("Prepared cab camera is not finite.");
         var pin = row.GetProperty("sources").GetProperty("interior");
+        bool looseSource = pin.TryGetProperty("sourceKind", out var sourceKind) && sourceKind.GetString() == "loose";
         var parts = new List<CabPartData>();
         int vertices = 0, triangles = 0;
         foreach (var sourcePart in description.GetProperty("parts").EnumerateArray())
@@ -210,8 +211,8 @@ internal static class PreparedElectricVehicle98
             AssetKuid = FormattableString.Invariant($"{resource.User}:{resource.Content}"),
             AssetKind = "interior",
             AssetFilename = member,
-            SourceArchive = PreparedLocalVehicleStore98.Text(pin, "archive"),
-            SourceArchiveSha256 = PreparedLocalVehicleStore98.Text(pin, "archiveSha256"),
+            SourceArchive = PreparedLocalVehicleStore98.Text(pin, looseSource ? "directory" : "archive"),
+            SourceArchiveSha256 = PreparedLocalVehicleStore98.Text(pin, looseSource ? "sourceTreeSha256" : "archiveSha256"),
             SourceDir = "original/interior",
             SourceEntryCount = pin.GetProperty("members").EnumerateObject().Count(),
             MainMesh = member,

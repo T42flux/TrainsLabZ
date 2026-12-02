@@ -83,12 +83,15 @@ public sealed class ImportedContentInventory98
         ReadAddons(Path.Combine(userData, "assets-index.json"), local, items, builtIn);
         foreach (string directory in Directories(Path.Combine(local, "vehicles")))
             if (File.Exists(Path.Combine(directory, "vehicle.json"))) TryRead(() => AddVehicle(directory, items));
+        string registry = PlayerDataLayout98.ReadOnlyUserSessions98(stateDirectory);
         foreach (string directory in Directories(Path.Combine(userData, "editing", "route-inbox")))
-            if (File.Exists(Path.Combine(directory, "receipt.json"))) TryRead(() => AddRoute(directory, local, items));
+            if (File.Exists(Path.Combine(directory, "receipt.json"))) TryRead(() => AddRoute(directory, local, registry, items));
 
+        var baseDependencies = BaseDependencies98(items, builtIn);
         var rows = items.Values.Select(item => new ImportedContentRow98(item.Key.ToString(), item.Name, item.Kind,
             Section(item.Kind, item.Powered), item.Bytes, Array.AsReadOnly(item.References.OrderBy(pair => pair.Key.ToString(), StringComparer.Ordinal)
-                .Select(pair => Dependency(pair.Key, pair.Value, item.EmbeddedReferences.Contains(pair.Key), items, builtIn, bridgeRoadAlias)).ToArray()),
+                .Select(pair => Dependency(pair.Key, pair.Value, item.EmbeddedReferences.Contains(pair.Key), items,
+                    builtIn, bridgeRoadAlias, baseDependencies)).ToArray()),
             item.Thumbnail, item.Model)
             {
                 Description = item.Description, RailyardManifestSha256 = item.RailyardManifestSha256,
@@ -100,9 +103,28 @@ public sealed class ImportedContentInventory98
         return new(rows);
     }
 
+    private static Dictionary<SurveyorNativeKuid, (bool Local, SurveyorNativeKuid? Unique)> BaseDependencies98(
+        IReadOnlyDictionary<SurveyorNativeKuid, Item> items, HashSet<SurveyorNativeKuid> builtIn)
+    {
+        var missingBases = items.Values.SelectMany(item => item.References.Keys)
+            .Where(key => key.Version == 0 && !items.ContainsKey(key) && !builtIn.Contains(key)).ToHashSet();
+        var available = new Dictionary<SurveyorNativeKuid, (bool Local, SurveyorNativeKuid? Unique)>();
+        if (missingBases.Count == 0) return available;
+
+        foreach (var key in items.Keys.Concat(builtIn).Distinct())
+        {
+            var baseKey = new SurveyorNativeKuid(key.Content, key.PackedUser & 0x01ffffffu);
+            if (!missingBases.Contains(baseKey)) continue;
+            bool local = items.ContainsKey(key);
+            available[baseKey] = available.TryGetValue(baseKey, out var previous) ? (previous.Local || local, null) : (local, key);
+        }
+        return available;
+    }
+
     private static ImportedContentDependency98 Dependency(SurveyorNativeKuid asked, SurveyorNativeKuid selected, bool embedded,
         IReadOnlyDictionary<SurveyorNativeKuid, Item> items, HashSet<SurveyorNativeKuid> builtIn,
-        (SurveyorNativeKuid Requested, SurveyorNativeKuid Selected)? bridgeRoadAlias)
+        (SurveyorNativeKuid Requested, SurveyorNativeKuid Selected)? bridgeRoadAlias,
+        IReadOnlyDictionary<SurveyorNativeKuid, (bool Local, SurveyorNativeKuid? Unique)> baseDependencies)
     {
         // A differing key here is an explicit, verified as-bundled binding in the vehicle manifest.
         if (embedded) return new(asked.ToString(), ImportedContentDependencyStatus98.Installed) { ResolvedKuid = selected.ToString() };
@@ -110,6 +132,9 @@ public sealed class ImportedContentInventory98
             ? ImportedContentDependencyStatus98.BuiltIn : ImportedContentDependencyStatus98.Missing;
         if (status == ImportedContentDependencyStatus98.Missing && bridgeRoadAlias is { } alias && alias.Requested == asked)
             return new(asked.ToString(), ImportedContentDependencyStatus98.BuiltIn) { ResolvedKuid = alias.Selected.ToString() };
+        if (status == ImportedContentDependencyStatus98.Missing && baseDependencies.TryGetValue(asked, out var candidate))
+            return new(asked.ToString(), candidate.Local ? ImportedContentDependencyStatus98.Installed : ImportedContentDependencyStatus98.BuiltIn)
+                { ResolvedKuid = candidate.Unique?.ToString() };
         return new(asked.ToString(), status) { ResolvedKuid = status == ImportedContentDependencyStatus98.Missing ? null : asked.ToString() };
     }
 
@@ -229,13 +254,14 @@ public sealed class ImportedContentInventory98
             });
     }
 
-    private static void AddRoute(string inbox, string local, Dictionary<SurveyorNativeKuid, Item> items)
+    private static void AddRoute(string inbox, string local, string registry, Dictionary<SurveyorNativeKuid, Item> items)
     {
         string digest = Path.GetFileName(inbox);
         if (digest.Length != 64 || digest.Any(c => !Uri.IsHexDigit(c))) return;
         using var receipt = JsonDocument.Parse(PreparedLocalVehicleStore98.Read(Path.Combine(inbox, "receipt.json"), 64 * 1024));
         var record = receipt.RootElement;
-        if (Text(record, "status") != "installed" || Text(record, "digest") != digest) return;
+        if (Text(record, "status") != "installed" || Text(record, "digest") != digest ||
+            !HasActiveRoutePublication98(registry, Text(record, "session"), digest)) return;
         var route = AssetLoader.ImportedContentKey98(Text(record, "routeKuid"));
         var profile = AssetLoader.ImportedContentKey98(Text(record, "profileKuid"));
         string envelope = Path.Combine(local, "routes", "imports", digest);
@@ -277,6 +303,23 @@ public sealed class ImportedContentInventory98
         var session = Read("session", "profile", profile);
         items.TryAdd(route, map with { Bytes = checked(map.Bytes + sharedSize) });
         items.TryAdd(profile, session);
+    }
+
+    private static bool HasActiveRoutePublication98(string registry, string session, string digest)
+    {
+        const string prefix = "user-session:";
+        if (!session.StartsWith(prefix, StringComparison.Ordinal)) return false;
+        string id = session[prefix.Length..];
+        if (!Guid.TryParseExact(id, "N", out var parsed) || parsed.ToString("N") != id) return false;
+        string active = Path.Combine(registry, "user-sessions", id);
+        if (!Directory.Exists(active)) return false;
+        using var manifest = JsonDocument.Parse(PreparedLocalVehicleStore98.Read(Path.Combine(active, "manifest.json"), 64 * 1024));
+        var publication = manifest.RootElement;
+        if (Text(publication, "UserId") != id) return false;
+        string locator = Text(publication.GetProperty("Files"), "editor-context.json");
+        using var context = JsonDocument.Parse(PreparedLocalVehicleStore98.Read(Path.Combine(active, "editor-context.json"),
+            64 * 1024, locator));
+        return Text(context.RootElement, "ManifestSha256") == digest;
     }
 
     private static string Creator98(SurveyorNativeConfig? config)

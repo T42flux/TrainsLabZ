@@ -106,6 +106,9 @@ internal sealed partial class SurveyorHighlandObsEditor98
         }
         if (indicesAssigned.Count != scenery.Count)
             throw new InvalidDataException("An original Highland scenery resource is unresolved.");
+        if (assets.HighlandStaticExpansion98 is { SoundCatalogueSha256: UserScenerySoundPosePlan93.HighlandCatalogueSha98 } &&
+            UserScenerySoundPosePlan93.TryOpenHighland98(assets.AssetsDir) is { } sounds)
+            movable.UnionWith(sounds.AdmitHighlandActors98(ownership.RootElement, resources.RootElement, view).Keys);
         SceneResourceNames98 = labels.ToFrozenDictionary();
         MovableActorIds98 = movable.ToFrozenSet();
         SceneBindings98 = bindings;

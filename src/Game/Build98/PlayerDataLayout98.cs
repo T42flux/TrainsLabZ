@@ -89,6 +89,15 @@ internal static class PlayerDataLayout98
     /// <summary>The user-session registry (formerly user-content93 at the state root).</summary>
     internal static string UserSessions(string? stateDir) => Tree(Open(stateDir), "local/sessions");
 
+    internal static string ReadOnlyUserSessions98(string? stateDir)
+    {
+        var context = ResolveContext98(stateDir);
+        string current = Path.Combine(context.UserData, "local", "sessions");
+        if (context.Legacy is not { } legacy || File.Exists(Receipt(context, "user-content93"))) return current;
+        string older = Path.Combine(legacy, "user-content93");
+        return Directory.Exists(older) ? older : current;
+    }
+
     /// <summary>Native Save As bundles in the older direct layout (formerly surveyor/content).</summary>
     internal static string LegacyNativeBundles(string? stateDir) => Tree(Open(stateDir), "local/routes/native-legacy");
 
@@ -191,7 +200,7 @@ internal static class PlayerDataLayout98
 
     // ---- roots -------------------------------------------------------------------------------------------
 
-    private static Context Open(string? stateDir)
+    private static Context ResolveContext98(string? stateDir)
     {
         string root = Path.TrimEndingDirectorySeparator(
             AppLinkPolicy95.FromOwnerRoot(UserSessionSourceCoordinator93.StateRoot(stateDir)));
@@ -204,7 +213,13 @@ internal static class PlayerDataLayout98
         // The older folder must sit beside UserData (or be the state root that holds it), never inside it.
         if (legacy is not null && (Within(userData, legacy) || legacy != root && Within(legacy, userData)))
             legacy = null;
-        var context = new Context(root, userData, legacy);
+        return new Context(root, userData, legacy);
+    }
+
+    private static Context Open(string? stateDir)
+    {
+        var context = ResolveContext98(stateDir);
+        var (root, userData, legacy) = context;
         AdoptOlderUserData(context);
         // The first use of a state root in this process runs every remaining step, so older folders reach
         // UserData even when nothing points at them yet. Completed steps only cost a receipt lookup.

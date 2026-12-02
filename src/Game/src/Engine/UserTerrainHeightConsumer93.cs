@@ -30,7 +30,7 @@ public sealed class UserTerrainHeightConsumer93
         if(Surface is null||NativeTerrain is not null||original.UserTerrainHeight93 is not null)throw new InvalidOperationException("Prepare one cold height source from freshly verified original assets.");
         if(original.MapId!=MapId||!string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(original.AssetsDir)),AssetsRoot,StringComparison.OrdinalIgnoreCase)||
             SurveyorTerrainSurface.TerrainHash(original.Terrain)!=originalTerrainHash||original.AuthoredRoute?.Sha256!=Proof.OriginalTrackSha256||
-            original.AuthoredTerrain?.SourceSha256!=Proof.OriginalGroundSha256||original.AuthoredTerrain.RouteSha256!=Proof.OriginalTrackSha256)
+            !Proof.MatchesOriginalTerrain98(MapId, original.AuthoredTerrain))
             throw new InvalidDataException("Actual original render/native terrain/track source identity differs from height proof.");
 #if TRAINZLAB_SURVEYOR_90S1
         // Root exposes the EXISTING exact NTH1 serializer; no new format,

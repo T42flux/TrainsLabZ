@@ -35,6 +35,7 @@ public sealed class UserNativeEnvelopeResult93
     internal string? RosworthF2Manifest98 { get; init; }
     internal IReadOnlyDictionary<uint,sbyte>? HighlandJunctionBranches98 { get; init; }
     internal HighlandSavedScenery98? HighlandScenery98 { get; init; }
+    internal UserScenerySoundPosePlan93? ScenerySoundPlan98 => SceneryConversion?.SoundPlan ?? HighlandScenery98?.SoundPlan;
     internal UserNativeEnvelopeResult93(UserSessionBase93 basis,string assets,string scene,string original,string user,
         string? descriptor,string? originalFingerprint,string? userFingerprint,Dictionary<string,string> members,List<UserNativeDifference93> differences,UserSceneryPoseConversion93? conversion=null,UserWaterConversion93? water=null,UserTerrainHeightConsumer93? height=null,UserTrackSourceInput93? track=null,UserLayerMetadata93? layerMetadata=null,UserNativeTopologyInput93? topology=null,NativeRemainingSourceInput93? remaining=null)
     {Base=basis;PackagedAssetsRoot=assets;SceneAssetsRoot=scene;OriginalBundle=original;UserNativeDirectory=user;DescriptorSha256=descriptor;
@@ -192,7 +193,9 @@ public static class UserNativeEnvelopeAdmission93
                 }
                 if(blank97f1 || changedGround && water is null && height is null)
                     remainingMembers93.Add("route/mapfile.gnd");
-                if (!fullLayers93 && changed.SequenceEqual(new[] { HighlandSavedScenery98.RouteMember }) &&
+                if (!fullLayers93 && changed.Contains(HighlandSavedScenery98.RouteMember) &&
+                    changed.All(member => member is HighlandSavedScenery98.RouteMember or "route/mapfile.gnd") &&
+                    (!changedGround || water is not null || height is not null) &&
                     HighlandProfile4Session98.Matches(basis.RuntimeRouteId, basis.RuntimeSessionId) &&
                     basis.NativeRouteKuid == HighlandProfile4Placement98.RouteKuid &&
                     basis.NativeProfileKuid == HighlandProfile4Placement98.ProfileKuid &&
@@ -250,6 +253,7 @@ public static class UserNativeEnvelopeAdmission93
             }
             admittedHighlandScenery = highlandScenery is not null &&
                 differences.All(row => row.Member == HighlandSavedScenery98.RouteMember ||
+                    (row.Member == "route/mapfile.gnd" && (water is not null || height is not null)) ||
                     layerMetadata?.CurrentSha256.ContainsKey(row.Member) == true);
             if ((authored.HighlandEndpoints98 is not null || authored.HighlandRoster98 is not null) &&
                 (basis.RuntimeRouteId != HighlandProfile4Placement98.Map || conversion is not null || water is not null ||

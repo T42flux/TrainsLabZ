@@ -63,6 +63,8 @@ public sealed partial class TrainzLabWindow
                     _userRouteVersions97f1 = discovered.Rows;
                     RebuildUserRoutes97f1();
                 }
+                if (discovered.Imports.Installed > 0 && ImportedPageActive98)
+                    RefreshImportedContent98();
                 if (_shellState is ShellStateKind.Routes or ShellStateKind.MainMenu)
                 {
                     if (discovered.Imports.Refused > 0)

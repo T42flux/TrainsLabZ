@@ -26,7 +26,7 @@ public sealed record UserScenerySoundVoiceUpdate93(string Tag,Vector3 Position);
 
 /// <summary>Fresh source-bound actor→real placed sound-owner plan. No voices,
 /// fake native KUIDs or original catalogue edits are created by preparation.</summary>
-public sealed class UserScenerySoundPosePlan93
+public sealed partial class UserScenerySoundPosePlan93
 {
     private readonly string cataloguePath;
     private readonly Dictionary<SurveyorNativeKuid,UserScenerySoundResource93> resources=new();
@@ -56,6 +56,10 @@ public sealed class UserScenerySoundPosePlan93
         if(!catalogue.GetProperty("assets").TryGetProperty(kuid,out var asset)||asset.GetProperty("kind").GetString()!="scenery"||
             asset.GetProperty("configSource").GetProperty("sha256").GetString()!=configSha256)
             throw new InvalidDataException("Actual SoundScript owner has no exact original config identity for "+kuid);
+        return AdmitResourceGroups93(key, configSha256, asset);
+    }
+    private UserScenerySoundResource93 AdmitResourceGroups93(SurveyorNativeKuid key, string configSha256, JsonElement asset)
+    {
         foreach(var group in asset.GetProperty("groups").EnumerateObject())
         {
             var p=group.Value.GetProperty("parameters");
@@ -114,8 +118,10 @@ public sealed class UserScenerySoundPosePlan93
     public UserScenerySoundMove93 RequireOwner(string key,string kuid,JsonElement actualRow,Vector3 actualPosition,IReadOnlyList<NativeSoundScriptOwner.Group> actualGroups)
     {
         if(!sealedPlan||!moves.TryGetValue(key,out var move)||move.Kuid!=kuid)throw new InvalidDataException("Sound instance is not owned by this sealed native move plan.");
-        if(actualRow.GetProperty("recordId").GetUInt32()!=move.RecordId||actualRow.GetProperty("recordOffset").GetInt32()!=move.RecordOffset||
-            actualRow.GetProperty("tag").GetString()!=move.Tag||actualRow.GetProperty("kuid").GetString()!=kuid||
+        bool recordMatches = MatchesHighlandOwnerRow98(actualRow, move) ||
+            actualRow.TryGetProperty("recordOffset", out var offset) && offset.GetInt32() == move.RecordOffset &&
+            actualRow.TryGetProperty("tag", out var tag) && tag.GetString() == move.Tag;
+        if(actualRow.GetProperty("recordId").GetUInt32()!=move.RecordId||!recordMatches||actualRow.GetProperty("kuid").GetString()!=kuid||
             !(actualRow.GetProperty("placementIndices").EnumerateArray().Select(i=>i.GetInt32()).SequenceEqual(move.PlacementIndices)||
                 actualRow.GetProperty("placementIndices").EnumerateArray().Select(i=>i.GetInt32()).SequenceEqual(move.CataloguePlacementIndices))||
             actualPosition!=move.OriginalPosition&&actualPosition!=move.Position)

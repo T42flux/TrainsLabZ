@@ -324,8 +324,10 @@ def scan_ja(path, scope, *, requested=None, errors=None):
                            "reason": str(error) or type(error).__name__})
 
 
-def scan_inputs(paths, scope, errors, *, archive_limit=None):
+def scan_inputs(paths, scope, errors, *, archive_limit=None, skip_directory=None):
     for path in paths:
+        if skip_directory is not None and Path(os.path.abspath(path)) == skip_directory:
+            continue
         if path.suffix.lower() == ".tzarc":
             errors.append({"source": str(path), "status": "excluded", "reason": "TZARC is outside the local import formats"})
             continue
@@ -340,7 +342,7 @@ def scan_inputs(paths, scope, errors, *, archive_limit=None):
                 else:
                     inputs = (child for child in children if not reparse(child) and (child.is_dir() or
                               child.suffix.lower() in (".cdp", ".cdp2", ".ja", ".tzarc")))
-                    yield from scan_inputs(inputs, scope, errors, archive_limit=archive_limit)
+                    yield from scan_inputs(inputs, scope, errors, archive_limit=archive_limit, skip_directory=skip_directory)
             elif (archive_limit is not None and path.suffix.lower() in (".cdp", ".cdp2", ".ja") and
                   not 0 < path.stat().st_size <= archive_limit):
                 raise ValueError(f"Expected a nonempty archive at most {archive_limit // MIB} MiB")
@@ -370,12 +372,16 @@ def single_mesh_track(cfg):
     return mesh["mesh"], scalar(track, "mesh-length")
 
 
+def rights_restricted(cfg):
+    return any(re.search(r'\bpayware\b|\bpaid content\b|\brequires purchase\b', str(value), re.I)
+               for name, value in cfg.items() if name in ("license", "description", "username")) or any(
+                   str(scalar(cfg, name, "0")).lower() not in ("", "0", "false")
+                   for name in ("payware", "is-payware", "payware-status", "privileges", "drm"))
+
+
 def unsupported(source):
     cfg = source.config
-    if any(re.search(r'\bpayware\b|\bpaid content\b|\brequires purchase\b', str(value), re.I)
-           for name, value in cfg.items() if name in ("license", "description", "username")) or any(
-               str(scalar(cfg, name, "0")).lower() not in ("", "0", "false")
-               for name in ("payware", "is-payware", "payware-status", "privileges", "drm")):
+    if rights_restricted(cfg):
         return "Payware or rights-restricted metadata"
     if source.kind == "traincar" and str(scalar(cfg, "engine", 0)) == "1" and cfg.get("pantograph"):
         return "For a supported powered traincar, use --powered-vehicle with its original binary-config sources"
@@ -921,6 +927,34 @@ def legacy_index_paths(state, user_data, *, include_legacy):
     return paths
 
 
+def read_prepared_vehicle(directory):
+    if directory.name.startswith(".") or not directory.is_dir() or reparse(directory):
+        raise ValueError("Expected an exact prepared vehicle directory")
+    manifest = directory / "vehicle.json"
+    meshes = directory / "meshes.bin"
+    if (not manifest.is_file() or not meshes.is_file() or reparse(manifest) or reparse(meshes) or
+            not 0 < manifest.stat().st_size <= MIB or not 0 < meshes.stat().st_size <= 64 * MIB):
+        raise ValueError("Prepared vehicle manifest or mesh extent is invalid")
+    raw = manifest.read_bytes()
+    row = json.loads(raw)
+    schema = row["schema"]
+    if schema not in ("trainzlab-local-vehicle-preparation/2", "trainzlab-local-vehicle-preparation/3",
+                      "trainzlab-local-vehicle-preparation/4"):
+        raise ValueError("Unknown prepared vehicle format")
+    key = tuple(row["kuid"])
+    if len(key) != 3 or any(type(word) is not int for word in key):
+        raise ValueError("Invalid prepared vehicle KUID")
+    checked_key(*key)
+    if directory.name != "-".join(map(str, key)):
+        raise ValueError("Prepared vehicle directory differs from its exact resource KUID")
+    # The existing native /4 reader admits only the pinned Garratt manifest.
+    if schema == "trainzlab-local-vehicle-preparation/4" and (
+            key != (44700, 8442, 7) or hashlib.sha256(raw).hexdigest() !=
+            "f56b651b55cf60c23501ca115f8b401b543f2394eeee3faf248ff5bf6f3204d3"):
+        raise ValueError("The Garratt requires its exact local QuickDrive preparation")
+    return key, row
+
+
 def prepared_vehicle_dependency_keys(user_data):
     store = user_data / "local" / "vehicles"
     if not store.is_dir() or reparse(store):
@@ -928,30 +962,7 @@ def prepared_vehicle_dependency_keys(user_data):
     keys = set()
     for directory in store.iterdir():
         try:
-            if directory.name.startswith(".") or not directory.is_dir() or reparse(directory):
-                continue
-            manifest = directory / "vehicle.json"
-            meshes = directory / "meshes.bin"
-            if (not manifest.is_file() or not meshes.is_file() or reparse(manifest) or reparse(meshes) or
-                    not 0 < manifest.stat().st_size <= MIB or not 0 < meshes.stat().st_size <= 64 * MIB):
-                continue
-            raw = manifest.read_bytes()
-            row = json.loads(raw)
-            schema = row["schema"]
-            if schema not in ("trainzlab-local-vehicle-preparation/2", "trainzlab-local-vehicle-preparation/3",
-                              "trainzlab-local-vehicle-preparation/4"):
-                continue
-            key = tuple(row["kuid"])
-            if len(key) != 3 or any(type(word) is not int for word in key):
-                continue
-            checked_key(*key)
-            if directory.name != "-".join(map(str, key)):
-                continue
-            # The existing native /4 reader admits only the pinned Garratt manifest.
-            if schema == "trainzlab-local-vehicle-preparation/4" and (
-                    key != (44700, 8442, 7) or hashlib.sha256(raw).hexdigest() !=
-                    "f56b651b55cf60c23501ca115f8b401b543f2394eeee3faf248ff5bf6f3204d3"):
-                continue
+            key, _ = read_prepared_vehicle(directory)
             keys.add(key)
         except SOURCE_ERRORS:
             continue
@@ -1088,9 +1099,68 @@ def add_sources(paths, state, assets, *, include_legacy=True, dependency_state=N
     return result
 
 
-def package_sources(paths, assets, target, *, directory=False, dependency_state=None):
+def check_package_target(target, directory):
     if target.exists() or target.is_symlink() or not directory and target.suffix.casefold() != ".tlkuid":
         raise ValueError("Choose a new prepared folder destination" if directory else "Choose a new .tlkuid destination")
+
+
+def publish_package(local, records, scratch, target, directory):
+    if len(records) > 256:
+        raise ValueError("Prepared package exceeds 256 KUIDs")
+    if any(len(record["dependencies"]) > 4096 for record in records):
+        raise ValueError("A prepared KUID exceeds 4096 required dependencies")
+    texture_roots = ["textures/"]
+    for record in records:
+        if record["kind"] == "traincar":
+            texture_roots.extend(record["folder"] + suffix for suffix in ("/textures/", "/cab-sidecar/textures/"))
+    texture_roots = tuple(texture_roots)
+    members = {}
+    total = 0
+    decoded = 0
+    archive = scratch / "archive.zip"
+    with (nullcontext() if directory else ZipFile(archive, "w", compression=ZIP_DEFLATED)) as output:
+        for path in sorted(local.rglob("*")):
+            if not path.is_file() or path.name == "import.lock" and path.parent == local:
+                continue
+            name = path.relative_to(local).as_posix()
+            safe_member(name)
+            size = path.stat().st_size
+            total += size
+            if (size > 64 * MIB or total > 256 * MIB or len(members) >= 8192 or
+                    len(name) > 450 or any(len(part) > 255 for part in name.split("/"))):
+                raise ValueError("Prepared package exceeds its member or unpacked size limit")
+            raw = path.read_bytes()
+            digest = hashlib.sha256(raw).hexdigest()
+            if name.startswith(texture_roots):
+                if path.name != digest + ".png" or raw[:8] != b"\x89PNG\r\n\x1a\n" or raw[12:16] != b"IHDR":
+                    raise ValueError(f"Prepared texture differs from its content-addressed PNG: {name}")
+                width, height = struct.unpack_from(">II", raw, 16)
+                decoded += width * height * 4
+                if not (1 <= width <= 4096 and 1 <= height <= 4096) or decoded > 128 * MIB:
+                    raise ValueError("Prepared package exceeds its decoded texture size limit")
+            members[name] = {"size": len(raw), "sha256": digest}
+            if output is not None:
+                output.writestr(ZipInfo(name), raw, compress_type=ZIP_DEFLATED)
+        descriptor = json.dumps({"schema": "trainzlab-prepared-kuid/1", "assets": records, "members": members},
+                                ensure_ascii=True, separators=(",", ":")).encode()
+        if len(descriptor) > 4 * MIB:
+            raise ValueError("Prepared package manifest exceeds its size limit")
+        if output is not None:
+            output.writestr(ZipInfo("package.json"), descriptor, compress_type=ZIP_DEFLATED)
+    if target.exists() or target.is_symlink():
+        raise ValueError("The prepared package destination already exists")
+    if directory:
+        (local / "import.lock").unlink(missing_ok=True)
+        (local / "package.json").write_bytes(descriptor)
+        local.rename(target)
+    else:
+        if archive.stat().st_size > 256 * MIB:
+            raise ValueError("Prepared package exceeds its archive size limit")
+        archive.rename(target)
+
+
+def package_sources(paths, assets, target, *, directory=False, dependency_state=None):
+    check_package_target(target, directory)
     with tempfile.TemporaryDirectory(dir=target.parent, prefix=".prepare-kuid-") as scratch:
         work = Path(scratch)
         rows = add_sources(paths, work, assets, include_legacy=False, dependency_state=dependency_state)
@@ -1101,55 +1171,85 @@ def package_sources(paths, assets, target, *, directory=False, dependency_state=
         records = json.loads(index.read_bytes())["assets"]
         for record in records:
             record.pop("source", None)  # The portable package does not need the converter's local path.
-        if len(records) > 256:
-            raise ValueError("Prepared package exceeds 256 KUIDs")
-        if any(len(record["dependencies"]) > 4096 for record in records):
-            raise ValueError("A prepared KUID exceeds 4096 required dependencies")
-        local = userdata / "local"
-        members = {}
-        total = 0
-        decoded = 0
-        archive = work / "archive.zip"
-        with (nullcontext() if directory else ZipFile(archive, "w", compression=ZIP_DEFLATED)) as output:
-            for path in sorted(local.rglob("*")):
-                if not path.is_file() or path.name == "import.lock" and path.parent == local:
-                    continue
-                name = path.relative_to(local).as_posix()
-                safe_member(name)
-                size = path.stat().st_size
-                total += size
-                if (size > 64 * MIB or total > 256 * MIB or len(members) >= 8192 or
-                        len(name) > 450 or any(len(part) > 255 for part in name.split("/"))):
-                    raise ValueError("Prepared package exceeds its member or unpacked size limit")
-                raw = path.read_bytes()
-                if name.startswith("textures/"):
-                    width, height = struct.unpack_from(">II", raw, 16)
-                    decoded += width * height * 4
-                    if not (1 <= width <= 4096 and 1 <= height <= 4096) or decoded > 128 * MIB:
-                        raise ValueError("Prepared package exceeds its decoded texture size limit")
-                members[name] = {"size": len(raw), "sha256": hashlib.sha256(raw).hexdigest()}
-                if output is not None:
-                    output.writestr(ZipInfo(name), raw, compress_type=ZIP_DEFLATED)
-            descriptor = json.dumps({"schema": "trainzlab-prepared-kuid/1", "assets": records, "members": members},
-                                    ensure_ascii=True, separators=(",", ":")).encode()
-            if len(descriptor) > 4 * MIB:
-                raise ValueError("Prepared package manifest exceeds its size limit")
-            if output is not None:
-                output.writestr(ZipInfo("package.json"), descriptor, compress_type=ZIP_DEFLATED)
-        if target.exists() or target.is_symlink():
-            raise ValueError("The prepared package destination already exists")
-        if directory:
-            (local / "import.lock").unlink(missing_ok=True)
-            (local / "package.json").write_bytes(descriptor)
-            local.rename(target)
-        else:
-            if archive.stat().st_size > 256 * MIB:
-                raise ValueError("Prepared package exceeds its archive size limit")
-            archive.rename(target)
+        publish_package(userdata / "local", records, work, target, directory)
         for row in rows:
             if row["status"] == "installed":
                 row["status"] = "prepared"
     return rows
+
+
+def publish_traincar_package(path, key, name, local, work, target, directory):
+    folder = path.relative_to(local).as_posix()
+    user, content, version = key
+    record = {"user": user, "content": content, "version": version, "name": name, "kind": "traincar",
+              "folder": folder, "converted": folder, "dependencies": []}
+    publish_package(local, [record], work, target, directory)
+    return {"kuid": label(key), "name": name, "kind": "traincar", "status": "prepared", "package": str(target)}
+
+
+def package_powered_sources(paths, key, target, red_archive=None, *, directory=False):
+    from prepare_powered_vehicle98 import install
+
+    check_package_target(target, directory)
+    with tempfile.TemporaryDirectory(dir=target.parent, prefix=".prepare-kuid-") as scratch:
+        work = Path(scratch)
+        prepared, path = install(paths, key, work, red_archive)
+        return publish_traincar_package(path, key, prepared["name"], data_root(work) / "local", work, target, directory)
+
+
+def package_prepared_traincar(source, target, *, directory=False):
+    check_package_target(target, directory)
+    key, row = read_prepared_vehicle(source)
+    with (source / "meshes.bin").open("rb") as meshes:
+        if hashlib.file_digest(meshes, "sha256").hexdigest() != row["meshesSha256"]:
+            raise ValueError("Prepared traincar mesh bank differs from its manifest")
+    original = source / "original" / "body" / "config.chump"
+    if reparse(original) or not 0 < original.stat().st_size <= MIB:
+        raise ValueError("Prepared traincar requires its original binary config")
+    raw = original.read_bytes()
+    body = row["sources"]["body"]["members"]["config.chump"]
+    if len(raw) != body["bytes"] or hashlib.sha256(raw).hexdigest() != body["sha256"]:
+        raise ValueError("Prepared traincar original config differs from its manifest digest")
+    config = read_config("config.chump", raw)
+    # The exact licensed Garratt preparation is already approved for private local use.
+    if row["schema"] != "trainzlab-local-vehicle-preparation/4" and rights_restricted(config):
+        raise ValueError("Payware or rights-restricted metadata")
+    if str(scalar(config, "kind")) != "traincar" or config_key(config["kuid"]) != key:
+        raise ValueError("Prepared traincar original config differs from its manifest KUID")
+    if row["schema"] == "trainzlab-local-vehicle-preparation/2":
+        donor = source / "donor.trc"
+        if reparse(donor) or not 0 < donor.stat().st_size <= 8 * MIB:
+            raise ValueError("Prepared traincar requires its native donor bank")
+        with donor.open("rb") as bank:
+            if hashlib.file_digest(bank, "sha256").hexdigest() != row["donor"]["bankSha256"]:
+                raise ValueError("Prepared traincar donor differs from its manifest")
+
+    def members():
+        total = count = 0
+        for item in sorted(source.rglob("*")):
+            if reparse(item):
+                raise ValueError(f"Prepared traincar source contains a filesystem link: {item.name}")
+            if not item.is_file():
+                continue
+            name = item.relative_to(source).as_posix()
+            if name not in {"vehicle.json", "meshes.bin", "donor.trc", "cab-sidecar/cab.json", "cab-sidecar/meshes.bin"} and not name.startswith(
+                    ("original/", "textures/", "cab-sidecar/original/", "cab-sidecar/textures/")):
+                raise ValueError(f"Unknown prepared traincar member: {name}")
+            size = item.stat().st_size
+            total += size
+            count += 1
+            if size > 64 * MIB or total > 256 * MIB or count > 8192:
+                raise ValueError("Prepared traincar exceeds its member or unpacked size limit")
+            yield name, item.read_bytes
+
+    with tempfile.TemporaryDirectory(dir=target.parent, prefix=".prepare-kuid-") as scratch:
+        work = Path(scratch)
+        local = work / "local"
+        vehicles = local / "vehicles"
+        vehicles.mkdir(parents=True)
+        staged = vehicles / source.name
+        put_members(staged, members())
+        return publish_traincar_package(staged, key, row["name"], local, work, target, directory)
 
 
 def main():
@@ -1163,13 +1263,15 @@ def main():
                           help="Prepare a new .tlkuid archive for the game inbox instead of writing player state")
     portable.add_argument("--package-folder", type=Path,
                           help="Prepare a new folder for the Android importer, with package.json at its root")
-    parser.add_argument("--powered-vehicle", help="Install a supported powered traincar's exact user:content:revision")
+    vehicle = parser.add_mutually_exclusive_group()
+    vehicle.add_argument("--powered-vehicle", help="Prepare a supported powered traincar's exact user:content:revision")
+    vehicle.add_argument("--prepared-traincar", action="store_true", help="Package one existing native prepared traincar directory")
     parser.add_argument("--red-corona-archive", type=Path, help="Local original ts12h.ja for the legacy red corona")
     parser.add_argument("sources", nargs="+", type=Path, help="Local folders, .cdp/.cdp2 files or .ja archives")
     args = parser.parse_args()
     destination = args.package or args.package_folder
-    if args.powered_vehicle and destination:
-        parser.error("--powered-vehicle installs a prepared vehicle directly in the specified state")
+    if args.prepared_traincar and (destination is None or len(args.sources) != 1):
+        parser.error("--prepared-traincar requires one vehicle directory and --package or --package-folder")
     if args.red_corona_archive and not args.powered_vehicle:
         parser.error("--red-corona-archive requires --powered-vehicle")
     try:
@@ -1181,12 +1283,18 @@ def main():
         paths = [path.absolute() for path in args.sources]
         assets = args.assets.resolve()
         state = (args.state_dir or Path(os.environ.get("LOCALAPPDATA", Path.home())) / "TrainzLab").resolve()
-        if args.powered_vehicle:
-            from prepare_powered_vehicle98 import install
+        if args.prepared_traincar:
+            rows = [package_prepared_traincar(paths[0], destination.absolute(), directory=args.package_folder is not None)]
+        elif args.powered_vehicle:
             key = checked_key(*map(int, args.powered_vehicle.split(":")))
-            row, path = install(paths, key, state, args.red_corona_archive)
-            rows = [{"kuid": label(key), "name": row["name"], "kind": "traincar",
-                     "status": "installed", "manifest": str(path / "vehicle.json")}]
+            if destination:
+                rows = [package_powered_sources(paths, key, destination.absolute(), args.red_corona_archive,
+                                                directory=args.package_folder is not None)]
+            else:
+                from prepare_powered_vehicle98 import install
+                row, path = install(paths, key, state, args.red_corona_archive)
+                rows = [{"kuid": label(key), "name": row["name"], "kind": "traincar",
+                         "status": "installed", "manifest": str(path / "vehicle.json")}]
         else:
             rows = (package_sources(paths, assets, destination.absolute(), directory=args.package_folder is not None,
                                     dependency_state=state if args.state_dir else None)
