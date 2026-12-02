@@ -229,7 +229,7 @@ public static class RouteCatalogues98
         "scenerySounds" => (NativeRouteContent111.SceneryFile(map), DeclaredSha(map, kind)),
         "lighting" => (NativeRouteContent111.LightingFile(map), DeclaredSha(map, kind)),
         "lightingProfiles" => (NativeRouteContent111.LightingProfilesFile(map), DeclaredSha(map, kind)),
-        "bufferSpeeds" => (DeclaredFile(map, kind) ?? "", DeclaredSha(map, kind)),
+        "bufferSpeeds" or "installedTracksidePlacements" => (DeclaredFile(map, kind) ?? "", DeclaredSha(map, kind)),
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown route catalogue kind"),
     };
 
