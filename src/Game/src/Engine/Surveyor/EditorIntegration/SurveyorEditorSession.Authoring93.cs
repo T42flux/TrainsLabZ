@@ -198,8 +198,18 @@ public sealed partial class SurveyorEditorSession
             HighlandRetainedRuleRows98 = source.RootElement.GetProperty("semantics").GetProperty("rules").EnumerateArray()
                 .Select(row =>
                 {
-                    string title = row.GetProperty("label").GetString()!;
-                    string detail = row.GetProperty("scriptClass").GetString() + "  <kuid:" + row.GetProperty("kuid").GetString() + ">";
+                    string? kuid = row.GetProperty("kuid").GetString();
+                    // Verified English asset titles for the exact saved identities.
+                    // The authored label stays in the original profile records.
+                    string title = kuid switch
+                    {
+                        "-25:1534:127" => "Driver Setup",
+                        "-16:2030:127" => "Control Type",
+                        "-25:960:127" => "Weather",
+                        "-3:10057:127" => "Driver Command",
+                        _ => row.GetProperty("label").GetString()!,
+                    };
+                    string detail = row.GetProperty("scriptClass").GetString() + "  <kuid:" + kuid + ">";
                     if (row.GetProperty("authority").GetProperty("mode").GetString() == "blocked")
                         detail += "  Original program unavailable.";
                     return (title, detail);
