@@ -51,6 +51,8 @@ from classic_installed_trackside98 import (KIND as INSTALLED_TRACKSIDE, RELATIVE
 from classic_obs8_actor_rows98 import (NULL_RESOURCE, merge_obs8_attachments, obs8_actor_rows,
                                       validate_trackside_provider_bindings)  # noqa: E402
 from classic_compound_scene98 import prepare_compound_scene  # noqa: E402
+from classic_fixed_track_shapes98 import (KIND as FIXED_TRACK_SHAPES, RELATIVE as FIXED_TRACK_BANK,
+                                          prepare_fixed_track_shapes)  # noqa: E402
 from classic_commodity_scene98 import prepare_commodity_scene  # noqa: E402
 from classic_scene_seed98 import seed_classic_scene  # noqa: E402
 from classic_signal_admission98 import INPUTS as SIGNAL_INPUTS, add_default_signal_aliases, build_signal_admission  # noqa: E402
@@ -279,7 +281,7 @@ def authored_buffer_speeds(providers):
 
 def build(assets, map_id, config_paths, elf, scene_changes=None, compound_layout=None,
           industry_source=None, product_bindings=None, sound_samples=None, attachment_projections=(),
-          installed_trackside_reference=None, industry_candidates=()):
+          installed_trackside_reference=None, industry_candidates=(), fixed_track_sources=()):
     if Path(map_id).name != map_id or map_id in ("", ".", ".."):
         raise ValueError("Expected a single map folder name")
     scene_changes = {} if scene_changes is None else scene_changes
@@ -329,6 +331,15 @@ def build(assets, map_id, config_paths, elf, scene_changes=None, compound_layout
         scene_changes.update(changes)
     if installed is not None:
         files[INSTALLED_TRACKSIDE] = (INSTALLED_TRACKSIDE_BANK, installed, None)
+    fixed_changes, fixed_shapes = prepare_fixed_track_shapes(directory, map_id, route_kuid, raw, track,
+                                                            fixed_track_sources, effective_bytes)
+    if fixed_shapes is not None:
+        scene_changes.update(fixed_changes)
+        files[FIXED_TRACK_SHAPES] = (FIXED_TRACK_BANK, fixed_shapes, None)
+        mounted = set(fixed_shapes["actors"])
+        receipt["compounds"]["gaps"] = [gap for gap in receipt["compounds"]["gaps"]
+            if gap.get("actor") not in mounted or gap["reason"] != "compiled shape placement unavailable"]
+        receipt["fixedTrackShapes"] = dict(actors=len(mounted), parts=fixed_shapes["parts"])
     attachments = effective_read("source_attachments.json")["instances"]
     name_data = build_map_names(raw, track, route_kuid)
     receipt["names"] = dict(actors=len(name_data["actors"]), cameras=len(name_data["cameras"]))
@@ -647,7 +658,10 @@ def read_world_environment(path, map_id):
     raw = path.read_bytes()
     if len(raw) > 64 * 1024:
         raise ValueError("Route world environment exceeds 64 KiB")
-    value = json.loads(raw)
+    return validate_world_environment(json.loads(raw), map_id)
+
+
+def validate_world_environment(value, map_id):
     if not isinstance(value, dict) or value.get("schema") != WORLD_ENVIRONMENT_SCHEMA or value.get("map") != map_id:
         raise ValueError("Route world environment names a different map or unknown schema")
     latitude = value.get("latitude")
@@ -815,6 +829,8 @@ def main(argv=None):
                         help="JA archives, CDPs or KUID folders with the route's asset configs (default: mobile Base.ja and builtin/*.ja)")
     parser.add_argument("--elf", type=Path, help="replay the retained Trackside search-limit proof against this original ELF")
     parser.add_argument("--compound-layout", type=Path, help="installed turntable layout captured from this source route and catalogue")
+    parser.add_argument("--fixed-track-source", type=Path, action="append", default=[],
+                        help="exact Classic fixed-track model archive or folder for this saved route")
     parser.add_argument("--attachment-projection", type=Path, action="append", default=[],
                         help="original Junction or signal coordinates projected by the native route traversal")
     parser.add_argument("--installed-trackside-reference", type=Path,
@@ -834,7 +850,8 @@ def main(argv=None):
     scene_changes, sound_samples = {}, {}
     files, pending, gaps, receipt = build(args.assets, args.map, config_paths, args.elf, scene_changes,
         args.compound_layout, args.industry_source, args.product_bindings, sound_samples,
-        [read(path) for path in args.attachment_projection], args.installed_trackside_reference, args.industry_provider)
+        [read(path) for path in args.attachment_projection], args.installed_trackside_reference, args.industry_provider,
+        args.fixed_track_source)
     if environment is not None:
         files[WORLD_ENVIRONMENT] = (WORLD_ENVIRONMENT_FILE, environment, None)
     declaration, receipt = write(args.assets, args.map, files, pending, receipt, args.replace, scene_changes, sound_samples,
@@ -846,7 +863,7 @@ def main(argv=None):
                                        if key in ("admittedActors", "addedParts", "animatedParts", "pending")},
                           attachedScene={key: value for key, value in receipt["attachedScene"].items()
                                          if key in ("admittedActors", "addedParts", "pending")},
-                          compounds={key: receipt["compounds"][key] for key in ("turntables", "crossings", "gaps")},
+                          compounds={key: receipt["compounds"][key] for key in ("turntables", "crossings", "fixedTracks", "gaps")},
                           restrictions=receipt.get("restrictions"),
                           triggers=receipt.get("triggers", {}).get("windows"), junctions=receipt["junctions"]["windows"],
                           trackDirection=receipt.get("trackDirection")), indent=2))

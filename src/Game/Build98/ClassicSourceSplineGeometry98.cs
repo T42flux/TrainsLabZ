@@ -11,7 +11,7 @@ internal static class ClassicSourceSplineGeometry98
 
     internal static Result Prepare(Dictionary<string, byte[]> files, string assetName, string body,
         string? initiator, string? divider, string? terminator, int availablePackageBytes,
-        CancellationToken cancellation, bool allowFinishes = true)
+        CancellationToken cancellation, bool allowAuthoredWorldTerms = true)
     {
         cancellation.ThrowIfCancellationRequested();
         if (string.IsNullOrWhiteSpace(body))
@@ -38,7 +38,7 @@ internal static class ClassicSourceSplineGeometry98
             foreach (var geometry in ClassicStaticIm98.ReadBounded(files[member], member, (int)remaining, cancellation))
             {
                 cancellation.ThrowIfCancellationRequested();
-                var (index, materialName) = materials.AddSpline(geometry.Material.Span, member, allowFinishes);
+                var (index, materialName) = materials.AddSpline(geometry.Material.Span, member, allowAuthoredWorldTerms);
                 string label = assetName + "/" + materialName;
                 packedBytes += 20 + Encoding.UTF8.GetByteCount(label) + 4L * (geometry.Vertices.Length + (long)geometry.Indices.Length);
                 if (parts.Count >= ClassicStaticIm98.MaximumParts || packedBytes > meshBudget ||

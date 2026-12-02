@@ -49,8 +49,9 @@ internal sealed partial class ClassicSourceSceneryMaterials98(Dictionary<string,
     internal (int MaterialIndex, string Name) Add(ReadOnlySpan<byte> material, string meshRelativePath) =>
         AddMaterial(material, meshRelativePath, allowLighting: true, allowFinishes: false);
 
-    internal (int MaterialIndex, string Name) AddSpline(ReadOnlySpan<byte> material, string meshRelativePath, bool allowFinishes) =>
-        AddMaterial(material, meshRelativePath, allowLighting: false, allowFinishes: allowFinishes);
+    internal (int MaterialIndex, string Name) AddSpline(ReadOnlySpan<byte> material, string meshRelativePath,
+        bool allowAuthoredWorldTerms) =>
+        AddMaterial(material, meshRelativePath, allowLighting: allowAuthoredWorldTerms, allowFinishes: allowAuthoredWorldTerms);
 
     internal (int MaterialIndex, string Name) AddTrackside(ReadOnlySpan<byte> material, string meshRelativePath) =>
         AddMaterial(material, meshRelativePath, allowLighting: true, allowFinishes: false, plainTrackside: true);

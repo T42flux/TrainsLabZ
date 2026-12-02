@@ -138,7 +138,10 @@ def load_sources(inputs, scope, *, output=None):
 def resolve(sources, requested, expected_kind, *, legacy_latest=False):
     exact = sources.get(requested)
     if exact is None and requested[2] == 0 and legacy_latest:
-        choices = [s for key, s in sources.items() if key[:2] == requested[:2]]
+        from check_vehicle_import98 import CLASSIC_MAX_BUILD, incompatible_build
+
+        choices = [s for key, s in sources.items() if key[:2] == requested[:2] and s.kind == expected_kind and
+                   not incompatible_build(s.config, CLASSIC_MAX_BUILD)]
         if choices:
             exact = max(choices, key=lambda value: value.key[2])
     if exact is None or exact.kind != expected_kind:
@@ -324,28 +327,48 @@ def prepare(inputs, key, output, red_archive=None, *, allow_passive=False, asset
         original.mkdir(parents=True)
         body = PreparedSource(body_source, original / "body")
         cfg = body.config
-        links = {tag: config_key(cfg[tag]) for tag in ("enginespec", "pantograph", "interior", "enginesound", "hornsound",
-                                                       "bogey", "bogey-1")}
-        white_ref = config_key(cfg["kuid-table"]["corona_white"])
-        red_ref = config_key(cfg["kuid-table"]["corona_red"])
-        references = {config_key(value) for value in cfg["kuid-table"].values()}
-        if references != {*links.values(), white_ref, red_ref} or cfg.get("optional-kuid-table"):
+        from prepare_fresh_vehicle98 import bogey_entries
+
+        links = {tag: config_key(cfg[tag]) for tag in ("enginespec", "pantograph", "interior", "enginesound", "hornsound")}
+        nested_bogeys = isinstance(cfg.get("bogeys"), dict)
+        bogey_mounts = tuple(bogey_entries(cfg))
+        if nested_bogeys and len(bogey_mounts) == 1:
+            bogey_mounts *= 2
+        if len(bogey_mounts) != 2 or not nested_bogeys and any(reversed_ for _, reversed_ in bogey_mounts):
+            raise ValueError("Electric preparation requires two authored bogey placements with supported reversal")
+        dependencies = cfg.get("kuid-table", {})
+        lamp_names = {"corona_white", "corona_red"} & dependencies.keys()
+        if lamp_names:
+            if len(lamp_names) != 2:
+                raise ValueError("The authored electric marker program requires both named corona bindings")
+            lamp_refs = {name: config_key(dependencies[name]) for name in lamp_names}
+        else:
+            lamp_refs = {}
+            if {"script", "class", "light", "effects", "soundscript"} & cfg.keys() or any(
+                    {"effects", "att", "att-parent", "mesh-asset", "anim"} & slot.keys()
+                    for slot in cfg.get("mesh-table", {}).values()):
+                raise ValueError("Electric preparation needs a receiver for additional authored light or script effects")
+        references = {config_key(value) for value in dependencies.values()}
+        if references != {*links.values(), *(requested for requested, _ in bogey_mounts),
+                          *lamp_refs.values()} or cfg.get("optional-kuid-table"):
             raise ValueError("The powered traincar has additional authored dependencies")
         roles = {
             "engine": (links["enginespec"], "engine"), "interior": (links["interior"], "interior"),
             "pantograph": (links["pantograph"], "pantograph"), "enginesound": (links["enginesound"], "enginesound"),
-            "hornsound": (links["hornsound"], "hornsound"), "bogey-0": (links["bogey"], "bogey"),
-            "corona-white": (white_ref, "texture"),
+            "hornsound": (links["hornsound"], "hornsound"), "bogey-0": (bogey_mounts[0][0], "bogey"),
         }
-        if red_ref in sources:
-            roles["corona-red"] = (red_ref, "texture")
-        elif red_archive is None or red_ref != TRAXX_RED_CORONA:
-            raise ValueError("Missing original corona " + asset_label(red_ref))
+        if lamp_refs:
+            red_ref = lamp_refs["corona_red"]
+            roles["corona-white"] = (lamp_refs["corona_white"], "texture")
+            if red_ref in sources:
+                roles["corona-red"] = (red_ref, "texture")
+            elif red_archive is None or red_ref != TRAXX_RED_CORONA:
+                raise ValueError("Missing original corona " + asset_label(red_ref))
         raw = {"body": body}
         for role, (requested, kind) in roles.items():
-            source = resolve(sources, requested, kind, legacy_latest=role == "hornsound")
+            source = resolve(sources, requested, kind, legacy_latest=role in ("hornsound", "bogey-0"))
             raw[role] = PreparedSource(source, original / role)
-        if "corona-red" not in raw:
+        if lamp_refs and "corona-red" not in raw:
             if reparse(red_archive) or not red_archive.is_file() or red_archive.suffix.lower() != ".ja":
                 raise ValueError("Expected a regular local original archive for the red corona")
             archive_asset, meta = select_asset(scope, red_archive, TRAXX_RED_REPLACEMENT)
@@ -353,9 +376,16 @@ def prepare(inputs, key, output, red_archive=None, *, allow_passive=False, asset
                 raise ValueError("The replacement corona does not obsolete the authored exact source")
             red_source = Source(str(red_archive), meta.key, meta.config, archive_asset.unpack)
             raw["corona-red"] = PreparedSource(red_source, original / "corona-red", archive_asset)
-        shared_bogey = links["bogey"] == links["bogey-1"]
+        shared_bogey = bogey_mounts[0][0] == bogey_mounts[1][0]
         if not shared_bogey:
-            raw["bogey-1"] = PreparedSource(resolve(sources, links["bogey-1"], "bogey"), original / "bogey-1")
+            raw["bogey-1"] = PreparedSource(resolve(sources, bogey_mounts[1][0], "bogey", legacy_latest=True),
+                                            original / "bogey-1")
+        pant = raw["pantograph"]
+        pant_mesh, pant_clip, pant_recipe = pantograph_files(pant.config)
+        if not lamp_refs and pant_mesh.casefold().endswith(".pm"):
+            raise ValueError(f"Electric preparation needs the authored progressive pantograph receiver: {pant_mesh}")
+        if not lamp_refs and (cfg.get("fonts") or cfg.get("fonts-path")):
+            raise ValueError("Electric preparation needs a receiver for the authored TrainCar alpha numbers")
         conversion = WagonConversion(original)
         table = cfg["mesh-table"]
         if set(table) - {"default", "shadow"} or scalar(table["default"], "auto-create") != 1:
@@ -376,7 +406,7 @@ def prepare(inputs, key, output, red_archive=None, *, allow_passive=False, asset
         if min(front, rear, mass) <= 0:
             raise ValueError("Positive authored mass and coupler distances are required")
         bogeys = []
-        for i, tag in enumerate(("bogey", "bogey-1")):
+        for i, (requested, reversed_) in enumerate(bogey_mounts):
             directory = "bogey-0" if i == 0 or shared_bogey else "bogey-1"
             bogey = raw[directory]
             cfg_bogey = bogey.config
@@ -388,21 +418,22 @@ def prepare(inputs, key, output, red_archive=None, *, allow_passive=False, asset
             meshes, bogey_model, sha = conversion.mesh(bogey, PurePosixPath(directory), name, f"powered-bogey/{i}", True)
             contact = body_frames[f"a.bog{i}"]
             ground = [point["position"] for point in bogey_model["attachments"] if re.fullmatch(r"a\.ground\d+", point["name"])]
-            bogeys.append({"requested": list(links[tag]), "source": list(bogey.source.key), "sourceDirectory": directory,
+            bogeys.append({"requested": list(requested), "source": list(bogey.source.key), "sourceDirectory": directory,
                            "attachmentGl": gl(contact["position"]), "orientationTrainz": contact["orientation"],
                            "sourceMesh": name, "sourceMeshSha256": sha, "parts": meshes, "groundTrainz": ground,
                            "directDrive": int(scalar(cfg_bogey, "direct-drive", 0)),
                            "animationDistanceM": read_number(cfg_bogey, "animdist"),
                            **animation_rows(bogey, name, "anim.kin", meshes)})
-        pant = raw["pantograph"]
-        name, clip, recipe = pantograph_files(pant.config)
-        pant_parts, _, pant_sha = conversion.mesh(pant, PurePosixPath("pantograph"), name, "powered-pantograph", True)
-        pantograph = {"kuid": list(links["pantograph"]), "sourceMesh": name, "sourceMeshSha256": pant_sha,
-                      "sourceRecipe": recipe, "parts": pant_parts, "attachments": fixed_mounts,
-                      **animation_rows(pant, name, clip, pant_parts)}
+            if nested_bogeys and reversed_ is not None:
+                bogeys[-1]["reversed"] = reversed_
+        pant_parts, _, pant_sha = conversion.mesh(pant, PurePosixPath("pantograph"), pant_mesh,
+                                                   "powered-pantograph", True)
+        pantograph = {"kuid": list(links["pantograph"]), "sourceMesh": pant_mesh, "sourceMeshSha256": pant_sha,
+                      "sourceRecipe": pant_recipe, "parts": pant_parts, "attachments": fixed_mounts,
+                      **animation_rows(pant, pant_mesh, pant_clip, pant_parts)}
         engine = engine_data(raw["engine"])
         cab = cabin_rows(raw["interior"], body_frames, conversion)
-        lamps = authored_lamps(body, body_frames, raw["corona-white"], conversion, raw.get("corona-red"))
+        lamps = authored_lamps(body, body_frames, raw["corona-white"], conversion, raw["corona-red"]) if lamp_refs else None
         audio = audio_rows(raw, links["hornsound"], links["enginesound"])
         conversion.mesh_file(stage / "meshes.bin")
         texture_root = stage / "textures"
@@ -417,7 +448,8 @@ def prepare(inputs, key, output, red_archive=None, *, allow_passive=False, asset
             "engineData": engine, "materials": conversion.materials, "meshesSha256": file_sha256(stage / "meshes.bin"),
             "bodyLevels": levels_out, "lod": lod, "frontCouplerM": front, "rearCouplerM": rear,
             "sourceShadow": scalar(table.get("shadow", {}), "mesh"), "bodyAttachments": list(body_frames.values()),
-            "bogeys": bogeys, "pantograph": pantograph, "cab": cab, "lamps": lamps, "audio": audio,
+            "bogeys": bogeys, "pantograph": pantograph, "cab": cab,
+            **({"lamps": lamps} if lamps is not None else {}), "audio": audio,
             "sources": {role: resource.provenance() for role, resource in raw.items()}
         }
         write_json(stage / "vehicle.json", manifest)

@@ -269,7 +269,14 @@ public sealed class ImportedContentInventory98
                 var row = asset.RootElement;
                 if (Text(row, "kind") != kind || Text(row, "name") != Text(entry, "name")) return;
                 var materials = row.GetProperty("materials");
-                string? model = kind == "groundtexture" ? null : Model(converted, materials.GetArrayLength());
+                bool bridgeAlias = kind == "track" && row.TryGetProperty("spline", out var spline) &&
+                    Text(spline, "class") == "bridge" && spline.TryGetProperty("bridge", out var bridge) &&
+                    bridge.TryGetProperty("alias", out _);
+                if (bridgeAlias && (materials.GetArrayLength() != 0 ||
+                    !PreparedLocalVehicleStore98.Read(Path.Combine(converted, "meshes.bin"), 16)
+                        .AsSpan().SequenceEqual(AssetLoader.EmptyBridgeAliasMeshBank98)))
+                    throw new InvalidDataException("Invalid metadata-only Classic bridge alias preview.");
+                string? model = kind == "groundtexture" || bridgeAlias ? null : Model(converted, materials.GetArrayLength());
                 SurveyorNativeConfig? native = null;
                 if (File.Exists(config)) TryRead(() => native = new SurveyorNativeConfig(PreparedLocalVehicleStore98.Read(config, 1024 * 1024)));
                 string? thumbnail = Thumbnail(original, native);
