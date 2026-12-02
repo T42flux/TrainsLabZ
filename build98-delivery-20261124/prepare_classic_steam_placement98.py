@@ -8,7 +8,7 @@ import shutil
 import struct
 from tempfile import TemporaryDirectory
 
-from import_local_kuid98 import config_key, read_config, reparse, scan_cdp, write_json
+from import_local_kuid98 import config_key, read_config, reparse, scan_cdp, scan_folder, write_json
 from import_local_stock98 import HEADER, SENTINEL, extent, read_source, source_record, vehicle_key
 from prepare_numbered_steam_audio98 import bind
 from stage_inherited_candidate98 import walk_stage
@@ -105,23 +105,34 @@ def attach_cab(stage, component, body, archive):
     return digest(sidecar.read_bytes())
 
 
-def attach_cab_audio(root, archive, provider, proof):
-    from prepare_powered_vehicle98 import PreparedSource
-
-    if reparse(archive) or digest(archive.read_bytes()) != proof["archiveSha256"]:
-        raise ValueError("The exact caller-owned cab CDP is required for its original sound table")
+def attach_cab_audio(root, audio_source, provider, proof):
+    if reparse(audio_source):
+        raise ValueError("Use a physical Classic cab export or original CDP for the sound table")
     errors = []
-    selected = [entry for entry in scan_cdp(archive, errors) if entry.key == provider and entry.kind == "interior"]
+    if audio_source.is_dir():
+        sources = [scan_folder(audio_source)]
+    else:
+        if digest(audio_source.read_bytes()) != proof["archiveSha256"]:
+            raise ValueError("The exact caller-owned cab CDP is required for its original sound table")
+        sources = scan_cdp(audio_source, errors)
+    selected = [entry for entry in sources if entry.key == provider and entry.kind == "interior"]
     if errors or len(selected) != 1:
         raise ValueError("The cab sound source must resolve its exact original interior revision")
     originals = proof["members"]
     pins = {}
     with TemporaryDirectory(prefix=".classic-cab-sound-", dir=root.parent) as scratch:
-        source = PreparedSource(selected[0], Path(scratch) / "interior")
+        source = Path(scratch) / "interior"
+        selected[0].extract(source)
+        files = {file.relative_to(source).as_posix().casefold(): file
+                 for file in source.rglob("*") if file.is_file()}
         members = [name for name in originals if name.startswith("sound/") and name.endswith(".wav")]
         for name in ["sound/cabin.txt", *members]:
-            data = source.read(name)
-            if digest(data) != originals[name]["sha256"]:
+            member = files.get(name)
+            expected = originals[name]
+            if member is None or member.stat().st_size != expected["bytes"]:
+                raise ValueError(f"Missing or invalid extent for original Classic cab sound member {name}")
+            data = member.read_bytes()
+            if digest(data) != expected["sha256"]:
                 raise ValueError("A Classic cab sound member differs from its exact retained source")
             output = root / "original/interior" / name
             output.parent.mkdir(parents=True, exist_ok=True)
@@ -184,6 +195,8 @@ if __name__ == "__main__":
     parser.add_argument("--ordinal", type=int, required=True)
     parser.add_argument("--engine-sound", type=Path)
     parser.add_argument("--cab-component", type=Path)
-    parser.add_argument("--cab-archive", type=Path)
+    cab_audio = parser.add_mutually_exclusive_group()
+    cab_audio.add_argument("--cab-archive", type=Path)
+    cab_audio.add_argument("--cab-folder", type=Path, dest="cab_archive")
     parser.add_argument("--member")
     print(json.dumps(prepare(**vars(parser.parse_args())), indent=2))
