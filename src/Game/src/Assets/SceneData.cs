@@ -345,6 +345,8 @@ public sealed class MaterialData
     public bool DoubleSided { get; init; }
 
     internal bool UnlitAlphaSurface98 { get; init; }
+    internal bool UnlitTrackside98 { get; init; }
+    internal bool SuppressSunShadow98 { get; init; }
 
     internal ClassicSceneryLighting98? ClassicLighting98 { get; init; }
     internal TrainzLab.Engine.WorldMaterialFinish97f12? InstalledSceneryFinish98 { get; init; }

@@ -26,9 +26,8 @@ public static partial class ClassicSourceGroundTextures98
     private sealed record Image(int Width, int Height, byte[] Pixels, bool HasAlpha);
 
     private static readonly UTF8Encoding Utf8 = new(false, true);
-    private static readonly Regex RestrictedText = new(@"\bpayware\b|\bpaid content\b|\brequires purchase\b",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-    private static readonly string[] RightsFlags = ["payware", "is-payware", "payware-status", "privileges", "drm"];
+    // Claude, 2 Dec 2026: a licence that forbids payware use is not a payware claim (ClassicRightsText98).
+    private static readonly ClassicRightsText98 RestrictedText = new();
     private static readonly HashSet<string> Metadata = new(StringComparer.Ordinal)
     {
         "kuid", "kind", "username", "asset-filename", "description", "author", "contact-email", "contact-website",
@@ -183,14 +182,16 @@ public static partial class ClassicSourceGroundTextures98
 
     private static bool CheckUnrestrictedField(string owner, string name, object value)
     {
-        bool localized = Regex.IsMatch(name, @"^(?:username|description)-[a-z]{2,3}$", RegexOptions.CultureInvariant);
+        // Claude, 2 Dec 2026: numbered archival categories are passive metadata to every Classic reader and the host;
+        // name-xx is localized text like username-xx and gets the same rights check.
+        if (Regex.IsMatch(name, @"^category-(?:era|region)-[0-9]+$", RegexOptions.CultureInvariant)) return true;
+        bool localized = Regex.IsMatch(name, @"^(?:username|description|name)-[a-z]{2,3}$", RegexOptions.CultureInvariant);
         if ((localized || name is "license" or "description" or "username") &&
             (value is not string text || RestrictedText.IsMatch(text)))
             throw new InvalidDataException(owner + " has restricted or ambiguous rights metadata.");
-        if (RightsFlags.Contains(name))
+        if (ClassicRightsText98.IsFlag(name))
         {
-            if (value is 0 || value is string flag && (flag.Length == 0 || flag == "0" ||
-                flag.Equals("false", StringComparison.OrdinalIgnoreCase))) return true;
+            if (ClassicRightsText98.IsUnrestrictedFlag(name, value)) return true;
             throw new InvalidDataException(owner + " has rights-restricted metadata: " + name);
         }
         return localized;
@@ -271,6 +272,9 @@ public static partial class ClassicSourceGroundTextures98
             !settings.Remove("Primary", out string? color))
             throw new InvalidDataException("Classic ground texture requires a repeating primary image.");
         settings.Remove("Alpha", out var alpha);
+        if (settings.Remove("AlphaHint", out string? alphaHint) &&
+            !string.Equals(alphaHint, alpha is null ? "opaque" : "semitransparent", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Unsupported Classic texture AlphaHint: " + alphaHint);
         if (settings.Count != 0)
             throw new InvalidDataException("Unsupported Classic texture settings: " + string.Join(", ", settings.Keys));
 

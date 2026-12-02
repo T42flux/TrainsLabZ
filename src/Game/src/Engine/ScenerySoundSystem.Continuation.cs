@@ -30,6 +30,7 @@ public sealed partial class ScenerySoundSystem
 #if TRAINZLAB_SURVEYOR_90S1
         if(kuid==InstalledBrickSound98.Kuid&&InstalledBrickSound98.Read(assets) is {} brick)
         {asset=brick;return true;}
+        if(LocalScenerySounds98.TryDefinition(assets,kuid,out asset))return true;
 #endif
         return false;
     }

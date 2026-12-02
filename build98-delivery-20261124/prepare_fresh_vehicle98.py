@@ -117,7 +117,15 @@ def bogey_entries(cfg):
             entry = container[name]
             value = entry.get("bogey-kuid", entry.get("bogey")) if isinstance(entry, dict) else None
             key = resolve(f"bogeys.{name}", value)
-            rows.append((key, truthy(safe(entry, "reversed", 0))))
+            reversal = None
+            if "reversed" in entry:
+                flag = scalar(entry, "reversed")
+                if type(flag) not in (int, float) or flag not in (0, 1):
+                    raise ValueError(f"bogeys.{name} needs an authored binary reversed value")
+                reversal = int(flag)
+            rows.append((key, reversal))
+        if any(flag is not None for _, flag in rows) and set(container) != {str(i) for i in range(len(rows))}:
+            raise ValueError("Authored bogey reversal requires ordinal placements")
         return rows
 
     rows = []
@@ -174,13 +182,15 @@ def prepare(vehicle, output, stock_physics=STOCK_PHYSICS, product_bindings=None,
     output.parent.mkdir(parents=True, exist_ok=True)
     with ExitStack() as scope, tempfile.TemporaryDirectory(dir=output.parent, prefix=".fresh-vehicle-") as scratch:
         locator = Locator(scope) if source_locator is None else source_locator
-        obsolete_by_kind = {"engine": locator.obsolete_bindings(engine_providers),
-                            "product": getattr(locator, "product_obsoletes", {})}
+        engines_by_request = dict(getattr(locator, "engine_obsoletes", {}))
+        for key, providers in locator.obsolete_bindings(engine_providers).items():
+            engines_by_request[key] = engines_by_request.get(key, {}) | providers
+        obsolete_by_kind = {"engine": engines_by_request, "product": getattr(locator, "product_obsoletes", {})}
         scratch = Path(scratch)
 
         def source(role, key, kind):
-            if aliases := obsolete_by_kind.get(kind):
-                found, how, where = locator.resolve_dependency(key, aliases)
+            if kind in obsolete_by_kind:
+                found, how, where = locator.resolve_dependency(key, obsolete_by_kind[kind])
             else:
                 found, how, where = locator.resolve(key, maximum_build=CLASSIC_MAX_BUILD)
             if found is None:
@@ -319,8 +329,9 @@ def prepare(vehicle, output, stock_physics=STOCK_PHYSICS, product_bindings=None,
         entries = bogey_entries(cfg)
         if not entries:
             raise ValueError("The traincar declares no bogeys")
-        if any(reversed_ for _, reversed_ in entries):
-            raise ValueError("Reversed bogey entries are not carried by the /2 package yet")
+        nested_bogeys = isinstance(cfg.get("bogeys"), dict)
+        if not nested_bogeys and any(reversed_ for _, reversed_ in entries):
+            raise ValueError("Legacy reversed bogey tags require a separate prepared receiver")
         table = cfg.get("kuid-table") or {}
         declared = {kuid_of(value) for value in (table.values() if isinstance(table, dict) else [])} - {None}
         icons = {kuid_of(value) for field, value in cfg.items()
@@ -345,10 +356,26 @@ def prepare(vehicle, output, stock_physics=STOCK_PHYSICS, product_bindings=None,
             sound.unpack(raw / "enginesound")
         if horn_sound is not None:
             horn.unpack(raw / "hornsound")
-        for role, (product, _) in queue_sources.items():
-            if role in queue_models:
+        for role, (product, owner) in queue_sources.items():
+            icon_declared = scalar(owner.config, "kind", "") == "product" and "icon-texture" in owner.config
+            if role in queue_models or icon_declared:
                 product.read("config.chump")
                 product.unpack(raw / role)
+                if icon_declared:
+                    icon = scalar(owner.config, "icon-texture", "")
+                    if not isinstance(icon, str) or not icon.strip():
+                        raise ValueError(f"Invalid authored Classic Product icon-texture: {label(owner.key)}")
+                    images = ClassicVehicleConversion(raw / role)
+                    member = images.relative(icon)
+                    if member not in images.files and member.endswith(".texture"):
+                        member += ".txt"
+                    if member not in images.files:
+                        raise ValueError(f"Missing authored Classic Product icon-texture: {icon}")
+                    if not member.endswith((".bmp", ".png", ".tga", ".texture", ".texture.txt")):
+                        raise ValueError(f"Unsupported Classic Product icon encoding: {icon}")
+                    image = images.read_image(member, ground=True)
+                    if not all(1 <= dimension <= 4096 for dimension in image.size):
+                        raise ValueError(f"Classic Product icon exceeds portable dimensions: {icon}")
             else:
                 member = raw / role / "config.chump"
                 member.parent.mkdir()
@@ -440,6 +467,8 @@ def prepare(vehicle, output, stock_physics=STOCK_PHYSICS, product_bindings=None,
                            "directDrive": int(float(scalar(bogey_cfg, "direct-drive", 0) or 0)),
                            "animationDistanceM": clip["animationDistanceM"], "animationFrames": clip["animationFrames"],
                            "animationSha256": clip["animationSha256"]})
+            if nested_bogeys and entries[index][1] is not None:
+                bogeys[-1]["reversed"] = entries[index][1]
         front = gl(body_attachments["a.limfront"]["position"])
         rear = gl(body_attachments["a.limback"]["position"])
         if front[2] <= 0 or rear[2] >= 0:

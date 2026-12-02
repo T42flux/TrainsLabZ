@@ -167,7 +167,14 @@ def read_config(name, blob):
         return parse_text_config(blob)
     if len(blob) < 16 or blob[:4] != b"ACS$" or struct.unpack_from("<I", blob, 12)[0] != len(blob) - 16:
         raise ValueError("Invalid config.chump header")
-    return parse_chump(blob)
+    config = parse_chump(blob)
+    if any(name.casefold() in RIGHTS_FLAGS for name in config):
+        fields = cdp_chunk_views(memoryview(blob)[16:])
+        rights = checked_rights_chunks(row for row in fields if row[0].casefold() in RIGHTS_FLAGS)
+        kind, raw = rights.get("privileges", (None, None))
+        if kind == 0:
+            checked_rights_chunks(cdp_chunk_views(raw))
+    return config
 
 
 def is_tzarc_name(name):
@@ -236,6 +243,8 @@ class Source:
                 carried, bridge = classic_bridge_metadata(self, keys)
                 if any(bridge["trackoffsets"]):
                     keys.add(carried)
+                if "alias" in bridge:
+                    keys.add(config_key(self.config["alias"]))
             yield container, sorted(keys)
 
 
@@ -316,28 +325,53 @@ def cdp_chunk_views(data):
         pos = end
 
 
+def cdp_obsolete_keys(frames):
+    tables = [(kind, raw) for name, kind, raw, _ in frames if name == "obsolete-table"]
+    if not tables:
+        return set()
+    if len(tables) != 1 or tables[0][0] != 0 or len(tables[0][1]) > 4096 * 20:
+        raise ValueError("Invalid or oversized Classic CDP obsolete-table")
+    keys = set()
+    for index, (name, kind, raw, _) in enumerate(cdp_chunk_views(tables[0][1])):
+        if index >= 4096 or name != str(index) or kind != 13 or len(raw) != 8:
+            raise ValueError("Invalid indexed KUID in Classic CDP obsolete-table")
+        key = checked_key(*decode_kuid(raw))
+        if key == (-1, 0xFFFFFFFF, 127) or key in keys:
+            raise ValueError("Null or repeated KUID in Classic CDP obsolete-table")
+        keys.add(key)
+    return keys
+
+
 def scan_cdp(path, errors):
     data = path.read_bytes()
     if len(data) < 16 or data[:4] != b"ACS$" or struct.unpack_from("<I", data, 12)[0] != len(data) - 16:
         raise ValueError("Invalid CDP header or body size")
-    containers = [raw for name, kind, raw, _ in cdp_chunk_views(memoryview(data)[16:])
-                  if name == "assets" and kind == 0]
+    outer = list(cdp_chunk_views(memoryview(data)[16:]))
+    containers = [raw for name, kind, raw, _ in outer if name == "assets" and kind == 0]
     if len(containers) != 1:
         raise ValueError("Expected one CDP assets container")
+    owners = list(cdp_chunk_views(containers[0]))
+    if obsolete := cdp_obsolete_keys(outer):
+        declared = set()
+        for _, kind, raw, _ in owners:
+            if kind == 0:
+                declared.update(cdp_obsolete_keys(cdp_chunk_views(raw)))
+        if not obsolete <= declared:
+            raise ValueError("The Classic CDP requests unsupported asset obsolescence")
     @cache
     def archive_digest():
         return hashlib.sha256(data).hexdigest()
 
     # Check all outer record extents before exposing the first asset. This
     # retains the previous all-or-nothing handling of a broken package table.
-    for name, kind, raw, _ in list(cdp_chunk_views(containers[0])):
+    for name, kind, raw, _ in owners:
         try:
             if kind != 0:
                 raise ValueError("CDP asset is not a container")
             nodes = list(cdp_chunk_views(raw))
             body = b"".join(row[3] for row in nodes if row[0] not in ("files", "compression", "dsid"))
             config = b"ACS$" + struct.pack("<III", 1, 0, len(body)) + body
-            parsed = parse_chump(config)
+            parsed = read_config("config.chump", config)
 
             def extract(dest, raw=raw, config=config, parsed=parsed):
                 # The legacy extractor accepts bytes. Materialise only the
@@ -366,7 +400,7 @@ def scan_cdp(path, errors):
                            "reason": str(error) or type(error).__name__})
 
 
-def scan_ja(path, scope, *, requested=None, errors=None):
+def scan_ja(path, scope, *, requested=None, errors=None, include_named=True, named_only=False):
     archive = scope.enter_context(JaArchive(path))
     # JA members are read lazily. Hash the same open file once, only if a
     # vehicle manifest needs it, and reject an archive modified during import.
@@ -396,6 +430,7 @@ def scan_ja(path, scope, *, requested=None, errors=None):
         return cached_digest
 
     groups = {}
+    ungrouped = []
     invalid_roots = set()
     for row in archive.records:
         parts = row["name"].replace("\\", "/").split("/")
@@ -412,10 +447,25 @@ def scan_ja(path, scope, *, requested=None, errors=None):
                         errors.append({"source": f"{path}/{root}", "status": "unreadable", "reason": str(error)})
                 break
             if key is not None:
-                if requested is None or key in requested:
+                if not named_only and (requested is None or key in requested):
                     root = "/".join(parts[:i + 1])
                     groups.setdefault(root, []).append(("/".join(parts[i + 1:]), row))
                 break
+        else:
+            if len(parts) > 1 and include_named:
+                ungrouped.append((parts, row))
+
+    # Classic Base.ja and Data.ja also contain asset directories named for
+    # their purpose. A config in the directory supplies its actual KUID.
+    named_roots = {"/".join(parts[:-1]) for parts, _ in ungrouped
+                   if parts[-1].casefold() in ("config.chump", "config.txt")}
+    if named_roots:
+        for parts, row in ungrouped:
+            for i in range(len(parts) - 1, 0, -1):
+                root = "/".join(parts[:i])
+                if root in named_roots:
+                    groups.setdefault(root, []).append(("/".join(parts[i:]), row))
+                    break
 
     def read(row):
         raw, complete, _ = archive.get_data(row)
@@ -438,6 +488,8 @@ def scan_ja(path, scope, *, requested=None, errors=None):
         try:
             raw = read(table[cfg])
             source = make_source(f"{path}/{root}", folder_key(root.rsplit("/", 1)[-1]), read_config(cfg, raw), extract)
+            if requested is not None and source.key not in requested:
+                continue
             source.archive_path = path
             source.archive_directory = root
             source.archive_digest = archive_digest
@@ -508,17 +560,102 @@ def single_mesh_track(cfg):
     return mesh["mesh"], scalar(track, "mesh-length")
 
 
-def rights_restricted(cfg):
-    def indicates_paid_content(name, value):
-        if name == "license" and re.fullmatch(
-                r"\s*To include as a payware or fee item, you must have permission to use\.\s*", str(value), re.I):
-            return False
-        return re.search(r'\bpayware\b|\bpaid content\b|\brequires purchase\b', str(value), re.I) is not None
+def rigid_spline_references(cfg):
+    slots = {"default": "body", "initiator": "initiator", "divider": "divider", "terminator": "terminator"}
+    roles = {role: scalar(cfg, "asset-filename" if role == "body" else role) for role in slots.values()}
+    if "mesh-table" not in cfg:
+        return roles
+    table = cfg["mesh-table"]
+    if not isinstance(table, dict) or not table:
+        raise ValueError("Classic rigid spline needs a passive mesh table")
+    for slot, entry in table.items():
+        if (slot not in slots or not isinstance(entry, dict) or entry.keys() - {"mesh", "auto-create"} or
+                not isinstance(entry.get("mesh"), str) or not entry["mesh"].strip()):
+            raise ValueError(f"Classic rigid spline mesh-table role requires its own runtime support: {slot}")
+        if scalar(entry, "auto-create", 1) not in (0, 1, "0", "1"):
+            raise ValueError("Invalid Classic rigid spline mesh-table auto-create flag")
+        role = slots[slot]
+        reference = Conversion.relative(entry["mesh"])
+        if roles[role] and Conversion.relative(roles[role]).casefold() != reference.casefold():
+            raise ValueError(f"Classic rigid spline has conflicting references for role: {role}")
+        roles[role] = reference
+    return roles
 
-    return any(indicates_paid_content(name, value)
-               for name, value in cfg.items() if name in ("license", "description", "username")) or any(
-                   str(scalar(cfg, name, "0")).lower() not in ("", "0", "false")
-                   for name in ("payware", "is-payware", "payware-status", "privileges", "drm"))
+
+RIGHTS_TERM = re.compile(r"\bpayware\b|\bpaid content\b|\brequires purchase\b", re.I)
+# Claude, 2 Dec 2026: DLS freeware licences routinely name payware to forbid it ("Inclusion of any asset in any
+# payware is strictly prohibited"). The original game never reads licence text, so only a sentence that states a
+# payment or payware claim counts; one with a prohibition, negation, permission or freeware cue does not. The
+# explicit fields below use the same rule as the game's ClassicRightsText98.
+RIGHTS_CUE = re.compile(r"\b(?:not|no|never|without|nor|unless|cannot|can't|don't|doesn't|isn't|aren't|mustn't|"
+                        r"prohibit\w*|forbid\w*|forbidden|strictly|permission|permitted|allowed|freeware|"
+                        r"any payware|referenc\w*)\b", re.I)
+RIGHTS_SENTENCE = re.compile(r"(?<=[.!?;])\s+|[\r\n]+")
+
+
+def claims_restricted(text):
+    """True when a sentence of authored text claims paid or payware content."""
+    return any(RIGHTS_TERM.search(sentence) and not RIGHTS_CUE.search(sentence)
+               for sentence in RIGHTS_SENTENCE.split(str(text)))
+
+
+RIGHTS_FLAGS = frozenset({"payware", "is-payware", "is-payware-content", "payware-status", "privileges", "drm"})
+CLASSIC_PERMITS = frozenset({"permit-edit", "permit-commit", "permit-listing"})
+
+
+def checked_rights_chunks(chunks):
+    # The generic chump decoder collapses duplicate names and truncates malformed integer payloads.
+    fields = {}
+    for field, kind, raw, _ in chunks:
+        name = field.casefold()
+        if name in fields or (kind == 1 and len(raw) != 4) or (
+                kind == 3 and (not raw or raw[-1] != 0 or 0 in raw[:-1])):
+            raise ValueError("Invalid or repeated Classic rights field: " + name)
+        fields[name] = kind, raw
+    return fields
+
+
+def rights_scalar(value):
+    # Binary chump integers are arrays. A rights flag takes exactly one value.
+    if isinstance(value, list) and len(value) == 1:
+        return value[0]
+    return value
+
+
+def clear_rights_flag(value):
+    value = rights_scalar(value)
+    return (type(value) is int and value == 0 or
+            isinstance(value, str) and value.casefold() in ("", "0", "false"))
+
+
+def privileges_restricted(value):
+    if value is None:
+        return False
+    if not isinstance(value, dict):
+        return not clear_rights_flag(value)
+    # The Classic DLS configs declare these three permissions as 0 or 1.
+    for name, field in value.items():
+        flag = rights_scalar(field)
+        if name.casefold() not in CLASSIC_PERMITS or not (
+                type(flag) is int and flag in (0, 1) or isinstance(flag, str) and flag in ("0", "1")):
+            return True
+    return not value
+
+
+def rights_flag_restricted(name, value):
+    return privileges_restricted(value) if name == "privileges" else not clear_rights_flag(value)
+
+
+def rights_restricted(cfg):
+    for field, value in cfg.items():
+        name = field.casefold()
+        if name in RIGHTS_FLAGS and rights_flag_restricted(name, value):
+            return True
+        if (name in ("license", "description", "username") or
+                re.fullmatch(r"(?:username|description|name)-[a-z]{2,3}", name)):
+            if not isinstance(value, str) or claims_restricted(value):
+                return True
+    return False
 
 
 def unsupported(source):
@@ -531,24 +668,39 @@ def unsupported(source):
         return "For a supported powered traincar, use --powered-vehicle with its original binary-config sources"
     if any(scalar(cfg, name, "") for name in ("script", "class")):
         return "Authored script or runtime class requires its own port"
+    if source.kind == "html-asset":
+        try:
+            validate_classic_html(source)
+        except ValueError as error:
+            return str(error)
+        return None
     if source.kind == "mosignal":
         if "script" in cfg or "class" in cfg:
             return "An authored MOSignal selector requires its own port"
         if not {"trackside", "signals", "lights"} <= cfg.keys():
             return "Standalone signals require an authored trackside offset and explicit signals and lights tables"
-    if source.kind == "mospeedboard" and ("speedlimit" not in cfg or "trackside" not in cfg):
-        return "Speedboards require authored speedlimit and trackside numbers; crossing signs need their own runtime support"
+    if source.kind == "mospeedboard" and "trackside" not in cfg:
+        return "Speedboards require an authored trackside number"
     if conversion_kind(source) == "trackside":
-        fields = {"kuid", "kind", "username", "asset-filename", "description", "author", "contact-email",
+        # Claude, 2 Dec 2026: the same metadata the game's RawTrackside reader accepts, plus `extensions`, which holds
+        # data only scripts read (e.g. VSR signalling targets); the original config is retained either way.
+        fields = {"kuid", "kind", "username", "name", "asset-filename", "description", "author", "contact-email",
                   "contact-website", "license", "organisation", "trainz-build", "category-class", "category-era",
-                  "category-region", "thumbnails", "trackside", "mesh-table", "kuid-table", "optional-kuid-table",
-                  "__chump_version", "__declared_len"}
-        if source.kind == "mospeedboard":
-            fields.add("speedlimit")
+                  "category-region", "category-keyword", "region", "type", "dsid", "folder-icon", "thumbnail",
+                  "thumbnails", "trackside", "mesh-table", "kuid-table", "optional-kuid-table", "obsolete-table",
+                  "extensions", "__chump_version", "__declared_len"}
+        if source.kind != "mosignal":
+            # The original MOTrackside spec sets the restriction flag on tag presence (RawTrackside.Read).
+            fields.update({"speedlimit", "surveyor-only"})
         if source.kind == "mosignal":
             fields.update({"signals", "lights", "overlap", *SIGNAL_FLAGS})
-        active = sorted(field for field in cfg if field not in fields and
-                        not re.fullmatch(r"(?:username|description)-[a-z]{2,3}", field))
+        active = sorted(field for field in cfg if field not in fields and field.casefold() not in RIGHTS_FLAGS and
+                        not re.fullmatch(r"(?:(?:username|description|name)-[a-z]{2,3}|category-(?:era|region)-[0-9]+)",
+                                         field) and
+                        field != "light" and
+                        not (field == "___" and passive_speedboard_separator(source)) and
+                        not (source.kind == "mosignal" and field == "function" and
+                             str(scalar(cfg, "function", "")).casefold() == "tracksignal"))
         if active:
             return "Track Object fields require their own runtime support: " + ", ".join(active)
     if source.kind == "traincar":
@@ -564,7 +716,9 @@ def unsupported(source):
               "snapgrid", "snapmode", "rotate-yz", "animation-loop-speed", "soundscript")
     simple_track = single_mesh_track(cfg) if source.kind == "track" else None
     active = [name for name in fields if name in cfg and (name != "track" or simple_track is None)
-              and (name != "bridgetrack" or source.kind != "bridge")]
+              and (name != "bridgetrack" or source.kind != "bridge")
+              and (name != "nightmode" or source.kind != "scenery" or not supported_scenery_night(cfg))
+              and (name != "soundscript" or source.kind != "scenery" or not supported_scenery_sound(source))]
     if source.kind == "scenery":
         active.extend(sorted(name for name in cfg if re.fullmatch(r"smoke[0-9]+", name)))
     if active:
@@ -590,8 +744,8 @@ def classic_bridge_metadata(source, declared_dependencies):
                "kuid-table", "optional-kuid-table", "obsolete-table", "asset-filename", "type", "istrack", "isroad",
                "height", "length", "bridgetrack", "trackoffsets", "trackdirections", "istunnel", "endlength",
                "upright", "grounded", "is_silent", "initiator", "divider", "terminator", "bendy", "repeats",
-               "carrate", "light", "casts_shadows", "uncached_alphas", "script", "class", "width",
-               "__chump_version", "__declared_len", "payware", "is-payware", "payware-status", "privileges", "drm"}
+               "carrate", "light", "casts_shadows", "uncached_alphas", "script", "class", "width", "mesh-table", "alias",
+               "__chump_version", "__declared_len", *RIGHTS_FLAGS}
     for name, value in cfg.items():
         localized = re.fullmatch(r"(?:name|username|description)-[a-z]{2,3}", name)
         if localized and re.search(r"\b(?:payware|paid content|requires purchase)\b", str(value), re.I):
@@ -643,8 +797,19 @@ def classic_bridge_metadata(source, declared_dependencies):
             raise ValueError(f"Classic bridge requires one authored integer for {field}")
         return bool(value)
 
-    for name, default in (("endlength", 0), ("bendy", 1), ("repeats", 1), ("carrate", 0),
-                          ("light", 1), ("casts_shadows", 0)):
+    end_length = number("endlength", 0)
+    if end_length < 0:
+        raise ValueError("Classic bridge endlength cannot be negative")
+    roles = rigid_spline_references(cfg)
+    if end_length > 0 and (not roles["initiator"] or not roles["terminator"] or roles["divider"]):
+        raise ValueError("Classic bridge endlength needs both authored end roles and no divider")
+    casts_shadows = None
+    if "casts_shadows" in cfg:
+        shadow_flag = number("casts_shadows")
+        if shadow_flag not in (0, 1):
+            raise ValueError("Classic bridge casts_shadows must be 0 or 1")
+        casts_shadows = bool(shadow_flag)
+    for name, default in (("bendy", 1), ("repeats", 1), ("carrate", 0), ("light", 1)):
         if number(name, default) != default:
             raise ValueError(f"Classic bridge field requires its own runtime support: {name}")
     if number("width", 0) < 0 or number("uncached_alphas", 0) not in (0, 1):
@@ -668,13 +833,34 @@ def classic_bridge_metadata(source, declared_dependencies):
         carried = config_key(carried)
     if any(offsets) and carried == source.key:
         raise ValueError("Classic bridge cannot carry its own deck")
-    return carried, dict(sourceSha256=hashlib.sha256(raw).hexdigest(), height=number("height", 0),
-                         carried=label(carried), trackoffsets=offsets, trackdirections=directions,
-                         istrack=flag("istrack"), isroad=flag("isroad"), istunnel=bool(flag("istunnel")))
+    descriptor = dict(sourceSha256=hashlib.sha256(raw).hexdigest(), height=number("height", 0),
+                      endLength=end_length, castsShadows=casts_shadows, carried=label(carried),
+                      trackoffsets=offsets, trackdirections=directions,
+                      istrack=flag("istrack"), isroad=flag("isroad"), istunnel=bool(flag("istunnel")))
+    if "alias" in cfg:
+        alias = config_key(cfg["alias"])
+        if alias == source.key:
+            raise ValueError("Classic bridge cannot alias its own geometry")
+        if casts_shadows is False or roles["divider"]:
+            raise ValueError("Classic bridge alias has unsupported shadow or divider overrides")
+        descriptor["alias"] = label(alias)
+    return carried, descriptor
+
+
+def project_classic_materials(parsed):
+    """Project v103 lighting the way ANG1 LoadChunk_MATL does (0x2c0dc8)."""
+    for chunk in parsed["meshes"]:
+        terms = chunk["material"]
+        if terms["version"] == 103:
+            if not math.isfinite(terms["shininess"]) or not all(map(math.isfinite, terms["emissive"])):
+                raise ValueError(f"Nonfinite authored MATL lighting for {terms['name']}")
+            terms["emissive"] = struct.unpack("<3f", struct.pack("<3f", *(value * 0.5 for value in terms["emissive"])))
+            terms["shininess"] = max(terms["shininess"], 10.0)
+    return parsed
 
 
 def authored_scenery_lighting(terms, name, material_type):
-    if material_type not in ("onetex", "notex") or terms["version"] != 102:
+    if material_type not in ("onetex", "notex") or terms["version"] not in (102, 103):
         return None
     ambient, diffuse, specular, emissive = (terms[key] for key in ("ambient", "diffuse", "specular", "emissive"))
     shininess = terms["shininess"]
@@ -723,8 +909,15 @@ class Conversion:
                     yield image
 
         if filename.endswith(".texture.txt"):
-            settings = dict((key.lower(), val.strip().strip('"')) for key, val in re.findall(
-                r"^\s*([A-Za-z-]+)\s*=\s*([^\r\n]+)", self.files[filename].read_text(encoding="utf-8-sig"), re.M))
+            entries = re.findall(r"^[ \t]*([A-Za-z-]+)[ \t]*=([^\r\n]*)",
+                                 self.files[filename].read_text(encoding="utf-8-sig"), re.M)
+            settings = {key.casefold(): value.strip().strip('"') for key, value in entries}
+            if sum(key.casefold() == "alphahint" for key, _ in entries) > 1:
+                raise ValueError("Duplicate Classic texture AlphaHint")
+            hint = settings.get("alphahint")
+            expected_hint = "semitransparent" if "alpha" in settings else "opaque"
+            if hint is not None and hint.casefold() != expected_hint:
+                raise ValueError(f"Unsupported Classic texture AlphaHint: {hint}")
             parent = posixpath.dirname(filename)
             primary = self.relative(settings["primary"], parent)
             with open_image(primary) as source:
@@ -819,12 +1012,16 @@ class Conversion:
         return index
 
     def resolve_mesh(self, reference):
-        path = self.relative(reference)
-        if path in self.files and path.endswith((".im", ".pm")):
+        return self.resolve_mesh_member(reference, self.files)
+
+    @staticmethod
+    def resolve_mesh_member(reference, files):
+        path = Conversion.relative(reference)
+        if path in files and path.endswith((".im", ".pm")):
             return path
         filenames = {path + suffix for suffix in (".im", ".pm")}
         filenames.update(path + "/" + posixpath.basename(path) + suffix for suffix in (".im", ".pm"))
-        matches = sorted(filenames.intersection(self.files))
+        matches = sorted(filenames.intersection(files))
         if len(matches) == 1:
             return matches[0]
         raise ValueError(f"Expected one authored IM/PM mesh at {reference}")
@@ -851,7 +1048,16 @@ class Conversion:
         blob = self.files[path].read_bytes()
         if len(blob) < 8 or struct.unpack_from("<I", blob, 4)[0] != len(blob) - 8:
             raise ValueError(f"Invalid native mesh extent: {path}")
-        parsed = parse_jirf(blob)
+        parsed = project_classic_materials(parse_jirf(blob))
+        # Claude, 2 Dec 2026: the original GEOM loader (TrainzIndexedMeshDefinition::LoadChunk_GEOM, native 0x2b675c)
+        # selects the primitive from flags & 0x1f; only 0 and 4 are the triangle lists flatten_mesh builds (every
+        # original built-in mesh uses 4). The game's ClassicStaticIm98 reader applies the same rule.
+        if any((raw["geom"]["flags"] & 0x1F) not in (0, 4) for raw in parsed["meshes"]):
+            raise ValueError(f"Mesh primitive type requires its own reader: {path}")
+        if not plain_trackside and typed_scenery_lighting and any(
+                re.fullmatch(r"a\.name[0-9]+", attachment["name"], re.IGNORECASE)
+                for attachment in parsed["attachments"]):
+            raise ValueError(f"Scenery name plates require their own world text renderer: {path}")
         if plain_trackside and signal_lamps is None and parsed["attachments"]:
             raise ValueError(f"Track Object mesh attachments require their own runtime owner: {path}")
         if signal_lamps is not None:
@@ -983,6 +1189,90 @@ def scenery_meshes(cfg):
             raise ValueError("Scenery attachment or animation requires its own runtime owner")
         entries.append(scalar(entry, "mesh"))
     return entries
+
+
+# Claude, 2 Dec 2026 (IMPORTER-GENERAL98.md row 3): ANG1's case-sensitive nightmode reader 0x5103b4
+# (northbay-native-night-modes-r1.json) gives "home" mode 1 and "lamp", "Home" and "HOME" mode 0. "constant" (2) and
+# "car" (3) have no port renderer yet. Night meshes are the legacy `night` folder or mesh and the mesh-table slots
+# naming a `night-mesh-base`, as the stock scenery assembly marks them (scenery_assembly62.mark_night_meshes). The
+# port draws modes 0 and 1 alike, as it does for stock, Highland and Northbay night scenery.
+SCENERY_NIGHT_MODES = {"none", "lamp", "home", "Home", "HOME"}
+
+
+def scenery_night(cfg):
+    """(authored night mode, night mesh references) for ordinary scenery, or ValueError naming the gap."""
+    mode = scalar(cfg, "nightmode", "none")
+    if mode not in SCENERY_NIGHT_MODES:
+        raise ValueError(f"Scenery night mode {mode} requires its own runtime support")
+    if mode == "none":
+        # Mode 255 never shows a night mesh; the day slots convert as before.
+        return mode, []
+    table = cfg.get("mesh-table") or {}
+    if not isinstance(table, dict):
+        raise ValueError("Unsupported mesh-table")
+    legacy = cfg.get("night")
+    references = []
+    if legacy is not None:
+        if not isinstance(legacy, str) or not legacy.strip():
+            raise ValueError("Legacy scenery night mesh needs an authored path")
+        references.append(legacy)
+    for slot, entry in table.items():
+        if not isinstance(entry, dict) or "night-mesh-base" not in entry:
+            continue
+        if legacy is not None:
+            raise ValueError("Scenery declares both a legacy night mesh and a mesh-table night slot")
+        extra = sorted(set(entry) - {"mesh", "night-mesh-base"})
+        if extra:
+            raise ValueError(f"Scenery night slot {slot} fields require their own runtime owner: " + ", ".join(extra))
+        name = scalar(entry, "night-mesh-base")
+        base = table.get(name)
+        if (slot == "default" or not isinstance(base, dict) or "night-mesh-base" in base or
+                not int(scalar(base, "auto-create", int(name == "default")))):
+            raise ValueError(f"Scenery night slot {slot} does not bind to an auto-created day slot")
+        references.append(scalar(entry, "mesh"))
+    if not references:
+        raise ValueError("Scenery night mode has no authored night mesh")
+    return mode, references
+
+
+def supported_scenery_night(cfg):
+    try:
+        scenery_night(cfg)
+    except ValueError:
+        return False
+    return True
+
+
+def scenery_sound(source, payload=None):
+    """Claude, 2 Dec 2026 (IMPORTER-GENERAL98.md row 4): the scenery SoundScript in the route sound catalogue's asset
+    form, built by classic_scenery_sounds98.sound_definition (ANG1GS 0x1e3a70 sample selection; groups on a mesh
+    attachment stay refused). Each file row names its `member` in the retained original folder, from which the game
+    reads the sample (LocalScenerySounds98), so no audio is copied. Without a payload only the config is checked."""
+    from classic_scenery_sounds98 import SoundProvider, sound_definition
+    members = {}
+    if payload is not None:
+        for path in sorted(payload.rglob("*")):
+            if path.is_file():
+                relative = path.relative_to(payload).as_posix()
+                members[relative] = (path.read_bytes, {"member": relative})
+    provider = SoundProvider(label(source.key), b"", {}, members)
+    return sound_definition(label(source.key), source.config, provider, {})
+
+
+def supported_scenery_sound(source):
+    try:
+        scenery_sound(source)
+    except (ValueError, TypeError, AttributeError):
+        return False
+    return True
+
+
+def passive_speedboard_separator(source):
+    raw = source.config_bytes
+    if source.kind != "mospeedboard" or "speedlimit" in source.config or not raw or not raw.startswith(b"ACS$"):
+        return False
+    fields = [(kind, data) for name, kind, data, _ in chunks(raw[16:]) if name == "___"]
+    return fields == [(5, b"")]
 
 
 def trackside_number(source, field):
@@ -1120,18 +1410,16 @@ def consist_cars(config, *, text=False):
 def validate_text_consist(config, payload, config_name, cars, key):
     text_tags = {"kind", "license", "username", "description", "author", "asset-filename", "category-class",
                  "category-era", "category-region", "organisation", "contact-email", "contact-website"}
-    restrictions = {"payware", "is-payware", "payware-status", "privileges", "drm"}
     thumbnail_paths = set()
     for field, value in config.items():
         localized = re.fullmatch(r"(?:username|description)-[a-z]{2,3}", field)
         if field in text_tags or localized:
             if not isinstance(value, str) or "\0" in value:
                 raise ValueError(f"Invalid Classic text metadata {field}")
-            if (field in ("license", "username", "description") or localized) and re.search(
-                    r"\b(payware|paid content|requires purchase)\b", value, re.I):
+            if (field in ("license", "username", "description") or localized) and claims_restricted(value):
                 raise ValueError("The Classic consist is payware or rights-restricted")
-        elif field in restrictions:
-            if not isinstance(value, str) or value.lower() not in ("", "0", "false"):
+        elif field in RIGHTS_FLAGS:
+            if rights_flag_restricted(field, value):
                 raise ValueError("The Classic consist is payware or rights-restricted")
         elif field == "trainz-build":
             if not isinstance(value, str) or not re.fullmatch(
@@ -1252,9 +1540,82 @@ def authored_chunky_track(source, conversion, spline, ordinary_legacy_rail):
                                 atlas=source_atlas, ballastMaterialId=ballast, railMaterialId=rail)
 
 
+CLASSIC_HTML_SUFFIXES = frozenset({".html", ".htm", ".wav", ".jpg", ".jpeg", ".png", ".bmp", ".tga", ".gif", ".txt", ".css"})
+
+
+def validate_classic_html(source):
+    try:
+        build = float(scalar(source.config, "trainz-build", 0))
+    except (TypeError, ValueError):
+        build = 0
+    if not (0 < build <= 3.8):
+        raise ValueError("Classic HTML source must declare a build through Trainz 12.")
+    if not source.config_bytes or len(source.config_bytes) > MIB:
+        raise ValueError("Classic HTML needs an original config within 1 MiB.")
+    if not 1 <= len(source.name) <= 512 or "\0" in source.name:
+        raise ValueError("Invalid Classic HTML asset name.")
+    table = source.config.get("string-table", {})
+    if not isinstance(table, dict) or not all(isinstance(value, str) for value in table.values()):
+        raise ValueError("Classic HTML requires text values in its string table.")
+
+
+def convert_classic_html(source, payload, output):
+    validate_classic_html(source)
+    for member in payload.rglob("*"):
+        if member.is_file() and not (member.relative_to(payload).as_posix().casefold() == "config.chump" or
+                                     member.suffix.casefold() in CLASSIC_HTML_SUFFIXES):
+            raise ValueError("Unsupported Classic HTML member: " + member.relative_to(payload).as_posix())
+    row = {"kind": source.kind, "name": source.name}
+    if source.download_station_id:
+        row["downloadStationId"] = source.download_station_id
+    output.mkdir()
+    (output / "asset.json").write_text(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
+    return {}, row
+
+
+def classic_bridge_alias_members(config, files):
+    table = config.get("thumbnails", {})
+    if not isinstance(table, dict) or any(not isinstance(slot, dict) or not isinstance(slot.get("image"), str)
+                                          for slot in table.values()):
+        raise ValueError("Invalid Classic bridge alias thumbnail table")
+    images = [slot["image"] for slot in table.values()]
+    if thumbnail := scalar(config, "thumbnail"):
+        images.append(thumbnail)
+    allowed = {"config.txt", "config.chump"}
+    for image in images:
+        name = Conversion.relative(image)
+        if posixpath.splitext(name)[1] not in (".jpg", ".jpeg", ".png"):
+            raise ValueError(f"Unsupported Classic bridge alias thumbnail: {image}")
+        allowed.add(name)
+    if replacements := files.keys() - allowed:
+        raise ValueError("Classic bridge alias member requires its own override support: " +
+                         ", ".join(sorted(replacements)))
+
+
+def classic_bridge_alias_roles(assets, config, alias):
+    user, content, revision = alias
+    packed = (user & 0x1ffffff) | (revision << 25)
+    wire = f"{packed if packed < 2**31 else packed - 2**32}:{content}"
+    catalogue = assets / "catalog" / "spline_assets.json"
+    if catalogue.stat().st_size > 16 * MIB:
+        raise ValueError("Stock spline catalogue exceeds its Classic alias limit")
+    provider = json.loads(catalogue.read_bytes()).get(wire, {})
+    summary = provider.get("configSummary", {})
+    if provider.get("class") != "bridge" or summary.get("kind") != "bridge":
+        raise ValueError(f"Classic bridge alias has no exact installed stock bridge geometry: {label(alias)}")
+    files = {Conversion.relative(part["file"]) for part in provider["meshes"]}
+    roles = rigid_spline_references(config)
+    roles["body"] = roles["body"] or scalar(summary, "asset-filename")
+    if not roles["body"]:
+        raise ValueError("Classic bridge alias source has no authored default body")
+    return {role: Conversion.resolve_mesh_member(reference, files) for role, reference in roles.items() if reference}
+
+
 def convert(source, payload, output):
     if source.kind == "consist":
         return convert_consist(source, payload, output)
+    if source.kind == "html-asset":
+        return convert_classic_html(source, payload, output)
     from PIL import Image
     from texture_decode import TextureError
     cfg = source.config
@@ -1283,15 +1644,27 @@ def convert(source, payload, output):
             lamps = [] if source.kind == "mosignal" else None
             parts = [part for ref in refs for part in c.add_mesh(
                 ref, source.name, plain_trackside=trackside, signal_lamps=lamps, typed_finishes=not trackside,
-                typed_scenery_lighting=source.kind == "scenery")]
+                typed_scenery_lighting=True)]
             if trackside:
                 row["trackside"] = {"offset": trackside_number(source, "trackside"),
                                     "meshFiles": [part["file"] for part in parts]}
-                if source.kind == "mospeedboard":
+                if "light" in cfg:
+                    light = trackside_number(source, "light")
+                    if light not in (0, 1):
+                        raise ValueError("Track Object light must be 0 or 1")
+                    if light == 0:
+                        row["trackside"]["ambientOnly"] = True
+                if source.kind != "mosignal" and "speedlimit" in cfg:
                     speed = trackside_number(source, "speedlimit")
                     if speed <= 0:
                         raise ValueError("Speedboard needs a positive authored speedlimit in metres per second")
                     row["trackside"]["speedMps"] = speed
+                if source.kind != "mosignal" and "surveyor-only" in cfg:
+                    # ANG1 0x4da7d8 reads an independent Boolean, false by default (RawTrackside.Read).
+                    hidden = trackside_number(source, "surveyor-only")
+                    if hidden not in (0, 1):
+                        raise ValueError("Track Object surveyor-only must be 0 or 1")
+                    row["trackside"]["surveyorOnly"] = hidden == 1
                 if lamps is not None:
                     if any(posixpath.basename(part["file"]).startswith("rail_end") for part in parts):
                         raise ValueError("A local rail-end signal requires its own buffer runtime support")
@@ -1300,6 +1673,15 @@ def convert(source, payload, output):
                 row["rotationRadians"] = math.radians(float(scalar(cfg, "rotstep", 1)))
                 if not math.isfinite(row["rotationRadians"]) or row["rotationRadians"] < 0:
                     raise ValueError("Invalid authored rotation increment")
+                # Claude, 2 Dec 2026: night parts follow the day parts in meshes.bin; the game's installed-scenery
+                # night owner shows them only at night (LocalKuidAddons98 -> NightScenery98).
+                night_mode, night_refs = scenery_night(cfg)
+                if night_refs:
+                    row["nightMode"] = night_mode
+                    row["nightMeshes"] = [part["id"] for ref in night_refs for part in c.add_mesh(
+                        ref, source.name, typed_finishes=True, typed_scenery_lighting=True)]
+                if "soundscript" in cfg:
+                    row["sound"] = scenery_sound(source, payload)
         else:
             classification = dict(cfg, istrack=int(scalar(cfg, "istrack", 0)), isroad=int(scalar(cfg, "isroad", 0)))
             bridge = None
@@ -1323,12 +1705,25 @@ def convert(source, payload, output):
             length = float(simple_track[1] if simple_track is not None else scalar(cfg, "length"))
             if not math.isfinite(length) or length <= 0:
                 raise ValueError("Legacy spline segment length needs a positive authored value")
-            references = {"body": simple_track[0]} if simple_track is not None else {
-                role: scalar(cfg, field) for role, field in (("body", "asset-filename"), ("initiator", "initiator"),
-                                                           ("divider", "divider"), ("terminator", "terminator"))}
-            roles = {role: c.add_mesh(ref, source.name, typed_finishes=not river) for role, ref in references.items() if ref}
-            if "body" not in roles:
-                raise ValueError("Legacy spline has no authored body mesh reference")
+            references = {"body": simple_track[0]} if simple_track is not None else rigid_spline_references(cfg)
+            invisible = int(scalar(cfg, "invisible", 0)) if bridge is None else 0
+            if invisible not in (0, 1) or invisible and (clazz != "rail" or simple_track is not None or any(
+                    references.get(role) for role in ("initiator", "divider", "terminator"))):
+                raise ValueError("Classic spline invisible flag requires a legacy rail without end roles")
+            if invisible and int(scalar(cfg, "repeats", 1)) not in (0, 1):
+                raise ValueError("Classic spline field requires its own runtime support: repeats")
+            if invisible and not references["body"]:
+                if "default.im" not in c.files:
+                    raise ValueError("Classic invisible rail requires its root default.im")
+                references["body"] = "default.im"
+            if bridge is not None and "alias" in bridge:
+                classic_bridge_alias_members(cfg, c.files)
+                roles = {}
+            else:
+                roles = {role: c.add_mesh(ref, source.name, typed_finishes=not river)
+                         for role, ref in references.items() if ref}
+                if "body" not in roles:
+                    raise ValueError("Legacy spline has no authored body mesh reference")
             if river and scalar(cfg, "light", 1) in (0, "0"):
                 for material in c.materials:
                     material["unlitAlphaSurface"] = True
@@ -1343,13 +1738,21 @@ def convert(source, payload, output):
             row["spline"] = {"class": clazz, "type": str(scalar(cfg, "type", "")), "length": length,
                              "upright": int(scalar(cfg, "upright", 0)), "silent": bool(int(scalar(cfg, "is_silent", 0))),
                              "grounded": grounded, "roles": roles}
-            authored_chunky_track(source, c, row["spline"], bridge is None and simple_track is None and clazz == "rail")
+            if invisible:
+                row["spline"]["invisibleInDriver"] = True
+            if bridge is None and "visible-on-minimap" in cfg:
+                visibility = int(scalar(cfg, "visible-on-minimap"))
+                if visibility not in (0, 1) or visibility and clazz != "rail":
+                    raise ValueError("Invalid Classic spline minimap visibility")
+                row["spline"]["visibleOnMinimap"] = bool(visibility)
+            authored_chunky_track(source, c, row["spline"],
+                                  bridge is None and simple_track is None and clazz == "rail" and not invisible)
             if bridge is not None:
                 row["spline"]["bridge"] = bridge
     except TextureError as error:
         raise ValueError(f"Unrenderable source texture: {error}") from error
     output.mkdir()
-    if c.meshes:
+    if c.meshes or row.get("spline", {}).get("bridge", {}).get("alias"):
         c.mesh_file(output / "meshes.bin")
     write_json(output / "asset.json", row)
     return c.images, row
@@ -1820,6 +2223,8 @@ def add_sources(paths, state, assets, *, include_legacy=True, dependency_state=N
                 try:
                     source.extract(original)
                     images, data = convert(source, original, output)
+                    if "alias" in data.get("spline", {}).get("bridge", {}):
+                        classic_bridge_alias_roles(assets, source.config, config_key(source.config["alias"]))
                     check_install_tree(original, addons / source_folder(key))
                     check_install_tree(output, addons / "converted" / output.name)
                     for texture, png in images.items():

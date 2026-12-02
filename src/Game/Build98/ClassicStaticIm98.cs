@@ -37,7 +37,7 @@ internal static class ClassicStaticIm98
         if (remaining.Span.StartsWith("IDXM"u8)) remaining = remaining[4..];
 
         var parts = new List<Part>();
-        bool infoRead = false, lampsRead = false;
+        bool infoRead = false, lampsRead = false, emptyInfluences98 = false;
         long packedGeometryBytes = 0;
         while (!remaining.IsEmpty)
         {
@@ -58,6 +58,12 @@ internal static class ClassicStaticIm98
                     break;
                 case "SKEL" when bones is { Count: 0 }:
                     ClassicRigidImSkeleton98.Read(section.Body, memberName, bones);
+                    break;
+                // Claude, 2 Dec 2026: an empty influence table (INFL version 100, count 0) loads nothing in the original
+                // (TrainzIndexedMeshDefinition::LoadChunk_INFL_SKEL, native 0x2b3b1c). Most original built-in meshes have one.
+                case "INFL" when !emptyInfluences98 && section.Body.Length == 8 &&
+                    BinaryPrimitives.ReadUInt64LittleEndian(section.Body.Span) == 100:
+                    emptyInfluences98 = true;
                     break;
                 case "SKEL": case "INFL": case "ATCH":
                     throw Invalid(memberName, $"{section.Tag} requires a separate attachment or skeletal receiver");
@@ -103,7 +109,9 @@ internal static class ClassicStaticIm98
         if (version == 104) throw Invalid(name, "GEOM vertex colors require their own receiver");
         if (version is not (100 or 101 or 102 or 103 or 200 or 201))
             throw Invalid(name, $"Unsupported GEOM version {version}");
-        if (reader.Word() != 0) throw Invalid(name, "Unsupported GEOM flags");
+        // Claude, 2 Dec 2026: the original GEOM loader (TrainzIndexedMeshDefinition::LoadChunk_GEOM, native 0x2b675c)
+        // selects the primitive from flags & 0x1f; 0 and 4 are triangle lists. All original built-in meshes use 4.
+        if ((reader.Word() & 0x1f) is not (0 or 4)) throw Invalid(name, "Unsupported GEOM flags");
         uint tangentFlag = version == 201 ? reader.Word() : 0;
         if (tangentFlag != 0 && (!allowTangents || tangentFlag != 1))
             throw Invalid(name, "GEOM vertex tangents require their own receiver");

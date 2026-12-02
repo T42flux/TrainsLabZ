@@ -108,7 +108,7 @@ public static partial class ClassicSourceImports98
                 using var stream = open();
                 source.Add(name, budget.Read(stream, IsConfig(name) ? MaximumConfigBytes : RawVehicle.MemberLimit(kind, name), cancellation));
             }
-            if (vehicle is not null) batch.AddVehicleSource(new(vehicle, source, null));
+            if (vehicle is not null) batch.AddVehicleSource(new(vehicle, source, null), cancellation);
             else batch.AddPrepared(ConvertCompanionOwner(kind, source, key, null, cancellation));
         }
         batch.Publish(userData, cancellation);
@@ -245,8 +245,9 @@ public static partial class ClassicSourceImports98
         private int contentsBytes;
         private long decodedBytes;
 
-        internal void AddVehicleSource(RawVehicle.Source source)
+        internal void AddVehicleSource(RawVehicle.Source source, CancellationToken cancellation)
         {
+            RawVehicle.ValidateProductIcon(source, cancellation);
             var key = source.Owner.Key;
             if (keys.Contains(key) || keys.Count + vehicleSources.Count >= MaximumAssets || !vehicleSources.TryAdd(key, source))
                 throw new InvalidDataException("Too many or repeated exact Classic KUIDs: " + key);

@@ -22,15 +22,20 @@ public static partial class ClassicSourceGroundTextures98
         private const string SceneryKind = "scenery";
         private static readonly string[] UnsupportedFields =
         [
-            "track", "track-lod-tree", "trackside", "bridgetrack", "nightmode", "attached-track",
-            "snapgrid", "snapmode", "rotate-yz", "animation-loop-speed", "soundscript",
+            // Claude, 2 Dec 2026: nightmode and soundscript are read by RawSceneryNight98 and RawScenerySound98.
+            "track", "track-lod-tree", "trackside", "bridgetrack", "attached-track",
+            "snapgrid", "snapmode", "rotate-yz", "animation-loop-speed",
         ];
         private static readonly string[] UnsupportedMeshFields =
             ["anim", "animation-loop-speed", "att", "att-parent", "mesh-asset", "effects"];
         private static readonly Regex SmokeField = new(@"^smoke[0-9]+$", RegexOptions.CultureInvariant);
 
         internal sealed record Owner(SurveyorNativeKuid Key, string Name, string[] Dependencies,
-            double RotationRadians, IReadOnlyList<string> MeshReferences, string SourceKind, RawTrackside.Owner? Trackside);
+            double RotationRadians, IReadOnlyList<string> MeshReferences, string SourceKind, RawTrackside.Owner? Trackside)
+        {
+            internal RawSceneryNight98.Declaration Night98 { get; init; } = RawSceneryNight98.None;
+            internal RawScenerySound98.Declaration? Sound98 { get; init; }
+        }
 
         internal static Owner ReadOwner(string configName, byte[] bytes, SurveyorNativeKuid? expected = null)
         {
@@ -70,7 +75,11 @@ public static partial class ClassicSourceGroundTextures98
             double rotation = Degrees(config.GetValueOrDefault("rotstep", 1)) * (Math.PI / 180);
             if (!float.IsFinite((float)rotation) || rotation < 0)
                 throw new InvalidDataException("Invalid authored scenery rotation increment.");
-            return new(key, name, dependencies, rotation, ReadMeshReferences(config, trackside is not null), kind, trackside);
+            return new(key, name, dependencies, rotation, ReadMeshReferences(config, trackside is not null), kind, trackside)
+            {
+                Night98 = trackside is null ? RawSceneryNight98.Read(config) : RawSceneryNight98.None,
+                Sound98 = trackside is null ? RawScenerySound98.Read(configName, bytes, config) : null
+            };
         }
 
         internal static Package Convert(Dictionary<string, byte[]> files, SurveyorNativeKuid? expected,
@@ -99,7 +108,10 @@ public static partial class ClassicSourceGroundTextures98
             string kind = owner.Trackside is null ? SceneryKind : "trackside";
             var parts = new List<(ClassicStaticIm98.Part Geometry, int MaterialIndex, string Name)>();
             long packedSize = 16;
-            foreach (string reference in owner.MeshReferences)
+            // Claude, 2 Dec 2026: authored night meshes follow the day parts (RawSceneryNight98).
+            var nightParts98 = new List<int>();
+            foreach (var (reference, night98) in owner.MeshReferences.Select(reference => (reference, false))
+                         .Concat(owner.Night98.References.Select(reference => (reference, true))))
             {
                 cancellation.ThrowIfCancellationRequested();
                 string member = ClassicStaticIm98.ResolveMember(files, reference, kind);
@@ -115,6 +127,7 @@ public static partial class ClassicSourceGroundTextures98
                     packedSize += 20L + geometry.Vertices.Length * 4L + geometry.Indices.Length * 4L + Utf8.GetByteCount(name);
                     if (packedSize > MaximumMember || packedSize > MaximumPackageBytes - total)
                         throw new InvalidDataException("Classic scenery meshes exceed the portable byte limits.");
+                    if (night98) nightParts98.Add(parts.Count);
                     parts.Add((geometry, materialIndex, name));
                 }
             }
@@ -130,7 +143,16 @@ public static partial class ClassicSourceGroundTextures98
             if (owner.Trackside is { } trackside)
                 description.Add("trackside", RawTrackside.PortableRow(trackside, meshFiles, lamps, materials));
             else
+            {
                 description.Add("rotationRadians", owner.RotationRadians);
+                if (nightParts98.Count > 0)
+                {
+                    description.Add("nightMode", owner.Night98.Mode);
+                    description.Add("nightMeshes", nightParts98);
+                }
+                if (owner.Sound98 is { } sound98)
+                    description.Add("sound", RawScenerySound98.Definition(sound98, owner.Name, files));
+            }
             foreach (var (path, png) in materials.Textures)
                 Add(path, png);
             if (!string.IsNullOrEmpty(downloadStationId))

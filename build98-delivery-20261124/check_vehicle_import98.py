@@ -226,6 +226,26 @@ class Locator(VehicleSourceSelection):
         scope.callback(self.db.close)
         self.loaded = {}
         self.errors = []
+        self.named = {}
+        self.discovered_obsoletes = {}
+        if archives is None:
+            for name in ("Base.ja", "Data.ja"):
+                path = TS12_BUILTIN.parent / name
+                if not path.is_file():
+                    continue
+                for source in scan_ja(path, scope, named_only=True, errors=self.errors):
+                    self.named.setdefault(source.key[:2], []).append((source, "ja", path))
+                    try:
+                        if incompatible_build(source.config, CLASSIC_MAX_BUILD) or rights_restricted(source.config):
+                            continue
+                        table = source.config.get("obsolete-table")
+                        if isinstance(table, dict):
+                            for value in table.values():
+                                if (request := kuid_of(value)) is not None:
+                                    self.discovered_obsoletes.setdefault(request, {})[source.key] = (
+                                        source, f"ja:{path.name}")
+                    except SOURCE_ERRORS as error:
+                        self.errors.append(dict(source=source.origin, reason=str(error) or type(error).__name__))
         # Extra JA archives (Trainz 12 builtins by default): index their KUID folders by member name only.
         self.extra = {}
         for path in (sorted(TS12_BUILTIN.glob("ts12*.ja")) if archives is None else archives):
@@ -267,7 +287,8 @@ class Locator(VehicleSourceSelection):
                 if origin == "cdp":
                     rows = scan_cdp(path, self.errors)
                 elif origin == "ja":
-                    rows = scan_ja(path, self.scope, requested={folder_key(member.rsplit("/", 1)[-1])}, errors=self.errors)
+                    rows = scan_ja(path, self.scope, requested={folder_key(member.rsplit("/", 1)[-1])},
+                                   errors=self.errors, include_named=False)
                 else:
                     rows = [scan_folder(path)]
                 for source in rows:
@@ -282,13 +303,20 @@ class Locator(VehicleSourceSelection):
             for source_key, source in self.load(origin, path, member).items():
                 if source_key[:2] == key[:2]:
                     yield source, origin, path
+        yield from self.named.get(key[:2], ())
+
+    def resolve_dependency(self, key, obsolete_bindings):
+        if discovered := self.discovered_obsoletes.get(key):
+            candidates = discovered | obsolete_bindings.get(key, {})
+            obsolete_bindings = {key: candidates}
+        return super().resolve_dependency(key, obsolete_bindings)
 
 
 class SuppliedVehicleSources(VehicleSourceSelection):
     """Resolve only assets from the folders and archives supplied to this import."""
     def __init__(self, sources):
         self.by_asset = {}
-        product_providers = []
+        providers = {"engine": [], "product": []}
         for source in sources.values():
             if source.archive_path is not None:
                 origin, path = "ja", source.archive_path
@@ -297,10 +325,11 @@ class SuppliedVehicleSources(VehicleSourceSelection):
             else:
                 origin, path = "folder", source.origin
             self.by_asset.setdefault(source.key[:2], []).append((source, origin, path))
-            if source.kind == "product" and isinstance(source.config.get("obsolete-table"), dict) and not (
+            if source.kind in providers and isinstance(source.config.get("obsolete-table"), dict) and not (
                     incompatible_build(source.config, CLASSIC_MAX_BUILD) or rights_restricted(source.config)):
-                product_providers.append(source.key)
-        self.product_obsoletes = self.obsolete_bindings(product_providers)
+                providers[source.kind].append(source.key)
+        self.product_obsoletes = self.obsolete_bindings(providers["product"])
+        self.engine_obsoletes = self.obsolete_bindings(providers["engine"])
 
     def matching_sources(self, key):
         return self.by_asset.get(key[:2], ())

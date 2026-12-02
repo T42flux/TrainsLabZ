@@ -3317,6 +3317,8 @@ public static partial class SplineBuilder
             startZ0 = endZ0 = 0f;
             startLen = endLen = mainLen;
         }
+        bool authoredEnds = ApplyClassicBridgeCells98(asset, ref mainLen, ref startLen, ref endLen,
+            ref mainZ0, ref startZ0, ref endZ0);
         bool originalPonyDeck = assets.MapId == NorthbayFreeDrive98.MapId && assets.SourceRailTopology98 &&
             asset.Kuid == "63290:38004" && asset.SegmentLengthM == 2.286f;
         if (originalPonyDeck)
@@ -3330,7 +3332,7 @@ public static partial class SplineBuilder
         // and only when the run can also hold at least one main module.
         bool useEnds = start.Count > 0 && end.Count > 0 &&
                        length >= startLen + endLen + mainLen;
-        float period = asset.SegmentLengthM > 1f ? asset.SegmentLengthM : 20f;
+        float period = authoredEnds || asset.SegmentLengthM > 1f ? asset.SegmentLengthM : 20f;
         // A short authored rail module must repeat within a longer declared
         // cell. Stretching it across the cell separates its baked rails from
         // the carried rail curve on bends.
@@ -3348,7 +3350,7 @@ public static partial class SplineBuilder
             foreach (SplineAssetMeshInfo mesh in group)
             {
                 BendModule(assets, stats, path, length, mesh, seat, z0, cx,
-                    longitudinalScale: scale, extendEndPlanes: originalPonyDeck);
+                    longitudinalScale: scale, extendEndPlanes: originalPonyDeck || authoredEnds);
                 modules++;
                 stats.BridgeModules++;
             }
@@ -3523,6 +3525,16 @@ public static partial class SplineBuilder
 
     /// <summary>Local Z span of a module group's meshes (origin at z=0 for the
     /// current assets, but the start/end steel pieces carry z0 != 0).</summary>
+    private static bool ApplyClassicBridgeCells98(SplineAssetInfo asset,
+        ref float body, ref float start, ref float end, ref float bodyOrigin, ref float startOrigin, ref float endOrigin)
+    {
+        if (asset.LocalBridge98 is not { EndLength: > 0f } bridge) return false;
+        body = asset.SegmentLengthM;
+        start = end = bridge.EndLength;
+        bodyOrigin = startOrigin = endOrigin = 0f;
+        return true;
+    }
+
     private static (float Z0, float Z1) GroupZSpan(SceneAssets assets,
         List<SplineAssetMeshInfo> group)
     {
@@ -3717,6 +3729,13 @@ public static partial class SplineBuilder
         SplineAssetInfo asset, string kind)
     {
         var result = new List<SplineAssetMeshInfo>();
+        if (asset.LocalBridge98 is not null && !asset.Roles.ContainsKey("divider"))
+        {
+            string role = kind == "start" ? "initiator" : kind == "end" ? "terminator" : "body";
+            if (asset.Roles.TryGetValue(role, out var parts))
+                result.AddRange(parts.Where(mesh => !IsShadow(assets, mesh)));
+            return result;
+        }
         foreach (SplineAssetMeshInfo mesh in asset.Meshes)
         {
             if (IsShadow(assets, mesh))

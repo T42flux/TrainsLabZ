@@ -37,15 +37,16 @@ internal sealed partial class ClassicSourceSceneryMaterials98
 
     private static float[] Words(Vector3 value) => [value.X, value.Y, value.Z];
 
-    private static (string Name, string Type) ReadName(ref MaterialReader reader)
+    private static (string Name, string Type, uint Version) ReadName(ref MaterialReader reader)
     {
-        if (reader.UInt() != 102) throw reader.Invalid("unsupported MATL version");
+        uint version = reader.UInt();
+        if (version is not (102 or 103)) throw reader.Invalid("unsupported MATL version");
         string name = reader.Text();
         int typeAt = name.LastIndexOf("m.", StringComparison.OrdinalIgnoreCase);
-        return (name, (typeAt < 0 ? name : name[(typeAt + 2)..]).ToLowerInvariant());
+        return (name, (typeAt < 0 ? name : name[(typeAt + 2)..]).ToLowerInvariant(), version);
     }
 
-    private static MaterialTerms ReadTerms(ref MaterialReader reader)
+    private static MaterialTerms ReadTerms(ref MaterialReader reader, uint version)
     {
         if (reader.UInt() != 0)
             throw reader.Invalid("unsupported authored MATL property " + reader.Text());
@@ -53,8 +54,14 @@ internal sealed partial class ClassicSourceSceneryMaterials98
         float opacity = reader.Number();
         Vector3 ambient = reader.Color(), diffuse = reader.Color(), specular = reader.Color(), emissive = reader.Color();
         float shininess = reader.Number();
-        if (sided > 1 || opacity is < 0 or > 1 || shininess < 0)
+        if (sided > 1 || opacity is < 0 or > 1 || (version == 102 && shininess < 0))
             throw reader.Invalid("invalid MATL sidedness, opacity or shininess");
+        if (version == 103)
+        {
+            // ANG1 LoadChunk_MATL (0x2c0dc8) scales emissive RGB and floors specular power.
+            emissive *= 0.5f;
+            shininess = MathF.Max(shininess, 10f);
+        }
         return new(sided, opacity, ambient, diffuse, specular, emissive, shininess, reader.UInt());
     }
 
@@ -78,11 +85,11 @@ internal sealed partial class ClassicSourceSceneryMaterials98
     {
         cancellation.ThrowIfCancellationRequested();
         var reader = new MaterialReader(material, meshPath);
-        var (name, kind) = ReadName(ref reader);
+        var (name, kind, version) = ReadName(ref reader);
         if (kind is not ("notex" or "onetex" or "reflect" or "tbumptex"))
             throw reader.Invalid("unsupported MATL type " + name);
 
-        var terms = ReadTerms(ref reader);
+        var terms = ReadTerms(ref reader, version);
         var lighting = new ClassicSceneryLighting98(terms.Ambient, terms.Specular, terms.Emissive, terms.Shininess);
         if (kind is "reflect" or "tbumptex" || !lighting.IsDefault(terms.Diffuse))
             terms.ValidateLighting(ref reader);

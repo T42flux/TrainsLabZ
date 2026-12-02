@@ -36,7 +36,7 @@ public static partial class ClassicSourceGroundTextures98
 
         private static readonly HashSet<string> ProductFields = new(StringComparer.Ordinal)
         {
-            "mass", "instance-type", "product-category", "mesh-table",
+            "mass", "instance-type", "product-category", "mesh-table", "icon-texture",
         };
         private static readonly HashSet<string> CategoryFields = new(StringComparer.Ordinal);
         private static readonly HashSet<string> EngineSoundFields = new(StringComparer.Ordinal)
@@ -67,14 +67,27 @@ public static partial class ClassicSourceGroundTextures98
         private readonly record struct MaterialKey(string Name, string Texture, Vector4 Color, bool DoubleSided,
             string? SourceBindings, ClassicSourceSceneryMaterials98.VehicleFinish? Finish, string? NormalTexture);
 
-        internal static bool IsKind(string kind) => kind is "traincar" or "bogey" || IsConfigOnlyKind(kind) ||
+        internal static bool IsKind(string kind) => kind is "traincar" or "bogey" or "product" || IsConfigOnlyKind(kind) ||
             ClassicVehicleAudioBanks98.IsRole(kind);
 
         internal static int MemberLimit(string kind, string name) =>
             ClassicVehicleAudioBanks98.IsRole(kind) && ClassicVehicleAudioBanks98.IsAudioMember(name)
                 ? ClassicVehicleAudioBanks98.MaximumSampleBytes : ClassicSourceImports98.MaximumMemberBytes;
 
-        internal static bool IsConfigOnlyKind(string kind) => kind is "engine" or "product" or "product-category";
+        internal static bool IsConfigOnlyKind(string kind) => kind is "engine" or "product-category";
+
+        internal static void ValidateProductIcon(Source source, CancellationToken cancellation)
+        {
+            if (source.Owner.Kind != "product" || !source.Owner.Config.TryGetValue("icon-texture", out var field)) return;
+            if (field is not string icon || string.IsNullOrWhiteSpace(icon))
+                throw new InvalidDataException("Invalid authored Classic Product icon-texture: " + source.Owner.Key);
+            string path = ResolveRelative(icon, "");
+            if (!source.Members.ContainsKey(path) && path.EndsWith(".texture", StringComparison.OrdinalIgnoreCase))
+                path += ".txt";
+            if (!source.Members.ContainsKey(path))
+                throw new InvalidDataException("Missing authored Classic Product icon-texture: " + icon);
+            _ = ReadTexture(source.Members, path, cancellation);
+        }
 
         private static bool IsHornSoundLengthMetadata(object value) =>
             value is Dictionary<string, object> { Count: 1 } extensions &&
@@ -111,7 +124,7 @@ public static partial class ClassicSourceGroundTextures98
                     !(kind == ClassicVehicleAudioBanks98.Horn && field == "extensions" && IsHornSoundLengthMetadata(value)))
                     throw new InvalidDataException($"Raw Classic {kind} {key} field requires another receiver: {field}.");
 
-            if ((kind is not ("product" or "product-category") && !ClassicVehicleAudioBanks98.IsRole(kind)) ||
+            if ((kind is not ("engine" or "product" or "product-category") && !ClassicVehicleAudioBanks98.IsRole(kind)) ||
                 config.ContainsKey("trainz-build"))
             {
                 float build = PreparedElectricVehicle98.Number(native, "trainz-build");
@@ -245,6 +258,28 @@ public static partial class ClassicSourceGroundTextures98
             }
         }
 
+        private static Source? SelectProvider(IReadOnlyDictionary<SurveyorNativeKuid, Source> sources,
+            SurveyorNativeKuid requested, string kind, bool allowObsolete)
+        {
+            if (sources.TryGetValue(requested, out var exact))
+                return exact.Owner.Kind == kind ? exact : null;
+            if (!allowObsolete) return null;
+
+            // The physical provider declares the binding. Keep it distinct from the authored dependency in the manifest.
+            Source? selected = null;
+            foreach (var candidate in sources.Values)
+            {
+                if (candidate.Owner.Kind != kind ||
+                    candidate.Owner.Config.GetValueOrDefault("obsolete-table") is not Dictionary<string, object> aliases ||
+                    !aliases.Values.Any(value => value is SurveyorNativeKuid key && key == requested))
+                    continue;
+                if (selected is not null)
+                    throw new InvalidDataException($"Classic {kind} {requested} has ambiguous obsolete providers.");
+                selected = candidate;
+            }
+            return selected;
+        }
+
         internal static void ValidateSelection(IReadOnlyDictionary<SurveyorNativeKuid, Source> sources)
         {
             var used = new HashSet<SurveyorNativeKuid>();
@@ -252,13 +287,13 @@ public static partial class ClassicSourceGroundTextures98
             foreach (var source in sources.Values)
             {
                 if (source.Owner.Engine is not { } engine) continue;
-                Require(engine, "engine");
+                Require(engine, "engine", allowObsolete: !source.Owner.Powered);
                 if (source.Owner.EngineSound is { } engineSound) Require(engineSound, ClassicVehicleAudioBanks98.Engine);
                 if (source.Owner.HornSound is { } hornSound) Require(hornSound, ClassicVehicleAudioBanks98.Horn);
                 foreach (var request in source.Owner.Bogeys) Require(request, "bogey");
                 foreach (var queue in source.Owner.Queues ?? [])
                 {
-                    if (Require(queue.Product, "product") is not { } product) continue;
+                    if (Require(queue.Product, "product", allowObsolete: true) is not { } product) continue;
                     if (product.Owner.Category is { } category)
                     {
                         if (queue.InitialCount != 0 || sources.ContainsKey(category)) Require(category, "product-category");
@@ -267,11 +302,11 @@ public static partial class ClassicSourceGroundTextures98
                         missing.Add($"{source.Owner.Key}/{queue.Name} initial Product {queue.Product} needs an authored category");
                 }
 
-                Source? Require(SurveyorNativeKuid key, string kind)
+                Source? Require(SurveyorNativeKuid key, string kind, bool allowObsolete = false)
                 {
-                    if (sources.TryGetValue(key, out var provider) && provider.Owner.Kind == kind)
+                    if (SelectProvider(sources, key, kind, allowObsolete) is { } provider)
                     {
-                        used.Add(key);
+                        used.Add(provider.Owner.Key);
                         return provider;
                     }
                     missing.Add($"{source.Owner.Key} needs exact {kind} {key}");
@@ -291,7 +326,8 @@ public static partial class ClassicSourceGroundTextures98
         {
             var owner = body.Owner;
             var engineKey = owner.Engine!.Value;
-            var engine = source[engineKey];
+            var engine = SelectProvider(source, engineKey, "engine", allowObsolete: !owner.Powered)
+                ?? throw new InvalidDataException($"Classic traincar {owner.Key} needs exact engine {engineKey}.");
             byte[] engineConfig = engine.Members["config.chump"];
             if (owner.Powered)
             {
@@ -331,12 +367,13 @@ public static partial class ClassicSourceGroundTextures98
             {
                 if (queue.AttachmentPoints?.Any(name => !bodyModel.Frames.ContainsKey(name)) == true)
                     throw new InvalidDataException($"Raw Classic traincar {key} lacks an original attachment point for {queue.Name}.");
-                var product = source[queue.Product];
+                var product = SelectProvider(source, queue.Product, "product", allowObsolete: true)
+                    ?? throw new InvalidDataException($"Classic traincar {owner.Key} needs exact product {queue.Product}.");
                 int ordinal = productQueues.Count;
                 Retain("product-" + ordinal, product);
                 if (product.Owner.Category is { } category && source.TryGetValue(category, out var categorySource))
                     Retain("product-category-" + ordinal, categorySource);
-                productQueues.Add(queue.Describe(product.Owner.Category));
+                productQueues.Add(queue.Describe(product.Owner.Key, product.Owner.Category));
             }
             var firstSeat = Frame(bodyModel, "a.bog0");
             var secondSeat = Frame(bodyModel, "a.bog1");

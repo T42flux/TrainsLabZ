@@ -39,7 +39,10 @@ public static partial class ClassicSourceImports98
             return batch;
         }
 
-        var (contents, references) = ClassicSourceConsists98.ReadPackageEnvelope(body, cancellation);
+        // Claude, 2 Dec 2026: the envelope's obsolete-table may only repeat its assets' own tables.
+        var obsolete98 = new HashSet<TrainzLab.Engine.Surveyor.Native.SurveyorNativeKuid>();
+        var ownerObsolete98 = new HashSet<TrainzLab.Engine.Surveyor.Native.SurveyorNativeKuid>();
+        var (contents, references) = ClassicSourceConsists98.ReadPackageEnvelope(body, cancellation, obsolete98);
         // Count and check owner frames before allocating any asset payload.
         int count = 0;
         remaining = assets;
@@ -49,8 +52,13 @@ public static partial class ClassicSourceImports98
             var frame = ClassicSourceConsists98.Next(remaining);
             if (frame.Kind != 0 || ++count > MaximumAssets)
                 throw new InvalidDataException("Invalid Classic CDP asset container or count.");
+            if (obsolete98.Count != 0) ClassicSourceConsists98.ReadOwnerObsolescence98(frame.Body, ownerObsolete98);
             remaining = remaining[frame.Encoded.Length..];
         }
+        // An asset's own obsolete-table is passive metadata to every Classic reader and the host importer. An envelope
+        // entry that no included asset declares asks for obsolescence that has no receiver.
+        if (!obsolete98.IsSubsetOf(ownerObsolete98))
+            throw new InvalidDataException("The Classic CDP requests unsupported asset obsolescence.");
         var budget = new SourceBudget();
         while (!assets.IsEmpty)
         {
@@ -122,12 +130,12 @@ public static partial class ClassicSourceImports98
         bool configOnly = RawVehicle.IsConfigOnlyKind(kind);
         if (configOnly && !files.IsEmpty)
             throw new InvalidDataException($"A raw Classic {kind} must contain only its original config.chump.");
-        if (!configOnly && (files.IsEmpty || !compressed))
+        if ((!configOnly && kind != "product" && files.IsEmpty) || (!files.IsEmpty && !compressed))
             throw new InvalidDataException($"Classic CDP {kind} requires an LZSS file bank.");
         var input = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase) { [name] = bytes };
         ReadFiles(files, "", input, kind, budget, cancellation);
         CheckFileDirectoryCollisions(input);
-        if (vehicle is not null) batch.AddVehicleSource(new(vehicle, input, downloadStationId));
+        if (vehicle is not null) batch.AddVehicleSource(new(vehicle, input, downloadStationId), cancellation);
         else batch.AddPrepared(ConvertCompanionOwner(kind, input, key, downloadStationId, cancellation));
     }
 

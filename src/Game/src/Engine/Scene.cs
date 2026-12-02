@@ -24,6 +24,7 @@ public sealed class SceneMaterial
     public bool Blend { get; init; }       // baseColor.a < 1 -> alpha blend
     public bool AlphaCut { get; init; }    // texture carries meaningful alpha
     internal bool SunShadowAlphaCaster98 { get; init; }
+    internal bool SuppressSunShadow98 { get; init; }
     /// <summary>Signal asset material: the head textures carry the G/A/R lamp
     /// circles as their only saturated pixels. The shader boosts those so the
     /// aspect reads lit (round 6 lights fix).</summary>
@@ -1038,13 +1039,14 @@ public sealed partial class Scene : IDisposable
                 Id = m.Id,
                 Name = m.Name,
                 TextureAlphaIsOpacity = textureAlphaIsOpacity,
-                Unlit98 = m.UnlitAlphaSurface98,
+                Unlit98 = m.UnlitAlphaSurface98 || m.UnlitTrackside98,
                 Texture = texture,
                 BaseColor = m.BaseColor,
                 DoubleSided = m.DoubleSided,
                 Blend = m.BaseColor.W < 1f || additiveMaterials.Contains(m.Id) || authoredShade ||
                         ((wireSheet || m.UnlitAlphaSurface98) && texture is { HasAlpha: true }),
                 AlphaCut = alphaCut,
+                SuppressSunShadow98 = m.SuppressSunShadow98,
                 SunShadowAlphaCaster98 = wireSheet && textureAlphaIsOpacity && texture is { HasAlpha: true } &&
                     m.BaseColor.W >= 1f && !authoredShade && !additiveMaterials.Contains(m.Id),
                 SignalGlow = signalMaterials.Contains(m.Id),

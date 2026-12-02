@@ -10,7 +10,9 @@ using TrainzLab.Assets;
 using TrainzLab.Engine;
 using TrainzLab.Engine.Surveyor.TrainAuthoring;
 
-string fixture = Path.GetFullPath(args[0]), output = Path.GetFullPath(args[1]), assets = Path.GetFullPath(args[2]);
+string fixture = Path.GetFullPath(Environment.GetEnvironmentVariable("B98_RAW_QUEUE_FIXTURE") ?? args[0]);
+string output = Path.GetFullPath(args[1]);
+string assets = Path.GetFullPath(Environment.GetEnvironmentVariable("B98_RAW_QUEUE_ASSETS") ?? args[2]);
 bool baseline = args.Contains("--baseline");
 using var specification = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(fixture, "fixture.json")));
 var spec = specification.RootElement;
@@ -35,12 +37,13 @@ foreach (bool archive in new[] { false, true })
     {
         "missing-category" => "needs exact product-category " + category,
         "wrong-product-revision" => "needs exact product " + product,
+        "ambiguous-obsolete-providers" => "has ambiguous obsolete providers",
         "invalid-attachment" => "lacks an original attachment point for TransferTank",
         "overflow" => "an initial count within capacity",
         "multiple-filter" => "one ordinal allowed Product",
         "instance-product" => "resource-only source",
         "powered-queue" => "queues require a passive original TrainCar",
-        _ => null,
+        _ => test.Value.TryGetProperty("refusal", out var configuredRefusal) ? configuredRefusal.GetString() : null,
     };
     string? detail = null;
     try
@@ -103,6 +106,7 @@ foreach (bool archive in new[] { false, true })
         .Select(path => Path.GetDirectoryName(path)!).Single(path => Path.GetFileName(path) == leaf);
     var (prototype, inventory) = ReadVehicle(actual);
     var (oracle, _) = ReadVehicle(expectedFolder);
+    string provider = test.Value.TryGetProperty("productProvider", out var physical) ? physical.GetString()! : product;
     Require(prototype.NativeBytes.AsSpan().SequenceEqual(oracle.NativeBytes), "Prototype train bank, including Queue100 bytes, differs.");
     var queues = test.Value.GetProperty("queues").EnumerateArray().ToArray();
     Require(inventory.Valid() && inventory.Queues.Count == queues.Length, "Invalid normal receiver inventory.");
@@ -115,7 +119,7 @@ foreach (bool archive in new[] { false, true })
         Require(queue.Name == authored.GetProperty("name").GetString() &&
             queue.Capacity == authored.GetProperty("capacity").GetUInt32() &&
             queue.Quantity == authored.GetProperty("initialCount").GetUInt32() &&
-            queue.ProductKuid == product[..product.LastIndexOf(':')] && queue.MassPerUnit == mass &&
+            queue.ProductKuid == provider[..provider.LastIndexOf(':')] && queue.MassPerUnit == mass &&
             (queue.AttachmentPoints ?? []).SequenceEqual(points) && queue.InstanceVariants is null,
             "Normal inventory differs from the authored resource queue and ordered attachments.");
     }

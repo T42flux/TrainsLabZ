@@ -21,8 +21,8 @@ public static class ClassicSourceConsists98
         @"^kuid(2?):(-?[0-9]+):([0-9]+)(?::([0-9]+))?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static readonly Regex FolderIdentity = new(
         @"^kuid(2?)[ ]+([-_]?[0-9]+)[ ]+([0-9]+)(?:[ ]+([0-9]+))?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-    private static readonly Regex RestrictedText = new(
-        @"\b(payware|paid content|requires purchase)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    // Claude, 2 Dec 2026: a licence that forbids payware use is not a payware claim (ClassicRightsText98).
+    private static readonly ClassicRightsText98 RestrictedText = new();
     private static readonly Regex LocalizedText = new(
         @"^(username|description)-[a-z]{2,3}$", RegexOptions.CultureInvariant);
 
@@ -269,7 +269,7 @@ public static class ClassicSourceConsists98
     }
 
     internal static (HashSet<SurveyorNativeKuid>? Contents, HashSet<SurveyorNativeKuid> References) ReadPackageEnvelope(
-        ReadOnlySpan<byte> data, CancellationToken cancellation)
+        ReadOnlySpan<byte> data, CancellationToken cancellation, HashSet<SurveyorNativeKuid>? obsolete = null)
     {
         var names = new HashSet<string>(StringComparer.Ordinal);
         HashSet<SurveyorNativeKuid>? contents = null;
@@ -286,8 +286,11 @@ public static class ClassicSourceConsists98
                 case "contents-table": contents = ReadPackageKeyTable(field, MaximumConfigs); break;
                 case "kuid-table": references = ReadPackageKeyTable(field, 4096); break;
                 case "obsolete-table":
-                    if (field.Kind != 0 || !field.Body.IsEmpty)
+                    if (field.Kind == 0 && field.Body.IsEmpty) break;
+                    // Claude, 2 Dec 2026: the Classic CDP intake compares the envelope with its assets' own tables.
+                    if (obsolete is null)
                         throw new InvalidDataException("The Classic CDP requests unsupported asset obsolescence.");
+                    obsolete.UnionWith(ReadPackageKeyTable(field, 4096));
                     break;
                 case "kind":
                     if (field.Kind != 3 || !field.Body.SequenceEqual("archive\0"u8))
@@ -316,6 +319,18 @@ public static class ClassicSourceConsists98
         if (names.Count != 1 && contents is null)
             throw new InvalidDataException("The Classic CDP document metadata is missing its contents table.");
         return (contents, references);
+    }
+
+    /// <summary>Claude, 2 Dec 2026: the KUIDs one CDP asset container's own obsolete-table names.</summary>
+    internal static void ReadOwnerObsolescence98(ReadOnlySpan<byte> owner, HashSet<SurveyorNativeKuid> into)
+    {
+        while (!owner.IsEmpty)
+        {
+            var field = Next(owner);
+            owner = owner[field.Encoded.Length..];
+            if (field.Name == "obsolete-table" && !(field.Kind == 0 && field.Body.IsEmpty))
+                into.UnionWith(ReadPackageKeyTable(field, 4096));
+        }
     }
 
     private static HashSet<SurveyorNativeKuid> ReadPackageKeyTable(Frame field, int limit)
@@ -464,9 +479,9 @@ public static class ClassicSourceConsists98
         var thumbnails = new List<string>();
         foreach (var (field, value) in config)
         {
-            if (field is "payware" or "is-payware" or "payware-status" or "privileges" or "drm")
+            if (ClassicRightsText98.IsFlag(field))
             {
-                if (value is not string restricted || restricted.ToLowerInvariant() is not ("" or "0" or "false"))
+                if (!ClassicRightsText98.IsUnrestrictedFlag(field, value))
                     throw new InvalidDataException("The Classic consist is payware or rights-restricted.");
             }
             else if (field is "script" or "class")
@@ -565,11 +580,19 @@ public static class ClassicSourceConsists98
         foreach (var field in config.Fields)
         {
             if (!names.Add(field.Name)) throw new InvalidDataException($"Repeated Classic config field {field.Name}.");
-            if (field.Name is "payware" or "is-payware" or "payware-status" or "privileges" or "drm")
+            string rightsField = field.Name.ToLowerInvariant();
+            if (ClassicRightsText98.IsFlag(rightsField))
             {
-                bool clear = field.Kind == 1 && field.Value.Length == 4 && BinaryPrimitives.ReadInt32LittleEndian(field.Value) == 0 ||
-                    field.Kind == 3 && ReadNativeText(field.Value).ToLowerInvariant() is "" or "0" or "false";
-                if (!clear) throw new InvalidDataException("The Classic consist is payware or rights-restricted.");
+                object? value = field.Kind switch
+                {
+                    0 when rightsField == "privileges" => ClassicSourceGroundTextures98.BinaryConfig(
+                        ClassicSourceGroundTextures98.Envelope(field.Value)),
+                    1 when field.Value.Length == 4 => BinaryPrimitives.ReadInt32LittleEndian(field.Value),
+                    3 => ReadNativeText(field.Value),
+                    _ => null
+                };
+                if (!ClassicRightsText98.IsUnrestrictedFlag(rightsField, value))
+                    throw new InvalidDataException("The Classic consist is payware or rights-restricted.");
             }
             else if (field.Name is "script" or "class")
                 throw new InvalidDataException("The Classic consist declares an unsupported script or class.");

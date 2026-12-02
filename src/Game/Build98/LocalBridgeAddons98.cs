@@ -24,6 +24,8 @@ public static partial class AssetLoader
         if (row.GetProperty("sourceSha256").GetString() != expected.SourceSha256 ||
             PortableKey98(row.GetProperty("carried").GetString()) != expected.Carried ||
             Bits(row.GetProperty("height").GetSingle()) != Bits(expected.Height) ||
+            Bits(row.TryGetProperty("endLength", out var endLength) ? endLength.GetSingle() : 0f) != Bits(expected.EndLength) ||
+            row.TryGetProperty("castsShadows", out _) && Flag("castsShadows") != expected.CastsShadows ||
             !SameWords(row.GetProperty("trackoffsets"), owner.OffsetWords) ||
             !SameWords(row.GetProperty("trackdirections"), owner.DirectionWords) ||
             Flag("istrack") != expected.IsTrack || Flag("isroad") != expected.IsRoad ||

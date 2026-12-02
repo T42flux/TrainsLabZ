@@ -252,7 +252,8 @@ public sealed partial class Renderer
 
     private bool SelectSunShadowMaterial98(SceneMaterial? material, bool instanced, float? opacity = null)
     {
-        if (material is { AdditiveGlow: true } or { Blend: true, SunShadowAlphaCaster98: false }) return false;
+        if (material is { SuppressSunShadow98: true } or { AdditiveGlow: true } or
+            { Blend: true, SunShadowAlphaCaster98: false }) return false;
         int cut = 0;
         if (material is { AlphaCut: true } or { SunShadowAlphaCaster98: true })
         {
