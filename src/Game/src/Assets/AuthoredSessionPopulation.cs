@@ -76,11 +76,12 @@ public static class AuthoredSessionPopulation
             RouteCatalogues98.RequireAuthoredProfileMember98(assets.MapId, Text("inputsPath"));
         }
         string placementPath=Inside(assets.AssetsDir,Text("placementPath")),inputsPath=Inside(assets.AssetsDir,Text("inputsPath"));
-        byte[] placement=Verified(placementPath,Text("placementSha256"));_=Verified(inputsPath,Text("inputsSha256"));
+        byte[] placement=Verified(placementPath,Text("placementSha256"));byte[] inputBytes=Verified(inputsPath,Text("inputsSha256"));
         var selection=new AuthoredSessionSelection(Text("id"),Text("kuid"),Text("sourceSha256"),placementPath,Text("placementSha256"),inputsPath,Text("inputsSha256"),row.GetProperty("identityCeiling").GetUInt32());
         using var source=JsonDocument.Parse(placement);
         if(source.RootElement.GetProperty("schema").GetString()!="native-session/1"||source.RootElement.GetProperty("sourceSha256").GetString()!=selection.SourceSha256)
             throw new InvalidDataException("Selected population differs from its source profile.");
+        ClassicAuthoredMapRoster98.Verify(assets,source.RootElement,inputBytes,selection.IdentityCeiling);
         var objects=ReadObjects(assets,source.RootElement,selection.Kuid);
         if (fresh && (objects.Count != 0 || source.RootElement.GetProperty("trains").GetArrayLength() != 0))
             throw new InvalidDataException("A fresh session source cannot inherit profile objects or trains.");

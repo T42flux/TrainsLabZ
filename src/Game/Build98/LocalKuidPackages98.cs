@@ -14,7 +14,7 @@ public static class LocalKuidPackage98
     public const string Extension = ".tlkuid";
     public const long MaximumArchiveBytes = 256L * 1024 * 1024;
     internal const string PrepareClassicSource98 =
-        "Prepare Classic source on Windows with import_local_kuid98.py --package, then import the .tlkuid.";
+        "For supported prepared Classic content, use import_local_kuid98.py --package-folder on Windows, then select the resulting folder.";
 }
 
 public static partial class AssetLoader

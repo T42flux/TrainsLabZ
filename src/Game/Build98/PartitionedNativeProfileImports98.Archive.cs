@@ -99,7 +99,8 @@ public static partial class PartitionedNativeProfileImports98
                     try { WindowsClassicSourceDrops98.Queue(userData, source, routeStock); }
                     catch (InvalidDataException error)
                     {
-                        string detail = error.Message.Contains(LocalKuidPackage98.PrepareClassicSource98, StringComparison.Ordinal)
+                        string detail = error.Message == ClassicSourceImports98.PackedHashFolderMessage ||
+                            error.Message.Contains(LocalKuidPackage98.PrepareClassicSource98, StringComparison.Ordinal)
                             ? error.Message : error.Message + " " + LocalKuidPackage98.PrepareClassicSource98;
                         DebugLog.Add(DebugSeverity.Warning, "local-asset-import", Path.GetFileName(source) + ": " + detail);
                     }
