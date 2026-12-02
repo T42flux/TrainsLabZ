@@ -418,7 +418,8 @@ def queue_inventory(locator, queues, product_sources, dependencies):
                 row["instanceMesh"] = meshes[0][1]
             elif meshes:
                 row["instanceMeshes"] = [dict(slot=slot, source=path) for slot, path in meshes]
-                row.update(status="source-data", reason="requires a saved original Queue100 frame for exact variant choices")
+                if quantity:
+                    row.update(status="source-data", reason="requires a saved original Queue100 frame for exact initial variant choices")
         except ValueError as error:
             row.update(status="unsupported", reason=str(error))
             continue

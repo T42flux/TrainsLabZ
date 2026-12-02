@@ -245,8 +245,8 @@ def prepare(vehicle, output, stock_physics=STOCK_PHYSICS, product_bindings=None,
             saved = saved_states.get(name)
             if saved is not None and len(instance_meshes) < 2:
                 raise ValueError(f"{name} saved Queue100 input requires a multi-variant rigid Product")
-            if saved is None and len(instance_meshes) > 1:
-                raise ValueError(f"{name} requires a saved original Queue100 frame for exact variant choices")
+            if saved is None and len(instance_meshes) > 1 and quantity:
+                raise ValueError(f"{name} requires a saved original Queue100 frame for exact initial variant choices")
             effective_count = quantity
             category = None
             if saved is not None:

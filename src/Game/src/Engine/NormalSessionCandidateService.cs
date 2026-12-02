@@ -147,6 +147,12 @@ public static class NormalSessionCandidateService
                 (migration.EditedDomains93??throw new InvalidDataException("Saved current native source proof is missing.")).RequireReconstructed(edited93);
                 if(migration.RouteSha256!=assets.AuthoredRoute?.Sha256||migration.VehicleInputsSha256!=edited93.Vehicles.SourceSha256)throw new InvalidDataException("Saved edited native vehicle/route source fingerprints differ.");
                 verifiedEditedUserSource = doc.UserSession93 is { Version: 1, Base: not null };
+                if (doc.RoutePlaytest98 is { } playtest && assets.RoutePlaytest98 == playtest &&
+                    assets.HasVerifiedRouteOnlyPopulation98 && assets.RouteQuickDrive115 is { } verifiedRoute)
+                {
+                    verifiedRoute.Validate(assets);
+                    verifiedEditedUserSource = true;
+                }
             }
             else
             {
