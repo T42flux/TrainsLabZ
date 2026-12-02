@@ -43,14 +43,33 @@ internal static class PreparedVehicleQueues98
             var requested = PreparedLocalVehicleStore98.Kuid(item.GetProperty("requested"));
             var physical = PreparedLocalVehicleStore98.Kuid(item.GetProperty("provider"));
             string role = "product-" + result.Count;
-            var product = PreparedElectricVehicle98.ReadConfig(directory, row, role);
             if (source.Name != item.GetProperty("name").GetString() ||
                 (defaultProduct.HasValue ? defaultProduct != requested : filter is null || count != 0) ||
                 config.Fields.Any(field => field.Name is not ("size" or "initial-count" or "product-kuid" or
                     "allowed-products" or "attachment-points")) ||
                 count != preparedCount || count > capacity || capacity == 0 ||
-                capacity != item.GetProperty("capacity").GetUInt32() ||
-                product.ReadText("kind") != "product" || product.ReadKuid("kuid") != physical)
+                capacity != item.GetProperty("capacity").GetUInt32())
+                throw new InvalidDataException("Prepared passive queue differs from its authored source.");
+
+            var productMembers = row.GetProperty("sources").GetProperty(role).GetProperty("members");
+            if (!productMembers.TryGetProperty("config.chump", out _) && productMembers.TryGetProperty("config.txt", out _))
+            {
+                // A queue with no attachment points has no authored positions for these instance meshes.
+                if (defaultProduct is null || count != 0 || filter is not null || points is not null ||
+                    item.TryGetProperty("attachmentPoints", out _) || item.TryGetProperty("instanceMesh", out _) ||
+                    item.TryGetProperty("instanceMeshes", out _) || item.TryGetProperty("savedQueueSha256", out _) ||
+                    item.TryGetProperty("activeCategory", out _))
+                    throw new InvalidDataException("Prepared text Product requires an empty unattached queue with one default Product.");
+                var text = PreparedElectricVehicle98.ReadMember(directory, row, role, "config.txt", 1024 * 1024);
+                var (owner, unitMass) = ClassicSourceGroundTextures98.RawOrdinaryVehicle.ReadTextQueueProduct(text, physical);
+                if (requested != physical && !ClassicSourceGroundTextures98.RawOrdinaryVehicle.DeclaresObsolete(owner, requested))
+                    throw new InvalidDataException("Prepared queue Product omits its original obsolete binding.");
+                result.Add(new(source.Name, capacity, 0, physical, unitMass, null, null, null, null));
+                continue;
+            }
+
+            var product = PreparedElectricVehicle98.ReadConfig(directory, row, role);
+            if (product.ReadText("kind") != "product" || product.ReadKuid("kuid") != physical)
                 throw new InvalidDataException("Prepared passive queue differs from its authored source.");
             if (filter is not null)
             {

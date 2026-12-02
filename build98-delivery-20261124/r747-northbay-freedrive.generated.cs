@@ -302,8 +302,12 @@ internal static class Build98NorthbayDriverWindowProbe
             {
                 step = "Verify the exact Northbay writer checkpoint in a new process";
                 var expected = JsonSerializer.Deserialize<ColdEvidence>(File.ReadAllBytes(evidencePath))!;
-                Require(expected.Process != Environment.ProcessId && expected.Assembly == Hash(typeof(TrainzLabWindow).Assembly.Location) &&
-                    expected.Sha == Hash(expected.Save), "Cold resume must use the exact r710 writer bytes in a new process.");
+                string writerAssembly = Environment.GetEnvironmentVariable("B98_CLASSIC_FREE_DRIVE_WRITER_ASSEMBLY")
+                    ?? Hash(typeof(TrainzLabWindow).Assembly.Location);
+                string checkpoint = Path.Combine(state, "UserData", "saves", Map, Path.GetFileName(expected.Save));
+                Require(expected.Process != Environment.ProcessId && expected.Assembly == writerAssembly &&
+                    expected.Sha == Hash(expected.Save) && expected.Sha == Hash(checkpoint),
+                    "Cold resume requires the exact source checkpoint and its matching isolated copy.");
                 Click("main-saved");
                 Until("Single isolated Northbay save row", () => Control("saved-row-0") is not null);
                 Click("saved-row-0");
@@ -320,7 +324,7 @@ internal static class Build98NorthbayDriverWindowProbe
                     coldCar.SourceGeometry?.Coordinate == expected.Coordinate && coldTrain.Driver?.IdentityKey == expected.Driver &&
                     coldWorld.SourceTrackGraph!.TryJunction(Switch, out var coldPoint) &&
                     coldPoint.Control.Direction.ToString() == expected.Branch && coldTrigger?.Identity.ToString() == expected.Trigger &&
-                    Hash(expected.Save) == expected.Sha,
+                    Hash(checkpoint) == expected.Sha,
                     "Cold process changed the Northbay checkpoint, Garratt, crew, source coordinate, junction, or trigger.");
                 Check("New process restores the exact Northbay DCC checkpoint", new { expected.Process,
                     readerProcess = Environment.ProcessId, expected.Sha, expected.Coordinate, expected.Vehicle,

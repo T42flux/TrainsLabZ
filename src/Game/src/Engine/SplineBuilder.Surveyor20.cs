@@ -45,7 +45,7 @@ public static partial class SplineBuilder
         foreach(var mesh in asset.Meshes)
             if(mesh.MeshId<0||mesh.MeshId>=view.Meshes.Count)throw new InvalidDataException("Original spline has an unresolved actual mesh.");
         var placements=new List<SplinePlacement>();var stats=new SplineBuildStats();float length=PolylineLength(actualCurrentPath);
-        if (UsesClassicRigidCatenary98(asset))
+        if (UsesClassicRigidCatenary98(asset) || asset.RigidLegacyOther98)
             EmitImportedClassSpline98(view, stats, asset, actualCurrentPath, null, 0f, false, null, null);
         else if (asset.SourceType.Equals("Catenary", StringComparison.OrdinalIgnoreCase) || asset.Kuid == "-12:220")
             EmitCatenary98(view, stats, placements, asset, actualCurrentPath, length, link.Kind == "rBkt");

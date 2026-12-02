@@ -65,15 +65,20 @@ internal sealed partial class ClassicSourceSceneryMaterials98
         return new(sided, opacity, ambient, diffuse, specular, emissive, shininess, reader.UInt());
     }
 
-    private static string? ReadDiffuse(ref MaterialReader reader, string name, string kind, uint count)
+    private static string? ReadDiffuse(ref MaterialReader reader, string name, string kind, uint count,
+        bool allowSceneryOneTex = false)
     {
-        if (count != (kind == "onetex" ? 1u : 0u))
+        // ANG1 0x9ac6fc draws a OneTexture material with no bound texture through the untextured path.
+        if (count != (kind == "onetex" ? 1u : 0u) && !(allowSceneryOneTex && kind == "onetex" && count == 0))
             throw reader.Invalid("MATL requires exactly its authored diffuse binding count for " + name);
         string? reference = null;
         if (count == 1)
         {
             var binding = ReadBinding(ref reader);
-            if (binding.Role != 1 || binding.Amount != 1 || string.IsNullOrWhiteSpace(binding.Reference))
+            // The ANG1 OneTexture draw binds the sampler directly. Its fragment shader multiplies the
+            // sample by the lit vertex color and has no uniform for the stored positive map strength.
+            if (binding.Role != 1 || (binding.Amount != 1 &&
+                !(allowSceneryOneTex && binding.Amount is > 0 and < 1)) || string.IsNullOrWhiteSpace(binding.Reference))
                 throw reader.Invalid("MATL requires one full-strength diffuse texture for " + name);
             reference = binding.Reference;
         }

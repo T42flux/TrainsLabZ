@@ -126,6 +126,7 @@ public static class SurveyorSimpleSceneryCatalog18
             // build97: every plain scenery object of the route, not only the few mesh-only ones (an empty palette still opens).
             var claimed97=new HashSet<uint>();var templates97=new List<SurveyorTracksideTemplate97>();result=SurveyorWideCatalog97.Extend(result,route,session,assets,wide97,meshes,actualRead,unsupported,claimed97,templates97);
             var catalog97=new SurveyorS1Catalog(result);catalog97.SetRoute97(claimed97,NativeBytes.Hash(route.Encode()),wide97.SceneRouteIds);catalog97.SetTrackside97(templates97,wide97.SceneSessionIds);
+            catalog97.SetNamedScenery98(wide97.LocalSceneryNames98);
             SurveyorWideCatalog97.BindOriginalScenery98(catalog97, claimed97, wide97, meshes);
             return new(catalog97,unsupported.AsReadOnly());
         }

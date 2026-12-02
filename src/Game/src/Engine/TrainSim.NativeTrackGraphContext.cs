@@ -25,7 +25,11 @@ public sealed partial class TrainSim
             Neighbour=(knot,handle)=>route.Catalog.Neighbour(knot,handle),
         };
     internal void InitializeNativeTrackGraphContext(bool fresh,NativeTrackGraphContext.State? restored,
-        NativeJunctionGraphBinding? junctions=null)
+        NativeJunctionGraphBinding? junctions=null) =>
+        InitializeNativeTrackGraphWithSceneryProof98(fresh,restored,junctions,null);
+
+    internal void InitializeNativeTrackGraphWithSceneryProof98(bool fresh,NativeTrackGraphContext.State? restored,
+        NativeJunctionGraphBinding? junctions,ClassicStaticScenerySaveCompatibility98.Proof? sceneryAppend)
     {
         if(!fresh&&restored is null){SourceTrackGraph=null;_worldPermission.RequesterKeys=null;return;}
         var pool=IdentityPool??throw new InvalidOperationException("Source graph requires the actual world identity registry.");
@@ -54,6 +58,7 @@ public sealed partial class TrainSim
                 if(_worldPermission.Active!=0)throw new NotSupportedException("Remote track record reference release14e470 requires its replication owner.");
             },
         };
-        SourceTrackGraph=restored is not null?NativeTrackGraphContext.Restore(services,restored):new(services);
+        SourceTrackGraph=restored is not null?
+            NativeTrackGraphContext.RestoreWithSceneryProof98(services,restored,sceneryAppend):new(services);
     }
 }

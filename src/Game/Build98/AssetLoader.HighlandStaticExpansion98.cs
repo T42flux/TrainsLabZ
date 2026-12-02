@@ -16,7 +16,8 @@ public static partial class AssetLoader
 {
     private static HighlandStaticExpansion98? AppendHighlandStaticExpansion98(string mapDirectory, string catalogue,
         JsonElement map, AuthoredTerrainData? terrain, List<MaterialData> materials, List<MeshData> meshes,
-        Dictionary<string, TextureImage> textures, List<SceneryPlacementData> placements)
+        Dictionary<string, TextureImage> textures, List<SceneryPlacementData> placements,
+        List<ExternalSceneryActorBank98> actorBanks)
     {
         if (!map.TryGetProperty("externalHighlandStaticExpansion98", out var declaration)) return null;
         const string Obs = "0633f923563ced4f9c085ec9f309d1ee0f78730cd908e894b21213eb443c9cb8";
@@ -39,7 +40,7 @@ public static partial class AssetLoader
         int meshStart = meshes.Count;
         int sceneStart = placements.Count;
         AppendExternalScenery98(mapDirectory, catalogue, declaration, HighlandRouteKuid98, Obs, terrain,
-            materials, meshes, textures, placements, DirectoryName);
+            materials, meshes, textures, placements, actorBanks, DirectoryName);
         int count = meshes.Count - meshStart;
         if (count != source.GetProperty("meshes").GetInt32() || placements.Count - sceneStart != source.GetProperty("placementParts").GetInt32())
             throw new InvalidDataException("The Highland scenery expansion no longer owns its exact geometry and placement counts.");

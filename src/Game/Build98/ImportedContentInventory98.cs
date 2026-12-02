@@ -239,7 +239,7 @@ public sealed class ImportedContentInventory98
                 string kind = Text(entry, "kind");
                 if (kind is not ("scenery" or "track" or "trackside" or "groundtexture" or "consist" or "fixedtrack" or
                     ClassicSourceGroundTextures98.HtmlAsset.Kind or ClassicSourceGroundTextures98.DriverCharacter.Kind or
-                    ClassicSourceGroundTextures98.DriverMesh.Kind)) return;
+                    ClassicSourceGroundTextures98.DriverMesh.Kind or ClassicSourceGroundTextures98.ModelLibrary98.Kind)) return;
                 string original = Path.Combine(local, AssetLoader.ImportedContentOriginal98(key));
                 string converted = Path.Combine(local, "converted", FormattableString.Invariant($"{key.User}-{key.Content}-{key.Version}"));
                 string config = Path.Combine(original, "config.chump"), configText = Path.Combine(original, "config.txt");
@@ -264,6 +264,21 @@ public sealed class ImportedContentInventory98
                         Text(entry, "name"), refs.Keys.Select(reference => reference.ToString()));
                     items.Add(key, new(key, html.Source.Name, kind, checked(TreeSize(original) + TreeSize(converted)),
                         Thumbnail(original, null, html.Source.Thumbnails), null, refs) { InstalledUtc = File.GetCreationTimeUtc(converted) });
+                    return;
+                }
+                if (kind == ClassicSourceGroundTextures98.ModelLibrary98.Kind)
+                {
+                    string name = Text(entry, "name");
+                    _ = ClassicSourceGroundTextures98.ModelLibrary98.InstalledMembers(original, converted, key,
+                        name, refs.Keys.Select(reference => reference.ToString()));
+                    SurveyorNativeConfig? metadata = null;
+                    if (File.Exists(config)) TryRead(() => metadata = new(PreparedLocalVehicleStore98.Read(config, 1024 * 1024)));
+                    items.Add(key, new(key, name, kind, checked(TreeSize(original) + TreeSize(converted)),
+                        Thumbnail(original, metadata), null, refs)
+                    {
+                        Description = metadata is null ? "" : Description(metadata),
+                        Author = Creator98(metadata), InstalledUtc = File.GetCreationTimeUtc(converted)
+                    });
                     return;
                 }
                 if (kind == ClassicSourceGroundTextures98.DriverMesh.Kind)

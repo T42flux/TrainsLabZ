@@ -48,7 +48,8 @@ public static partial class ClassicSourceGroundTextures98
         internal sealed record Owner(string Kind, SurveyorNativeKuid Key, string Name, Dictionary<string, object> Config,
             SurveyorNativeKuid? Engine, SurveyorNativeKuid[] Bogeys, bool Powered = false,
             ClassicSourceResourceQueues98.Queue[]? Queues = null, SurveyorNativeKuid? Category = null,
-            SurveyorNativeKuid? EngineSound = null, SurveyorNativeKuid? HornSound = null)
+            SurveyorNativeKuid? EngineSound = null, SurveyorNativeKuid? HornSound = null,
+            string[]? UnattachedProductMeshes = null)
         {
             internal IEnumerable<SurveyorNativeKuid> Dependencies()
             {
@@ -109,6 +110,12 @@ public static partial class ClassicSourceGroundTextures98
         internal static void ValidateProductTextures(Source source, CancellationToken cancellation)
         {
             if (source.Owner.Kind != "product") return;
+            if (source.Owner.UnattachedProductMeshes is { } meshes)
+            {
+                foreach (string path in meshes)
+                    if (!source.Members.ContainsKey(path))
+                        throw new InvalidDataException("Missing authored Classic Product mesh: " + path);
+            }
             Validate("icon-texture");
             Validate("product-texture");
 
@@ -136,6 +143,8 @@ public static partial class ClassicSourceGroundTextures98
 
         internal static Owner ReadOwner(string kind, string configName, byte[] bytes, SurveyorNativeKuid? expected)
         {
+            if (kind == "product" && configName.Equals("config.txt", StringComparison.OrdinalIgnoreCase))
+                return ReadTextQueueProduct(bytes, expected).Owner;
             if (!configName.Equals("config.chump", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException($"Raw Classic {kind} requires original binary config.chump.");
             var config = BinaryConfig(bytes);
@@ -240,6 +249,54 @@ public static partial class ClassicSourceGroundTextures98
                 throw new InvalidDataException($"Raw Classic {kind} {key} has invalid asset-filename text.");
         }
 
+        internal static (Owner Owner, float Mass) ReadTextQueueProduct(byte[] bytes, SurveyorNativeKuid? expected)
+        {
+            var config = TextConfig(bytes);
+            var key = Kuid(config.GetValueOrDefault("kuid"));
+            if ((expected is { } container && key != NormalizeKey(container)) || Text(config, "kind") != "product")
+                throw new InvalidDataException("Classic Product config.txt differs from its original identity: " + key);
+            foreach (var (field, value) in config)
+            {
+                if (!CheckUnrestrictedField("Classic product", field == "name" ? "username" : field, value) &&
+                    !Metadata.Contains(field) && !ProductFields.Contains(field) &&
+                    !(field.StartsWith("string-table-", StringComparison.Ordinal) && value is Dictionary<string, object> { Count: 0 }))
+                    throw new InvalidDataException($"Classic product {key} field requires another receiver: {field}.");
+            }
+            ValidateAssetFilename("product", config, key);
+
+            float build = RawSpline.Number(config.GetValueOrDefault("trainz-build"), "trainz-build");
+            float mass = RawSpline.Number(config.GetValueOrDefault("mass"), "mass");
+            string name = Text(config, "username") ?? Text(config, "name") ?? key.ToString();
+            if (build <= 0 || build > 3.8f || mass < 0 || name.Length is < 1 or > 512 || name.Contains('\0'))
+                throw new InvalidDataException("Invalid Classic Product build, mass or name: " + key);
+            if (Text(config, "instance-type") != "instance" || config.ContainsKey("product-texture") ||
+                RawSpline.Integer(config, "allows-mixing") is not (0 or 1) ||
+                config.GetValueOrDefault("mesh-table") is not Dictionary<string, object> { Count: >= 1 and <= byte.MaxValue } slots)
+                throw new InvalidDataException("Classic Product config.txt requires an instance mesh table for an empty unattached queue: " + key);
+
+            var meshes = new List<string>(slots.Count);
+            foreach (var (slot, value) in slots)
+            {
+                if (value is not Dictionary<string, object> fields || fields.Keys.Any(field => field != "mesh") ||
+                    Text(fields, "mesh") is not { Length: > 0 } mesh || !mesh.EndsWith(".im", StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException($"Classic text Product {key} has an unsupported instance mesh slot: {slot}.");
+                meshes.Add(SourcePath(mesh));
+            }
+
+            if (config.TryGetValue("obsolete-table", out var table))
+            {
+                if (table is not Dictionary<string, object> aliases)
+                    throw new InvalidDataException("Invalid Classic Product obsolete table: " + key);
+                config["obsolete-table"] = aliases.ToDictionary(entry => entry.Key,
+                    entry => (object)Kuid(entry.Value), StringComparer.Ordinal);
+            }
+
+            var category = Kuid(config.GetValueOrDefault("product-category"));
+            var owner = new Owner("product", key, name, config, null, [], Category: category, UnattachedProductMeshes: meshes.ToArray());
+            RequireDeclaredDependencies(owner);
+            return (owner, mass);
+        }
+
         private static Owner ReadResource(string kind, Dictionary<string, object> config,
             SurveyorNativeConfig native, SurveyorNativeKuid key, string name)
         {
@@ -310,6 +367,10 @@ public static partial class ClassicSourceGroundTextures98
             }
         }
 
+        internal static bool DeclaresObsolete(Owner owner, SurveyorNativeKuid requested) =>
+            owner.Config.GetValueOrDefault("obsolete-table") is Dictionary<string, object> aliases &&
+            aliases.Values.Any(value => value is SurveyorNativeKuid key && key == requested);
+
         private static Source? SelectProvider(IReadOnlyDictionary<SurveyorNativeKuid, Source> sources,
             SurveyorNativeKuid requested, string kind, bool allowObsolete)
         {
@@ -321,9 +382,7 @@ public static partial class ClassicSourceGroundTextures98
             Source? selected = null;
             foreach (var candidate in sources.Values)
             {
-                if (candidate.Owner.Kind != kind ||
-                    candidate.Owner.Config.GetValueOrDefault("obsolete-table") is not Dictionary<string, object> aliases ||
-                    !aliases.Values.Any(value => value is SurveyorNativeKuid key && key == requested))
+                if (candidate.Owner.Kind != kind || !DeclaresObsolete(candidate.Owner, requested))
                     continue;
                 if (selected is not null)
                     throw new InvalidDataException($"Classic {kind} {requested} has ambiguous obsolete providers.");
@@ -346,6 +405,9 @@ public static partial class ClassicSourceGroundTextures98
                 foreach (var queue in source.Owner.Queues ?? [])
                 {
                     if (Require(queue.Product, "product", allowObsolete: true) is not { } product) continue;
+                    if (product.Owner.UnattachedProductMeshes is not null &&
+                        (queue.InitialCount != 0 || queue.AttachmentPoints is not null || queue.HasExplicitFilter))
+                        throw new InvalidDataException($"Classic text Product {product.Owner.Key} requires an empty unattached queue with one default Product.");
                     if (product.Owner.Category is { } category)
                     {
                         if (queue.InitialCount != 0 || sources.ContainsKey(category)) Require(category, "product-category");

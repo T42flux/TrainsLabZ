@@ -37,6 +37,7 @@ public static partial class ClassicSourceGroundTextures98
             internal RawScenerySmoke98.Definition[] Smoke98 { get; init; } = [];
             internal RawFixedTrack98.Track[] FixedTrack98 { get; init; } = [];
             internal (string? Mesh, ClassicSceneryActorNames98.Declaration Style)? ActorName98 { get; init; }
+            internal SurveyorNativeKuid? MeshLibrary98 { get; init; }
         }
 
         internal static Owner ReadOwner(string configName, byte[] bytes, SurveyorNativeKuid? expected = null)
@@ -96,24 +97,36 @@ public static partial class ClassicSourceGroundTextures98
                 throw new InvalidDataException("Classic Track Object smoke requires an attached emitter owner.");
             bool ordinary = trackside is null && !isFixedTrack;
             (string? Mesh, ClassicSceneryActorNames98.Declaration Style)? actorName = null;
+            SurveyorNativeKuid? meshLibrary = null;
             var meshes = isJunction ? RawTrackside.ReadLegacyJunctionModes(config) :
-                ReadMeshReferences(config, trackside is not null, ordinary, out actorName);
+                ReadMeshReferences(config, trackside is not null, ordinary, out actorName, out meshLibrary);
+            var night = trackside is null ? RawSceneryNight98.Read(config, allowUnlinkedHome: meshLibrary.HasValue) : RawSceneryNight98.None;
+            if (meshLibrary is { } library)
+            {
+                if (library.IsNullResource97f11 || library.User == key.User && library.Content == key.Content)
+                    throw new InvalidDataException("Invalid Classic scenery model library identity.");
+                if (night.References.Count != 0)
+                    throw new InvalidDataException("Classic library scenery with a separate night mesh needs its own linked poses.");
+                dependencies = dependencies.Append(library.ToString()).Distinct(StringComparer.Ordinal).ToArray();
+            }
             if (ordinary && actorName is null && ClassicSceneryActorNames98.Legacy(config) is { } legacyName)
                 actorName = (null, legacyName);
             var sound = trackside is null || isJunction ? RawScenerySound98.Read(configName, bytes, config) : null;
             if (isJunction) RawScenerySound98.RequireJunctionToggle(sound);
             return new(key, name, dependencies, rotation, meshes, kind, trackside)
             {
-                Night98 = trackside is null ? RawSceneryNight98.Read(config) : RawSceneryNight98.None,
+                Night98 = night,
                 Sound98 = sound,
                 Smoke98 = smoke,
                 FixedTrack98 = fixedTrack,
-                ActorName98 = actorName
+                ActorName98 = actorName,
+                MeshLibrary98 = meshLibrary
             };
         }
 
         internal static Package Convert(Dictionary<string, byte[]> files, SurveyorNativeKuid? expected,
-            string? downloadStationId, CancellationToken cancellation)
+            string? downloadStationId, CancellationToken cancellation,
+            (SurveyorNativeKuid Key, Dictionary<string, byte[]> Files)? library = null)
         {
             cancellation.ThrowIfCancellationRequested();
             var owner = files.TryGetValue("config.chump", out var binary) ? ReadOwner("config.chump", binary, expected) :
@@ -132,8 +145,22 @@ public static partial class ClassicSourceGroundTextures98
                 Add(original + "/" + SourcePath(path), bytes);
             }
 
-            var materials = new ClassicSourceSceneryMaterials98(files, cancellation);
-            List<ClassicStaticIm98.Attachment>? lamps = owner.Trackside?.Signal is { Lamps.Length: > 0 } ? [] : null;
+            var modelFiles = files;
+            var portableDependencies = owner.Dependencies;
+            if (owner.MeshLibrary98 is { } required)
+            {
+                if (library is not { } provider || provider.Key.User != required.User ||
+                    provider.Key.Content != required.Content || provider.Key.Version < required.Version)
+                    throw new InvalidDataException($"Classic scenery requires {required}. Import that model library dependency.");
+                modelFiles = provider.Files;
+                portableDependencies = portableDependencies.Append(provider.Key.ToString()).Distinct(StringComparer.Ordinal).ToArray();
+            }
+
+            var materials = new ClassicSourceSceneryMaterials98(modelFiles, cancellation);
+            var signal = owner.Trackside?.Signal;
+            bool hasIndexedLamps = signal is { Lamps.Length: > 0 };
+            List<ClassicStaticIm98.Attachment>? lamps =
+                hasIndexedLamps || signal is { LegacyMode0: true } ? [] : null;
             List<ClassicStaticIm98.Attachment>? smokeAnchors = owner.Smoke98.Length > 0 ? [] : null;
             List<ClassicStaticIm98.Attachment>? fixedAnchors = owner.FixedTrack98.Length > 0 ? [] : null;
             var nameAnchors = new List<ClassicStaticIm98.Attachment>();
@@ -149,16 +176,16 @@ public static partial class ClassicSourceGroundTextures98
                          .Concat(owner.Night98.References.Select(reference => (reference, true))))
             {
                 cancellation.ThrowIfCancellationRequested();
-                string member = ClassicStaticIm98.ResolveMember(files, reference, kind);
+                string member = ClassicStaticIm98.ResolveMember(modelFiles, reference, kind);
                 modeStarts?.Add(parts.Count);
-                if (lamps is not null && Path.GetFileName(member).StartsWith("rail_end", StringComparison.OrdinalIgnoreCase))
+                if (hasIndexedLamps && Path.GetFileName(member).StartsWith("rail_end", StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("A Classic rail-end signal requires its own buffer runtime support.");
                 var anchors = night98 ? null : fixedAnchors ?? smokeAnchors ?? lamps;
                 var actorName = !night98 && owner.ActorName98 is { } declaration &&
                     (declaration.Mesh is null || declaration.Mesh == reference) ? declaration.Style : null;
                 List<ClassicStaticIm98.Attachment>? discovered = owner.Trackside is null &&
                     (anchors is null || actorName is not null) ? [] : null;
-                var geometries = ClassicStaticIm98.Read(files[member], member, cancellation, discovered ?? anchors);
+                var geometries = ClassicStaticIm98.Read(modelFiles[member], member, cancellation, discovered ?? anchors);
                 if (discovered is not null)
                     foreach (var anchor in discovered)
                     {
@@ -246,7 +273,7 @@ public static partial class ClassicSourceGroundTextures98
             Add(target + "/meshes.bin", ClassicStaticIm98.Pack(parts));
             return CreatePreparedPackage(prepared,
                 [new(owner.Key.User, owner.Key.Content, owner.Key.Version, owner.Name, kind,
-                    original, target, owner.Dependencies)]);
+                    original, target, portableDependencies)]);
 
             void Add(string path, byte[] bytes)
             {
@@ -258,9 +285,11 @@ public static partial class ClassicSourceGroundTextures98
         }
 
         private static IReadOnlyList<string> ReadMeshReferences(Dictionary<string, object> config, bool trackside,
-            bool ordinary, out (string? Mesh, ClassicSceneryActorNames98.Declaration Style)? actorName)
+            bool ordinary, out (string? Mesh, ClassicSceneryActorNames98.Declaration Style)? actorName,
+            out SurveyorNativeKuid? meshLibrary)
         {
             actorName = null;
+            meshLibrary = null;
             if (!config.TryGetValue("mesh-table", out var table))
                 return [ReadReference(config, "asset-filename")];
             if (table is not Dictionary<string, object> slots || slots.Count > MaximumMembers)
@@ -281,8 +310,12 @@ public static partial class ClassicSourceGroundTextures98
                     _ => throw new InvalidDataException("Invalid Classic scenery auto-create value: " + slot),
                 };
                 if (active == 0) continue;
-                if (UnsupportedMeshFields.Any(field => (!ordinary || field != "effects") && mesh.ContainsKey(field)))
+                if (UnsupportedMeshFields.Any(field => (!ordinary || field is not ("effects" or "mesh-asset")) && mesh.ContainsKey(field)))
                     throw new InvalidDataException("Classic scenery attachment or animation requires its own runtime owner: " + slot);
+                SurveyorNativeKuid? provider = ordinary && mesh.TryGetValue("mesh-asset", out var link) ? Kuid(link) : null;
+                if (result.Count > 0 && provider != meshLibrary)
+                    throw new InvalidDataException("Classic scenery with models from several owners requires separate mesh bindings.");
+                meshLibrary = provider;
                 string meshReference = ReadReference(mesh, "mesh");
                 if (ordinary && mesh.TryGetValue("effects", out var effects))
                 {

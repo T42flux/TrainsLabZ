@@ -70,13 +70,21 @@ public sealed partial class ScenerySoundSystem
     public static void ValidateContinuation(SceneAssets assets,ScenerySoundContinuation? snapshot,double clock)
         =>ValidateContinuation(assets,snapshot,clock,null);
     public static void ValidateContinuation(SceneAssets assets,ScenerySoundContinuation? snapshot,double clock,
-        UserScenerySoundPosePlan93? userPose)
+        UserScenerySoundPosePlan93? userPose) => ValidateContinuation(assets,snapshot,clock,userPose,null);
+
+    internal static string? ValidateContinuation(SceneAssets assets,ScenerySoundContinuation? snapshot,double clock,
+        UserScenerySoundPosePlan93? userPose,ClassicStaticScenerySaveCompatibility98.Proof? sceneryAppend)
     {
-        if(snapshot is null)return; // Legacy saves predate this PC audio owner.
+        if(snapshot is null)return null; // Legacy saves predate this PC audio owner.
         string path=Path.Combine(assets.AssetsDir,"sounds","scenery",NativeRouteContent111.SceneryFile(assets.MapId));
         byte[] bytes=File.ReadAllBytes(path);
         var editedSoundSource93=assets.NativeRemainingPlan93 is{}plan93?new NativeEditedSoundSource93(plan93,assets.MapId,bytes,assets):null;
-        if(snapshot.Version!=1||snapshot.CatalogSha256!=(editedSoundSource93?.CatalogueHash??NativeJunctionSoundContinuation93.CatalogueHash(assets,bytes))||
+        string currentHash=editedSoundSource93?.CatalogueHash??NativeJunctionSoundContinuation93.CatalogueHash(assets,bytes);
+        bool sourceMatches=snapshot.CatalogSha256==currentHash ||
+            (sceneryAppend is not null && editedSoundSource93 is null && userPose is null &&
+                currentHash==PreparedLocalVehicleStore98.Hash(bytes) &&
+                sceneryAppend.MatchesScenerySounds(assets.MapId,bytes,snapshot.CatalogSha256));
+        if(snapshot.Version!=1||!sourceMatches||
             !float.IsFinite(snapshot.Clock)||snapshot.Clock<0||snapshot.Clock>clock+.1||
             !double.IsFinite(snapshot.NextAdmission)||snapshot.NextAdmission<0||snapshot.NextAdmission>snapshot.Clock+.21||
             snapshot.Owners.Count>10000||snapshot.Voices.Count(voice=>!voice.Playback.Parked)>AudioEngine.MaxChannels||
@@ -140,12 +148,15 @@ public sealed partial class ScenerySoundSystem
                     throw new InvalidDataException("Parked scenery loop has no unique saved positional loop owner.");
             }
         }
+        return currentHash;
     }
 
-    public void RestoreContinuation(ScenerySoundContinuation snapshot)
+    public void RestoreContinuation(ScenerySoundContinuation snapshot) => RestoreContinuation(snapshot,null);
+
+    internal void RestoreContinuation(ScenerySoundContinuation snapshot,ClassicStaticScenerySaveCompatibility98.Proof? sceneryAppend)
     {
-        ValidateContinuation(_sourceAssets!,snapshot,snapshot.Clock,userPosePlan93);
-        if(snapshot.CatalogSha256!=_catalogSha256)throw new InvalidDataException("Scenery continuation catalogue changed.");
+        if(ValidateContinuation(_sourceAssets!,snapshot,snapshot.Clock,userPosePlan93,sceneryAppend)!=_catalogSha256)
+            throw new InvalidDataException("Scenery continuation catalogue changed.");
         foreach(var instance in _instances.Concat(_events.Values).Distinct())instance.Owner.StopAll();
         _audio.StopVoiceFamily("scenery-owner:");_admitted.Clear();_events.Clear();_voiceRecipes.Clear();
         var owners=_instances.ToDictionary(i=>i.Key,StringComparer.Ordinal);

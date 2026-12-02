@@ -6,7 +6,8 @@ namespace TrainzLab.Assets;
 
 internal static class ClassicSourceResourceQueues98
 {
-    internal sealed record Queue(string Name, SurveyorNativeKuid Product, uint Capacity, uint InitialCount, string[]? AttachmentPoints)
+    internal sealed record Queue(string Name, SurveyorNativeKuid Product, uint Capacity, uint InitialCount,
+        string[]? AttachmentPoints, bool HasExplicitFilter)
     {
         internal Dictionary<string, object> Describe(SurveyorNativeKuid provider, SurveyorNativeKuid? category)
         {
@@ -47,7 +48,8 @@ internal static class ClassicSourceResourceQueues98
         uint count = PreparedVehicleQueues98.ReadQuantity(config, "initial-count", optional: true);
         bool hasDefault = config.Fields.Any(item => item.Name == "product-kuid");
         SurveyorNativeKuid? product = hasDefault ? config.ReadKuid("product-kuid") : null;
-        if (config.Fields.SingleOrDefault(item => item.Name == "allowed-products") is { } filter)
+        var filter = config.Fields.SingleOrDefault(item => item.Name == "allowed-products");
+        if (filter is not null)
         {
             var allowed = PreparedElectricVehicle98.Children(filter);
             if (allowed.Fields.Count != 1 || allowed.Fields[0].Name != "0")
@@ -70,7 +72,7 @@ internal static class ClassicSourceResourceQueues98
             if (!NativeProductInventory.QueueState.ValidAttachmentPoints(attachments, capacity))
                 throw new InvalidDataException("Raw Classic queue attachment names must be unique and present: " + identity);
         }
-        return new(field.Name, exact, capacity, count, attachments);
+        return new(field.Name, exact, capacity, count, attachments, filter is not null);
     }
 
     private static long[] Wire(SurveyorNativeKuid key) => [key.User, key.Content, key.Version];

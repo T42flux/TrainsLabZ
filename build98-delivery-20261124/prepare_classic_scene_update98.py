@@ -15,6 +15,10 @@ from prepare_classic_scene_models98 import ASSEMBLY, ATTACHMENTS, PLACEMENTS, SO
 from stage_prepared_classic_playtest98 import iter_members, link_route_member, member, pinned, read
 
 
+SAVE_COMPATIBILITY_SCHEMA = "trainzlab-static-scenery-save-compatibility/1"
+SAVE_COMPATIBILITY_DIRECTORY = "catalogues/static-scenery-save-compatibility"
+
+
 def hash_bytes(raw):
     return sha256(raw).hexdigest()
 
@@ -60,6 +64,49 @@ def editor_mapping(path, editor_obs, original, added, prefix, count):
     return compact_bytes(document)
 
 
+def retain_static_save_compatibility(directory, edits, declaration, existing):
+    """Keep the exact previous ledger for a verifiable visual-only refresh."""
+    old_manifest = (directory / "manifest.json").read_bytes()
+    old_source = (directory / SOURCE).read_bytes()
+    old_digest = hash_bytes(old_source)
+    new_digest = hash_bytes(edits[SOURCE])
+    old_token, new_token = old_digest.encode("ascii"), new_digest.encode("ascii")
+    old_pins = json.loads(old_manifest).get("externalMapNames98", {}).get("junctionSourceMembers", {})
+    if old_pins.get(SOURCE) != old_digest or old_manifest.count(old_token) != 1:
+        return
+    preserved_manifest = old_manifest.replace(old_token, new_token)
+    if preserved_manifest.count(new_token) != 1 or json.loads(preserved_manifest) != json.loads(edits["manifest.json"]):
+        return
+    for kind, entry in declaration["catalogues"].items():
+        name = entry["file"]
+        if kind != EXTERNAL_KIND and name in edits:
+            previous = (directory / name).read_bytes()
+            if json.loads(previous.replace(old_token, new_token)) != json.loads(edits[name]):
+                return
+
+    old_manifest_sha = hash_bytes(old_manifest)
+    predecessors = []
+    if previous := (existing or {}).get("saveResumeCompatibility"):
+        if (previous["schema"], previous["currentManifestSha256"]) != (SAVE_COMPATIBILITY_SCHEMA, old_manifest_sha):
+            raise ValueError("Existing scene save compatibility differs from the original manifest")
+        for row in previous["predecessors"]:
+            digest = row["sourceScenerySha256"]
+            manifest_sha = row["manifestSha256"]
+            predecessor = old_manifest.replace(old_token, digest.encode("ascii"))
+            if hash_bytes(predecessor) != manifest_sha:
+                raise ValueError("Existing scene save compatibility has an unauthenticated predecessor")
+            pinned(member(directory, f"{SAVE_COMPATIBILITY_DIRECTORY}/{digest}.json"), digest)
+            predecessors.append(row)
+
+    predecessors.append(dict(manifestSha256=old_manifest_sha, sourceScenerySha256=old_digest))
+    supplement = json.loads(edits[EXTERNAL_DECLARATION])
+    supplement["saveResumeCompatibility"] = dict(schema=SAVE_COMPATIBILITY_SCHEMA,
+        currentManifestSha256=hash_bytes(preserved_manifest), predecessors=predecessors)
+    edits[f"{SAVE_COMPATIBILITY_DIRECTORY}/{old_digest}.json"] = old_source
+    edits["manifest.json"] = preserved_manifest
+    edits[EXTERNAL_DECLARATION] = compact_bytes(supplement)
+
+
 def prepare(input_plan, output, configs, projections=(), stock_assets=None, external=None):
     input_plan = input_plan.resolve(strict=True)
     plan = read(input_plan)
@@ -72,10 +119,18 @@ def prepare(input_plan, output, configs, projections=(), stock_assets=None, exte
     declaration_name = "route-catalogues.json"
     pinned(directory / "manifest.json", plan["mapSha256"])
     pinned(directory / declaration_name, plan["cataloguesSha256"])
+    declaration = read(directory / declaration_name)
     original_obs = directory / "native-source/route/mapfile.obs"
     actors = list(actor_rows(original_obs.read_bytes()))
     input_scenery = {row["recordId"]: row for row in read(directory / SOURCE)["records"]}
     if external:
+        existing = None
+        if existing_item := declaration["catalogues"].get(EXTERNAL_KIND):
+            if existing_item["file"] != EXTERNAL_DECLARATION:
+                raise ValueError("Existing Classic scenery supplement has an unexpected declaration path")
+            path = member(directory, EXTERNAL_DECLARATION)
+            pinned(path, existing_item["sha256"])
+            existing = read(path)
         counts = set()
         for name, expected in plan.get("editorDescriptors", {}).items():
             path = member(source, name)
@@ -85,13 +140,22 @@ def prepare(input_plan, output, configs, projections=(), stock_assets=None, exte
             pin, = (row["sha256"] for row in descriptor["files"] if row["path"] == mapping)
             path = member(source, mapping)
             pinned(path, pin)
-            occurrences = sorted(index for row in read(path)["records"] for index in row["placementIndices"])
+            rows = read(path)["records"]
+            occurrences = sorted(index for row in rows for index in row["placementIndices"])
             if occurrences != list(range(len(occurrences))):
                 raise ValueError("The editor scene does not own every previous occurrence exactly once")
+            if existing is not None:
+                first = existing["first"]
+                runtime_tail = sorted((index, row["recordId"]) for row in input_scenery.values()
+                                      for index in row["placementIndices"] if index >= first)
+                editor_tail = [(index, row["recordId"]) for row in rows
+                               for index in row["placementIndices"] if index >= first]
+                if sorted(editor_tail) != runtime_tail:
+                    raise ValueError("The existing scenery supplement has different editor and runtime owners")
             counts.add(len(occurrences))
         prefix, = counts
-        edits, prefix, count = prepare_external_scene(map_id, plan["kuid"], directory, input_scenery, actors,
-                                                       external, prefix, compact_bytes)
+        edits, prefix, count = prepare_external_scene(map_id, plan["kuid"], directory, actors,
+                                                       external, prefix, compact_bytes, existing=existing)
     elif projections:
         edits, prefix, count = append_passive_trackside(directory, map_id, stock_assets or source, actors,
                                                        [read(path) for path in projections], configs, resolve_configs)
@@ -110,7 +174,6 @@ def prepare(input_plan, output, configs, projections=(), stock_assets=None, exte
     hashes = {hash_bytes((directory / name).read_bytes()): hash_bytes(edits[name])
               for name in (SOURCE, ASSEMBLY, ATTACHMENTS) if name in edits}
     edits["manifest.json"] = compact_bytes(scene_references(read(directory / "manifest.json"), hashes, prefix, count))
-    declaration = read(directory / declaration_name)
     for item in declaration["catalogues"].values():
         name = item["file"]
         path = member(directory, name)
@@ -121,8 +184,7 @@ def prepare(input_plan, output, configs, projections=(), stock_assets=None, exte
             edits[name] = compact_bytes(after)
             item["sha256"] = hash_bytes(edits[name])
     if external:
-        if EXTERNAL_KIND in declaration["catalogues"]:
-            raise ValueError("A Classic scenery supplement is already declared")
+        retain_static_save_compatibility(directory, edits, declaration, existing)
         declaration["catalogues"][EXTERNAL_KIND] = dict(file=EXTERNAL_DECLARATION,
                                                         sha256=hash_bytes(edits[EXTERNAL_DECLARATION]))
     pins = declaration.get("playtestSources", {})
@@ -196,7 +258,7 @@ if __name__ == "__main__":
     parser.add_argument("--configs", nargs="+", type=Path, default=DEFAULT_CONFIGS)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--attachment-projection", action="append", type=Path, default=[])
-    mode.add_argument("--external-scenery", type=Path, help="Prepared external stationary scenery bank")
+    mode.add_argument("--external-scenery", type=Path, help="Prepared external stationary scenery bank to append")
     parser.add_argument("--stock-assets", type=Path, help="Stock provider for passive mounted mesh catalogue entries")
     args = parser.parse_args()
     result = prepare(args.input, args.output, args.configs, args.attachment_projection, args.stock_assets, args.external_scenery)

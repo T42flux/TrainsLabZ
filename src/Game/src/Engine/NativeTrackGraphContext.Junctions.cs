@@ -178,13 +178,16 @@ public sealed partial class NativeTrackGraphContext
           (a.Lever is null?b.Lever is null:b.Lever is {} lever&&a.Lever.RecordId==lever.RecordId&&
             a.Lever.RecordOffset==lever.RecordOffset&&a.Lever.Kuid==lever.Kuid&&a.Lever.Handle==lever.Handle&&
             a.Lever.DistanceWord==lever.DistanceWord&&a.Lever.Forward==lever.Forward&&a.Lever.ActorKeys.SequenceEqual(lever.ActorKeys));
-    private void RestoreJunctions(State state,HashSet<uint> ids)
+    private void RestoreJunctions(State state,HashSet<uint> ids,ClassicStaticScenerySaveCompatibility98.Proof? sceneryAppend)
     {
         if(state.Junctions is null)
         {if(state.JunctionSourceHashes is not null)throw new InvalidDataException("Junction source hashes have no saved native owners.");return;}
         var binding=services.Junctions??throw new InvalidDataException("Saved Junction context has no current original source definitions.");
-        if(state.JunctionSourceHashes is null||!state.JunctionSourceHashes.OrderBy(p=>p.Key,StringComparer.Ordinal).SequenceEqual(binding.Sources.SourceHashes.OrderBy(p=>p.Key,StringComparer.Ordinal))||
-            state.Junctions.Count!=binding.Sources.Definitions.Count)
+        var currentHashes=binding.Sources.SourceHashes;
+        if(state.JunctionSourceHashes is not {} savedHashes ||
+            state.Junctions.Count!=binding.Sources.Definitions.Count ||
+            (!savedHashes.OrderBy(p=>p.Key,StringComparer.Ordinal).SequenceEqual(currentHashes.OrderBy(p=>p.Key,StringComparer.Ordinal)) &&
+                sceneryAppend?.MatchesJunctionSources(savedHashes,currentHashes)!=true))
             throw new InvalidDataException("Saved Junction source content/owner count differs.");
         var definitions=binding.Sources.Definitions.ToDictionary(d=>d.CanonicalKey,StringComparer.Ordinal);var seen=new HashSet<string>(StringComparer.Ordinal);
         foreach(var saved in state.Junctions)

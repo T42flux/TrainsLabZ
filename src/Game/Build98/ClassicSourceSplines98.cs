@@ -41,7 +41,7 @@ public static partial class ClassicSourceGroundTextures98
         internal sealed record Owner(SurveyorNativeKuid Key, string Name, string[] Dependencies,
             string Class, string Type, float Length, int Upright, bool Silent, float? Grounded, bool River,
             bool Unlit, string Body, string? Initiator, string? Divider, string? Terminator, string? Dsid,
-            ChunkySource98? Chunky, bool? VisibleOnMinimap, bool Invisible, bool RigidLegacyRoad);
+            ChunkySource98? Chunky, bool? VisibleOnMinimap, bool Invisible, bool RigidLegacy);
 
         internal static Owner ReadOwner(string configName, byte[] bytes, SurveyorNativeKuid? expected = null)
         {
@@ -137,8 +137,9 @@ public static partial class ClassicSourceGroundTextures98
             }
             if (length <= 0)
                 throw new InvalidDataException("Classic spline needs a positive authored segment length.");
-            bool rigidLegacyRoad = config.TryGetValue("bendy", out var bendy) && Number(bendy, "bendy") == 0f;
-            if (rigidLegacyRoad && (splineClass != "road" || modern ||
+            bool rigidLegacy = config.TryGetValue("bendy", out var bendy) && Number(bendy, "bendy") == 0f;
+            bool rigidOther = splineClass == "other" && explicitNonRail && config.ContainsKey("isroad") && !table;
+            if (rigidLegacy && (splineClass != "road" && !rigidOther || modern ||
                 chunky is not null || length < .1f ||
                 initiator is not null || divider is not null || terminator is not null))
                 throw new InvalidDataException("Classic spline field requires its own runtime support: bendy");
@@ -146,8 +147,8 @@ public static partial class ClassicSourceGroundTextures98
             float? grounded = config.GetValueOrDefault("grounded") is { } height && height is not ""
                 ? Number(height, "grounded") : splineClass == "road" ? 0f : null;
             int upright = Integer(config, "upright");
-            if (rigidLegacyRoad && (grounded != 0f || upright != 0))
-                throw new InvalidDataException("Classic rigid road grounded and upright behavior needs its own receiver.");
+            if (rigidLegacy && ((grounded ?? 0f) != 0f || upright != 0))
+                throw new InvalidDataException("Classic rigid spline grounded and upright behavior needs its own receiver.");
             int light = Integer(config, "light", 1);
             if (light != 1 && !(river && light == 0))
                 throw new InvalidDataException("Classic spline light override requires its own runtime support outside the authored unlit river form.");
@@ -156,7 +157,7 @@ public static partial class ClassicSourceGroundTextures98
                 throw new InvalidDataException("Invalid Classic spline download-station identity.");
             return new(key, name, dependencies, splineClass, type, length, upright,
                 Integer(config, "is_silent") != 0, grounded, river, light == 0,
-                body, initiator, divider, terminator, dsid, chunky, visibleOnMinimap, invisible, rigidLegacyRoad);
+                body, initiator, divider, terminator, dsid, chunky, visibleOnMinimap, invisible, rigidLegacy);
         }
 
         internal static Package Convert(Dictionary<string, byte[]> members, SurveyorNativeKuid? expected,
@@ -195,8 +196,9 @@ public static partial class ClassicSourceGroundTextures98
                 ["upright"] = owner.Upright, ["silent"] = owner.Silent, ["grounded"] = owner.Grounded,
                 ["roles"] = geometry.Roles,
             };
-            if (owner.RigidLegacyRoad)
-                spline.Add("legacyRigidRoad", new { config = configName, configSha256 = Hash(config) });
+            if (owner.RigidLegacy)
+                spline.Add(owner.Class == "road" ? "legacyRigidRoad" : "legacyRigidOther",
+                    new { config = configName, configSha256 = Hash(config) });
             if (owner.Invisible)
                 spline.Add("invisibleInDriver", true);
             if (owner.VisibleOnMinimap is bool visibleOnMinimap)

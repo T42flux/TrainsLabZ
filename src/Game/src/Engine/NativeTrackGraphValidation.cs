@@ -5,7 +5,11 @@ namespace TrainzLab.Engine;
 
 public static class NativeTrackGraphValidation
 {
-    public static void Validate(NativeTrackGraphContext.State state,SceneAssets assets,SnapshotNativeContinuation snapshot)
+    public static void Validate(NativeTrackGraphContext.State state,SceneAssets assets,SnapshotNativeContinuation snapshot) =>
+        ValidateWithSceneryProof98(state,assets,snapshot,null);
+
+    internal static void ValidateWithSceneryProof98(NativeTrackGraphContext.State state,SceneAssets assets,
+        SnapshotNativeContinuation snapshot,ClassicStaticScenerySaveCompatibility98.Proof? sceneryAppend)
     {
         var source=assets.AuthoredRoute??throw new InvalidDataException("Saved graph requires original source track geometry.");
         var resources=new NativeRouteResourceOwner(source);
@@ -66,7 +70,7 @@ public static class NativeTrackGraphValidation
             Unrestricted=_=>throw new InvalidOperationException("Detached graph restore must not replay restriction callbacks."),
             ReleaseReference=_=>throw new InvalidOperationException("Detached graph restore must not mutate live references."),
         };
-        _=NativeTrackGraphContext.Restore(services,state);
+        _=NativeTrackGraphContext.RestoreWithSceneryProof98(services,state,sceneryAppend);
         var occupied=snapshot.Vehicles.Select(v=>v.NativeIdentity)
             .Concat(snapshot.Managers.Select(m=>m.ManagerId)).Concat(snapshot.Clones.Select(c=>c.ManagerIdentity))
             .Concat(snapshot.World.ObjectIdentities.Values).ToHashSet();

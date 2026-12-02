@@ -258,14 +258,18 @@ public sealed partial class NativeTrackGraphContext
     };
     /// <summary>Detached restore verifies exact source membership/order/float
     /// words and reciprocal contacts before any current manager is bound.</summary>
-    public static NativeTrackGraphContext Restore(Services services,State state)
+    public static NativeTrackGraphContext Restore(Services services,State state) =>
+        RestoreWithSceneryProof98(services,state,null);
+
+    internal static NativeTrackGraphContext RestoreWithSceneryProof98(Services services,State state,
+        ClassicStaticScenerySaveCompatibility98.Proof? sceneryAppend)
     {
         ArgumentNullException.ThrowIfNull(state);
         if(state.Version!=1||state.Lines is null||state.Contacts is null||state.ReleasedPermits is null||
             state.Lines.Count>100000||state.Contacts.Count>100000||state.ReleasedPermits.Count>100000)
             throw new InvalidDataException("Unsupported source track graph state.");
         var result=new NativeTrackGraphContext(services,state.WorldIdentity);var ids=new HashSet<uint>{state.WorldIdentity};
-        result.RestoreJunctions(state,ids);
+        result.RestoreJunctions(state,ids,sceneryAppend);
         foreach(var saved in state.Lines)
         {
             var definition=NativeTrackLineDefinition.Build(saved.StartHandle,services.Definition);

@@ -36,6 +36,7 @@ namespace TrainzLab.Engine.Surveyor.ManagedS1
         internal int BuiltInMeshCount98 { get; init; } = int.MaxValue;
         internal IReadOnlyDictionary<SurveyorNativeKuid,SurveyorGlobalPalette97f10.Entry> LocalScenery98 { get; init; }
             = new Dictionary<SurveyorNativeKuid,SurveyorGlobalPalette97f10.Entry>();
+        internal IEnumerable<SurveyorNativeKuid> LocalSceneryNames98 { get; init; } = Array.Empty<SurveyorNativeKuid>();
         internal IReadOnlyDictionary<SurveyorNativeKuid,SurveyorS1Resource> AnimatedScenery98 { get; init; }
             = new Dictionary<SurveyorNativeKuid,SurveyorS1Resource>();
         internal IReadOnlyList<SurveyorS1Resource> CompoundPalette98 { get; init; } = Array.Empty<SurveyorS1Resource>();
@@ -95,6 +96,9 @@ namespace TrainzLab.Engine.Surveyor.ManagedS1
         internal int Count97=>_resources.Count;
 #if TRAINZLAB_SURVEYOR_90S1
         internal Dictionary<uint, SurveyorOriginalScenery98> OriginalScenery98 { get; } = new();
+        internal IReadOnlySet<SurveyorNativeKuid> NamedScenery98 { get; private set; } = new HashSet<SurveyorNativeKuid>();
+        internal void SetNamedScenery98(IEnumerable<SurveyorNativeKuid> installed) =>
+            NamedScenery98 = installed.Where(_resources.ContainsKey).ToHashSet();
 #endif
     }
 

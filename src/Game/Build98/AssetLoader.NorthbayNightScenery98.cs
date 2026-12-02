@@ -12,7 +12,8 @@ public static partial class AssetLoader
 {
     private static IReadOnlySet<int>? AppendNorthbayNightScenery98(string mapDirectory, string catalogue,
         JsonElement map, AuthoredTerrainData? terrain, List<MaterialData> materials, List<MeshData> meshes,
-        Dictionary<string, TextureImage> textures, List<SceneryPlacementData> placements)
+        Dictionary<string, TextureImage> textures, List<SceneryPlacementData> placements,
+        List<ExternalSceneryActorBank98> actorBanks)
     {
         if (!map.TryGetProperty("externalNorthbayNightScenery98", out var declaration)) return null;
         const string directoryName = "external-northbay-night-scenery";
@@ -53,7 +54,7 @@ public static partial class AssetLoader
         int offset = meshes.Count;
         int firstPlacement = placements.Count;
         AppendExternalScenery98(mapDirectory, catalogue, declaration, NorthbayRouteKuid98, obsSha, terrain,
-            materials, meshes, textures, placements, directoryName);
+            materials, meshes, textures, placements, actorBanks, directoryName);
         int count = meshes.Count - offset;
         if (count != row.GetProperty("meshes").GetInt32() ||
             placements.Count - firstPlacement != row.GetProperty("placementParts").GetInt32())

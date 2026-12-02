@@ -598,7 +598,11 @@ public static partial class NativeContinuation
     /// <summary>Validate the block before any owner is changed. Throws the normal-path
     /// InvalidDataException/NotSupportedException with a named reason; it never mutates.</summary>
     public static void ValidateForRestore(SnapshotNativeContinuation snapshot, TrainSim world,
-        SceneAssets assets, bool allowActiveClones = false)
+        SceneAssets assets, bool allowActiveClones = false) =>
+        ValidateForRestoreWithSceneryProof98(snapshot,world,assets,allowActiveClones,null);
+
+    internal static void ValidateForRestoreWithSceneryProof98(SnapshotNativeContinuation snapshot,TrainSim world,
+        SceneAssets assets,bool allowActiveClones,ClassicStaticScenerySaveCompatibility98.Proof? sceneryAppend)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(world);
@@ -621,7 +625,7 @@ public static partial class NativeContinuation
             NativeDriverOwnershipValidation.ValidateLocations(driverOwnership,world,snapshot);
         }
         if(snapshot.World.TrackGraph is {} trackGraph)
-            NativeTrackGraphValidation.Validate(trackGraph,assets,snapshot);
+            NativeTrackGraphValidation.ValidateWithSceneryProof98(trackGraph,assets,snapshot,sceneryAppend);
         if(snapshot.World.DriverMessages is {} driverMessages)
             foreach(var entry in driverMessages)NativeWorldDriverMessages.Validate(entry);
         if(snapshot.World.DriverMessageHistory is {} messageHistory)

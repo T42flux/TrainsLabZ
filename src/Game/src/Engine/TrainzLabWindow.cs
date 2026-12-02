@@ -988,8 +988,11 @@ public sealed partial class TrainzLabWindow : GameWindow
     /// the same entry point the shell launch and the headless acceptance use. A composition
     /// that refuses by name leaves the session on the application mover and records the
     /// named reason; it never crashes the ordinary session launch.</summary>
-    private void StartNativeNormalWorld(NativeNormalSessionOrigin origin,
-        SnapshotNativeContinuation? restored = null)
+    private void StartNativeNormalWorld(NativeNormalSessionOrigin origin,SnapshotNativeContinuation? restored=null) =>
+        StartNativeNormalWorldWithSceneryProof98(origin,restored,null);
+
+    private void StartNativeNormalWorldWithSceneryProof98(NativeNormalSessionOrigin origin,SnapshotNativeContinuation? restored,
+        ClassicStaticScenerySaveCompatibility98.Proof? sceneryAppend)
     {
         if(_sim is null||_scene is null)
             return;
@@ -1044,7 +1047,7 @@ public sealed partial class TrainzLabWindow : GameWindow
         {
             _nativeSession=NativeNormalSession.Start(new NativeNormalSessionRequest
             {
-                World=_sim,Assets=_scene.Assets,Host=host,Origin=origin,Restored=restored,
+                World=_sim,Assets=_scene.Assets,Host=host,Origin=origin,Restored=restored,SceneryAppend98=sceneryAppend,
             });
             _sim.NativeCabHornQuery=car=>car.NativeHornDemand;
             _sim.NativeCabHornSetter=(car,value)=>
