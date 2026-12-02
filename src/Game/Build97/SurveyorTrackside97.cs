@@ -23,6 +23,7 @@ namespace TrainzLab.Engine.Surveyor.ManagedS1
     internal sealed record SurveyorTracksideTemplate97(SurveyorNativeKuid Key,uint Tag,string Name,bool Mark,byte[] Record,SurveyorTracksideLayout97 Layout)
     {
         internal float? InstalledOffset98 { get; init; }
+        internal bool FollowGradient98 { get; init; }
         internal int[]? InstalledMeshes98 { get; init; }
         internal SurveyorTracksideTemplate97? HistoricalMarker98 { get; init; }
     }

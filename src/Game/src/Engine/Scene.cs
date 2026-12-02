@@ -1307,7 +1307,7 @@ public sealed partial class Scene : IDisposable
 
     private readonly record struct StaticSceneryTransform97f11(Matrix4 Model, Vector3 Min, Vector3 Max);
 
-    private static Matrix4 SceneryModel97f11(SceneryPlacementData placement, Matrix4 root, float yaw)
+    internal static Matrix4 SceneryModel97f11(SceneryPlacementData placement, Matrix4 root, float yaw)
     {
         float scale = placement.Scale == 0f ? 1f : placement.Scale;
         Matrix4 orientation = placement.NativeSceneryOrientation98 is { } authored

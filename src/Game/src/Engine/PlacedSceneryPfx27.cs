@@ -23,6 +23,7 @@ public sealed partial class PlacedSceneryPfx27 : IDisposable
     {
         internal required Identity Identity;internal required PlacedSceneryPfxCatalog27.Emitter Definition;
         internal Matrix4 Frame;internal Pose? Pose28;internal bool Visible,Enabled;internal bool? Override;
+        internal bool Imported98;
         internal float Credit,Age;internal long Emitted;
     }
     private sealed class Particle
@@ -97,6 +98,13 @@ public sealed partial class PlacedSceneryPfx27 : IDisposable
         // A catalogued native PFX actor cannot disappear merely because its
         // conversion sidecar omitted the actor or emitted no mesh occurrence.
         if(records.Values.Any(r=>catalog.Resources.ContainsKey(r.Asset)&&!mapped.Contains(r.Id)))throw new InvalidDataException("Unmapped actual native PFX owner.");
+        _preparedRouteSmoke98 = catalog.PreparedRouteSmoke98;
+        if (_preparedRouteSmoke98 is { Count: > 0 })
+        {
+            _emitters.RemoveAll(owner => _preparedRouteSmoke98.TryGetValue(owner.Identity.RecordId, out var route) &&
+                route.Matches(owner.Identity.Tag, owner.Identity.Asset));
+            _pinnedEmitters98 = _emitters.Count;
+        }
     }
     private void Ready(){if(_disposed)throw new ObjectDisposedException(nameof(PlacedSceneryPfx27));if(Environment.CurrentManagedThreadId!=_thread)throw new InvalidOperationException("Placed PFX owner thread required.");}
     public Prepared Prepare(object actualSourceIdentity,byte[] currentObs,Func<byte,byte> effectiveFlags,AttachmentFrame actualAttachmentFrame)
@@ -177,7 +185,7 @@ public sealed partial class PlacedSceneryPfx27 : IDisposable
         foreach(var particle in _particles)
         {
             if(!particle.Owner.Visible)continue;
-            var destination = imported is not null && _importedResources98!.ContainsKey(particle.Owner.Identity.Asset)
+            var destination = imported is not null && particle.Owner.Imported98
                 ? imported : particles;
             destination.Add(new(particle.Position,particle.Size,particle.Color,particle.Rotation));
         }

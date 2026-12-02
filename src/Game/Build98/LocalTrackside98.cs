@@ -76,6 +76,13 @@ public static partial class AssetLoader
                 throw new InvalidDataException("A local Track Object visibility flag requires a Boolean.");
             surveyorOnly = declaredVisibility.GetBoolean();
         }
+        bool followGradient = false;
+        if (row.TryGetProperty("followGradient", out var gradient))
+        {
+            if (gradient.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                throw new InvalidDataException("A local Track Object follow-gradient flag requires a Boolean.");
+            followGradient = gradient.GetBoolean();
+        }
         var declaredFiles = row.GetProperty("meshFiles");
         if (declaredFiles.GetArrayLength() != meshCount)
             throw new InvalidDataException("Passive Track Object mesh names differ from its drawable parts.");
@@ -97,7 +104,7 @@ public static partial class AssetLoader
             int width = modeSize.GetInt32();
             if (width < 1 || width > 256 || meshCount != 2 * width || signal is not null ||
                 row.TryGetProperty("speedMps", out _) || row.TryGetProperty("surveyorOnly", out _) ||
-                row.TryGetProperty("bufferSpeedMps", out _))
+                row.TryGetProperty("bufferSpeedMps", out _) || row.TryGetProperty("followGradient", out _))
                 throw new InvalidDataException("A local junction requires two equally sized rigid modes and no signal, speed or visibility fields.");
             var modes = new[] { Enumerable.Range(meshStart, width).ToArray(), Enumerable.Range(meshStart + width, width).ToArray() };
             byte[] junctionFrame = SurveyorManualJunctionWire98.Create(key, 0, default, 0, 0, 0, true);
@@ -135,7 +142,8 @@ public static partial class AssetLoader
         var template = new SurveyorTracksideTemplate97(key, tag, name, false,
             frame, new(actor, 1, suffix, -1, coordinate))
         {
-            InstalledOffset98 = offset, InstalledMeshes98 = Enumerable.Range(meshStart, meshCount).ToArray()
+            InstalledOffset98 = offset, InstalledMeshes98 = Enumerable.Range(meshStart, meshCount).ToArray(),
+            FollowGradient98 = followGradient
         };
         var attachment = new JsonObject
         {

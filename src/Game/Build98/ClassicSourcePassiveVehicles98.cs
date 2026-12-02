@@ -467,7 +467,10 @@ public static partial class ClassicSourceGroundTextures98
             using var bumpWriter = new BinaryWriter(bumpBank);
             int remainingDropRows = 4 * MiB / 8;
             long meshExtent = 16;
-            string bodyPath = MeshPath(body);
+            var shadows = new List<object>();
+            var bodyMeshes = MeshPaths(body, allowShadow: !owner.Powered);
+            RetainShadow("body", body, bodyMeshes.Shadow);
+            string bodyPath = bodyMeshes.Visible;
             var bodyModel = ConvertModel(body, bodyPath, key + "/body/" + bodyPath);
             if (bodyModel.Frames.Keys.Any(name => name.StartsWith("a.bog", StringComparison.OrdinalIgnoreCase) && name is not ("a.bog0" or "a.bog1")))
                 throw new InvalidDataException("Raw Classic traincar requires exactly two original bogey mounts: " + key);
@@ -495,7 +498,9 @@ public static partial class ClassicSourceGroundTextures98
             for (int i = 0; i < trucks.Length; i++)
             {
                 var truck = trucks[i];
-                var truckModel = ConvertModel(truck, MeshPath(truck), key + "/bogey/" + i, allowSkeleton: true);
+                var truckMeshes = MeshPaths(truck, allowShadow: !owner.Powered);
+                RetainShadow("bogey-" + i, truck, truckMeshes.Shadow);
+                var truckModel = ConvertModel(truck, truckMeshes.Visible, key + "/bogey/" + i, allowSkeleton: true);
                 var animation = ClassicRigidImSkeleton98.Animation(truck.Owner.Key.ToString(), truck.Owner.Config,
                     truck.Members, truckModel.Bones);
                 int? reversed = null;
@@ -506,7 +511,17 @@ public static partial class ClassicSourceGroundTextures98
                 var ground = new List<float[]>();
                 while (truckModel.Frames.TryGetValue("a.ground" + ground.Count, out var point))
                     ground.Add([point.Position[0], -point.Position[2], point.Position[1]]);
-                if (ground.Count != truckModel.Frames.Count)
+                // ANG1 0x54c78c enumerates only a.ground%d for this contact list.
+                // The compact static PM can also retain its separate identity mount in the original mesh.
+                var truckConfig = truck.Owner.Config;
+                bool hasLegacyOrigin = !owner.Powered && animation is null && truckModel.Bones.Count == 0 &&
+                    truckModel.Path.EndsWith(".pm", StringComparison.OrdinalIgnoreCase) &&
+                    truckConfig.GetValueOrDefault("kuid") is int && !truckConfig.ContainsKey("trainz-build") &&
+                    !truckConfig.ContainsKey("mesh-table") && !truckConfig.ContainsKey("animdist") &&
+                    !truckConfig.ContainsKey("direct-drive") &&
+                    truckModel.Frames.TryGetValue("a.bog0", out var origin) && origin.Position.All(value => value == 0) &&
+                    origin.Orientation.AsSpan().SequenceEqual([1f, 0, 0, 0, 1, 0, 0, 0, 1]);
+                if (ground.Count + (hasLegacyOrigin ? 1 : 0) != truckModel.Frames.Count)
                     throw new InvalidDataException("Raw Classic bogey has a noncontiguous or unsupported attachment: " + truck.Owner.Key);
                 var seat = i == 0 ? firstSeat : secondSeat;
                 bogeys[i] = new
@@ -539,6 +554,7 @@ public static partial class ClassicSourceGroundTextures98
             if (owner.Powered) manifest.Add("powered", true);
             else manifest.Add("engineProvider", Wire(engine.Owner.Key));
             if (productQueues.Count != 0) manifest.Add("productQueues", productQueues);
+            if (shadows.Count != 0) manifest.Add("shadows", shadows);
             if (owner.EngineSound is { } engineSound) AddSound("engineSound", source[engineSound], true);
             if (owner.HornSound is { } hornSound) AddSound("hornSound", source[hornSound], false);
             if (bumpBank.Length != 0)
@@ -584,6 +600,11 @@ public static partial class ClassicSourceGroundTextures98
                     throw new InvalidDataException("Authored two-part horn attack and sustain PCM formats differ.");
                 Retain(role, sound);
                 manifest.Add(property, new { kuid = Wire(sound.Owner.Key), samples });
+            }
+
+            void RetainShadow(string role, Source original, string? path)
+            {
+                if (path is not null) shadows.Add(new { role, source = path, sourceMeshSha256 = Hash(original.Members[path]) });
             }
 
             void Retain(string role, Source original)
@@ -684,13 +705,15 @@ public static partial class ClassicSourceGroundTextures98
             model.Frames.TryGetValue(name, out var frame) ? frame :
                 throw new InvalidDataException($"Raw Classic traincar mesh {model.Path} has no original {name} attachment.");
 
-        private static string MeshPath(Source source)
+        private static (string Visible, string? Shadow) MeshPaths(Source source, bool allowShadow)
         {
             var config = source.Owner.Config;
+            bool body = source.Owner.Kind == "traincar";
             string path;
             if (config.TryGetValue("mesh-table", out var value))
             {
-                if (value is not Dictionary<string, object> slots || slots.Count != 1 ||
+                if (value is not Dictionary<string, object> slots ||
+                    (slots.Count != 1 && !(allowShadow && body && slots.Count == 2 && slots.ContainsKey("shadow"))) ||
                     slots.GetValueOrDefault("default") is not Dictionary<string, object> slot ||
                     slot.Keys.Any(field => field is not ("mesh" or "auto-create") &&
                         !(source.Owner.Kind == "bogey" && field is "anim" or "animation")) ||
@@ -711,14 +734,86 @@ public static partial class ClassicSourceGroundTextures98
             if ((!path.EndsWith(".im", StringComparison.OrdinalIgnoreCase) && !path.EndsWith(".pm", StringComparison.OrdinalIgnoreCase)) ||
                 !source.Members.ContainsKey(path))
                 throw new InvalidDataException("Raw Classic vehicle is missing its original IM or PM member: " + path);
+            string? shadow = allowShadow ? ShadowMember(config, body, path, source.Members.ContainsKey) : null;
             foreach (string name in source.Members.Keys)
                 if (!name.Equals(path, StringComparison.OrdinalIgnoreCase) &&
+                    !name.Equals(shadow, StringComparison.OrdinalIgnoreCase) &&
                     !name.Equals("config.chump", StringComparison.OrdinalIgnoreCase) &&
                     !(source.Owner.Kind == "bogey" && name == "anim.kin") &&
                     Path.GetExtension(name).ToLowerInvariant() is not (".bmp" or ".png" or ".tga" or ".texture" or ".jpg" or ".jpeg") &&
                     !name.EndsWith(".texture.txt", StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("Unsupported raw Classic vehicle payload: " + name);
-            return source.Members.Keys.Single(name => name.Equals(path, StringComparison.OrdinalIgnoreCase));
+            string ActualName(string relative) => source.Members.Keys.Single(name =>
+                name.Equals(relative, StringComparison.OrdinalIgnoreCase));
+            return (ActualName(path), shadow is null ? null : ActualName(shadow));
+        }
+
+        private static string? ShadowMember(Dictionary<string, object> config, bool body, string visible,
+            Func<string, bool> hasMember)
+        {
+            if (body && config.GetValueOrDefault("mesh-table") is Dictionary<string, object> slots &&
+                slots.TryGetValue("shadow", out var declaration))
+            {
+                if (slots.Count != 2 || slots.GetValueOrDefault("default") is not Dictionary<string, object> primary ||
+                    primary.Keys.Any(field => field is not ("mesh" or "auto-create")) ||
+                    RawSpline.Integer(primary, "auto-create", 1) != 1 ||
+                    !string.Equals(SourcePath(Text(primary, "mesh") ?? ""), visible, StringComparison.OrdinalIgnoreCase) ||
+                    declaration is not Dictionary<string, object> { Count: 1 } slot ||
+                    Text(slot, "mesh") is not { Length: > 0 } reference)
+                    throw new InvalidDataException("Classic passive body shadow requires a separate mesh-only slot.");
+                string member = SourcePath(reference);
+                if (string.Equals(member, visible, StringComparison.OrdinalIgnoreCase) ||
+                    Path.GetExtension(member).ToLowerInvariant() is not (".im" or ".pm") || !hasMember(member))
+                    throw new InvalidDataException("Classic passive body is missing its separate authored shadow mesh: " + member);
+                return member;
+            }
+
+            // The compact BogeySpec constructs this second PM path separately from the visible PM at ANG1 0x5c7b60.
+            if (!body && !config.ContainsKey("mesh-table") && !config.ContainsKey("trainz-build") &&
+                !config.ContainsKey("animdist") && !config.ContainsKey("direct-drive") && !hasMember("anim.kin") &&
+                Text(config, "asset-filename") is { Length: > 0 } stem && !stem.Contains('/') && !stem.Contains('\\') &&
+                visible.Equals(stem + ".pm", StringComparison.OrdinalIgnoreCase))
+            {
+                string member = $"{stem}_shadow/{stem}_shadow.pm";
+                if (hasMember(member)) return member;
+            }
+            return null;
+        }
+
+        internal static void ValidatePreparedShadows(string directory, JsonElement row, bool powered)
+        {
+            if (!row.TryGetProperty("shadows", out var shadows)) return;
+            if (powered || shadows.GetArrayLength() is < 1 or > 3)
+                throw new InvalidDataException("Prepared Classic shadows require a passive body and original static roles.");
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var shadow in shadows.EnumerateArray())
+            {
+                string role = PreparedLocalVehicleStore98.Text(shadow, "role");
+                if (role is not ("body" or "bogey-0" or "bogey-1") || !seen.Add(role))
+                    throw new InvalidDataException("Invalid or repeated prepared Classic shadow owner: " + role);
+                bool body = role == "body";
+                var visibleRow = body ? row.GetProperty("bodyLevels").EnumerateArray().Single() :
+                    row.GetProperty("bogeys")[role == "bogey-0" ? 0 : 1];
+                if (!body && visibleRow.GetProperty("animation").ValueKind != JsonValueKind.Null)
+                    throw new InvalidDataException("Prepared animated bogey requires a separate shadow receiver.");
+                string visible = PreparedLocalVehicleStore98.Text(visibleRow, body ? "source" : "sourceMesh");
+                byte[] config = PreparedElectricVehicle98.ReadMember(directory, row, role, "config.chump", MiB);
+                var fields = BinaryConfig(config);
+                var members = row.GetProperty("sources").GetProperty(role).GetProperty("members");
+                string? authored = ShadowMember(fields, body, visible, member => members.TryGetProperty(member.ToLowerInvariant(), out _));
+                string path = PreparedLocalVehicleStore98.Text(shadow, "source");
+                if (Text(fields, "kind") != (body ? "traincar" : "bogey") || authored is null ||
+                    !string.Equals(path, authored, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("Prepared Classic shadow differs from its authored mesh role: " + role);
+                byte[] sourceMesh = PreparedElectricVehicle98.ReadMember(directory, row, role, path, ClassicStaticIm98.MaximumMemberBytes);
+                if (Hash(sourceMesh) != PreparedLocalVehicleStore98.Text(shadow, "sourceMeshSha256"))
+                    throw new InvalidDataException("Prepared Classic shadow hash differs from its original mesh: " + role);
+                var attachments = new List<ClassicStaticIm98.Attachment>();
+                _ = ClassicStaticIm98.ReadBounded(sourceMesh, path, ClassicStaticIm98.MaximumMemberBytes, default, attachments,
+                    retainProgressive: true);
+                if (attachments.Count != 0)
+                    throw new InvalidDataException("Prepared Classic shadow requires an unattached model: " + role);
+            }
         }
 
         private static long[] Wire(SurveyorNativeKuid key) => [key.User, key.Content, key.Version];

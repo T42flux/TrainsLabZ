@@ -77,6 +77,7 @@ public static partial class ClassicSourceGroundTextures98
             bool rail = Integer(config, "istrack") != 0;
             bool road = Integer(config, "isroad") != 0 || normalizedType is "road" or "roads";
             bool explicitNonRail = config.ContainsKey("istrack") && !rail;
+            bool legacyNonRailBody = !modern && !table && explicitNonRail && rigidBody is not null;
             bool river = explicitNonRail && !road && normalizedType == "river";
             if (normalizedType is "bridge" or "bridges" or "tunnel" or "tunnels" || rail && road)
                 throw new InvalidDataException("A compound or conflicting Classic spline declaration requires its own runtime support.");
@@ -89,9 +90,10 @@ public static partial class ClassicSourceGroundTextures98
                 (_, _, "trackside" or "tracksides") => "other",
                 (_, _, "") when (modern || table) && explicitNonRail => "other",
                 _ when river || initiator is not null || divider is not null || terminator is not null => "other",
-                // Legacy authored type labels can be free text. The nonrail flag, bend mode and body select the mesh path.
-                _ when !modern && !table && explicitNonRail && rigidBody is not null &&
-                    config.TryGetValue("bendy", out var bendMode) && Number(bendMode, "bendy") == 1f => "other",
+                // A legacy TrackSpec with an empty type and omitted isroad can still own an ordinary rigid tSkt.
+                // Nonrail legacy assets with bendy 1 may also carry a free-text type label.
+                _ when legacyNonRailBody && config.TryGetValue("bendy", out var bendMode) &&
+                    (Number(bendMode, "bendy"), normalizedType) is (1f, _) or (0f, "") => "other",
                 _ => null,
             };
             if (splineClass is null)
@@ -138,7 +140,8 @@ public static partial class ClassicSourceGroundTextures98
             if (length <= 0)
                 throw new InvalidDataException("Classic spline needs a positive authored segment length.");
             bool rigidLegacy = config.TryGetValue("bendy", out var bendy) && Number(bendy, "bendy") == 0f;
-            bool rigidOther = splineClass == "other" && explicitNonRail && config.ContainsKey("isroad") && !table;
+            bool rigidOther = splineClass == "other" && legacyNonRailBody &&
+                (config.ContainsKey("isroad") || normalizedType.Length == 0);
             if (rigidLegacy && (splineClass != "road" && !rigidOther || modern ||
                 chunky is not null || length < .1f ||
                 initiator is not null || divider is not null || terminator is not null))

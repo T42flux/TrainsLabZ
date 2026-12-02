@@ -26,6 +26,34 @@ internal static class ClassicStaticScenerySaveCompatibility98
                     current.TryGetValue(member.Key, out string? hash) && hash == member.Value);
         }
 
+        internal bool MatchesCompiledSources(SceneAssets assets, IReadOnlyDictionary<string, string> saved,
+            IReadOnlyDictionary<string, string> current)
+        {
+            const string ledger = "source_scenery.json";
+            if (assets.MapId != Map || saved.Count != current.Count ||
+                saved.GetValueOrDefault(ledger) != PreviousLedger || current.GetValueOrDefault(ledger) != CurrentLedger)
+                return false;
+            string directory = Path.Combine(assets.AssetsDir, "maps", Map);
+            var signal = NativeRouteContent111.SignalSource(Map, directory);
+            string signalKey = "../../backend/" + signal.File;
+            foreach (var member in saved)
+            {
+                if (!current.TryGetValue(member.Key, out string? hash)) return false;
+                if (member.Value == hash || member.Key == ledger) continue;
+                if (member.Key != signalKey || hash != signal.Sha256 || !IsSha256(member.Value))
+                    return false;
+                byte[] bytes = PreparedLocalVehicleStore98.Read(Path.Combine(assets.AssetsDir, "backend", signal.File),
+                    LedgerBudget, signal.Sha256);
+                using var catalogue = JsonDocument.Parse(bytes);
+                var root = catalogue.RootElement;
+                if (root.GetProperty("schema").GetString() != "original-default-signal-admission83/1" ||
+                    root.GetProperty("sourceInputs").GetProperty("assets/maps/" + Map + "/" + ledger).GetString() != CurrentLedger ||
+                    !ReconstructsPredecessor(bytes, CurrentLedger, PreviousLedger, member.Value))
+                    return false;
+            }
+            return true;
+        }
+
         internal bool MatchesScenerySounds(string map, byte[] catalogue, string savedHash)
         {
             if (map != Map || !IsSha256(savedHash)) return false;

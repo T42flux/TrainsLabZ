@@ -81,9 +81,13 @@ public sealed partial class SurveyorEditorSession
         }
         var move = TracksidePose98(route, coordinate, drag.Side, drag.Height);
         if (move is null) return;
-        uint oldHeading = NativeTracksideHeading98.Resolve(CurrentSource20, drag.Coordinate, drag.Start.YawBits);
-        var before = SurveyorWideCatalog97.PoseModel(drag.Start.Position, oldHeading);
-        var after = SurveyorWideCatalog97.PoseModel(move.Value.Position, move.Value.Yaw);
+        bool followGradient = Source(drag.Actor.Session).Catalog.TracksideTemplates97
+            .TryGetValue(drag.Start.Asset, out var template) && template.FollowGradient98;
+        var before = NativeTracksideHeading98
+            .ResolveOrientation(CurrentSource20, drag.Coordinate, drag.Start.YawBits, followGradient)
+            .Model(drag.Start.Position);
+        Quaternion? grade = followGradient ? NativeTracksideHeading98.GradedOrientation(route.Tangent(coordinate, true)) : null;
+        var after = new NativeTracksideHeading98.Orientation(move.Value.Yaw, grade).Model(move.Value.Position);
         _scene.SetTracksidePreview98(Matrix4.Invert(before) * after);
         drag.Move = move;
     }

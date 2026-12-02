@@ -374,6 +374,7 @@ public static partial class AssetLoader
         bool classicSteam = PreparedClassicSteamComponent98.HasSteamGeometry(schema);
         bool diesel = PreparedPassiveEngine98.IsBasicDiesel(row);
         bool powered = electric || garratt || classicSteam || diesel;
+        ClassicSourceGroundTextures98.RawOrdinaryVehicle.ValidatePreparedShadows(directory, row, powered);
         if (diesel) PreparedPassiveEngine98.ValidateDieselBody(row, config);
         if (config.ReadText("kind") != "traincar" ||
             !PreparedFreshNativeStock98.OwnKuid(config, resource))

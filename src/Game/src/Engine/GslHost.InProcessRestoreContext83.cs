@@ -4,6 +4,7 @@ namespace TrainzLab.Engine;
 
 internal sealed record InProcessRestoreContext83(SessionSnapshotDoc Document,SceneAssets Assets,TrainSim? Candidate)
 {
+    internal ClassicStaticScenerySaveCompatibility98.Proof? SceneryAppend98 { get; init; }
     // Bound when RestoreCheckpoint enters its existing candidate scope, BEFORE
     // any host owner prepares. Native physical composition still follows commit.
     internal DetachedNativeRestoreOwners24? NativeOwners {get;} =
