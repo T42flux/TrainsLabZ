@@ -46,7 +46,8 @@ from source_semantics62 import _base  # noqa: E402
 from stage_northbay_navigation98 import authored_policy, verify_native  # noqa: E402
 from classic_map_names98 import HEADER8, build_map_names  # noqa: E402
 from classic_attached_scene98 import prepare_attached_scene  # noqa: E402
-from classic_installed_trackside98 import KIND as INSTALLED_TRACKSIDE, prepare_installed_trackside  # noqa: E402
+from classic_installed_trackside98 import (KIND as INSTALLED_TRACKSIDE, RELATIVE as INSTALLED_TRACKSIDE_BANK,
+                                           prepare_installed_trackside, retained_installed_trackside)  # noqa: E402
 from classic_obs8_actor_rows98 import (NULL_RESOURCE, merge_obs8_attachments, obs8_actor_rows,
                                       validate_trackside_provider_bindings)  # noqa: E402
 from classic_compound_scene98 import prepare_compound_scene  # noqa: E402
@@ -324,12 +325,13 @@ def build(assets, map_id, config_paths, elf, scene_changes=None, compound_layout
     compound_changes, receipt["compounds"] = prepare_compound_scene(assets, directory, route_kuid, raw, track,
                                                                     scene_changes, compound_layout)
     scene_changes.update(compound_changes)
-    if installed_trackside_reference is not None:
+    installed = retained_installed_trackside(directory, map_id, effective_bytes)
+    if installed is None and installed_trackside_reference is not None:
         installed, changes, receipt["installedTrackside"] = prepare_installed_trackside(
             map_id, effective_bytes, installed_trackside_reference)
-        if installed is not None:
-            files[INSTALLED_TRACKSIDE] = ("catalogues/installed-trackside-placements.json", installed, None)
-            scene_changes.update(changes)
+        scene_changes.update(changes)
+    if installed is not None:
+        files[INSTALLED_TRACKSIDE] = (INSTALLED_TRACKSIDE_BANK, installed, None)
     attachments = effective_read("source_attachments.json")["instances"]
     name_data = build_map_names(raw, track, route_kuid)
     receipt["names"] = dict(actors=len(name_data["actors"]), cameras=len(name_data["cameras"]))

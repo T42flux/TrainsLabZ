@@ -343,11 +343,12 @@ public static partial class AssetLoader
             using var timing = new TrainzLab.Engine.LoadTiming("decode terrain input");
             return LoadTerrain(MapFile("terrain"));
         }
+        var installedTrackside98 = TrainzLab.Engine.RouteCatalogues98.Find(mapId)?.Catalogues.GetValueOrDefault("installedTracksidePlacements");
         List<SceneryPlacementData> ReadMapScenery()
         {
             using var timing = new TrainzLab.Engine.LoadTiming("decode scenery input");
             var scenery = LoadScenery(MapFile("scenery"), meshes.Count);
-            LoadNativeAttachments(mapDir, scenery);
+            if (installedTrackside98 is null) LoadNativeAttachments(mapDir, scenery);
             return scenery;
         }
         bool prepareScenery = overlap && routeQuickDrive115 &&
@@ -515,6 +516,13 @@ public static partial class AssetLoader
             ? ReadNativeMap97f11(mapDir) : nativeMap.Result;
         bool highlandPlacementBase98 = mapMan.TryGetProperty("externalHighlandPlacementBase98", out var highlandPlacement98);
         List<SceneryPlacementData> placements = highlandPlacementBase98 ? new() : scenerySource?.Result ?? ReadMapScenery();
+        if (installedTrackside98 is not null)
+        {
+            if (highlandPlacementBase98) throw new InvalidDataException("A supplemental Trackside catalogue needs the ordinary base scenery owner.");
+            AppendClassicInstalledTrackside98(assetsDir, mapDir, mapId, authoredRoute, installedTrackside98,
+                localAddons98.FreshSignalMeshOffset98, meshes, placements);
+            LoadNativeAttachments(mapDir, placements);
+        }
         AppendNorthbayScenery98(mapDir, catalogDir, mapMan, authoredTerrain, materials, meshes, textures, placements);
         AppendHighlandScenery98(mapDir, catalogDir, mapMan, authoredTerrain, materials, meshes, textures, placements);
         if (highlandPlacementBase98)

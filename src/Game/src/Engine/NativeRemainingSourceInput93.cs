@@ -83,10 +83,11 @@ public sealed class NativeRemainingSourceInput93
             throw new InvalidDataException("Mixed native source preparation needs its actual original/current scene owners.");
         string directory=Path.Combine(AssetsRoot,"maps",MapId);var docs=new NativeOriginalDocuments93(directory,pins);
         var resources=new NativeRuntimeSceneryTemplates93(Source,actualOriginal,Path.Combine(directory,"surveyor","resources"),Path.Combine(directory,"scenery_assembly.json"),actualSoundCataloguePath,pins);
-        bool unchangedLegacyTrack = MapId == NativeRouteContent111.Rosworth &&
+        bool keepVerifiedLegacyMounts = RouteOnly98 || MapId == NativeRouteContent111.Rosworth;
+        bool unchangedLegacyTrack = keepVerifiedLegacyMounts &&
             new[] { "route/mapfile.trk", "session/profile.trk" }
                 .All(member => Source.Hashes[member] == NativeDomainBytes93.Hash(original[member]));
-        var unchangedLegacyHosts = !unchangedLegacyTrack && MapId == NativeRouteContent111.Rosworth
+        var unchangedLegacyHosts = !unchangedLegacyTrack && keepVerifiedLegacyMounts
             ? UnchangedLegacyHosts98(canonicalTrack, actualOriginal.AuthoredRoute!, Source.CombinedTrack, currentBinding.Source)
             : null;
         var scenery = new NativeObsSceneProjection93(Source, actualOriginal.Placements, docs, currentBinding,
