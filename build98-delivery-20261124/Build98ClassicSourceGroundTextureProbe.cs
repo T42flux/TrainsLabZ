@@ -34,6 +34,15 @@ internal static class Build98ClassicSourceGroundTextureProbe
             Installed("loose " + Key(entry), state, entry);
         }
 
+        string repeatingGround = Path.Combine(fixture, "loose", "hash-0D", "kuid2 8123456 194102 2");
+        string declaration = System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(Path.Combine(repeatingGround, "selected.texture.txt")));
+        Check("ground tiling control starts with the authored repeat setting", declaration.Contains("Tile=st", StringComparison.Ordinal));
+        var withoutRepeat = Enumerate(repeatingGround).Select(member => member.Item1 == "selected.texture.txt"
+            ? (member.Item1, (Func<Stream>)(() => new MemoryStream(System.Text.Encoding.UTF8.GetBytes(
+                declaration.Replace("Tile=st", "Tile=none", StringComparison.Ordinal))))) : member);
+        Refused("ground texture still refuses nonrepeating Tile=none", () => ClassicSourceGroundTextures98.PrepareFolder(withoutRepeat),
+            "requires a repeating primary image");
+
         Dictionary<string, string>? storedHashes = null;
         foreach (string filename in new[] { "authored.cdp", "authored-mode0.cdp2", "authored-mode1.cdp2", "authored-mode2.cdp2" })
         {

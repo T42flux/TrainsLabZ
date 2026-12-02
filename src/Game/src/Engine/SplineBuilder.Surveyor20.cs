@@ -93,6 +93,13 @@ public static partial class SplineBuilder
     }
     private static void EmitSurveyorBridge20(SceneAssets assets,SplineBuildStats stats,SplineAssetInfo asset,List<Vector3> path,float length,bool road)
     {
+        if (SeatClassicRailBridgeEndCells98(asset, length, (role, seat, _, scale) =>
+        {
+            foreach (var mesh in asset.Roles[role])
+                if (!IsShadow(assets, mesh))
+                    BendModule(assets, stats, path, length, mesh, seat, 0f, 0f, TrackLift, scale,
+                        extendEndPlanes: true);
+        })) return;
         bool authoredRoles = asset.Roles.TryGetValue("body", out var body);
         var main = body ?? PickGroup(assets, asset, "main");
         var start = authoredRoles ? asset.Roles.GetValueOrDefault("initiator") ?? [] : PickGroup(assets, asset, "start");

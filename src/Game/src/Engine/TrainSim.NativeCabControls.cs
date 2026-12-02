@@ -30,7 +30,7 @@ public sealed partial class TrainSim
         garrattCabSource98=assets.PreparedVehicles98.Select(vehicle => vehicle.GarrattCabSource98).OfType<CabControlSources.Interior>().SingleOrDefault();
         classicPreparedCabs98.Clear();
         foreach (var vehicle in assets.PreparedVehicles98)
-            if ((vehicle.ClassicSteamCab98 ?? vehicle.ClassicElectricCab98) is { } cab)
+            if (vehicle.PreparedCabControls98 is { } cab)
                 classicPreparedCabs98.Add(vehicle.Template.Kuid, cab);
     }
     public CabControlRuntime? CabControlsFor(TrainVehicle car)
@@ -80,7 +80,7 @@ public sealed partial class TrainSim
                 continue;
             }
             var prepared = assets.PreparedVehicles98.SingleOrDefault(vehicle => vehicle.Template.Kuid == car.Spec.Traincar);
-            if ((prepared?.ClassicSteamCab98 ?? prepared?.ClassicElectricCab98) is { } local)
+            if (prepared?.PreparedCabControls98 is { } local)
             {
                 new CabControlRuntime(car, local.Source, local.Digest).Validate(row);
                 continue;

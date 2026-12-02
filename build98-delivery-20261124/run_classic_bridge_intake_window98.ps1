@@ -3,9 +3,10 @@ param(
     [Parameter(Mandatory)] [string]$Assets,
     [Parameter(Mandatory)] [string]$Output,
     [Parameter(Mandatory)] [string]$Source,
-    [ValidateSet('loose', 'cdp2', 'inbox')] [string]$Case = 'loose',
+    [ValidateSet('loose', 'cdp2', 'inbox', 'cold')] [string]$Case = 'loose',
     [ValidateSet('left', 'center', 'right')] [string]$Slot = 'left',
     [string]$Fixture = "$PSScriptRoot/r722-authored-classic-bridge-fixture",
+    [string]$State,
     [switch]$CompileOnly
 )
 
@@ -40,10 +41,12 @@ $env:BUILD93_PAYLOAD = $runtimeRoot
 $env:B98_SCENERY_ASSETS = $assetRoot
 $env:B98_SCENERY_FIXTURE = $fixtureRoot
 $env:B98_SCENERY_CASE = $Case
-$env:B98_SCENERY_STATE = $null
+$env:B98_SCENERY_STATE = if ($Case -eq 'cold') { (Resolve-Path -LiteralPath $State).Path } else { $null }
 $env:B98_FUNCTIONAL_WINDOW_SLOT = $Slot
 $env:TRAINZLAB_GAMEPLAY_BACKEND = 'csharp'
 $env:ALSOFT_DRIVERS = 'null'
 & $dotnet exec --runtimeconfig (Join-Path $runtimeRoot 'TrainzLab.runtimeconfig.json') --depsfile (Join-Path $runtimeRoot 'TrainzLab.deps.json') $runner $runtimeRoot $receipt *> (Join-Path $receipt 'run.log')
-if ($LASTEXITCODE -ne 0) { throw "Bridge intake check $Case failed. See $receipt/run.log" }
+$exitCode = $LASTEXITCODE
+$exitCode | Set-Content -LiteralPath (Join-Path $receipt 'exit-code.txt')
+if ($exitCode -ne 0) { throw "Bridge intake check $Case failed with exit code $exitCode. See $receipt/run.log" }
 Write-Output "PASS $Case"

@@ -33,8 +33,7 @@ internal static class PreparedElectricCabControls98
             config.Fields.Any(field => field.Name is "script" or "class" or "soundscript") ||
             prepared != (table.Fields.Count > 1))
             throw new InvalidDataException("Prepared legacy cab shell or control owner differs from its source.");
-        if (!prepared) return null;
-
+        // A verified default-only table still owns its cab and an empty set of controls.
         var frames = new List<ClassicStaticIm98.Attachment>();
         var description = row.GetProperty("cab");
         var sourceFrames = ClassicStaticIm98.ReadBounded(shell, shellMember, ClassicStaticIm98.MaximumMemberBytes,
@@ -44,7 +43,7 @@ internal static class PreparedElectricCabControls98
         var controls = new Dictionary<string, CabControlSources.Control>(StringComparer.Ordinal);
         var partControls = parts.ToDictionary(part => part.MeshId, _ => "default");
         var sourceSlots = table.Fields.Where(field => field.Name != "default").ToArray();
-        if (sourceSlots.Length != slots.GetArrayLength())
+        if (prepared && sourceSlots.Length != slots.GetArrayLength())
             throw new InvalidDataException("Prepared legacy cab omitted an authored slot.");
         for (int i = 0; i < sourceSlots.Length; i++)
         {
