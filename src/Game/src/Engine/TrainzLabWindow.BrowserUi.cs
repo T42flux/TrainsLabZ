@@ -324,7 +324,9 @@ public sealed partial class TrainzLabWindow
             bool publishedSession98 = !routes && !_browserTutorials121 && SelectedInlineSave93 is null &&
                 UserSessionSourceCoordinator93.IsUser(_browserSession);
             bool userRoute97f1=IsUserRoute97f1(_shellRoute)&&!_browserTutorials121;
-            bool canOpenPackaged93 = !userRoute97f1 && CanOpenSurveyor90(routes);
+            bool retainedNativeProfile = !routes && _browserSession is
+                { Kind: PartitionedNativeProfileImports98.SessionKind, State: "unavailable" };
+            bool canOpenPackaged93 = !userRoute97f1 && !retainedNativeProfile && CanOpenSurveyor90(routes);
             bool canEdit93 = SelectedInlineSave93 is { } saveToEdit98
                 ? CanEditInlineSavedSession98(saveToEdit98)
                 : publishedSession98 || canOpenPackaged93 || (userRoute97f1 && routes);

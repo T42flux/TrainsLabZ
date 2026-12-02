@@ -452,7 +452,7 @@ public sealed partial class TrainzLabWindow
     {
         _shellWall.Start();
         _ui = new UiBatch(_options.AssetsDir);
-        _shellMenu = new ShellMenuModel(_options.AssetsDir);
+        _shellMenu = new ShellMenuModel(_options.AssetsDir, UserSessionSourceCoordinator93.StateRoot(_options.StateDir));
         _shellSettings = ShellSettings.Load(_options.StateDir);
         // Apply an explicitly requested owned-cache reset before any route
         // preparation job/resource owner can open those files this process.
@@ -896,6 +896,11 @@ public sealed partial class TrainzLabWindow
     private void BeginShellLoadWithReview98(ShellSession session,UserSessionSaveIdentity93? publishedIdentity,
         BrowserRestorePage98? browserRestorePage,UserNativeEnvelopeResult93? f2Review)
     {
+        if (session.Kind == PartitionedNativeProfileImports98.SessionKind && session.State == "unavailable")
+        {
+            _shellMessage = session.Reason;
+            return;
+        }
         if (_shellLoad is not null)
             return;
         RequireUserSessionBackend93(session);

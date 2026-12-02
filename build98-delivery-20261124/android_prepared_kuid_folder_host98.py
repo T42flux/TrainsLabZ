@@ -9,6 +9,10 @@ def apply_android_prepared_kuid_folder_host98(output, desktop):
         return
     route_folders = any(row["logical"].endswith("/SurveyorAuthoringStore93.LocalRouteFolder98.cs")
                         for row in manifest["sources"])
+    native_profiles = any(row["logical"].endswith("/PartitionedNativeProfileImports98.cs")
+                          for row in manifest["sources"])
+    native_profile_archives = any(row["logical"].endswith("/PartitionedNativeProfileImports98.Archive.cs")
+                                  for row in manifest["sources"])
     path = output / "files/src/Game/Android/ShellApp/AndroidShellActivity.cs"
     text = path.read_text(encoding="utf-8-sig")
 
@@ -157,4 +161,32 @@ def apply_android_prepared_kuid_folder_host98(output, desktop):
         {
             TrainzLab.Assets.AssetLoader.QueuePreparedLocalKuidFolder98(userData, OpenMember, cancellation);
         }''')
+    if native_profiles:
+        replace('Prepared asset or Surveyor export folder', 'Prepared asset, route or session folder')
+        replace('''        else
+        {
+            TrainzLab.Assets.AssetLoader.QueuePreparedLocalKuidFolder98(userData, OpenMember, cancellation);
+        }
+    }
+
+    private void CopyLocalKuidDocument98''', '''        else
+        {
+            using var capture = OpenMember(TrainzLab.Engine.PartitionedNativeProfileImports98.CaptureName);
+            if (capture is not null)
+                TrainzLab.Engine.PartitionedNativeProfileImports98.QueueFolder(userData, capture, OpenMember, cancellation);
+            else
+                TrainzLab.Assets.AssetLoader.QueuePreparedLocalKuidFolder98(userData, OpenMember, cancellation);
+        }
+    }
+
+    private void CopyLocalKuidDocument98''')
+    if native_profile_archives:
+        replace('Asset package (.tlkuid)', 'Asset package (.tlkuid) or profile ZIP')
+        replace('''        string folder = FilesDir?.AbsolutePath ?? throw new IOException("No application data folder.");
+        foreach (string component''', '''        string folder = FilesDir?.AbsolutePath ?? throw new IOException("No application data folder.");
+        string userData = Path.Combine(folder, "UserData");
+        foreach (string component''')
+        replace('            File.Move(temporary, name + TrainzLab.Assets.LocalKuidPackage98.Extension);',
+                '''            if (!TrainzLab.Engine.PartitionedNativeProfileImports98.TryQueueArchive(userData, temporary, cancellation))
+                File.Move(temporary, name + TrainzLab.Assets.LocalKuidPackage98.Extension);''')
     path.write_text(text, encoding="utf-8")
