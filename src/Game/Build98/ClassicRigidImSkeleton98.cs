@@ -27,9 +27,14 @@ internal static class ClassicRigidImSkeleton98
 
     internal static string Name(ReadOnlySpan<byte> bytes, string member)
     {
-        if (bytes.Length is < 2 or > 256 || bytes[^1] != 0 || bytes[..^1].Contains((byte)0))
+        if (bytes.Length is < 2 or > 256)
             throw Invalid(member, "Invalid rigid bogey bone name");
-        return Utf8.GetString(bytes[..^1]);
+        // Legacy PM GEOM and SKEL names can use the whole declared extent.
+        bool terminated = bytes[^1] == 0;
+        var name = terminated ? bytes[..^1] : bytes;
+        if ((!terminated && !member.EndsWith(".pm", StringComparison.OrdinalIgnoreCase)) || name.Contains((byte)0))
+            throw Invalid(member, "Invalid rigid bogey bone name");
+        return Utf8.GetString(name);
     }
 
     internal static void Read(ReadOnlyMemory<byte> body, string member, List<Bone> bones)

@@ -309,6 +309,7 @@ private void PublishTrack18(bool splineDragPreview = false)
 public IReadOnlyList<SurveyorNativeKuid> GroundPalette18=>_groundTextures18.Palette;
 public string? GroundTexturePath94(SurveyorNativeKuid key)=>_groundTextures18.TexturePath94(key);
 internal string? LocalGroundName98(SurveyorNativeKuid key)=>_actualScene18.Assets.LocalAddons98.GroundNames.GetValueOrDefault(key);
+internal string? LocalGroundRegion98(SurveyorNativeKuid key)=>_actualScene18.Assets.LocalAddons98.ClassicGround98.GetValueOrDefault(key).Region;
 public IReadOnlyList<SurveyorNativeKuid> TrackPalette18=>_actualScene18.Assets.SplineAssets
     .Where(p=>p.Value.ChunkyTrack is not null || _actualScene18.Assets.HasSplineGeometry98(p.Value) &&
         (p.Value.Class is "rail" or "road" or "fence" or "wire" or "trees" or "other" ||

@@ -609,12 +609,12 @@ public static partial class AssetLoader
                 config.ReadKuid("pantograph") != pantoConfig.ReadKuid("kuid") || pantoConfig.ReadText("kind") != "pantograph")
                 throw new InvalidDataException("Prepared pantograph identity differs from the source traincar.");
             string mesh = PreparedLocalVehicleStore98.Text(panto, "sourceMesh");
-            if (electric && !scriptedElectricLamps && mesh.EndsWith(".pm", StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("Prepared electric requires the authored progressive pantograph receiver.");
             string meshSha = PreparedLocalVehicleStore98.Text(panto, "sourceMeshSha256");
-            if (PreparedLocalVehicleStore98.Hash(PreparedElectricVehicle98.ReadMember(directory, row,
-                "pantograph", mesh, 64 * 1024 * 1024)) != meshSha)
+            byte[] originalPantograph = PreparedElectricVehicle98.ReadMember(directory, row, "pantograph", mesh, 64 * 1024 * 1024);
+            if (PreparedLocalVehicleStore98.Hash(originalPantograph) != meshSha)
                 throw new InvalidDataException("Prepared pantograph source model differs.");
+            if (electric && !scriptedElectricLamps && mesh.EndsWith(".pm", StringComparison.OrdinalIgnoreCase))
+                ClassicProgressiveMesh98.RequireModel(originalPantograph, mesh);
             string animation = PreparedLocalVehicleStore98.Text(panto, "animation");
             string clipSha = PreparedLocalVehicleStore98.Text(panto, "animationSha256");
             var clip = NativeKinAnimation.Read(PreparedElectricVehicle98.ReadMember(directory, row, "pantograph", animation,

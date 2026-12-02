@@ -455,7 +455,7 @@ public sealed partial class SurveyorAuthoring93
                 ValidatePowerStationRule98(sourceRule.Instance,rule.Instance);
                 continue;
             }
-            if (navigationAsset==InputTableRule98.Asset)
+            if (InputTableRule98.IsRevision(navigationAsset))
             {
                 ValidateInputTable98(sourceRule.Instance,rule.Instance);
                 continue;

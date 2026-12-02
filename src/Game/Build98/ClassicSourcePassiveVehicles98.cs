@@ -492,7 +492,8 @@ public static partial class ClassicSourceGroundTextures98
                 byte[] sourceMesh = original.Members[path];
                 int budget = Math.Min(remainingBytes - (int)bumpBank.Length, ClassicStaticIm98.MaximumMemberBytes) - (int)meshExtent;
                 List<ClassicRigidImSkeleton98.Bone>? bones = allowSkeleton ? [] : null;
-                var geometry = ClassicStaticIm98.ReadBounded(sourceMesh, path, budget, cancellation, frames, allowTangents: true, bones: bones);
+                var geometry = ClassicStaticIm98.ReadBounded(sourceMesh, path, budget, cancellation, frames,
+                    allowTangents: true, bones: bones, retainProgressive: true);
                 var rest = (bones ?? []).ToDictionary(bone => bone.Name, StringComparer.Ordinal);
                 var indexed = new Dictionary<string, ClassicStaticIm98.Attachment>(StringComparer.Ordinal);
                 foreach (var frame in frames)
@@ -589,13 +590,15 @@ public static partial class ClassicSourceGroundTextures98
             {
                 string stem = SourcePath(Text(config, "asset-filename") ?? "");
                 string[] roots = source.Owner.Kind == "traincar" && !stem.Contains('/') ? [stem, $"{stem}_body/{stem}_body"] : [stem];
-                string[] matches = roots.Select(root => root + ".im").Where(source.Members.ContainsKey).ToArray();
+                string[] matches = roots.SelectMany(root => new[] { root + ".im", root + ".pm" })
+                    .Where(source.Members.ContainsKey).ToArray();
                 if (matches.Length != 1)
-                    throw new InvalidDataException("Raw Classic vehicle asset-filename must select one original rigid IM: " + source.Owner.Key);
+                    throw new InvalidDataException("Raw Classic vehicle asset-filename must select one original IM or PM: " + source.Owner.Key);
                 path = matches[0];
             }
-            if (!path.EndsWith(".im", StringComparison.OrdinalIgnoreCase) || !source.Members.ContainsKey(path))
-                throw new InvalidDataException("Raw Classic vehicle is missing an original rigid IM member: " + path);
+            if ((!path.EndsWith(".im", StringComparison.OrdinalIgnoreCase) && !path.EndsWith(".pm", StringComparison.OrdinalIgnoreCase)) ||
+                !source.Members.ContainsKey(path))
+                throw new InvalidDataException("Raw Classic vehicle is missing its original IM or PM member: " + path);
             foreach (string name in source.Members.Keys)
                 if (!name.Equals(path, StringComparison.OrdinalIgnoreCase) &&
                     !name.Equals("config.chump", StringComparison.OrdinalIgnoreCase) &&

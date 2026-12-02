@@ -26,7 +26,8 @@ internal static class ClassicStaticIm98
         List<Attachment>? lampAttachments) => ReadBounded(original, memberName, MaximumMemberBytes, cancellation, lampAttachments);
 
     internal static Part[] ReadBounded(ReadOnlyMemory<byte> original, string memberName, int meshBudget, CancellationToken cancellation,
-        List<Attachment>? lampAttachments = null, bool allowTangents = false, List<ClassicRigidImSkeleton98.Bone>? bones = null)
+        List<Attachment>? lampAttachments = null, bool allowTangents = false, List<ClassicRigidImSkeleton98.Bone>? bones = null,
+        bool retainProgressive = false)
     {
         cancellation.ThrowIfCancellationRequested();
         var header = original.Span;
@@ -64,6 +65,10 @@ internal static class ClassicStaticIm98
                 case "INFL" when !emptyInfluences98 && section.Body.Length == 8 &&
                     BinaryPrimitives.ReadUInt64LittleEndian(section.Body.Span) == 100:
                     emptyInfluences98 = true;
+                    break;
+                case "PMIN" when retainProgressive && remaining.IsEmpty && header[8..].StartsWith("IDXM"u8) &&
+                    memberName.EndsWith(".pm", StringComparison.OrdinalIgnoreCase):
+                    ClassicProgressiveMesh98.ValidateBank(section.Body.Span, memberName, cancellation);
                     break;
                 case "SKEL": case "INFL": case "ATCH":
                     throw Invalid(memberName, $"{section.Tag} requires a separate attachment or skeletal receiver");

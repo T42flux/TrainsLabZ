@@ -35,6 +35,8 @@ public static partial class ClassicSourceGroundTextures98
                     BinaryPrimitives.ReadUInt32LittleEndian(field.Value))),
                 1 when field.Value.Length == 4 => BinaryPrimitives.ReadInt32LittleEndian(field.Value),
                 2 when field.Value.Length == 4 => BinaryPrimitives.ReadSingleLittleEndian(field.Value),
+                1 or 2 when depth == 0 && name == "rgb" && field.Value.Length == 12 =>
+                    new float[] { RgbComponent(field, 0), RgbComponent(field, 4), RgbComponent(field, 8) },
                 // Claude, 2 Dec 2026: an empty kind-5 tag is empty text, as the host reader and config.txt `""` give.
                 5 when field.Value.Length == 0 => "",
                 _ => field.Value,
@@ -44,6 +46,10 @@ public static partial class ClassicSourceGroundTextures98
         }
         return result;
     }
+
+    private static float RgbComponent(SurveyorNativeConfigField field, int offset) => field.Kind == 2
+        ? BinaryPrimitives.ReadSingleLittleEndian(field.Value.AsSpan(offset))
+        : BinaryPrimitives.ReadInt32LittleEndian(field.Value.AsSpan(offset));
 
     internal static Dictionary<string, object> TextConfig(byte[] bytes)
     {
@@ -90,7 +96,7 @@ public static partial class ClassicSourceGroundTextures98
                 object value = token == "{" ? Read(depth + 1) : Unquote(token);
                 if (depth == 0 && name == "kuid" && int.TryParse(token, NumberStyles.None, CultureInfo.InvariantCulture, out int compactKuid))
                     value = compactKuid;
-                if (depth == 0 && name is ("trackoffsets" or "trackdirections" or "chunky_info") && value is string list && token[0] != '"')
+                if (depth == 0 && name is ("trackoffsets" or "trackdirections" or "chunky_info" or "rgb") && value is string list && token[0] != '"')
                 {
                     var previous = first;
                     while (cursor < tokens.Count && (list.EndsWith(',') || tokens[cursor].Value.StartsWith(',')))

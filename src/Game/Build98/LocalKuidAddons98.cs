@@ -35,6 +35,7 @@ internal sealed class LocalKuidAddons98
     internal RosworthUkPointMotorResource98? UkPointMotor98 { get; set; }
     internal readonly Dictionary<SurveyorNativeKuid, BlankGroundTexture97f1> Ground = new();
     internal readonly Dictionary<SurveyorNativeKuid, string> GroundNames = new();
+    internal readonly Dictionary<SurveyorNativeKuid, (string? Region, OpenTK.Mathematics.Vector3? Minimap)> ClassicGround98 = new();
     internal readonly Dictionary<SurveyorNativeKuid, LocalPreparedConsist98> Consists = new();
     internal readonly List<(string Source, string Message, string Detail)> Failures = [];
 }
@@ -217,6 +218,33 @@ public static partial class AssetLoader
                 throw new InvalidDataException("Ground texture exceeds the portable package size limit.");
             if (!startup && (ground is null || ground.Palette.Count == 0))
                 throw new InvalidDataException("The route has no ground palette.");
+            if (row.TryGetProperty("classicGround", out var authoredGround))
+            {
+                if (authoredGround.ValueKind != JsonValueKind.Object)
+                    throw new InvalidDataException("Invalid prepared Classic ground metadata.");
+                string? region = null;
+                OpenTK.Mathematics.Vector3? minimap = null;
+                foreach (var field in authoredGround.EnumerateObject())
+                {
+                    switch (field.Name)
+                    {
+                        case "region" when region is null && field.Value.ValueKind == JsonValueKind.String:
+                            region = field.Value.GetString();
+                            ClassicSourceGroundTextures98.RequireLegacyGroundRegion98(region);
+                            break;
+                        case "minimapRgb" when minimap is null && field.Value.ValueKind == JsonValueKind.Array &&
+                            field.Value.GetArrayLength() == 3:
+                            float[] channels = field.Value.EnumerateArray().Select(value =>
+                                value.ValueKind == JsonValueKind.Number && value.TryGetSingle(out float channel) ? channel : float.NaN).ToArray();
+                            ClassicSourceGroundTextures98.RequireLegacyGroundRgb98(channels);
+                            minimap = new OpenTK.Mathematics.Vector3(channels[0], channels[1], channels[2]) / 255f;
+                            break;
+                        default:
+                            throw new InvalidDataException("Invalid prepared Classic ground field: " + field.Name);
+                    }
+                }
+                loaded.ClassicGround98.Add(key, (region, minimap));
+            }
             loaded.Ground.Add(key, new(key.ToString(), texture, materials.Count, key.Content, key.PackedUser));
             loaded.GroundNames.Add(key, name);
         }

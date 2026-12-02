@@ -647,11 +647,15 @@ public sealed partial class SurveyorEditorDesktop
         foreach(var e in group.Elements)if(e.H>0)bottom=MathF.Max(bottom,ElementY94(group,e,screenUnits)+e.H+8);
         return bottom;
     }
+    private bool PaintTextMatches98(SurveyorNativeKuid key, string query) =>
+        query.Length == 0 || GroundName96(key).Contains(query, StringComparison.OrdinalIgnoreCase) ||
+        _editor.LocalGroundRegion98(key)?.Contains(query, StringComparison.OrdinalIgnoreCase) == true;
+
     private void LayoutPaintGrid94(SurveyorOriginalElement93 e,float x,float y,Visual93 visual,Hit93 hit)
     {
-        var keys=_editor.GroundPalette18.Where(k=>!FilterApplied96||Search.Length==0||GroundName96(k).Contains(Search,StringComparison.OrdinalIgnoreCase)||k.ToString().Contains(Search,StringComparison.OrdinalIgnoreCase))
+        var keys=_editor.GroundPalette18.Where(k=>!FilterApplied96||PaintTextMatches98(k, Search)||k.ToString().Contains(Search,StringComparison.OrdinalIgnoreCase))
             .Where(k=>!FilterApplied96||_advancedCriteria98.Count==0||AcceptAdvancedFilter98(k.ToString(),GroundName96(k)))
-            .Where(k=>_paintCatalogueQuery98.Length==0||GroundName96(k).Contains(_paintCatalogueQuery98,StringComparison.OrdinalIgnoreCase)).ToArray();
+            .Where(k=>PaintTextMatches98(k, _paintCatalogueQuery98)).ToArray();
         const int cols=2;float cell=e.W/cols;int rowsVisible=Math.Max(1,(int)(PaintGridHeight97f10(e)/cell)); // build97-fix10
         int total=(keys.Length+cols-1)/cols;_paintScroll94=Math.Clamp(_paintScroll94,0,Math.Max(0,total-rowsVisible));
         if (_catalogueGetReveal98 is { Catalogue: "TXTL" } reveal)

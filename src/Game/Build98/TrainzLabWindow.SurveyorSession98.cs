@@ -995,9 +995,9 @@ public sealed partial class TrainzLabWindow
                     EditMapViewTransition98(draft,rule,profile,RestoreProfile,ChooseProperty);
                     return;
                 }
-                if (key==InputTableRule98.Asset)
+                if (InputTableRule98.IsRevision(key))
                 {
-                    EditInputTable98(draft,rule,visual.Title,profile,RestoreProfile);
+                    EditInputTable98(draft,rule,key!,visual.Title,profile,RestoreProfile);
                     return;
                 }
                 if (key==TimetableRule98.Asset)

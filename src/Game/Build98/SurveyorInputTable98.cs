@@ -9,11 +9,11 @@ namespace TrainzLab.Engine.Surveyor.EditorIntegration
     {
         internal static string[] InputTableRows98(JsonElement properties) => ReadRuleNames98(properties.GetProperty(InputTableRule98.Library));
 
-        internal void SetInputTable98(SurveyorRule93 rule, IReadOnlyList<string> rows)
+        internal void SetInputTable98(SurveyorRule93 rule, string identity, IReadOnlyList<string> rows)
         {
             var data = SurveyorSetHtmlPages98.Parse(rule.Instance);
             WriteRuleNames98(data,InputTableRule98.Library,rows);
-            SetTypedRuleInstance98(rule.SourceKey,InputTableRule98.Asset,JsonSerializer.SerializeToElement(data));
+            SetTypedRuleInstance98(rule.SourceKey,identity,JsonSerializer.SerializeToElement(data));
         }
 
         private static void ValidateInputTable98(JsonElement original, JsonElement edited)
@@ -30,7 +30,7 @@ namespace TrainzLab.Engine
 {
     public sealed partial class TrainzLabWindow
     {
-        private void EditInputTable98(SurveyorAuthoring93 draft, SurveyorRule93 rule, string title, SvDialog96 profile, Action restore)
+        private void EditInputTable98(SurveyorAuthoring93 draft, SurveyorRule93 rule, string identity, string title, SvDialog96 profile, Action restore)
         {
             var rows = SurveyorAuthoring93.InputTableRows98(rule.Instance).ToList();
             var page = HudOptionsPage98(title,profile,restore);
@@ -40,7 +40,7 @@ namespace TrainzLab.Engine
                 try
                 {
                     if (!rows.SequenceEqual(SurveyorAuthoring93.InputTableRows98(rule.Instance),StringComparer.Ordinal))
-                        draft.SetInputTable98(rule,rows);
+                        draft.SetInputTable98(rule,identity,rows);
                 }
                 finally { restore(); }
             };
