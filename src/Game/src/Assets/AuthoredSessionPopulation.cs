@@ -100,11 +100,19 @@ public static class AuthoredSessionPopulation
             var cars=new List<ConsistVehicleData>();
             foreach(var car in train.GetProperty("vehicles").EnumerateArray())
             {
-                string kuid=car.GetProperty("kuid")[0].GetInt32()+":"+car.GetProperty("kuid")[1].GetUInt32();
+                var traincarIdentity=car.GetProperty("kuid");
+                int user=traincarIdentity[0].GetInt32();
+                uint content=traincarIdentity[1].GetUInt32();
+                string kuid=user+":"+content;
                 if(!templates.TryGetValue(kuid,out var template))throw new InvalidDataException("Selected traincar model is absent: "+kuid);
+                if(template.PreparedResource98 is { } prepared &&
+                    (traincarIdentity.GetArrayLength()!=3 || prepared.User!=user || prepared.Content!=content || prepared.Version!=traincarIdentity[2].GetUInt32()))
+                    throw new InvalidDataException("Selected traincar needs its exact prepared revision: "+kuid);
                 cars.Add(new(){Name=car.GetProperty("name").GetString()!,TraincarKuid=kuid,
+                    PreparedPhysics98=template.PreparedResource98 is null?null:template.Spec,
                     Position=Vector(car.GetProperty("resolvedPosition")),WorldYawDeg=car.GetProperty("worldYawDeg").GetSingle(),
                     Parts=template.Parts.Select(p=>new ConsistPartData{MeshId=p.MeshId,Name=p.Name,IsBogey=p.IsBogey,Offset=p.Offset,YawDeg=p.YawDeg,
+                        QueueInstanceCargo98=p.QueueInstanceCargo98,
                         OriginalContact0=p.OriginalContact0,OriginalContact1=p.OriginalContact1,OriginalCouplerFront=p.OriginalCouplerFront,OriginalCouplerRear=p.OriginalCouplerRear,
                         BoneBinding=p.BoneBinding,BoneMatrix=p.BoneMatrix}).ToList()});
             }

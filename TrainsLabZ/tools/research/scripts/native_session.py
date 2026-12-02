@@ -1,0 +1,137 @@
+"""Decode bounded version-3 profile train packets, retaining native offsets and KUIDs."""
+import bisect
+import hashlib
+import math
+import re
+import struct
+from pathlib import Path
+
+from chump_read import decode_kuid, parse_chump
+from native_attachments import track_coordinate
+
+BLOCK = bytes.fromhex('ebceedfeadfbcade')
+END = 0xffffffff
+
+
+def bounds(offset, width, end):
+    if width < 0 or offset < 0 or offset > end - width:
+        raise ValueError(f'Truncated native profile field at {offset}')
+
+
+def word(data, offset):
+    return struct.unpack_from('<I', data, offset)[0]
+
+
+def profile_packets(data, count):
+    if len(data) < 4 or word(data, 0) != 3:
+        raise ValueError('Unsupported session profile container version')
+    offset = 4
+    for _ in range(count):
+        bounds(offset, 4, len(data))
+        length = word(data, offset)
+        offset += 4
+        bounds(offset, length, len(data))
+        yield offset, offset + length
+        offset += length
+
+
+def records(data, start, end):
+    bounds(start, 12, end)
+    if struct.unpack_from('<2I', data, start) != (5, 9):
+        raise ValueError('Unsupported train-bank container')
+    offset = start + 8
+    ids = set()
+    while True:
+        bounds(offset, 4, end)
+        identity = word(data, offset)
+        if identity == END:
+            break
+        bounds(offset, 20, end)
+        size = word(data, offset + 16)
+        if identity in ids or data[offset + 4:offset + 8] != b'tCrt':
+            raise ValueError(f'Foreign or duplicate train record at {offset}')
+        ids.add(identity)
+        payload = offset + 20
+        bounds(payload, size, end)
+        yield offset + 4, payload, payload + size
+        offset = payload + size
+    bounds(offset, 12, end)
+    length, marker = struct.unpack_from('<2I', data, offset + 4)
+    if length < 4 or marker != 0xfeedceeb or offset + 8 + length != end:
+        raise ValueError('Unsupported train-bank tail')
+
+
+def vehicle(data, prefix, end):
+    bounds(prefix, 17, end)
+    content, author_word, following_word = struct.unpack_from('<3I', data, prefix)
+    if data[prefix + 8] > 1 or word(data, prefix + 9) != 0:
+        raise ValueError(f'Unsupported train member prefix at {prefix}')
+    body = prefix + 17
+    length = word(data, prefix + 13)
+    bounds(body, length, end)
+    body_end = body + length
+    bounds(body, 13, body_end)
+    if word(data, body) not in (9, 10, 11) or word(data, body + 4) != 4:
+        raise ValueError(f'Unsupported Vehicle/MapObject layout at {body}')
+    actor = body + 13
+    if data[body + 12] == 1:
+        bounds(actor, 16, body_end)
+        script_size = 16 + word(data, actor + 12)
+        bounds(actor, script_size, body_end)
+        parse_chump(data[actor:actor + script_size])
+        actor += script_size
+    elif data[body + 12] != 0:
+        raise ValueError(f'Unsupported vehicle script presence at {body}')
+    bounds(actor, 34, body_end)
+    if data[actor] != 1:
+        raise ValueError(f'Unsupported vehicle Actor layout at {actor}')
+    name_offset = actor + 34
+    name_size = word(data, actor + 30)
+    bounds(name_offset, name_size, body_end)
+    if not 1 < name_size <= 1024 * 1024 or data[name_offset + name_size - 1] != 0:
+        raise ValueError(f'Invalid vehicle name at {name_offset}')
+    trackside = name_offset + name_size
+    bounds(trackside, 5, body_end)
+    if data[trackside + 4] > 1:
+        raise ValueError(f'Unsupported Trackside legacy flag at {trackside}')
+    coordinate = track_coordinate(data, {'tracksideOffset': trackside}, body_end)
+    bounds(coordinate['sourceOffset'], 36, body_end)
+    h, v, x, north, height = struct.unpack_from('<hh3f', data, actor + 1)
+    if not all(math.isfinite(value) for value in (x, north, height, coordinate['distance'])) or coordinate['distance'] < 0:
+        raise ValueError(f'Invalid vehicle position at {name_offset}')
+    user, content, revision = decode_kuid(struct.pack('<2I', author_word, content))
+    return dict(name=data[name_offset:trackside - 1].decode('utf-8'), nameOffset=name_offset,
+                kuid=[user, content, revision], serializedKuidWords=[content, author_word, following_word],
+                position=[h * 720 + x, height, -(v * 720 + north)], **coordinate), body_end, {
+        'direction': data[prefix + 8:prefix + 12].hex(), 'version': data[body:body + 4].hex(),
+        'coordinate': data[coordinate['sourceOffset']:coordinate['sourceOffset'] + 16].hex(),
+        'hoses': data[coordinate['sourceOffset'] + 34:coordinate['sourceOffset'] + 36].hex(),
+    }
+
+
+def decode_session(path, *, include_evidence=False):
+    data = Path(path).read_bytes()
+    start, end = list(profile_packets(data, 3))[2]
+    blocks = [match.start() for match in re.finditer(re.escape(BLOCK), data)]
+    trains = []
+    if start != end:
+        for offset, payload, payload_end in records(data, start, end):
+            bounds(payload, 12, payload_end)
+            if word(data, payload) != 0xcaffa1da or word(data, payload + 4) not in (7, 9):
+                raise ValueError(f'Unsupported TrainControls layout at {payload}')
+            count = word(data, payload + 8)
+            if not count or count > 1000000:
+                raise ValueError(f'Unsupported train member count at {payload}')
+            bounds(payload, 28, payload_end)
+            prefix = payload + 28
+            vehicles = []
+            for _ in range(count):
+                member, prefix, evidence = vehicle(data, prefix, payload_end)
+                if include_evidence:
+                    member['profileEvidence'] = evidence
+                vehicles.append(member)
+            predecessor = bisect.bisect_left(blocks, vehicles[0]['nameOffset'])
+            trains.append(dict(sourceBlock=blocks[predecessor - 1] if predecessor else -1,
+                               sourceTrainOffset=offset, declaredVehicles=count, vehicles=vehicles))
+    return dict(schema='native-session/1', source=str(path), sourceSha256=hashlib.sha256(data).hexdigest(),
+                trains=trains, vehicles=sum(group['declaredVehicles'] for group in trains))

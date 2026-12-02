@@ -83,8 +83,9 @@ public static partial class AssetLoader
     {
         try
         {
-            string local = Path.Combine(PlayerDataLayout98.UserData(state), "local");
-            return IndexedPortableTraincars98(ReadPortableIndex98(PlayerDataLayout98.LocalIndex(state)))
+            string userData = PlayerDataLayout98.UserData(state);
+            string local = Path.Combine(userData, "local");
+            return IndexedPortableTraincars98(ReadPortableIndex98(Path.Combine(userData, "assets-index.json")))
                 .Distinct().Select(key => PortablePath98(local, IndexedPortableTraincarFolder98(key))).ToArray();
         }
         catch (Exception error) when (LocalAddonDataError98(error))
