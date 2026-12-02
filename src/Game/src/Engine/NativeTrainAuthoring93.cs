@@ -18,6 +18,7 @@ public sealed class NativeTrainAuthoring93
     private readonly Dictionary<NativeEditorTrainKey93,(byte[] Record,NativeEditorTrain93 Description)> templates=new();
     private readonly SurveyorS1Ids ids=new();private readonly int thread=Environment.CurrentManagedThreadId;
     private readonly byte[] originalRoute,originalProfile;
+    private readonly bool absentProfile98;
     private readonly NativeTrainStockBroker93 stock=new();
     private readonly List<NativeTrainStockSource93> installedSources=new();
     public IReadOnlyList<NativeTrainStock93> NativeStock93 {get{Ready();return stock.Stock;}}
@@ -70,6 +71,7 @@ public sealed class NativeTrainAuthoring93
     internal NativeTrainAuthoring93(byte[] routeTrc,byte[] profileDat,bool absentProfile98)
     {
         originalRoute=(byte[])routeTrc.Clone();originalProfile=(byte[])profileDat.Clone();route=new(routeTrc,false);
+        this.absentProfile98 = absentProfile98;
         profile=new(profileDat,true,absentProfile98);
         stock.Admit(new("route/mapfile.trc",false,originalRoute),true);
         if (!absentProfile98) stock.Admit(new("session/profile.dat",true,originalProfile),true);
@@ -431,12 +433,17 @@ public sealed class NativeTrainAuthoring93
             edits.Values.OrderBy(recipe => recipe.Target.Session).ThenBy(recipe => recipe.Target.Id).ToArray());
     }
     public void ValidateCurrent(byte[] actualRoute,byte[] actualProfile)
-    {Ready();var proof=new NativeTrainAuthoring93(originalRoute,originalProfile);proof.AdmitInstalledStock93(installedSources);proof.Reopen(CaptureAuthority(),actualRoute,actualProfile);}
+    {
+        Ready();
+        var proof = new NativeTrainAuthoring93(originalRoute, originalProfile, absentProfile98);
+        proof.AdmitInstalledStock93(installedSources);
+        proof.Reopen(CaptureAuthority(), actualRoute, actualProfile);
+    }
     public void AdoptLayerOnly93(byte[] actualRoute,byte[] actualProfile)
     {
         Ready();byte[] beforeRoute=route.Capture(),beforeProfile=profile.Capture();
         new TrainzLab.Engine.Surveyor.Backend20.SurveyorTrainLayers20(beforeRoute).ValidateSave(beforeRoute,actualRoute);
-        new TrainzLab.Engine.Surveyor.Backend20.SurveyorProfileTrains20(beforeProfile).ValidateSave(beforeProfile,actualProfile);
+        new TrainzLab.Engine.Surveyor.Backend20.SurveyorProfileTrains20(beforeProfile, absentProfile98).ValidateSave(beforeProfile,actualProfile);
         if(beforeRoute.AsSpan().SequenceEqual(actualRoute)&&beforeProfile.AsSpan().SequenceEqual(actualProfile))return;
         Change(()=>
         {
@@ -464,6 +471,8 @@ public sealed class NativeTrainAuthoring93
             authority.OriginalProfileSha256 != NativeTrainAuthoringBank93.Hash(originalProfile))
             throw new InvalidDataException("Native train authority does not belong to this pristine original source.");
         var constructions = authority.Constructions.ToDictionary(recipe => recipe.Target);
+        if (absentProfile98 && (actualProfile.Length != 0 || constructions.Keys.Any(key => key.Session)))
+            throw new InvalidDataException("The route train receipt cannot own a session on a map-only save.");
         if (constructions.Values.Where(recipe => !recipe.Deleted).GroupBy(recipe => recipe.Target.Id).Any(group => group.Count() != 1))
             throw new InvalidDataException("Native train transfer leaves duplicate live owners.");
         foreach (var key in constructions.Keys.Where(OtherOriginalBank98))

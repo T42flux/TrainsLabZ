@@ -639,15 +639,36 @@ public sealed partial class SurveyorSourceGeometry20
                 CancellationToken = GpuUploadQueue.ColdToken926,
             };
 
+            Func<float, Vector3> ProjectedArc98(NativePortCurveState state, uint handle)
+            {
+                var sampled = state.Cache.SamplingCurve();
+                return arc =>
+                {
+                    var p = sampled.PositionAt(arc);
+                    uint sector = state.Sector;
+                    p = projection.Projection.Project(handle, ref sector, p);
+                    return new(p.X + (short)sector * 720f, p.Z, -(p.Y + (short)(sector >> 16) * 720f));
+                };
+            }
+
             PlainSplineOutput98 EmitPlain(PlainSplineEmission98 input)
             {
                 GpuUploadQueue.CheckColdCancellation922();
                 var view=View(source,input.Link,input.Asset,input.Path,terrain);
                 var sampledSections=input.ObserveSections ? new HashSet<SectionInfo>() : null;
                 IReadOnlyList<SurveyorSourceMesh20> produced;
-                using (sampledSections is null ? null : view.Terrain.ObserveSplineSections98(sampledSections))
-                    produced=SplineBuilder.BuildSurveyorSourceWithShades98(view,input.Link,input.Path,
-                        input.PreservesCurve,input.RoadDeck,readAuthoredShades,indexPaths98);
+                if (SplineBuilder.UsesNorthbayFittedRail98(_actual, input.Asset))
+                {
+                    var state = curves[input.Link.Id];
+                    produced = SplineBuilder.BuildNorthbaySurveyorFittedRail98(_actual, input.Asset, state,
+                        input.Link.Id, ProjectedArc98(state, input.Link.Id));
+                }
+                else
+                {
+                    using (sampledSections is null ? null : view.Terrain.ObserveSplineSections98(sampledSections))
+                        produced=SplineBuilder.BuildSurveyorSourceWithShades98(view,input.Link,input.Path,
+                            input.PreservesCurve,input.RoadDeck,readAuthoredShades,indexPaths98);
+                }
                 if(produced.Count==0)
                     throw new InvalidDataException("Production source emitter did not reconstruct the current spline: "+input.Link.Id);
                 if (packedSource) produced = produced.Select(mesh => mesh.Pack97f11()).ToArray();
@@ -701,16 +722,9 @@ public sealed partial class SurveyorSourceGeometry20
                         externalModules!.Add(link.Id, retainedLod);
                     else
                     {
-                        var sampled = state.Cache.SamplingCurve();
-                        Vector3 Position(float arc)
-                        {
-                            var p = sampled.PositionAt(arc);
-                            uint sector = state.Sector;
-                            p = projection.Projection.Project(link.Id, ref sector, p);
-                            return new(p.X + (short)sector * 720f, p.Z, -(p.Y + (short)(sector >> 16) * 720f));
-                        }
                         var modules = new List<ExternalSplineLodModule98>();
-                        SplineBuilder.EmitExternalRouteLodLink98(source, link, lodStyle, _terrain, state, Position, modules);
+                        SplineBuilder.EmitExternalRouteLodLink98(source, link, lodStyle, _terrain, state,
+                            ProjectedArc98(state, link.Id), modules);
                         externalModules!.Add(link.Id, modules.ToArray());
                     }
                     continue;
@@ -782,7 +796,8 @@ public sealed partial class SurveyorSourceGeometry20
                     source.Links.TryGetValue(child.Link, out var live) &&
                     _actual.SplineAssets.TryGetValue(live.Kuid, out var childAsset) &&
                     childAsset.Class == "road");
-                bool sameTerrainOther = link.Kind == "tSkt" && asset.Class == "other";
+                bool sameTerrainOther = (link.Kind == "tSkt" && asset.Class == "other") ||
+                    SplineBuilder.UsesNorthbayFittedRail98(_actual, asset);
                 bool reusePlain = memoizePlain && (bridgeShape || sameTerrainOther ||
                     link.Kind == "tSkt" && asset.Class is "rail" or "road" or "fence" or "wire" or "trees");
                 PlainMesh97f11? previous = reusePlain ? _plainMeshes97f11.GetValueOrDefault(link.Id) : null;

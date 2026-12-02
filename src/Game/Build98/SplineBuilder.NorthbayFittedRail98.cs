@@ -7,12 +7,17 @@ public static partial class SplineBuilder
 {
     private const string NorthbayFittedRailWire98 = "33632005:38242";
 
-    private static bool UsesNorthbayFittedRail98(SceneAssets assets, SplineAssetInfo asset)
+    internal static bool UsesNorthbayFittedRail98(SceneAssets assets, SplineAssetInfo asset)
         => assets.MapId == NorthbayFreeDrive98.MapId && assets.SourceRailTopology98 &&
             asset.Kuid is NorthbayFittedRailWire98 or "33632005:38180" or "67186437:38232";
 
     private static void BuildNorthbayFittedRail98(SceneAssets assets, SplineBuildStats stats,
         SplineAssetInfo asset, NativePortCurveState state, NativeAuthoredTrackRoute route, uint handle)
+        => EmitNorthbayFittedRail98(assets, stats, asset, state, handle,
+            arc => route.Position(new NativeTrackCoordinate(checked((int)handle), arc, true)));
+
+    private static void EmitNorthbayFittedRail98(SceneAssets assets, SplineBuildStats stats,
+        SplineAssetInfo asset, NativePortCurveState state, uint handle, Func<float, Vector3> pointAt)
     {
         // The short stitched body must fill its entire cell. The two trestles
         // have exact rail heads at the authored period and longer timber parts.
@@ -36,14 +41,12 @@ public static partial class SplineBuilder
         float localLength = shortBody ? lastZ - firstZ : asset.SegmentLengthM;
         int sections = Math.Max(1, checked((int)(state.TraversalLength / asset.SegmentLengthM + .5f)));
         float pitch = curve.Length / sections;
-        int span = checked((int)handle);
-        Vector3 Point(float arc) => route.Position(new NativeTrackCoordinate(span, arc, true));
         var frames = new Dictionary<float, (Vector3 Point, Matrix4 Basis)>();
         for (int section = 0; section < sections; section++)
         {
             float start = section * pitch;
             float end = section == sections - 1 ? curve.Length : (section + 1) * pitch;
-            Vector3 origin = Point(start);
+            Vector3 origin = pointAt(start);
             frames.Clear();
             foreach (var part in body)
             {
@@ -64,7 +67,7 @@ public static partial class SplineBuilder
                         float arc = fraction == 0f ? start : fraction == 1f ? end : start + fraction * (end - start);
                         float sample = Math.Clamp(arc, 0f, curve.Length);
                         Vector3 direction = NativeVehicleRenderPlacement.ToRender(curve.PlanarTangentAt(sample));
-                        Vector3 centerlinePoint = Point(sample) + direction.Normalized() * (arc - sample);
+                        Vector3 centerlinePoint = pointAt(sample) + direction.Normalized() * (arc - sample);
                         frame = (centerlinePoint + new Vector3(0f, TrackLift, 0f), Orient(direction));
                         frames.Add(localZ, frame);
                     }
@@ -89,4 +92,16 @@ public static partial class SplineBuilder
             }
         }
     }
+
+#if TRAINZLAB_SURVEYOR_90S1
+    internal static IReadOnlyList<Surveyor.Backend20.SurveyorSourceMesh20> BuildNorthbaySurveyorFittedRail98(
+        SceneAssets assets, SplineAssetInfo asset, NativePortCurveState state, uint handle, Func<float, Vector3> pointAt)
+    {
+        var stats = new SplineBuildStats();
+        EmitNorthbayFittedRail98(assets, stats, asset, state, handle, pointAt);
+        stats.FinishBentMeshes();
+        return Surveyor.Backend20.SurveyorSourceMesh20.FromProduction(handle, assets, stats.BentMeshes,
+            Array.Empty<SplinePlacement>());
+    }
+#endif
 }
