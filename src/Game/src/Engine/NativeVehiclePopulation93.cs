@@ -15,14 +15,21 @@ public sealed class NativeVehiclePopulation93
     public IReadOnlyList<NativeTrainSource93> Trains {get;}
     public IReadOnlyList<NativeVehicleSource93> Vehicles {get;}
     public string SourceSha256 {get;}
-    public NativeVehiclePopulation93(IReadOnlyDictionary<string,byte[]> current)
+    public NativeVehiclePopulation93(IReadOnlyDictionary<string,byte[]> current) : this(current, false) { }
+    internal NativeVehiclePopulation93(IReadOnlyDictionary<string,byte[]> current,bool routeOnly98)
     {
-        var trains=new List<NativeTrainSource93>();byte[] route=current["route/mapfile.trc"],profile=current["session/profile.dat"];
+        if (routeOnly98 && current.ContainsKey("session/profile.dat"))
+            throw new InvalidDataException("A map-only source cannot own a session train population.");
+        var trains=new List<NativeTrainSource93>();byte[] route=current["route/mapfile.trc"],profile=routeOnly98
+            ? Array.Empty<byte>() : current["session/profile.dat"];
         Decode("route/mapfile.trc",route,0,route.Length,new SurveyorTrainLayers20(route).Members,trains);
-        var profileOwner=new SurveyorProfileTrains20(profile);profileOwner.RequireRetirementAuthority();
-        var blocks=ProfileBlocks(profile);var trainBlock=blocks[2];
-        if (trainBlock.Length != 0)
-            Decode("session/profile.dat",profile,trainBlock.Offset,trainBlock.Length,profileOwner.Members,trains);
+        if (!routeOnly98)
+        {
+            var profileOwner=new SurveyorProfileTrains20(profile);profileOwner.RequireRetirementAuthority();
+            var blocks=ProfileBlocks(profile);var trainBlock=blocks[2];
+            if (trainBlock.Length != 0)
+                Decode("session/profile.dat",profile,trainBlock.Offset,trainBlock.Length,profileOwner.Members,trains);
+        }
         Trains=trains.AsReadOnly();Vehicles=System.Array.AsReadOnly(trains.SelectMany(t=>t.Vehicles).ToArray());
         SourceSha256=NativeDomainBytes93.Hash(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new{route=NativeDomainBytes93.Hash(route),profile=NativeDomainBytes93.Hash(profile),members=Vehicles.Select(v=>new{v.Member,v.TrainId,v.Ordinal,v.BodySha256})}));
     }

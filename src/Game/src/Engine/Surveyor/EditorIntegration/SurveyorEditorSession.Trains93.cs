@@ -48,7 +48,7 @@ public sealed partial class SurveyorEditorSession
     {
         Ready();if(_nativeTrains93 is not null)throw new InvalidOperationException("Native editor train owner is already bound.");
         if(actualCurrentRoute.Source.Sha256!=CurrentSource20.TrkSha256)throw new InvalidDataException("Native editor train placement route differs from its actual current source.");
-        var owner=new NativeTrainAuthoring93(_originalTrainRoute93,_originalTrainProfile93);
+        var owner=new NativeTrainAuthoring93(_originalTrainRoute93,_originalTrainProfile93,_baseline.RouteOnly98);
         if(installedStock is not null)owner.AdmitInstalledStock93(installedStock);
         if(saved is not null)owner.Reopen(saved,_trainLayers19.Encode(),_profileTrains20.Encode());
         else owner.AdoptLayerOnly93(_trainLayers19.Encode(),_profileTrains20.Encode());
@@ -251,7 +251,7 @@ public sealed partial class SurveyorEditorSession
         // Replace the layer-field readers with readers over the ACTUAL newly
         // authored bytes. PrepareSave must validate the typed construction
         // receipt instead of applying the obsolete layer-only population law.
-        _trainLayers19=new(owner.RouteBytes());_profileTrains20=new(owner.ProfileBytes());
+        _trainLayers19=new(owner.RouteBytes());_profileTrains20=OpenProfileTrainLayers98(owner.ProfileBytes());
         Authoring93.AssignNativeTrainAuthority93(owner.CaptureAuthority());
         if(PublishNativeTrainPreview93 is{} actualPublisher){actualPublisher(owner.CaptureAuthority(),owner.RouteBytes(),owner.ProfileBytes());return;}
         throw new InvalidOperationException("The actual native train Scene publisher is not bound.");
@@ -303,7 +303,7 @@ public sealed partial class SurveyorEditorSession
     {
         if(_nativeTrains93 is not null){_nativeTrains93.ValidateCurrent(actualRoute,actualProfile);return true;}
         if(_savedTrainAuthority93 is null)return false;
-        _=new NativeEditorTrainHydration93(_originalTrainRoute93,_originalTrainProfile93,_savedTrainAuthority93,actualRoute,actualProfile,_installedTrainStockUi93);return true;
+        _=new NativeEditorTrainHydration93(_originalTrainRoute93,_originalTrainProfile93,_savedTrainAuthority93,actualRoute,actualProfile,_installedTrainStockUi93,null,_baseline.RouteOnly98);return true;
     }
 }
 #endif

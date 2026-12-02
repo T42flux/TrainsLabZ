@@ -253,7 +253,10 @@ private SurveyorGroundPublication21 _groundPublication18=null!;
 
 private void InitializeCore18(Scene actualScene,byte[] originalTrack,byte[] originalGround)
 {
-    _trainLayers19=new(_baseline.OriginalFile("route/mapfile.trc"));_profileTrains20=new(StripOpenedProfileJunctions98(_baseline.OriginalFile("session/profile.dat")));_actualScene18=actualScene;
+    _trainLayers19=new(_baseline.OriginalFile("route/mapfile.trc"));
+    _profileTrains20=OpenProfileTrainLayers98(_baseline.RouteOnly98 ? Array.Empty<byte>() :
+        StripOpenedProfileJunctions98(_baseline.OriginalFile("session/profile.dat")));
+    _actualScene18=actualScene;
     _originalTrack18=(byte[])originalTrack.Clone();_originalGround18=(byte[])originalGround.Clone();
     _groundTextures18=new(new SurveyorNativeGround(originalGround),actualScene.Assets);_terrain.BindMaterialOwner18(_groundTextures18);_groundPublication18=_owners21.Own(new SurveyorGroundPublication21(actualScene,_groundTextures18));
     _terrain.BindBoardSource20(_boards20);_terrain.BindOriginalGround20(_baseline.OriginalFile("route/mapfile.gnd"));
@@ -768,7 +771,7 @@ internal byte MergeLayerBanks98(byte source, byte target, bool confirmed, byte[]
         if (_nativeTrains93.RemapLayers98(layerPlan.Transfer, layerPlan.Compaction, transferredSpans, target))
         {
             _trainLayers19 = new(_nativeTrains93.RouteBytes());
-            _profileTrains20 = new(_nativeTrains93.ProfileBytes());
+            _profileTrains20 = OpenProfileTrainLayers98(_nativeTrains93.ProfileBytes());
             Authoring93.AssignNativeTrainAuthority93(_nativeTrains93.CaptureAuthority());
         }
         foreach (var reference in ActualLayerReferences18()) _ = next.Row(reference.Layer);
@@ -823,7 +826,7 @@ internal byte MergeLayerBanks98(byte source, byte target, bool confirmed, byte[]
             _retiredLayers18.Clear(); _retiredLayers18.UnionWith(retiredBefore);
             _hasLayerTableMerge98 = hadMerge;
             _trainLayers19 = new(routeTrains);
-            _profileTrains20 = new(profileTrains);
+            _profileTrains20 = OpenProfileTrainLayers98(profileTrains);
             CancelNativeTrainLayerMerge93(trainsBefore);
             var restored = Capture();
             if (restored.Fingerprint != before.Fingerprint)
@@ -933,12 +936,18 @@ public SurveyorLocalContent18.Registration SaveAs18(SurveyorLocalContent18 actua
     {
         _nativeCatalog=actualOriginalCatalog;_resources=actualResources;
         var incoming22=actualLoadedBundle.EncodeFiles();incoming22.TryGetValue(SurveyorBoardConstruction22.RelativeFile,out var construction22);
-        _baseline=new(SurveyorBoardConstruction22.NativeFiles(incoming22),actualOriginalCatalog);_allowRoute=allowRouteEditing;_allowSession=allowSessionEditing;
+        _baseline=new(SurveyorBoardConstruction22.NativeFiles(incoming22),actualOriginalCatalog,actualLoadedBundle.RouteOnly98);
+        _allowRoute=allowRouteEditing;_allowSession=allowSessionEditing;
+        if (_baseline.RouteOnly98 && (!_allowRoute || _allowSession || actualScene.Assets.MapId != SurveyorNorthbayRouteOnly98.Map ||
+            actualScene.Assets.AuthoredSession is not null || (authoring93 is not null && !SurveyorNorthbayRouteOnly98.Matches(authoring93))))
+            throw new InvalidDataException("Map-only editing requires the verified Northbay route and no active authored session.");
         if(incoming22.TryGetValue(SurveyorNativeBookmarks98.File,out var bookmarkBytes))
             _bookmarks98=SurveyorNativeBookmarks98.Open(bookmarkBytes);
         else _canCreateBookmarkBank98=actualScene.Assets.MapId==NativeRouteContent111.NewRoute97f1;
         _originalTrainRoute93=(byte[])(originalRouteTrains93??_baseline.OriginalFile("route/mapfile.trc")).Clone();
-        _originalTrainProfile93=(byte[])(originalProfileTrains93??_baseline.OriginalFile("session/profile.dat")).Clone();_savedTrainAuthority93=authoring93?.TrainAuthoring93;
+        _originalTrainProfile93=_baseline.RouteOnly98 ? Array.Empty<byte>() :
+            (byte[])(originalProfileTrains93??_baseline.OriginalFile("session/profile.dat")).Clone();
+        _savedTrainAuthority93=authoring93?.TrainAuthoring93;
         _openedProfileJunctions98=authoring93?.ProfileJunctions98;
         NativeProfileJunctions98.RequireStockOwners(sceneOriginalRouteObs,_baseline.OriginalFile("route/mapfile.obs"),_openedProfileJunctions98);
         if(_savedTrainAuthority93 is not null)_installedTrainStockUi93=TrainAuthoring.LocalClass47Stock98.Installed(actualScene.Assets);
@@ -970,9 +979,17 @@ public SurveyorLocalContent18.Registration SaveAs18(SurveyorLocalContent18 actua
             var originalGround=new SurveyorNativeGround(sceneOriginalGround);
             using (new LoadTiming("Surveyor initial terrain snapshot"))
             {
-                var authored = actualScene.Assets.AuthoredSession ??
-                    throw new InvalidDataException("Exact original profile source identity is required.");
-                _boards20 = new(actualScene.Assets.MapId+"@"+authored.Kuid+"@"+authored.SourceSha256,
+                string context;
+                if (_baseline.RouteOnly98)
+                    context = SurveyorNorthbayRouteOnly98.Map + "@" + SurveyorNorthbayRouteOnly98.Context +
+                        "@" + SurveyorNorthbayRouteOnly98.EvidenceSha;
+                else
+                {
+                    var authored = actualScene.Assets.AuthoredSession ??
+                        throw new InvalidDataException("Exact original profile source identity is required.");
+                    context = actualScene.Assets.MapId+"@"+authored.Kuid+"@"+authored.SourceSha256;
+                }
+                _boards20 = new(context,
                     sceneOriginalTrack,originalGround,actualScene.Assets.Terrain,_baseline.EncodeFiles(),construction22,
                     verifiedPackagedOriginalNativeFingerprint22,out var initial,out var surface);
                 // The constructor has verified provenance and built these arrays
@@ -1349,7 +1366,7 @@ public SurveyorLocalContent18.Registration SaveAs18(SurveyorLocalContent18 actua
                 byte[] routeTrainWanted=(redo?frame.AfterTrains19:frame.BeforeTrains19)??throw new InvalidDataException("Missing actual route train snapshot.");
                 byte[] profileTrainWanted=(redo?frame.AfterProfileTrains20:frame.BeforeProfileTrains20)??throw new InvalidDataException("Missing actual profile train snapshot.");
                 transaction.Apply("route train layers",()=>_trainLayers19=new(routeTrainWanted),()=>_trainLayers19=new(routeTrainBefore));
-                transaction.Apply("profile train layers",()=>_profileTrains20=new(profileTrainWanted),()=>_profileTrains20=new(profileTrainBefore));
+                transaction.Apply("profile train layers",()=>_profileTrains20=OpenProfileTrainLayers98(profileTrainWanted),()=>_profileTrains20=OpenProfileTrainLayers98(profileTrainBefore));
                 transaction.Apply("native train layer authority",()=>RestoreNativeTrainLayerMerge93(frame,redo),()=>RestoreNativeTrainLayerMerge93(frame,!redo));
                 if((frame.ReplayMask18&1)!=0)ReplayModule23(Domain.Route,redo,transaction);
                 if((frame.ReplayMask18&2)!=0)ReplayModule23(Domain.Session,redo,transaction);
@@ -1441,15 +1458,19 @@ public SurveyorLocalContent18.Registration SaveAs18(SurveyorLocalContent18 actua
         if(routeOverrideInSession&&slot>=64)throw new ArgumentException("Session override targets a route layer.");
         ChangeLayers("Layer visibility",d=>{if(routeOverrideInSession)d.SetExistingRouteVisibilityOverride(slot,!visible);else{var row=d.Row(slot);d.SetRawFlags(slot,visible?(uint)(row.Flags&~4):(uint)(row.Flags|4));}},routeOverrideInSession||slot>=128);
     }
+    private SurveyorProfileTrains20 OpenProfileTrainLayers98(byte[] bytes) => new(bytes, _baseline.RouteOnly98);
+
     private Dictionary<string,byte[]> CurrentFiles()
     {
         // EncodeFiles already returns independently owned byte buffers.
         var files=_baseline.EncodeFiles().ToDictionary(p=>p.Key,p=>p.Value,StringComparer.Ordinal);
         byte[] bookmarkFile=BookmarkFileBytes98();
         if(bookmarkFile.Length!=0)files[SurveyorNativeBookmarks98.File]=bookmarkFile;
-        files["route/mapfile.obs"]=_route.Encode();files["session/profile.obs"]=_session.Encode();files["route/mapfile.lyr"]=_layers.Encode(1);files["session/profile.lyr"]=_layers.Encode(2);files["route/mapfile.gnd"]=_terrain.EncodeOriginalGround();var track20=_trackBanks20.Encode();files["route/mapfile.trk"]=track20.Route;files["session/profile.trk"]=track20.Session;files["route/mapfile.trc"]=_trainLayers19.Encode();files["session/profile.dat"]=WriteProfileJunctions98(_profileTrains20.Encode());return files;
+        files["route/mapfile.obs"]=_route.Encode();files["session/profile.obs"]=_session.Encode();files["route/mapfile.lyr"]=_layers.Encode(1);files["session/profile.lyr"]=_layers.Encode(2);files["route/mapfile.gnd"]=_terrain.EncodeOriginalGround();var track20=_trackBanks20.Encode();files["route/mapfile.trk"]=track20.Route;files["session/profile.trk"]=track20.Session;files["route/mapfile.trc"]=_trainLayers19.Encode();
+        if (!_baseline.RouteOnly98) files["session/profile.dat"]=WriteProfileJunctions98(_profileTrains20.Encode());
+        return files;
     }
-    private SurveyorNativeRoute CurrentBundle()=>new(CurrentFiles(),_nativeCatalog);
+    private SurveyorNativeRoute CurrentBundle()=>new(CurrentFiles(),_nativeCatalog,_baseline.RouteOnly98);
     public SurveyorNativeRoute SnapshotBundle(){Ready();return CurrentBundle();}
     public SurveyorSavePlan PrepareSave()
     {
@@ -1462,7 +1483,7 @@ public SurveyorLocalContent18.Registration SaveAs18(SurveyorLocalContent18 actua
             current["route/mapfile.obs"],current["session/profile.obs"]);
         _layers.ValidateSave(baseline["route/mapfile.lyr"],baseline["session/profile.lyr"],_createdLayers18,_retiredLayers18,
             layerSlotsRebound: _hasLayerTableMerge98);
-        bool retainedProfile = SurveyorHighlandProfileRetention98.Preserve(baseline, current);
+        bool retainedProfile = !_baseline.RouteOnly98 && SurveyorHighlandProfileRetention98.Preserve(baseline, current);
         foreach(var reference in ActualLayerReferences18(includeProfileTrains: !retainedProfile))
             _ = _layers.Row(reference.Layer);
         _boards20.ValidateSave(baseline["route/mapfile.gnd"],current["route/mapfile.gnd"]);
@@ -1471,11 +1492,13 @@ public SurveyorLocalContent18.Registration SaveAs18(SurveyorLocalContent18 actua
         if(!ValidateNativeTrainSave93(current["route/mapfile.trc"],trainProfile))
         {
             _trainLayers19.ValidateSave(baseline["route/mapfile.trc"],current["route/mapfile.trc"]);
-            _profileTrains20.ValidateSave(StripOpenedProfileJunctions98(baseline["session/profile.dat"]),trainProfile);
+            if (!_baseline.RouteOnly98)
+                _profileTrains20.ValidateSave(StripOpenedProfileJunctions98(baseline["session/profile.dat"]),trainProfile);
         }
         var contributions=new List<SurveyorSaveFileEdit>();var changes=new List<SurveyorSaveChange>();
         foreach(var (file,owner,revision) in new[]{("route/mapfile.obs","editor-route-s1",_route.Generation),("session/profile.obs","editor-session-s1",_session.Generation),("route/mapfile.lyr","editor-route-layers",_layerRevision),("session/profile.lyr","editor-session-layers",_layerRevision),("route/mapfile.gnd","editor-terrain-water",_terrainScene.Revision),("route/mapfile.trk","editor-route-track",_routeTrack18.Revision),("session/profile.trk","editor-session-track",_routeTrack18.Revision),("route/mapfile.trc","editor-train-layers",_trainLayers19.Revision),("session/profile.dat","editor-profile-train-layers",ProfileNativeRevision98())})
         {
+            if (_baseline.RouteOnly98 && file == "session/profile.dat") continue;
             string before=SurveyorSaveBytes.Hash(baseline[file]),after=SurveyorSaveBytes.Hash(current[file]);contributions.Add(new(file,owner,before,revision,current[file]));
             if(before!=after)changes.Add(new(file,owner,before,after,true));
         }
@@ -1494,9 +1517,9 @@ public SurveyorLocalContent18.Registration SaveAs18(SurveyorLocalContent18 actua
         }
         // No unowned file can disappear/change while preparing a scenery save.
         foreach(var pair in baseline)if(!contributions.Any(c=>c.RelativeFile==pair.Key)&&!pair.Value.AsSpan().SequenceEqual(current[pair.Key]))throw new InvalidDataException("Unowned original bundle member changed: "+pair.Key);
-        var decoded=new SurveyorNativeRoute(current,_nativeCatalog);
+        var decoded=new SurveyorNativeRoute(current,_nativeCatalog,_baseline.RouteOnly98);
         if(decoded.RouteId!=_baseline.RouteId||decoded.SessionId!=_baseline.SessionId)throw new InvalidDataException("Editor save changed original content identities.");
-        var plan=new SurveyorSavePlan(current,contributions,changes,SurveyorSaveBytes.BundleHash(current),decoded.RouteId,decoded.SessionId);_save.VerifyStillCurrent(plan);_scene.RequireCurrent();return plan;
+        var plan=new SurveyorSavePlan(current,contributions,changes,SurveyorSaveBytes.BundleHash(current),decoded.RouteId,decoded.SessionId,decoded.RouteOnly98);_save.VerifyStillCurrent(plan);_scene.RequireCurrent();return plan;
     }
     public SurveyorSaveArtifactReceipt SaveNewDirectory(string freshDestination,CancellationToken cancellation=default)
         =>SaveDirectoryCore93(freshDestination,true,null,cancellation);

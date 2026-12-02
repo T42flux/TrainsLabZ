@@ -23,10 +23,11 @@ public sealed class SurveyorSavePlan
     public string ResultFingerprint {get;}
     public SurveyorNativeKuid RouteId {get;}
     public SurveyorNativeKuid SessionId {get;}
+    internal bool RouteOnly98 { get; }
     public IReadOnlyList<SurveyorSaveChange> Changes {get;}
     public IReadOnlyList<SurveyorSaveFileEdit> Contributions=>Array.AsReadOnly(_edits);
-    internal SurveyorSavePlan(Dictionary<string,byte[]> files,IEnumerable<SurveyorSaveFileEdit> edits,IEnumerable<SurveyorSaveChange> changes,string rootFingerprint,SurveyorNativeKuid routeId,SurveyorNativeKuid sessionId)
-    {_files=SurveyorSaveBytes.Copy(files);_edits=edits.ToArray();Changes=Array.AsReadOnly(changes.ToArray());CurrentRootFingerprint=rootFingerprint;ResultFingerprint=SurveyorSaveBytes.BundleHash(_files);RouteId=routeId;SessionId=sessionId;}
+    internal SurveyorSavePlan(Dictionary<string,byte[]> files,IEnumerable<SurveyorSaveFileEdit> edits,IEnumerable<SurveyorSaveChange> changes,string rootFingerprint,SurveyorNativeKuid routeId,SurveyorNativeKuid sessionId,bool routeOnly98=false)
+    {_files=SurveyorSaveBytes.Copy(files);_edits=edits.ToArray();Changes=Array.AsReadOnly(changes.ToArray());CurrentRootFingerprint=rootFingerprint;ResultFingerprint=SurveyorSaveBytes.BundleHash(_files);RouteId=routeId;SessionId=sessionId;RouteOnly98=routeOnly98;}
     public IReadOnlyDictionary<string,byte[]> EncodeFiles()=>SurveyorSaveBytes.Copy(_files);
     internal byte[] EncodeGround98() => (byte[])_files["route/mapfile.gnd"].Clone();
 
@@ -53,10 +54,10 @@ public sealed class SurveyorSavePlan
         var changes=Changes.Where(change=>change.RelativeFile!=file).Append(
             new(file,owner.Owner,owner.BasedOnSha256,SurveyorSaveBytes.Hash(ground),false));
         // The original owner contributions still pin the live model. The result pins the derived file.
-        return new(output,_edits,changes,CurrentRootFingerprint,RouteId,SessionId);
+        return new(output,_edits,changes,CurrentRootFingerprint,RouteId,SessionId,RouteOnly98);
     }
     public SurveyorNativeRoute ReadOriginalBundle(SurveyorNativeCatalog originalCatalog)
-    {var route=new SurveyorNativeRoute(_files,originalCatalog);if(route.RouteId!=RouteId||route.SessionId!=SessionId)throw new InvalidDataException("Original save plan content identities changed.");return route;}
+    {var route=new SurveyorNativeRoute(_files,originalCatalog,RouteOnly98);if(route.RouteId!=RouteId||route.SessionId!=SessionId)throw new InvalidDataException("Original save plan content identities changed.");return route;}
 }
 
 /// <summary>Compose mutually exclusive original FILE owners against one frozen
@@ -129,8 +130,10 @@ public static class SurveyorSaveComposition
             merged[pair.Key]=edit.Encode();
             if(edit.ResultSha256!=before)changes.Add(new(pair.Key,edit.Owner,before,edit.ResultSha256,latest==edit.ResultSha256));
         }
-        var validated=new SurveyorNativeRoute(merged,originalCatalog);
+        if (frozenOriginalBase.RouteOnly98 != currentRoot.RouteOnly98)
+            throw new InvalidDataException("Native editor save scope changed during composition.");
+        var validated=new SurveyorNativeRoute(merged,originalCatalog,currentRoot.RouteOnly98);
         if(validated.RouteId!=frozenOriginalBase.RouteId||validated.SessionId!=frozenOriginalBase.SessionId||validated.SessionConfig.ReadKuid("map-kuid")!=validated.RouteId)throw new InvalidDataException("Composed original map/profile IDs or link changed.");
-        return new(merged,edits,changes,SurveyorSaveBytes.BundleHash(current),validated.RouteId,validated.SessionId);
+        return new(merged,edits,changes,SurveyorSaveBytes.BundleHash(current),validated.RouteId,validated.SessionId,validated.RouteOnly98);
     }
 }

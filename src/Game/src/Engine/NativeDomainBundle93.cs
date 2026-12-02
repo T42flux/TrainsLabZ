@@ -19,7 +19,7 @@ public sealed class NativeDomainBundle93
     public IReadOnlyDictionary<uint,byte> TrackLayers {get;}
     private byte[] combinedTrack; // build97-fix10: may take the live editor order of the identical records
     public byte[] CombinedTrack=>(byte[])combinedTrack.Clone();
-    public NativeDomainBundle93(IReadOnlyDictionary<string,byte[]> original,IReadOnlyDictionary<string,byte[]> current,bool allowNewBookmark98=false)
+    public NativeDomainBundle93(IReadOnlyDictionary<string,byte[]> original,IReadOnlyDictionary<string,byte[]> current,bool allowNewBookmark98=false,bool routeOnly98=false)
     {
         const string companion="port/surveyor-board-construction-v1.bin";
         files=current.ToDictionary(p=>p.Key,p=>(byte[])p.Value.Clone(),StringComparer.Ordinal);
@@ -29,7 +29,7 @@ public sealed class NativeDomainBundle93
         Hashes=new ReadOnlyDictionary<string,string>(files.ToDictionary(p=>p.Key,p=>NativeDomainBytes93.Hash(p.Value),StringComparer.Ordinal));
         OriginalHashes=new ReadOnlyDictionary<string,string>(original.ToDictionary(p=>p.Key,p=>NativeDomainBytes93.Hash(p.Value),StringComparer.Ordinal));
         Fingerprint=NativeDomainBytes93.Hash(JsonSerializer.SerializeToUtf8Bytes(Hashes.OrderBy(p=>p.Key,StringComparer.Ordinal).ToArray()));
-        Obs=new(original,files);Vehicles=new(files);
+        Obs=new(original,files);Vehicles=new(files,routeOnly98);
         // This is the ACTUAL current authoring composition owner, supporting
         // reciprocal cross-bank links and the native even/odd allocation law.
         var tracks=new SurveyorTrackBanks20(files["route/mapfile.trk"],files["session/profile.trk"]);combinedTrack=tracks.SnapshotCombined();

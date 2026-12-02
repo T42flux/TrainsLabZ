@@ -26,13 +26,25 @@ public sealed class NativeTrainAuthoringBank93
     private static readonly byte[] EmptyProfileTrains98 = Convert.FromHexString(
         "0500000009000000ffffffff10000000ebceedfe0500000009000000ffffffff");
     public bool Session {get;}
-    public NativeTrainAuthoringBank93(byte[] native,bool session)
-    {Session=session;original=(byte[])native.Clone();current=(byte[])native.Clone();_=Read();}
+    private readonly bool absentProfile98;
+    public NativeTrainAuthoringBank93(byte[] native,bool session) : this(native, session, false) { }
+    internal NativeTrainAuthoringBank93(byte[] native,bool session,bool absentProfile98)
+    {
+        this.absentProfile98 = absentProfile98;
+        if (absentProfile98 && (!session || native.Length != 0))
+            throw new InvalidDataException("An absent session bank cannot own train bytes.");
+        Session=session;original=(byte[])native.Clone();current=(byte[])native.Clone();_=Read();
+    }
     internal static uint U(byte[] b,int p)=>BinaryPrimitives.ReadUInt32LittleEndian(b.AsSpan(p,4));
     internal static void W(byte[] b,int p,uint v)=>BinaryPrimitives.WriteUInt32LittleEndian(b.AsSpan(p,4),v);
     internal static string Hash(byte[] b)=>Convert.ToHexString(SHA256.HashData(b)).ToLowerInvariant();
     private (int Start,int Length) Block(byte[] bytes)
     {
+        if (absentProfile98)
+        {
+            if (bytes.Length != 0) throw new InvalidDataException("Map-only editing cannot restore session train bytes.");
+            return (0, 0);
+        }
         if(!Session)return(0,bytes.Length);var blocks=NativeVehiclePopulation93.ProfileBlocks(bytes);return blocks[2];
     }
     private void PublishBlock(byte[] block)
@@ -68,6 +80,7 @@ public sealed class NativeTrainAuthoringBank93
     {var r=Block(current);byte[] block=current.AsSpan(r.Start,r.Length).ToArray();var row=new SurveyorNativeRecords(block).Records.Single(t=>t.Id==id);return block.AsSpan(row.Offset,20+row.PayloadLength).ToArray();}
     internal void Put(uint id,byte[]? record)
     {
+        if (absentProfile98) throw new InvalidOperationException("The map has no editable session train bank.");
         var range=Block(current);
         if (Session && range.Length == 0 && record is null) throw new KeyNotFoundException("Native train is absent.");
         byte[] block = Session && range.Length == 0 ? EmptyProfileTrains98 : current.AsSpan(range.Start,range.Length).ToArray();

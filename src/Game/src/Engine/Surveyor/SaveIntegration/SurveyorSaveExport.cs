@@ -119,7 +119,7 @@ public static class SurveyorSaveExport
 #endif
         plan.VerifyReadbackBytes98(actual);
         if(SurveyorSaveBytes.BundleHash(actual)!=plan.ResultFingerprint)throw new IOException("Original export bundle fingerprint mismatch.");
-        var decoded=new SurveyorNativeRoute(actual,originalCatalog);
+        var decoded=new SurveyorNativeRoute(actual,originalCatalog,plan.RouteOnly98);
         if(decoded.RouteId!=plan.RouteId||decoded.SessionId!=plan.SessionId||decoded.SessionConfig.ReadKuid("map-kuid")!=decoded.RouteId)throw new IOException("Original export content/map-link identity readback mismatch.");
     }
     /// <summary>Owner thread, no await/background save. Revalidate actual current

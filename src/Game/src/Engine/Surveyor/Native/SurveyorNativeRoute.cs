@@ -49,7 +49,10 @@ public sealed class SurveyorNativeRoute
         if(string.IsNullOrWhiteSpace(name)||name.Contains('\\')||name.StartsWith('/')||name.Contains(':')||name.Split('/').Any(p=>p is "" or "." or ".."))throw new ArgumentException("Unsafe original bundle relative path.");
         return name;
     }
+    internal bool RouteOnly98 { get; }
     public SurveyorNativeRoute(IReadOnlyDictionary<string,byte[]> files,SurveyorNativeCatalog catalog)
+        : this(files, catalog, false) { }
+    internal SurveyorNativeRoute(IReadOnlyDictionary<string,byte[]> files,SurveyorNativeCatalog catalog,bool routeOnly98)
     {
         _original=files.ToDictionary(p=>Clean(p.Key),p=>(byte[])p.Value.Clone(),StringComparer.Ordinal);
         _files=_original.ToDictionary(p=>p.Key,p=>(byte[])p.Value.Clone(),StringComparer.Ordinal);
@@ -72,7 +75,14 @@ public sealed class SurveyorNativeRoute
              RouteLayers.Version != 4 || SessionLayers.Version != 4 || !Trains.IsHighlandEmptyTrc98 || !Track.IsPartitioned))
             throw new InvalidDataException("Native Highland layers and empty route trains belong to the exact paired profile.");
         if(Trains.EndOffset!=FileAt("route/mapfile.trc").Length)throw new InvalidDataException("Original TRC trailing bytes require an explicit format contract.");
-        _=FileAt("session/profile.dat"); // Deliberately opaque, including all rule/type/ID bytes.
+        RouteOnly98 = routeOnly98;
+        if (routeOnly98)
+        {
+            if (RouteId != SurveyorNorthbayRouteOnly98.NativeMap || SessionId != SurveyorNorthbayRouteOnly98.WorkingSession ||
+                _files.ContainsKey("session/profile.dat"))
+                throw new InvalidDataException("Northbay route-only source requires its own map and no active profile DAT.");
+        }
+        else _=FileAt("session/profile.dat"); // Retain opaque rule/type/ID bytes.
     }
     public IReadOnlyList<SurveyorNativeKuid> MissingResources(SurveyorNativeCatalog catalog)
     {
@@ -94,6 +104,8 @@ public sealed class SurveyorNativeRoute
         return result;
     }
     public static SurveyorNativeRoute ImportDirectory(string source,SurveyorNativeCatalog catalog)
+        => ImportDirectory(source, catalog, false);
+    internal static SurveyorNativeRoute ImportDirectory(string source,SurveyorNativeCatalog catalog,bool routeOnly98)
     {
         string root=Path.GetFullPath(source);var files=new Dictionary<string,byte[]>(StringComparer.Ordinal);long total=0;
         void Read(string directory)
@@ -107,7 +119,7 @@ public sealed class SurveyorNativeRoute
                 files.Add(Clean(Path.GetRelativePath(root,path).Replace('\\','/')),File.ReadAllBytes(path));
             }
         }
-        Read(root);return new(files,catalog);
+        Read(root);return new(files,catalog,routeOnly98);
     }
     public void ExportNew(string destination)
     {

@@ -26,7 +26,7 @@ public sealed class SurveyorSaveSession
         );
     private readonly Dictionary<string,Participant> _participants=new(StringComparer.Ordinal);
     public SurveyorSaveSession(SurveyorNativeRoute originalLoadedBundle,SurveyorNativeCatalog originalCatalog,Func<SurveyorNativeRoute> actualCurrentRoot)
-    {_catalog=originalCatalog;_baseline=new(originalLoadedBundle.EncodeFiles(),originalCatalog);_currentRoot=actualCurrentRoot??throw new ArgumentNullException(nameof(actualCurrentRoot));}
+    {_catalog=originalCatalog;_baseline=new(originalLoadedBundle.EncodeFiles(),originalCatalog,originalLoadedBundle.RouteOnly98);_currentRoot=actualCurrentRoot??throw new ArgumentNullException(nameof(actualCurrentRoot));}
     private void Owner(){if(Environment.CurrentManagedThreadId!=_thread)throw new InvalidOperationException("Original save capture/commit must run on its one owning editor thread.");}
     public void Register(string originalRelativeFile,string owner,byte[] exactControllerSource,Func<long> actualRevision,Func<byte[]> originalFormatEncoder)
     {
@@ -59,8 +59,9 @@ public sealed class SurveyorSaveSession
             return session?(writeProfilePoints98?.Invoke(b)??b):a;
         }
         RegisterExact22("route/mapfile.trc",routeOwner,route,()=>currentRoute().Revision,()=>Checked(false));
-        RegisterExact22("session/profile.dat",profileOwner,writeProfilePoints98?.Invoke(profile)??profile,
-            profileRevision98??(()=>currentProfile().Revision),()=>Checked(true));
+        if (!_baseline.RouteOnly98)
+            RegisterExact22("session/profile.dat",profileOwner,writeProfilePoints98?.Invoke(profile)??profile,
+                profileRevision98??(()=>currentProfile().Revision),()=>Checked(true));
     }
     public void RegisterRouteTrainLayers22(string owner,SurveyorTrainLayers20 actualSource)
     {
@@ -102,7 +103,7 @@ public sealed class SurveyorSaveSession
     }
     public SurveyorSavePlan Prepare()
     {
-        Owner();var current=new SurveyorNativeRoute(_currentRoot().EncodeFiles(),_catalog);string before=SurveyorSaveBytes.BundleHash(current.EncodeFiles());
+        Owner();var current=new SurveyorNativeRoute(_currentRoot().EncodeFiles(),_catalog,_baseline.RouteOnly98);string before=SurveyorSaveBytes.BundleHash(current.EncodeFiles());
         var edits=_participants.Values.OrderBy(p=>p.File,StringComparer.Ordinal).Select(Capture).OfType<SurveyorSaveFileEdit>().ToArray();
         if(before!=SurveyorSaveBytes.BundleHash(_currentRoot().EncodeFiles()))throw new InvalidOperationException("Actual original bundle changed during save capture.");
         return SurveyorSaveComposition.Compose(_baseline,current,edits,_catalog,_participants.Values.Where(p=>p.S1 is not null).ToDictionary(p=>p.File,p=>p.S1!,StringComparer.Ordinal)

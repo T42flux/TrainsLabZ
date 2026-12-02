@@ -71,9 +71,11 @@ public sealed partial class SurveyorEditorSession
         if (fingerprint == _trainPublishedUi93) return;
         var proof=reusedProof ?? new NativeEditorTrainHydration93(_originalTrainRoute93,_originalTrainProfile93,
             authority ?? throw new InvalidOperationException("Missing native train construction authority."),
-            route,profile,_installedTrainStockUi93);
-        var original=_baseline.EncodeFiles();var current=CurrentFiles();current["route/mapfile.trc"]=route;current["session/profile.dat"]=profile;
-        var source=new NativeDomainBundle93(original,current,_canCreateBookmarkBank98).WithLiveTrack97f10(_trackBanks20.SnapshotCombined());
+            route,profile,_installedTrainStockUi93,null,_baseline.RouteOnly98);
+        var original=_baseline.EncodeFiles();var current=CurrentFiles();current["route/mapfile.trc"]=route;
+        if (!_baseline.RouteOnly98) current["session/profile.dat"]=profile;
+        var source=new NativeDomainBundle93(original,current,_canCreateBookmarkBank98,_baseline.RouteOnly98)
+            .WithLiveTrack97f10(_trackBanks20.SnapshotCombined());
         var vehicles=new NativeVehicleSceneProjection93(source,_trainModels93!,_trainRoute93!);proof.RequireNormalFactory93(vehicles);
         var view=_trainSourceUi93!.WithSurveyorTrainVehicles93(vehicles);
         var network=_trainNetworkUi93??TrackNetwork.CreateSurveyorTrainPreview93(view,_trainRailUi93!);

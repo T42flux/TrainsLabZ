@@ -20,9 +20,16 @@ public sealed class SurveyorProfileTrains20
     public string? AuthorityFailure{get;}
     public bool CompleteAuthority=>_trains is not null;
     public long Revision=>_trains?.Revision??0;
-    public SurveyorProfileTrains20(byte[] actualProfile)
+    public SurveyorProfileTrains20(byte[] actualProfile) : this(actualProfile, false) { }
+    internal SurveyorProfileTrains20(byte[] actualProfile, bool absentProfile98)
     {
         _original=(byte[])actualProfile.Clone();
+        if (absentProfile98)
+        {
+            if (_original.Length != 0) throw new InvalidDataException("Map-only working profile must be absent.");
+            _trains = new(Array.Empty<byte>(), profileBlock: true);
+            return;
+        }
         try
         {
             if(NativeBytes.U32(_original,0)!=3)throw new NotSupportedException("Unknown original profile leading version.");

@@ -135,6 +135,24 @@ public sealed partial class SurveyorEditorSession
     }
     private void InitializeAuthoring93(Scene scene,SurveyorAuthoringDocument93? saved)
     {
+        if (_baseline.RouteOnly98)
+        {
+            var origin = new SurveyorAuthoringDocument93(SurveyorAuthoring93.Schema,
+                _baseline.RouteId.ToString(), _baseline.SessionId.ToString(), SurveyorNorthbayRouteOnly98.EvidenceSha,
+                new(_baseline.RouteConfig.ReadText("username"), ""),
+                new(_baseline.SessionConfig.ReadText("username"), ""), null, null, [], []);
+            if (saved is not null)
+            {
+                if (!SurveyorNorthbayRouteOnly98.Matches(saved) || saved.RuleGraph is not null || saved.Rules.Length != 0 ||
+                    saved.ProfileJunctions98 is { Length: > 0 })
+                    throw new InvalidDataException("A route-only save cannot introduce profile rule or junction ownership.");
+                SurveyorAuthoring93.ValidateSourceRules(saved, origin);
+            }
+            _sourceAuthoringFingerprint93 = SurveyorAuthoring93.Hash(JsonSerializer.SerializeToUtf8Bytes(origin, SurveyorAuthoring93.Json));
+            Authoring93 = new(saved ?? origin, allowRoute: true, allowSession: false) { GlobalHistoryAttached = true };
+            BindAuthoringWorld93(scene, SurveyorNorthbayRouteOnly98.EvidenceSha);
+            return;
+        }
         byte[] sourceBytes = scene.Assets.AuthoredSession is { } profile &&
             HighlandProfile4Session98.Matches(scene.Assets.MapId, profile.Id)
             ? TrainzLab.Assets.PreparedLocalVehicleStore98.Read(
@@ -194,6 +212,11 @@ public sealed partial class SurveyorEditorSession
         if(saved is{RuleGraph:null,Markers.Length:>0})RuleMetadataStatus93="Legacy marker records retained; explicitly rebind their canonical targets and rule continuations before play/structural editing.";
         Authoring93=new(desired,_allowRoute,_allowSession){GlobalHistoryAttached=true};
         if(desired.RuleGraph is not null&&catalogueBytes is not null&&_allowSession)Authoring93.BindCompiledRuleMetadata93(catalogueBytes,sourceBytes,runtimeSession);
+        BindAuthoringWorld93(scene, sourceHash);
+    }
+
+    private void BindAuthoringWorld93(Scene scene,string sourceHash)
+    {
         // These are existing canonical profile object keys emitted by the same
         // source feed used by NativeProfileObjects, not names or picked positions.
         var targets=scene.Assets.AuthoredObjects.ToDictionary(o=>"route:"+o.RouteObjectId,o=>new SessionNavigationLocation93(o.SerializedPosition.X,o.SerializedPosition.Y,o.SerializedPosition.Z),StringComparer.Ordinal);

@@ -38,7 +38,7 @@ public sealed partial class TrainzLabWindow
     private string? _surveyorReopen90;
     private readonly Dictionary<string,(long Stamp,long Length,SurveyorContent90? Content,string? Error)> _surveyorDescriptors90=new(StringComparer.Ordinal);
     private sealed record SurveyorContent90(string Bundle,string Resources,string SceneObs,string SceneGround,string SceneTrack,
-        string Mapping,string Assembly,string SceneProfile,string SceneAssetsRoot,int User,IReadOnlyDictionary<string,string> Pins,bool SessionScope=false,byte Layer=0,string? VerifiedPackagedOriginal22=null,SurveyorAuthoringDocument93? Authoring93=null,string? AuthoringEnvelope93=null,SurveyorRecoveryMetadata93? Recovery93=null,string? OriginalBundle28=null);
+        string Mapping,string Assembly,string SceneProfile,string SceneAssetsRoot,int User,IReadOnlyDictionary<string,string> Pins,bool SessionScope=false,byte Layer=0,string? VerifiedPackagedOriginal22=null,SurveyorAuthoringDocument93? Authoring93=null,string? AuthoringEnvelope93=null,SurveyorRecoveryMetadata93? Recovery93=null,string? OriginalBundle28=null,bool RouteOnly98=false);
     private sealed class SurveyorDiscardOwner90 : IDisposable
     {
         private SurveyorEditorSession? _editor;
@@ -67,6 +67,9 @@ public sealed partial class TrainzLabWindow
         // A route-only Free Drive has no profile bank to edit. Route editing
         // can use an installed fresh editor profile, while Edit Session still
         // operates on the specific saved or authored profile the player chose.
+        if (routeBrowser && selected?.RouteId == SurveyorNorthbayRouteOnly98.Map &&
+            File.Exists(SurveyorMember90(_options.AssetsDir, "maps/" + selected.RouteId + "/" + SurveyorNorthbayRouteOnly98.Descriptor)))
+            return SurveyorNorthbayRouteOnly98.Create();
         return routeBrowser && selected is { RouteQuickDrive115: true }
             ? PackagedFreshSession98(selected.RouteId) ??
               (selected.RouteId == HighlandProfile4Placement98.Map
@@ -163,7 +166,9 @@ public sealed partial class TrainzLabWindow
     {
         verifiedBundle = null;
         string assets=Path.GetFullPath(_options.AssetsDir),map=Path.Combine(assets,"maps",session.RouteId);
-        string descriptor=Path.Combine(map,NativeRouteContent111.EditorDescriptor97f11(session.RouteId,session.AuthoredProfileId));
+        bool routeOnly98 = SurveyorNorthbayRouteOnly98.Matches(session);
+        string descriptor=SurveyorMember90(map,routeOnly98 ? SurveyorNorthbayRouteOnly98.Descriptor :
+            NativeRouteContent111.EditorDescriptor97f11(session.RouteId,session.AuthoredProfileId));
         string cacheKey=descriptor+"/"+session.SourceIdentity;var info=new FileInfo(descriptor);
         long stamp=info.Exists?info.LastWriteTimeUtc.Ticks:0,length=info.Exists?info.Length:-1;
         if(!verifyBytes&&_surveyorDescriptors90.TryGetValue(cacheKey,out var cached)&&cached.Stamp==stamp&&cached.Length==length)
@@ -177,6 +182,10 @@ public sealed partial class TrainzLabWindow
         var profiles=root.GetProperty("profiles").EnumerateArray().Where(p=>p.GetProperty("sourceIdentity").GetString()==session.SourceIdentity).ToArray();
         if(profiles.Length!=1)throw new InvalidDataException("No unique native editor bundle for this selected source profile.");
         var profile=profiles[0];
+        if (routeOnly98 && (!root.GetProperty("routeOnly98").GetBoolean() ||
+            profile.GetProperty("runtimeSessionId").GetString() != SurveyorNorthbayRouteOnly98.Runtime ||
+            profile.GetProperty("profileSha256").GetString() != SurveyorNorthbayRouteOnly98.EvidenceSha))
+            throw new InvalidDataException("Northbay's map-only working source differs from the retained route context.");
         var pins = ReadSurveyorDescriptorPins98(assets,root.GetProperty("files"),verifyBytes);
         string Required(JsonElement owner,string field)
         {
@@ -185,8 +194,19 @@ public sealed partial class TrainzLabWindow
         }
         string bundle=SurveyorMember90(assets,profile.GetProperty("bundle").GetString()??"");
         string resources=SurveyorMember90(assets,root.GetProperty("resources").GetString()??"");
-        string[] required={"route/config.chump","route/mapfile.obs","route/mapfile.gnd","route/mapfile.trk","route/mapfile.trc","route/mapfile.lyr","session/config.chump","session/profile.obs","session/profile.trk","session/profile.lyr","session/profile.dat"};
+        string[] required={"route/config.chump","route/mapfile.obs","route/mapfile.gnd","route/mapfile.trk","route/mapfile.trc","route/mapfile.lyr","session/config.chump","session/profile.obs","session/profile.trk","session/profile.lyr"};
+        required = required.Append(routeOnly98 ? "session/profile.rlr" : "session/profile.dat").ToArray();
         foreach(string member in required)if(!pins.ContainsKey(SurveyorMember90(bundle,member)))throw new InvalidDataException("Full native editor bundle is not packaged: "+member);
+        string sceneProfile = SurveyorMember90(bundle,"session/profile.dat");
+        if (routeOnly98)
+        {
+            if (File.Exists(sceneProfile)) throw new InvalidDataException("Map-only Surveyor cannot open a session DAT.");
+            sceneProfile = Required(root, "routeOnlyEvidence98");
+            string pointSource = Required(root, "routeOnlyPoints98");
+            if (pins[sceneProfile] != SurveyorNorthbayRouteOnly98.EvidenceSha ||
+                pins[pointSource] != SurveyorNorthbayRouteOnly98.PointsSha)
+                throw new InvalidDataException("The Northbay map-only source or original point evidence differs.");
+        }
         string sceneAssets=assets;
         if(root.TryGetProperty("sceneAssetsRoot",out var contextField))
         {
@@ -207,7 +227,7 @@ public sealed partial class TrainzLabWindow
         if(verifyBytes)
         {
             using var timing = new LoadTiming("Surveyor browser native bundle admission");
-            var decoded = SurveyorEditorContent.LoadBundle(bundle).Bundle;
+            var decoded = SurveyorEditorContent.LoadBundle(bundle,routeOnly98).Bundle;
             var original22 = decoded.EncodeFiles();
             if(original22.ContainsKey(SurveyorBoardConstruction22.RelativeFile))throw new InvalidDataException("A saved construction handoff is not a packaged-original bundle.");
             var verifiedDigests = new Dictionary<string, byte[]>(original22.Count, StringComparer.Ordinal);
@@ -222,7 +242,7 @@ public sealed partial class TrainzLabWindow
             verifiedOriginal22 = SurveyorBoardConstruction22.NativeFingerprintFromVerifiedDigests98(original22, verifiedDigests);
             verifiedBundle = decoded;
         }
-        var result=new SurveyorContent90(bundle,resources,Required(root,"sceneObs"),Required(root,"sceneGround"),Required(root,"sceneTrack"),Required(root,"mapping"),Required(root,"assembly"),SurveyorMember90(bundle,"session/profile.dat"),sceneAssets,root.GetProperty("user").GetInt32(),pins,VerifiedPackagedOriginal22:verifiedOriginal22,OriginalBundle28:bundle);
+        var result=new SurveyorContent90(bundle,resources,Required(root,"sceneObs"),Required(root,"sceneGround"),Required(root,"sceneTrack"),Required(root,"mapping"),Required(root,"assembly"),sceneProfile,sceneAssets,root.GetProperty("user").GetInt32(),pins,VerifiedPackagedOriginal22:verifiedOriginal22,OriginalBundle28:bundle,RouteOnly98:routeOnly98);
         _surveyorDescriptors90[cacheKey]=(stamp,length,result,null);return result;
     }
     private bool CanOpenSurveyor90(bool routes)
@@ -334,7 +354,7 @@ public sealed partial class TrainzLabWindow
         }
         Console.WriteLine("surveyor: loading native editor banks");
         using var editorIntakeTiming97f11 = new LoadTiming("Surveyor editor intake");
-        var loaded=SurveyorEditorContent.LoadBundle(content.Bundle);
+        var loaded=SurveyorEditorContent.LoadBundle(content.Bundle,content.RouteOnly98);
         if(_scene.Assets.MapId=="british-midlands"&&!Path.GetFullPath(content.SceneAssetsRoot).Equals(Path.GetFullPath(_options.AssetsDir),StringComparison.OrdinalIgnoreCase))
             _=NativeMapTerrainSource.LoadReviewedBuiltinBritishEditor(Path.Combine(content.SceneAssetsRoot,"maps","british-midlands"));
         byte[] obs=File.ReadAllBytes(content.SceneObs),mapping=File.ReadAllBytes(content.Mapping);
@@ -386,7 +406,7 @@ public sealed partial class TrainzLabWindow
                         ()=>_scene is{}actual28&&ReferenceEquals(actual28.Assets,actualEditorAssets26)&&_sim is null&&_gslHost is null&&_nativeSession is null&&(constructingJunction28||editor is{JunctionFactoryOwnerActive27:true}));
                 }
                 catch(NotSupportedException actualProviderGap28){unavailableJunction28=actualProviderGap28.Message;}
-            editor=new(_scene,loaded.Bundle,loaded.Catalog,intake.Catalog,bindings,obs,File.ReadAllBytes(content.SceneGround),File.ReadAllBytes(content.SceneTrack),!content.SessionScope,true,content.VerifiedPackagedOriginal22,content.Authoring93,junction28,File.ReadAllBytes(SurveyorMember90(content.OriginalBundle28??content.Bundle,"session/profile.obs")),File.ReadAllBytes(SurveyorMember90(content.OriginalBundle28??content.Bundle,"route/mapfile.trc")),File.ReadAllBytes(SurveyorMember90(content.OriginalBundle28??content.Bundle,"session/profile.dat")),
+            editor=new(_scene,loaded.Bundle,loaded.Catalog,intake.Catalog,bindings,obs,File.ReadAllBytes(content.SceneGround),File.ReadAllBytes(content.SceneTrack),!content.SessionScope,!content.RouteOnly98,content.VerifiedPackagedOriginal22,content.Authoring93,junction28,File.ReadAllBytes(SurveyorMember90(content.OriginalBundle28??content.Bundle,"session/profile.obs")),File.ReadAllBytes(SurveyorMember90(content.OriginalBundle28??content.Bundle,"route/mapfile.trc")),content.RouteOnly98 ? null : File.ReadAllBytes(SurveyorMember90(content.OriginalBundle28??content.Bundle,"session/profile.dat")),
                 originalProfileObsDirectory98: loaded.Bundle.Track.IsPartitioned
                     ? SurveyorMember90(content.OriginalBundle28 ?? content.Bundle, "source/session") : null);
             }
@@ -394,7 +414,8 @@ public sealed partial class TrainzLabWindow
             if(unavailableJunction28 is not null)editor.SetJunctionProviderUnavailable27(unavailableJunction28);
             using (new LoadTiming("Surveyor initial train preview"))
                 editor.InitializeNativeTrainUi93();
-            visibility=new SurveyorTrainVisibility90(_scene,editor,File.ReadAllBytes(content.SceneProfile));
+            visibility=new SurveyorTrainVisibility90(_scene,editor,content.RouteOnly98
+                ? Array.Empty<byte>() : File.ReadAllBytes(content.SceneProfile));
             environment28=CreateSurveyorEnvironment28(editor,content,out createdEnvironmentAudio28,dormant26);
             _surveyorRandom98 ??= new NativeSessionRandom(unchecked((uint)Environment.TickCount));
             var desktop=new SurveyorEditorDesktop(editor,content.SessionScope,content.Layer,_surveyorRandom98);

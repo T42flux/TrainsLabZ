@@ -66,11 +66,13 @@ public sealed class NativeTrainAuthoring93
     public int HistoryPosition93 {get{Ready();return cursor;}}
     public void RestoreHistoryPosition93(int position)
     {Ready();if(position<0||position>=history.Count)throw new InvalidOperationException("Native train history position is not owned by this retained journal.");Restore(history[position]);cursor=position;Revision++;Reserve();}
-    public NativeTrainAuthoring93(byte[] routeTrc,byte[] profileDat)
+    public NativeTrainAuthoring93(byte[] routeTrc,byte[] profileDat) : this(routeTrc, profileDat, false) { }
+    internal NativeTrainAuthoring93(byte[] routeTrc,byte[] profileDat,bool absentProfile98)
     {
-        originalRoute=(byte[])routeTrc.Clone();originalProfile=(byte[])profileDat.Clone();route=new(routeTrc,false);profile=new(profileDat,true);
+        originalRoute=(byte[])routeTrc.Clone();originalProfile=(byte[])profileDat.Clone();route=new(routeTrc,false);
+        profile=new(profileDat,true,absentProfile98);
         stock.Admit(new("route/mapfile.trc",false,originalRoute),true);
-        stock.Admit(new("session/profile.dat",true,originalProfile),true);
+        if (!absentProfile98) stock.Admit(new("session/profile.dat",true,originalProfile),true);
         foreach(var bank in new[]{route,profile})foreach(var train in bank.Read())
         {if(templates.ContainsKey(train.Key))throw new InvalidDataException("Duplicate native train template key.");templates.Add(train.Key,(bank.Record(train.Key.Id),train));ids.Restore(train.Key.Id);}
         history.Add(CaptureState());

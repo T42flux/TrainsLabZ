@@ -30,7 +30,8 @@ public sealed partial class TrainzLabWindow
                 recovery93.Context.Require(authoring93);
             }
         }
-        var loaded=SurveyorEditorContent.LoadBundle(nativeDirectory93);var files=loaded.Bundle.EncodeFiles();
+        bool routeOnly98=SurveyorNorthbayRouteOnly98.Matches(authoring93);
+        var loaded=SurveyorEditorContent.LoadBundle(nativeDirectory93,routeOnly98);var files=loaded.Bundle.EncodeFiles();
         if(!files.TryGetValue(SurveyorBoardConstruction22.RelativeFile,out var dependency))
             throw new InvalidDataException("Saved editor handoff has no actual board-construction provenance; it is not a packaged-original entry.");
         // An open editor can compare donors against its verified context
@@ -55,6 +56,15 @@ public sealed partial class TrainzLabWindow
         var menu=_shellMenu??throw new InvalidOperationException("The actual source catalogue is not loaded.");
         if(!menu.Routes.Any(r=>r.Id==context[0]))throw new InvalidDataException("Saved canonical map context is not registered.");
         var candidates=menu.Sessions(context[0]).Where(s=>s.SourceIdentity==context[1]).ToArray();
+        if (routeOnly98)
+        {
+            if (context[0] != SurveyorNorthbayRouteOnly98.Map || context[1] != SurveyorNorthbayRouteOnly98.Context ||
+                context[2] != SurveyorNorthbayRouteOnly98.EvidenceSha || sessionScope == true ||
+                authoring93!.RuleGraph is not null || authoring93.Rules.Length != 0 ||
+                authoring93.ProfileJunctions98 is { Length: > 0 })
+                throw new InvalidDataException("Saved Northbay route-only context differs from its route and working layers.");
+            candidates = [SurveyorNorthbayRouteOnly98.Create()];
+        }
         if (candidates.Length == 0 && PackagedFreshSession98(context[0]) is { } fresh && fresh.SourceIdentity == context[1])
             candidates = [fresh];
         if (candidates.Length == 0 && context[0] == NativeRouteContent111.Rosworth &&
@@ -65,7 +75,8 @@ public sealed partial class TrainzLabWindow
         if(SurveyorFileHash22(original.SceneProfile)!=context[2]||SurveyorFileHash22(original.SceneTrack)!=construction.CanonicalContext22.OriginalTrkSha256||
             SurveyorFileHash22(original.SceneGround)!=construction.CanonicalContext22.OriginalGndSha256)
             throw new InvalidDataException("Saved construction dependency does not match the pinned original source context.");
-        byte[] sourceProfile=File.ReadAllBytes(original.SceneProfile),desiredProfile=files["session/profile.dat"];
+        byte[] sourceProfile=routeOnly98 ? Array.Empty<byte>() : File.ReadAllBytes(original.SceneProfile);
+        byte[] desiredProfile=routeOnly98 ? Array.Empty<byte>() : files["session/profile.dat"];
         bool highland = HighlandProfile4Session98.Matches(session.RouteId, session.AuthoredProfileId ?? "");
         var profilePoints98=authoring93?.ProfileJunctions98;
         if (profilePoints98 is { Length: >0 })
@@ -86,15 +97,17 @@ public sealed partial class TrainzLabWindow
         }
         else if(authoring93?.TrainAuthoring93 is{}trainReceipt93)
             authoredTrains93=new(File.ReadAllBytes(Path.Combine(original.Bundle,"route","mapfile.trc")),sourceProfile,trainReceipt93,files["route/mapfile.trc"],desiredProfile,LocalClass47Stock98.Installed(original.SceneAssetsRoot,session.RouteId,
-                UserSessionSourceCoordinator93.StateRoot(_options.StateDir)),profilePoints98);
+                UserSessionSourceCoordinator93.StateRoot(_options.StateDir)),profilePoints98,routeOnly98);
         else
         {
-            var sourceTrains=new SurveyorProfileTrains20(sourceProfile);
+            if (routeOnly98 && !files["route/mapfile.trc"].AsSpan().SequenceEqual(File.ReadAllBytes(Path.Combine(original.Bundle,"route","mapfile.trc"))))
+                throw new InvalidDataException("Saved Northbay route trains need their original construction proof.");
+            var sourceTrains=new SurveyorProfileTrains20(sourceProfile,routeOnly98);
             sourceTrains.RequireRetirementAuthority();
             sourceTrains.ValidateSave(sourceProfile,NativeProfileJunctions98.RequireAndStrip(sourceProfile,desiredProfile,profilePoints98));
         }
         _=new SurveyorTrackBanks20(files["route/mapfile.trk"],files["session/profile.trk"]);
-        bool scope=sessionScope??_surveyorCurrentContent90?.SessionScope??false;
+        bool scope=!routeOnly98 && (sessionScope??_surveyorCurrentContent90?.SessionScope??false);
         var layers=new SurveyorLayerDocument(files["route/mapfile.lyr"],files["session/profile.lyr"]);var rows=layers.Rows(scope?2:1);
         byte layer=(rows.FirstOrDefault(l=>(layers.EffectiveFlags(l.Slot)&6)==0)??rows.FirstOrDefault())?.Slot
             ??throw new InvalidOperationException("The saved native bank has no actual layer; the current editor has not been discarded.");
@@ -144,7 +157,7 @@ public sealed partial class TrainzLabWindow
                     new SurveyorAuthoring93(authoring93!, allowRoute: !scope, allowSession: scope));
             }
             else if(authoredTrains93 is not null)authoredTrains93.RequireNative(files["route/mapfile.trc"],desiredProfile);
-            else _=SurveyorTrainVisibility90.BindSourceFrames90(scene.Assets,sourceProfile,desiredProfile);
+            else if (!routeOnly98) _=SurveyorTrainVisibility90.BindSourceFrames90(scene.Assets,sourceProfile,desiredProfile);
             // Validate every used actual donor against the live original CPU
             // context before asking this editor to discard. Other contexts are
             // independently validated by the new owner during actual loading.

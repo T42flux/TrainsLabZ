@@ -81,13 +81,15 @@ public static class SurveyorEditorContent
         return new(new[]{SurveyorS1Resource.LoadHilux(config,Path.Combine(Path.GetFullPath(convertedMapDirectory),"scenery_assembly.json"),actualLoadedMeshes)});
     }
     public static (SurveyorNativeRoute Bundle,SurveyorNativeCatalog Catalog) LoadBundle(string actualBundleDirectory)
+        => LoadBundle(actualBundleDirectory, false);
+    internal static (SurveyorNativeRoute Bundle,SurveyorNativeCatalog Catalog) LoadBundle(string actualBundleDirectory,bool routeOnly98)
     {
         string root=Path.GetFullPath(actualBundleDirectory);var catalog=new SurveyorNativeCatalog();
         // Admission comes from actual original configs, not a fabricated key or
         // matching displayed title. ImportDirectory verifies all bundle members.
         catalog.Admit(File.ReadAllBytes(Member(root,"route/config.chump")));
         catalog.Admit(File.ReadAllBytes(Member(root,"session/config.chump")));
-        return (SurveyorNativeRoute.ImportDirectory(root,catalog),catalog);
+        return (SurveyorNativeRoute.ImportDirectory(root,catalog,routeOnly98),catalog);
     }
 }
 #endif
