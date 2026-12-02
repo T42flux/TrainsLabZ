@@ -127,7 +127,7 @@ public sealed partial class TrainzLabWindow
         var layers=new SurveyorLayerDocument(files["route/mapfile.lyr"],files["session/profile.lyr"]);var rows=layers.Rows(scope?2:1);
         byte layer=(rows.FirstOrDefault(l=>(layers.EffectiveFlags(l.Slot)&6)==0)??rows.FirstOrDefault())?.Slot
             ??throw new InvalidOperationException("The saved native bank has no actual layer; the current editor has not been discarded.");
-        var content=original with{Bundle=Path.GetFullPath(nativeDirectory93),SessionScope=scope,Layer=layer,VerifiedPackagedOriginal22=null,Authoring93=authoring93,AuthoringEnvelope93=authoring93 is null?null:Path.GetFullPath(directory),Recovery93=recovery93,OriginalBundle28=original.OriginalBundle28??original.Bundle};
+        var content=original with{Bundle=Path.GetFullPath(nativeDirectory93),SessionScope=scope,Layer=layer,VerifiedPackagedOriginal22=null,Authoring93=authoring93,AuthoringEnvelope93=authoring93 is null?null:Path.GetFullPath(directory),Recovery93=recovery93,OriginalBundle28=original.OriginalBundle28??original.Bundle,HighlandCheckpoint98=highlandCheckpoint};
         bool sameContext=_surveyorSceneSession90 is{}active&&active.RouteId==session.RouteId&&active.SourceIdentity==session.SourceIdentity;
         if(sameContext&&_scene is{}scene&&_surveyorResources90 is{}resources)
         {

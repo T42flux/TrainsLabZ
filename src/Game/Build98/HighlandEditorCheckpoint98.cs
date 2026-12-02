@@ -24,6 +24,8 @@ internal static class HighlandEditorCheckpoint98
         string root = Root(stateDirectory);
         string marker = Path.Combine(root, Marker);
         UserSessionRegistry93.NoLinks(marker);
+        if (Directory.Exists(marker))
+            throw new InvalidDataException("The Highland editor checkpoint locator is a directory.");
         if (!File.Exists(marker)) return null;
         if (new FileInfo(marker).Length > 128) throw new InvalidDataException("The Highland editor checkpoint locator is too large.");
         string[] fields = File.ReadAllLines(marker);
@@ -34,7 +36,7 @@ internal static class HighlandEditorCheckpoint98
         return (folder, fields[1]);
     }
 
-    internal static void Write(string? stateDirectory, string folder, string manifest)
+    internal static void Write(string? stateDirectory, string folder, string manifest, bool retry)
     {
         string root = Root(stateDirectory);
         string name = Path.GetFileName(folder);
@@ -44,7 +46,11 @@ internal static class HighlandEditorCheckpoint98
         string marker = Path.Combine(root, Marker);
         string temporary = marker + "." + Guid.NewGuid().ToString("N");
         UserSessionRegistry93.NoLinks(folder);
-        UserSessionRegistry93.NoLinks(marker);
+        if (Read(stateDirectory) is { } previous &&
+            !Matches(SurveyorAuthoringStore93.OpenPinned98(previous.Path, previous.ManifestSha256)))
+            throw new InvalidDataException("The previous Highland editor checkpoint identifies a different document.");
+        if (retry && !Matches(SurveyorAuthoringStore93.OpenPinned98(folder, manifest)))
+            throw new InvalidDataException("The pending Highland editor checkpoint identifies a different document.");
         try
         {
             using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))

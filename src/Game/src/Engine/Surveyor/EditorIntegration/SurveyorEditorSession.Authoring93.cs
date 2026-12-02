@@ -11,10 +11,13 @@ public sealed partial class SurveyorEditorSession
     public SurveyorAuthoring93 Authoring93 {get;private set;}=null!;
     public SurveyorPreferences93? Preferences93 {get;private set;}
     public bool RecoveryNeedsManualSave93 {get;private set;}
+    private bool _highlandCheckpointPublicationPending98;
+    internal void SetHighlandCheckpointPublicationPending98(bool pending)
+    { Ready(); _highlandCheckpointPublicationPending98 = pending; }
     public long ManualSaveGeneration93 {get;private set;}
     public void MarkRecoveredUnsaved93(){Ready();RecoveryNeedsManualSave93=true;}
     public SurveyorRecoveryState93 CaptureRecoveryState93()
-    {Ready();return new(RecoveryNeedsManualSave93||_expected.Fingerprint!=_savedStateFingerprint,SurveyorAutosave93.Fingerprint(_expected.Fingerprint));}
+    {Ready();return new(RecoveryNeedsManualSave93||_highlandCheckpointPublicationPending98||_expected.Fingerprint!=_savedStateFingerprint,SurveyorAutosave93.Fingerprint(_expected.Fingerprint));}
     private string? _splineClassificationSha93;
     private System.Collections.Generic.HashSet<uint> _railPoints93=new();
     private System.Collections.Generic.Dictionary<uint,int> _incidentLinks93=new();

@@ -344,7 +344,7 @@ public sealed partial class TrainzLabWindow
                 if(!routes&&!_browserTutorials121&&_browserSession is { } published&&UserSessionSourceCoordinator93.IsUser(published))
                     EditPublishedSurveyorSession98(published);
                 else if (userRoute97f1) EditUserRoute97f1(_shellRoute!, routes ? null : _browserSession, false);
-                else BeginSurveyor90(routes);
+                else BeginSurveyorSourceWithIntent98(routes, null, editSession: !routes);
             }),canEdit93,_surveyorIntakeMessage90);
 #else
             BrowserButton("browser-create",routes?"Create Route":"Create Session",routes?"browser_newroute.png":"browser_newsession.png",39*s,h*.192f,300*s,size,null,false,"Surveyor is deferred.");

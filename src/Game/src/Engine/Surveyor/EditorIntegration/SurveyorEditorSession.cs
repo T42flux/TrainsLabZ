@@ -927,7 +927,7 @@ public SurveyorLocalContent18.Registration SaveAs18(SurveyorLocalContent18 actua
     }
 
     public object HistoryIdentity {get;}=new object();
-    public bool HasUnsavedChanges {get{Thread();return RecoveryNeedsManualSave93||Capture().Fingerprint!=_savedStateFingerprint;}}
+    public bool HasUnsavedChanges {get{Thread();return RecoveryNeedsManualSave93||_highlandCheckpointPublicationPending98||Capture().Fingerprint!=_savedStateFingerprint;}}
 
     public SurveyorEditorSession(Scene actualScene,SurveyorNativeRoute actualLoadedBundle,
         SurveyorNativeCatalog actualOriginalCatalog,SurveyorS1Catalog actualResources,

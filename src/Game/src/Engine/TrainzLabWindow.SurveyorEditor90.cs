@@ -38,7 +38,7 @@ public sealed partial class TrainzLabWindow
     private string? _surveyorReopen90;
     private readonly Dictionary<string,(long Stamp,long Length,SurveyorContent90? Content,string? Error)> _surveyorDescriptors90=new(StringComparer.Ordinal);
     private sealed record SurveyorContent90(string Bundle,string Resources,string SceneObs,string SceneGround,string SceneTrack,
-        string Mapping,string Assembly,string SceneProfile,string SceneAssetsRoot,int User,IReadOnlyDictionary<string,string> Pins,bool SessionScope=false,byte Layer=0,string? VerifiedPackagedOriginal22=null,SurveyorAuthoringDocument93? Authoring93=null,string? AuthoringEnvelope93=null,SurveyorRecoveryMetadata93? Recovery93=null,string? OriginalBundle28=null,bool RouteOnly98=false);
+        string Mapping,string Assembly,string SceneProfile,string SceneAssetsRoot,int User,IReadOnlyDictionary<string,string> Pins,bool SessionScope=false,byte Layer=0,string? VerifiedPackagedOriginal22=null,SurveyorAuthoringDocument93? Authoring93=null,string? AuthoringEnvelope93=null,SurveyorRecoveryMetadata93? Recovery93=null,string? OriginalBundle28=null,bool RouteOnly98=false,bool HighlandCheckpoint98=false);
     private sealed class SurveyorDiscardOwner90 : IDisposable
     {
         private SurveyorEditorSession? _editor;
@@ -258,7 +258,10 @@ public sealed partial class TrainzLabWindow
     }
     private void BeginSurveyor90(bool routes) => BeginSurveyorSource98(routes, null);
 
-    private void BeginSurveyorSource98(bool routes, ShellSession? explicitSource)
+    private void BeginSurveyorSource98(bool routes, ShellSession? explicitSource) =>
+        BeginSurveyorSourceWithIntent98(routes, explicitSource, editSession: false);
+
+    private void BeginSurveyorSourceWithIntent98(bool routes, ShellSession? explicitSource, bool editSession)
     {
         try
         {
@@ -270,8 +273,8 @@ public sealed partial class TrainzLabWindow
                 ReopenSurveyorBundleScoped98(saved.Path, false, saved.ManifestSha256);
                 return;
             }
-            if (!routes && HighlandEditorCheckpoint98.Matches(session) &&
-                HighlandEditorCheckpoint98.Read(_options.StateDir) is { } highland)
+            bool highlandEdit = editSession && !routes && HighlandEditorCheckpoint98.Matches(session);
+            if (highlandEdit && HighlandEditorCheckpoint98.Read(_options.StateDir) is { } highland)
             {
                 ReopenSurveyorBundleWithCheckpoint98(highland.Path, true, highland.ManifestSha256, highlandCheckpoint: true);
                 return;
@@ -285,7 +288,7 @@ public sealed partial class TrainzLabWindow
                 ??throw new InvalidOperationException("The selected native bank has no actual layer.");
             // The ordinary loader builds the selected content's actual meshes and
             // terrain. Editor adoption occurs before any Driver host is started.
-            _surveyorPending90=content with{SessionScope=scope,Layer=layer};
+            _surveyorPending90=content with{SessionScope=scope,Layer=layer,HighlandCheckpoint98=highlandEdit};
             try{BeginShellLoad(session);}catch{_surveyorPending90=null;throw;}
         }
         catch(Exception error)when(SurveyorInputFailure90(error)){_shellMessage="Editor entry refused: "+error.Message;}
@@ -570,15 +573,31 @@ public sealed partial class TrainzLabWindow
     private void SaveSurveyorCopy90() => SaveSurveyorCopy98();
 
     private bool IsHighlandEditorCheckpoint98() =>
-        _surveyorCurrentContent90 is { SessionScope: true } &&
+        _surveyorCurrentContent90 is { SessionScope: true, HighlandCheckpoint98: true } &&
         _surveyorEditor90 is { HighlandRetainedRuleRows98: not null } &&
         HighlandEditorCheckpoint98.Matches(_surveyorSceneSession90);
+
+    private sealed record PendingHighlandCheckpoint98(string Envelope, string Manifest, long Generation);
+    private PendingHighlandCheckpoint98? _pendingHighlandCheckpoint98;
+
+    private string PublishHighlandCheckpoint98(PendingHighlandCheckpoint98 pending, bool retry)
+    {
+        HighlandEditorCheckpoint98.Write(_options.StateDir, pending.Envelope, pending.Manifest, retry);
+        _surveyorEditor90!.SetHighlandCheckpointPublicationPending98(false);
+        _pendingHighlandCheckpoint98 = null;
+        _svLatestManualSave98 = null;
+        _shellMessage = "Steaming Chips editor session saved.";
+        return pending.Envelope;
+    }
 
     private string? SaveSurveyorCopy98()
     {
         try
         {
             var desktop=_surveyorDesktop90??throw new InvalidOperationException("No editor to save.");
+            bool highland = IsHighlandEditorCheckpoint98();
+            if (highland && _pendingHighlandCheckpoint98 is { } pending && desktop.CanReuseManualSave98(pending.Generation))
+                return PublishHighlandCheckpoint98(pending, retry: true);
             RefreshSurveyorMinimaps96(); // build96
             string parent=Path.Combine(PlayerDataLayout98.LocalRoutes(_options.StateDir), "surveyor");Directory.CreateDirectory(parent);
             string destination=Path.Combine(parent,DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fffffff",System.Globalization.CultureInfo.InvariantCulture));
@@ -590,12 +609,13 @@ public sealed partial class TrainzLabWindow
                 _shellMessage = "Northbay County route saved.";
                 return receipt.Destination;
             }
-            if (IsHighlandEditorCheckpoint98())
+            if (highland)
             {
-                HighlandEditorCheckpoint98.Write(_options.StateDir, receipt.Destination, receipt.EnvelopeManifestSha25698!);
-                _svLatestManualSave98 = null;
-                _shellMessage = "Steaming Chips editor session saved.";
-                return receipt.Destination;
+                var checkpoint = new PendingHighlandCheckpoint98(receipt.Destination, receipt.EnvelopeManifestSha25698!,
+                    _surveyorEditor90!.ManualSaveGeneration93);
+                _pendingHighlandCheckpoint98 = checkpoint;
+                _surveyorEditor90.SetHighlandCheckpointPublicationPending98(true);
+                return PublishHighlandCheckpoint98(checkpoint, retry: false);
             }
             OnManualSurveyorEnvelopeSaved93(receipt.Destination,receipt.EnvelopeManifestSha25698!);
             _svLatestManualSave98=new(receipt.Destination,_surveyorEditor90!.ManualSaveGeneration93,_surveyorEditor90.Revision);
@@ -603,7 +623,10 @@ public sealed partial class TrainzLabWindow
         }
         catch(Exception error)when(SurveyorInputFailure90(error))
         {
-            ReportSurveyorDriverError98("Save refused: ",error);
+            string prefix = _pendingHighlandCheckpoint98 is { } pending
+                ? "Editor save retained at " + pending.Envelope + ". Checkpoint update refused: "
+                : "Save refused: ";
+            ReportSurveyorDriverError98(prefix,error);
             return null;
         }
     }
@@ -685,6 +708,7 @@ public sealed partial class TrainzLabWindow
             _surveyorCurrentContent90=null;_surveyorSceneSession90=null;_surveyorReopen90=null;
             ClearSurveyorDriverRequest98();
             _svLatestManualSave98=null;
+            _pendingHighlandCheckpoint98=null;
             ClearSurveyorExitSave98();
         }
     }
