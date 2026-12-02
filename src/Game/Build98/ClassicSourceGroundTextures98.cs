@@ -297,6 +297,8 @@ public static partial class ClassicSourceGroundTextures98
                 BinaryPrimitives.ReadUInt32LittleEndian(data[30..]) == 0:
                 alpha = false;
                 break;
+            case ".bmp":
+                return DecodeClassicGroundBmp(path, data);
             default:
                 throw new InvalidDataException("Unsupported Classic ground image encoding: " + path);
         }

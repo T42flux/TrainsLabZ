@@ -101,7 +101,14 @@ internal static class WindowsClassicSourceDrops98
         UserSessionRegistry93.NoLinks(source);
         try
         {
-            if (Directory.Exists(source))
+            if (Directory.Exists(source) && File.Exists(Path.Combine(source, "package.json")))
+                AssetLoader.QueuePreparedLocalKuidFolder98(userData, relative =>
+                {
+                    string path = Path.Combine(source, relative);
+                    UserSessionRegistry93.NoLinks(path);
+                    return File.Exists(path) ? File.OpenRead(path) : null;
+                }, CancellationToken.None);
+            else if (Directory.Exists(source))
                 ClassicSourceImports98.QueueFolder(userData, name, FolderMembers(source));
             else
             {

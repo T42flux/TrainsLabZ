@@ -33,8 +33,8 @@ LAB = WORKSPACE / "TrainsLabZ"
 sys.path[:0] = [str(HERE)] + [str(LAB / relative) for relative in (
     "tools/content", "tools/research/scripts", "artifacts/build92-fix2-20261105")]
 
-from import_local_kuid98 import (SOURCE_ERRORS, JaArchive, checked_key, config_key, folder_key, label, scalar,  # noqa: E402
-                                 parse_jirf, safe_member, scan_cdp, scan_folder, scan_ja)
+from import_local_kuid98 import (SOURCE_ERRORS, JaArchive, checked_key, config_key, folder_key, label,  # noqa: E402
+                                 parse_jirf, rights_restricted, safe_member, scalar, scan_cdp, scan_folder, scan_ja)
 from classic_vehicle_materials98 import material_gap, material_kind  # noqa: E402
 from classic_engine_sound98 import ramping_samples  # noqa: E402
 from classic_horn_sound98 import horn_samples  # noqa: E402
@@ -567,6 +567,14 @@ def inspect(locator, key, stock_engines, obsolete_bindings=None):
         return row
     cfg = source.config
     row.update(provider=label(source.key), name=source.name, kind=source.kind)
+    try:
+        restricted = rights_restricted(cfg)
+    except ValueError as error:
+        row["blocking"] = [f"Invalid source rights metadata: {error}"]
+        return row
+    if restricted:
+        row["blocking"] = [f"Rights-restricted source: {label(source.key)}"]
+        return row
     dependencies, kinds, product_sources = [], {}, {}
     diesel_engine = None
     diesel_sounds = {}

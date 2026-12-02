@@ -545,20 +545,29 @@ class Conversion:
         norm = posixpath.normpath(posixpath.join(parent, value))
         return safe_member(norm).as_posix()
 
-    def read_image(self, filename):
+    def read_image(self, filename, *, ground=False):
         from PIL import Image
+        from classic_bmp_bounds98 import validate_classic_bmp
         from texture_decode import decode_texture
+
+        @contextmanager
+        def open_image(member):
+            path = self.files[member]
+            with path.open("rb") as stream:
+                validate_classic_bmp(stream, member, extent_limit=4096 if ground else None)
+                with Image.open(stream) as image:
+                    yield image
 
         if filename.endswith(".texture.txt"):
             settings = dict((key.lower(), val.strip().strip('"')) for key, val in re.findall(
                 r"^\s*([A-Za-z-]+)\s*=\s*([^\r\n]+)", self.files[filename].read_text(encoding="utf-8-sig"), re.M))
             parent = posixpath.dirname(filename)
             primary = self.relative(settings["primary"], parent)
-            with Image.open(self.files[primary]) as source:
+            with open_image(primary) as source:
                 rgba = source.convert("RGBA")
             if "alpha" in settings:
                 alpha = self.relative(settings["alpha"], parent)
-                with Image.open(self.files[alpha]) as source:
+                with open_image(alpha) as source:
                     mask = source.getchannel("A") if "A" in source.getbands() else source.convert("L")
                 if mask.size != rgba.size:
                     raise ValueError("Ground or mesh texture's declared alpha dimensions disagree")
@@ -574,7 +583,7 @@ class Conversion:
             else:
                 rgba, _, _, _ = decode_texture(blob)
             return Image.fromarray(rgba)
-        with Image.open(self.files[filename]) as image:
+        with open_image(filename) as image:
             return image.convert("RGBA")
 
     def texture_path(self, requested, parent=""):
@@ -618,10 +627,13 @@ class Conversion:
             raise ValueError(f"Missing declared texture {requested}")
         return path
 
-    def texture(self, requested, parent=""):
+    def texture(self, requested, parent="", *, ground=False):
         from PIL import Image
-        image = Image.new("RGBA", (1, 1), (255, 255, 255, 255)) if requested is None else self.read_image(
-            self.texture_path(requested, parent))
+        if requested is None:
+            image = Image.new("RGBA", (1, 1), (255, 255, 255, 255))
+        else:
+            member = self.texture_path(requested, parent)
+            image = self.read_image(member, ground=True) if ground else self.read_image(member)
         stream = io.BytesIO()
         image.save(stream, format="PNG")
         png = stream.getvalue()
@@ -779,7 +791,7 @@ def authored_ground(conversion, cfg):
             chosen = bases[0]
         else:
             raise ValueError("Ground texture has no unambiguous authored primary texture")
-    return conversion.texture(chosen)
+    return conversion.texture(chosen, ground=True)
 
 
 def scenery_meshes(cfg):

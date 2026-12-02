@@ -74,6 +74,7 @@ public static partial class PartitionedNativeProfileImports98
         }
         foreach (string source in drops)
         {
+            string diagnostic = "partitioned-profile-import";
             try
             {
                 if (File.Exists(source) && Path.GetExtension(source).Equals(".zip", StringComparison.OrdinalIgnoreCase))
@@ -85,6 +86,11 @@ public static partial class PartitionedNativeProfileImports98
                     QueueWindowsFolder(state, source, CaptureName);
                 else if (Directory.Exists(source) && File.Exists(Path.Combine(source, PreparedLegacyMapImports98.ReceiptName)))
                     QueueWindowsFolder(state, source, PreparedLegacyMapImports98.ReceiptName);
+                else if (Directory.Exists(source) && File.Exists(Path.Combine(source, "package.json")))
+                {
+                    diagnostic = "local-asset-import";
+                    WindowsClassicSourceDrops98.Queue(userData, source);
+                }
                 else if (IsClassicSourceDrop98(source))
                 {
                     try { WindowsClassicSourceDrops98.Queue(userData, source); }
@@ -98,7 +104,7 @@ public static partial class PartitionedNativeProfileImports98
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
             {
-                DebugLog.Add(DebugSeverity.Warning, "partitioned-profile-import", Path.GetFileName(source) + ": " + error.Message);
+                DebugLog.Add(DebugSeverity.Warning, diagnostic, Path.GetFileName(source) + ": " + error.Message);
             }
         }
     }
