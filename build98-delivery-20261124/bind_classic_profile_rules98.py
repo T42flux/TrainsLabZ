@@ -12,7 +12,7 @@ PROGRAM_FIELDS = ("resolvedScriptAsset", "scriptClass", "librarySha256", "librar
                   "programKey", "programSha256", "methodCount", "instructionCount")
 
 
-def bind_rules(stock, semantics):
+def bind_rules(stock, semantics, local_providers=()):
     instances = semantics["rules"]
     categories = {name: [] for name in CATEGORIES}
     if not instances:
@@ -75,6 +75,25 @@ def bind_rules(stock, semantics):
                     raise ValueError(f"Conflicting installed program {program['programKey']}")
                 roles[key].update(name for name in CATEGORIES if name != "objectiveRoots" and index in session[name])
 
+    typed = {}
+    for program in local_providers:
+        provider = program["typedProvider"]
+        key = provider["scriptAsset"]
+        if key.rpartition(":")[0] not in wanted:
+            continue
+        if key in owners or key in typed:
+            raise ValueError(f"Conflicting compiled rule providers for {key}")
+        if (program["scriptClass"] != "WorkTable" or key.rpartition(":")[0] != "131986:1012" or
+                provider["extraConstantMethods"] != {"$string@WorkTable::GetChildRelationshipIcon(ScenarioBehavior)": "none"}):
+            raise ValueError(f"Unsupported typed rule source receiver for {key}")
+        typed[key] = program
+        program_key = program["programKey"]
+        programs[program_key] = program
+        owners[key] = dict(resolvedScriptAsset=key, scriptClass=program["scriptClass"],
+                           librarySha256=program["librarySha256"], libraryScript=program["libraryScript"],
+                           programKey=program_key, programSha256=program["contentSha256"],
+                           methodCount=0, instructionCount=0)
+
     descriptors, used, gaps = [], {}, []
     for index, rule in enumerate(instances):
         wire = f"{rule['kuid']}:{rule['revision']}"
@@ -89,6 +108,8 @@ def bind_rules(stock, semantics):
             gaps.append(f"record {rule['recordId']}, {wire}" + (f" ({', '.join(details)})" if details else ""))
             continue
         owner = owners[key]
+        if key in typed and rule["children"]:
+            raise ValueError(f"Unsupported children for typed rule {key} record {rule['recordId']}")
         properties = {k: v for k, v in (rule.get("instance") or {}).items()
                       if k not in ("__chump_version", "__declared_len")}
         root = rule["parent"] is None

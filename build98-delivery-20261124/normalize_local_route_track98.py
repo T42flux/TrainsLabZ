@@ -1,4 +1,4 @@
-"""Normalize the validated legacy Rail and Bridge class layouts inside a TRK2/5 route."""
+"""Normalize the validated legacy Rail and Bridge class layouts in a TRK2 bank."""
 
 import argparse
 from collections import Counter
@@ -18,13 +18,20 @@ HEADER = struct.pack("<3I", 2, 5, 2)
 LINK_TRAILER = struct.pack("<8I", 0xffffffff, 16, 0xfeedceeb, 5, 2, 0xffffffff, 5, 2)
 KNOT_TRAILERS = (struct.pack("<2I", 0xffffffff, 16),
                  struct.pack("<6I", 0xffffffff, 16, 0xfeedceeb, 5, 2, 0xffffffff))
+HEADER4 = struct.pack("<2I", 2, 4)
+KNOT_TRAILER4 = struct.pack("<5I", 0xffffffff, 12, 0xfeedceeb, 1, 0xffffffff)
+LINK_TRAILER4 = KNOT_TRAILER4 + struct.pack("<I", 4)
 ABSENT = 0xffffffff
 
 
 def normalize_track(source):
-    if not source.startswith(HEADER):
-        raise ValueError("Expected a TRK2/version-5 route bank")
-    offset = len(HEADER)
+    if source.startswith(HEADER):
+        header, link_trailer, knot_trailers = HEADER, LINK_TRAILER, KNOT_TRAILERS
+    elif source.startswith(HEADER4):
+        header, link_trailer, knot_trailers = HEADER4, LINK_TRAILER4, (KNOT_TRAILER4,)
+    else:
+        raise ValueError("Expected a TRK2/version-4 or TRK2/version-5 route bank")
+    offset = len(header)
     output = bytearray(HEADER)
     links = {}
     knots = {}
@@ -35,13 +42,14 @@ def normalize_track(source):
     while offset + 8 <= len(source):
         record_id, tag = struct.unpack_from("<I4s", source, offset)
         if record_id == ABSENT:
-            if not knot_bank and source.startswith(LINK_TRAILER, offset):
+            if not knot_bank and source.startswith(link_trailer, offset):
                 output.extend(LINK_TRAILER)
-                offset += len(LINK_TRAILER)
+                offset += len(link_trailer)
                 knot_bank = True
                 continue
-            if knot_bank and source[offset:] in KNOT_TRAILERS:
-                output.extend(source[offset:])
+            source_tail = source[offset:]
+            if knot_bank and source_tail in knot_trailers:
+                output.extend(KNOT_TRAILERS[0] if source_tail == KNOT_TRAILER4 else source_tail)
                 offset = len(source)
                 break
             raise ValueError(f"Unrecognized TRK bank trailer at byte {offset}")

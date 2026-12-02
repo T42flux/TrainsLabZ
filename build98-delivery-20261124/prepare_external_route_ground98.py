@@ -17,6 +17,12 @@ from plan_official_route_bindings98 import dependency_heads
 from prepare_classic_route_ground98 import COL_OFF, GRID, USABLE, source_boards
 from chump_read import decode_kuid, parse_chump
 
+CLASSIC_GRID_REQUEST = "-25:1115:127"
+STOCK_GRID = "-1:6270:127"
+CLASSIC_GRID_REASON = "classic-grid-stock-fallback"
+# Decoded original Base.ja hash-66/kuid _1 6270/grid.texture pixels.
+STOCK_GRID_RGBA_SHA256 = "d54da73fe0a38fd09d1dc310eaf8807117505a0eb61d10a137c28a77b29d41a8"
+
 
 def digest(data):
     return sha256(data).hexdigest()
@@ -56,6 +62,24 @@ def installed_ground(assets):
             entries.setdefault(wire(row["content"], row["packed"]),
                                (texture, supplemental / texture.removeprefix("addons/"), None))
     return entries
+
+
+def classic_grid_binding(requested, installed, exact_sources):
+    if (CLASSIC_GRID_REQUEST in requested and CLASSIC_GRID_REQUEST not in installed
+            and CLASSIC_GRID_REQUEST not in exact_sources and STOCK_GRID in installed
+            and installed[STOCK_GRID][2] is not None):
+        return {CLASSIC_GRID_REQUEST: STOCK_GRID}
+    return {}
+
+
+def verify_classic_grid(assets, installed):
+    texture, png, index = installed[STOCK_GRID]
+    material = read(assets / "catalog/manifest.json")["materials"][index]
+    with Image.open(png) as image:
+        if (material["name"] != "ground.6270_grid" or material["texture"] != texture
+                or image.format != "PNG" or image.size != (128, 128)
+                or digest(image.convert("RGBA").tobytes()) != STOCK_GRID_RGBA_SHA256):
+            raise ValueError("Installed Classic Grid differs from the verified stock paint")
 
 
 def route_bindings(options, keys, route, source_hash):
@@ -181,7 +205,8 @@ def export_ground(boards, palette, indices):
     return bytes(ground), bytes(layers), counts
 
 
-def prepare(options, *, receipt_name="receipt.json", installed_only=False, exact_sources=None):
+def prepare(options, *, receipt_name="receipt.json", installed_only=False, exact_sources=None,
+            classic_grid_fallback=False):
     original = read(options.prepared / receipt_name)
     _, boards, hashes = source_boards(options.source)
     if hashes != original["sourceHashes"]:
@@ -192,7 +217,10 @@ def prepare(options, *, receipt_name="receipt.json", installed_only=False, exact
     route = label(config_key(parse_chump((options.source / "config.chump").read_bytes())["kuid"]))
     requested = original["paintResources"]
     installed = installed_ground(options.assets)
-    missing = requested.keys() - installed.keys()
+    fallback = classic_grid_binding(requested, installed, exact_sources or {}) if classic_grid_fallback else {}
+    if fallback:
+        verify_classic_grid(options.assets, installed)
+    missing = requested.keys() - installed.keys() - fallback.keys()
     if installed_only and missing:
         raise ValueError(f"No exact installed ground texture for {sorted(missing)}")
     if exact_sources is not None:
@@ -203,7 +231,7 @@ def prepare(options, *, receipt_name="receipt.json", installed_only=False, exact
         official = {} if installed_only else route_bindings(options, missing, route, source_hash)
     selected = {}
     for raw in requested:
-        alternate = official.get(raw)
+        alternate = official.get(raw) or fallback.get(raw)
         selected[raw] = raw if raw in installed else alternate
         if selected[raw] is None:
             raise ValueError(f"Unbound authored ground texture: {raw}")
@@ -225,7 +253,8 @@ def prepare(options, *, receipt_name="receipt.json", installed_only=False, exact
                     source, source_hash_entry = cdp[binding]
                     info = prepare_cdp_texture(source, source_hash_entry, Path(temp) / binding.replace(":", "_"), images)
                 bindings_by_resource[binding] = info
-            entries.append(dict(wireKuid=raw, bindingKuid=binding, **info))
+            reason = {"bindingReason": CLASSIC_GRID_REASON} if raw in fallback else {}
+            entries.append(dict(wireKuid=raw, bindingKuid=binding, **reason, **info))
 
     # A stable slot per raw KUID keeps existing GND paint identities distinct across
     # revision aliases, including when two source textures use the same PNG.

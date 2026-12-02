@@ -53,6 +53,8 @@ def main():
     parser.add_argument("audit", type=Path, help="Original Classic privileges audit")
     parser.add_argument("gas_station", type=Path, help="Exact authorized original gas station CDP")
     parser.add_argument("output", type=Path, help="Fresh output and private state directory")
+    parser.add_argument("--carz-gate", choices=("smoke-start", "other-attachment"), default="smoke-start",
+                        help="Expected refusal for the full multi-owner Carz archive")
     opts = parser.parse_args()
     prepared, runtime, stock, audit, gas = (source.resolve(strict=True) for source in
                                             (opts.prepared, opts.runtime, opts.stock, opts.audit, opts.gas_station))
@@ -94,7 +96,8 @@ def main():
             "dispatchSha256": hashlib.sha256(dispatch.encode()).hexdigest(), "desktopDllSha256": dll_sha,
             "desktopRuntime": str(runtime), "stock": str(stock), "prepareManifestSha256": sha(manifest_path),
             "auditSha256": sha(audit), "gasStationCdpSha256": sha(gas), "probeSha256": sha(fixture),
-            "providerAdapterSha256": sha(saf), "privilegeReaderSha256": sha(rights), "generatedProbeSha256": sha(generated)}
+            "providerAdapterSha256": sha(saf), "privilegeReaderSha256": sha(rights), "generatedProbeSha256": sha(generated),
+            "expectedCarzArchiveGate": opts.carz_gate}
     (output / "pins.json").write_text(json.dumps(pins, indent=2) + "\n", encoding="utf-8")
 
     root = Path(os.environ["ProgramFiles"]) / "dotnet"
@@ -110,7 +113,7 @@ def main():
     if run([*compile_args, generated], output / "compile.log", env, 45):
         return 1
     command = [dotnet, "exec", "--runtimeconfig", runtime / "TrainzLab.runtimeconfig.json",
-               "--depsfile", runtime / "TrainzLab.deps.json", runner, stock, audit, gas, output]
+               "--depsfile", runtime / "TrainzLab.deps.json", runner, stock, audit, gas, output, opts.carz_gate]
     if run(command, output / "run.log", env, 60):
         return 1
     if run([*command, "--cold"], output / "cold.log", env, 45):

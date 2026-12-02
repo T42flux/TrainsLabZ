@@ -282,8 +282,9 @@ public static partial class ClassicSourceGroundTextures98
 
     // The prepared add-on schema carries a white swatch for authored untextured materials.
     internal static byte[] PrepareSceneryTexture(Dictionary<string, byte[]> files, string? member,
-        CancellationToken cancellation = default)
-        => EncodePng(member is null ? new Image(1, 1, [255, 255, 255, 255], false) : ReadTexture(files, member, cancellation));
+        CancellationToken cancellation = default, bool reportMissingImages = false)
+        => EncodePng(member is null ? new Image(1, 1, [255, 255, 255, 255], false) :
+            ReadTexture(files, member, cancellation, reportMissingImages));
 
     private static byte[] EncodePng(Image image)
     {
@@ -293,7 +294,8 @@ public static partial class ClassicSourceGroundTextures98
         return output.ToArray();
     }
 
-    private static Image ReadTexture(Dictionary<string, byte[]> files, string path, CancellationToken cancellation)
+    private static Image ReadTexture(Dictionary<string, byte[]> files, string path, CancellationToken cancellation,
+        bool reportMissingImages = false)
     {
         if (path.EndsWith(".texture", StringComparison.OrdinalIgnoreCase))
             return DecodeBakedTexture(path, files[path], cancellation);
@@ -340,8 +342,9 @@ public static partial class ClassicSourceGroundTextures98
         Image Read(string binding)
         {
             string member = ResolveRelative(binding, parent);
-            return files.TryGetValue(member, out var bytes) ? DecodeImage(member, bytes) :
-                throw new InvalidDataException("Missing declared ground image: " + member);
+            if (files.TryGetValue(member, out var bytes)) return DecodeImage(member, bytes);
+            string message = "Missing declared ground image: " + member;
+            throw reportMissingImages ? new FileNotFoundException(message, member) : new InvalidDataException(message);
         }
     }
 

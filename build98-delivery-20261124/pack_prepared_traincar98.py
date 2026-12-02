@@ -14,6 +14,8 @@ from stage_inherited_candidate98 import walk_stage
 
 MIB = 1024 * 1024
 VEHICLE_SCHEMAS = {f"trainzlab-local-vehicle-preparation/{version}" for version in (2, 3, 4)}
+CLASSIC_STEAM = "trainzlab-classic-steam-vehicle/1"
+VEHICLE_SCHEMAS.add(CLASSIC_STEAM)
 BUMP_TANGENTS = "bump_tangents.bin"
 
 
@@ -55,13 +57,20 @@ def describe_vehicle(root):
                 if not (1 <= width <= 4096 and 1 <= height <= 4096) or decoded > 128 * MIB:
                     raise ValueError("Prepared texture dimensions or decoded byte budget exceeded")
             elif (member not in {"vehicle.json", "meshes.bin", BUMP_TANGENTS, "donor.trc", "cab-sidecar/cab.json",
-                                  "cab-sidecar/meshes.bin"}
+                                  "cab-sidecar/meshes.bin", "cab-sidecar/cab_catalogue.json",
+                                  "cab-sidecar/cab_control_sources.json", "cab-sidecar/cab_materials.json",
+                                  "cab-sidecar/bump_tangents.bin"}
                   and not member.startswith(("original/", "cab-sidecar/original/"))):
                 raise ValueError(f"Unexpected prepared traincar member {member}")
             folded.add(logical.casefold())
             files[logical] = path
             members[logical] = {"size": size, "sha256": digest}
     required = {"vehicle.json", "meshes.bin", "original/body/config.chump"}
+    if metadata["schema"] == CLASSIC_STEAM:
+        placement = members.get(owner + "/original/placement.trc")
+        if ("donor" in metadata or placement is None or placement["size"] > 8 * MIB or
+                placement["sha256"] != metadata["sourcePlacement"]["bankSha256"]):
+            raise ValueError("Classic steam preparation requires the exact retained native placement bank")
     if any(name.startswith(owner + "/cab-sidecar/") for name in files):
         required |= {"cab-sidecar/cab.json", "cab-sidecar/meshes.bin", "cab-sidecar/original/interior/config.chump"}
     if not {owner + "/" + name for name in required} <= files.keys():

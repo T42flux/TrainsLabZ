@@ -27,7 +27,13 @@ internal static class Build98AndroidClassicGeneralCdpProbe
     public static int Main(string[] args)
     {
         string assets = args[0], output = args[3], gas = args[2];
-        bool cold = args.Length == 5 && args[4] == "--cold";
+        string carzArchiveGate = args[4] switch
+        {
+            "smoke-start" => "Classic scenery smoke0: requires 1 value(s) in start",
+            "other-attachment" => "Classic scenery smoke: the source mesh declares an attachment with another runtime owner",
+            _ => throw new ArgumentException("Unknown full Carz CDP test expectation"),
+        };
+        bool cold = args.Length == 6 && args[5] == "--cold";
         string gasState = Path.Combine(output, "gas-station");
         var checks = new JsonObject();
         var failures = new JsonArray();
@@ -67,7 +73,7 @@ internal static class Build98AndroidClassicGeneralCdpProbe
                 (Key: "86105:60600:2", Gate: "86105:60600:2 field requires another receiver: allows-mixing",
                     ArchiveGate: "86105:60600:2 field requires another receiver: allows-mixing"),
                 (Key: "447264:1132:1", Gate: "Classic Track Object field requires its own runtime support: nightmode",
-                    ArchiveGate: "Classic scenery smoke0: requires 1 value(s) in start"),
+                    ArchiveGate: carzArchiveGate),
             };
             foreach (var fixture in cases)
             {

@@ -1,4 +1,4 @@
-"""Read OBS8 poses and attached rail coordinates without rewriting the source bank."""
+"""Read supported legacy OBS poses and rail coordinates from the source bank."""
 
 from collections import Counter
 from dataclasses import dataclass
@@ -9,6 +9,8 @@ import struct
 
 HEADER = struct.pack("<3I", 8, 5, 8)
 TRAILER = struct.pack("<6I", 0xffffffff, 16, 0xfeedceeb, 5, 8, 0xffffffff)
+HEADER7 = struct.pack("<2I", 7, 4)
+TRAILER7 = struct.pack("<5I", 0xffffffff, 12, 0xfeedceeb, 1, 0xffffffff)
 ATTACHED = {b"bOnj", b"bOgs", b"2Ost"}
 COMPOUND = {b"DNIm", b"IUBm", b"bOtt"}
 MAP_OBJECTS = ATTACHED | COMPOUND | {b"bOmc", b"JBOm"}
@@ -47,12 +49,22 @@ class LegacyActor:
     base_offset: int
     name: str
     subclass_offset: int
+    serialized_actor_version: bool = True
+
+    @property
+    def actor_end(self):
+        return self.base_offset + 28 + self.serialized_actor_version
+
+    @property
+    def serialized_actor_wire(self):
+        return self.body[self.base_offset:self.actor_end]
 
     @property
     def actor_wire(self):
-        # ANG1 0x181ff8 consumes version + SectorPosition + three float words
-        # with OBS global version 8. Actor version 0 has no layer byte.
-        return self.body[self.base_offset:self.base_offset + 29]
+        # ANG1 0x181ff8 reads the version byte for global OBS versions above 7.
+        # Callers consume a uniform Actor0 view, whose marker is zero.
+        wire = self.serialized_actor_wire
+        return wire if self.serialized_actor_version else b"\0" + wire
 
     @property
     def subclass(self):
@@ -135,49 +147,57 @@ def read_compound(suffix, identity, industry):
 
 
 def read_legacy_obs(data):
-    if not data.startswith(HEADER):
-        raise ValueError("Expected an OBS8/version-5 route bank")
+    if data.startswith(HEADER):
+        header, trailer, version = HEADER, TRAILER, 8
+    elif data.startswith(HEADER7):
+        header, trailer, version = HEADER7, TRAILER7, 7
+    else:
+        raise ValueError("Expected an OBS7/version-4 or OBS8/version-5 route bank")
+    serialized_actor_version = version >= 8
+    actor_length = 28 + serialized_actor_version
     ids = set()
-    offset = len(HEADER)
+    offset = len(header)
     while offset + 4 <= len(data):
         if data[offset:offset + 4] == b"\xff" * 4:
-            if data[offset:] != TRAILER:
-                raise ValueError("Unexpected OBS8 tail container")
+            if data[offset:] != trailer:
+                raise ValueError(f"Unexpected OBS{version} tail container")
             return
         if offset + 20 > len(data):
-            raise ValueError(f"Truncated OBS8 record at {offset}")
+            raise ValueError(f"Truncated OBS{version} record at {offset}")
         identity, tag, content, packed, length = struct.unpack_from("<I4sIII", data, offset)
         end = offset + 20 + length
         if identity in ids or end > len(data):
-            raise ValueError(f"Duplicate or truncated OBS8 actor {identity}")
+            raise ValueError(f"Duplicate or truncated OBS{version} actor {identity}")
         ids.add(identity)
         body = data[offset + 20:end]
-        if tag == b"sbom" and length == 29:
+        if version == 8 and tag == b"sbom" and length == actor_length:
             actor_at, name, subclass_at = 0, "", length
-        elif tag in MAP_OBJECTS and length >= 42 and struct.unpack_from("<I", body)[0] == 3:
+        elif tag in MAP_OBJECTS and length >= 13 + actor_length and struct.unpack_from("<I", body)[0] == 3:
             # ANG1 0x4ddbf0, MapObject v3, reads tint, skips the script flag,
             # then reads Actor and the length-prefixed terminated string.
             actor_at = 8
-            name_length, = struct.unpack_from("<I", body, actor_at + 29)
-            name_at = actor_at + 33
+            name_length, = struct.unpack_from("<I", body, actor_at + actor_length)
+            name_at = actor_at + actor_length + 4
             subclass_at = name_at + name_length
             if not name_length or subclass_at > length or body[subclass_at - 1] != 0:
                 raise ValueError(f"Invalid MapObject3 name for actor {identity}")
             name = body[name_at:subclass_at - 1].decode("utf-8")
         else:
-            raise ValueError(f"Unsupported OBS8 actor {identity} class {tag!r}")
-        if body[actor_at] != 0 or not all(math.isfinite(value) for value in
-                                         struct.unpack_from("<6f", body, actor_at + 5)):
+            raise ValueError(f"Unsupported OBS{version} actor {identity} class {tag!r}")
+        pose_at = actor_at + 4 + serialized_actor_version
+        if ((serialized_actor_version and body[actor_at] != 0) or
+                not all(map(math.isfinite, struct.unpack_from("<6f", body, pose_at)))):
             raise ValueError(f"Invalid Actor0 pose for actor {identity}")
-        actor = LegacyActor(identity, tag, content, packed, body, actor_at, name, subclass_at)
+        actor = LegacyActor(identity, tag, content, packed, body, actor_at, name, subclass_at,
+                            serialized_actor_version)
         _ = actor.subclass
         yield actor
         offset = end
-    raise ValueError("OBS8 bank has no complete tail container")
+    raise ValueError(f"OBS{version} bank has no complete tail container")
 
 
 def summarize(data, actors):
     return dict(sourceSha256=sha256(data).hexdigest(),
                 actors=len(actors),
                 classes=dict(sorted(Counter(actor.tag.decode("ascii") for actor in actors).items())),
-                actorWireSha256=sha256(b"".join(actor.actor_wire for actor in actors)).hexdigest())
+                actorWireSha256=sha256(b"".join(actor.serialized_actor_wire for actor in actors)).hexdigest())

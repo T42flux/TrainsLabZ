@@ -171,7 +171,7 @@ def main():
     assert not unused.exists()
 
     none, = invoke("missing-route-options", None, [second_route], out / "diagnostics-only")
-    assert none["status"] == "unsupported" and "--route-environment and --route-track-materials" in none["reason"]
+    assert none["status"] == "unsupported" and "matching map and profile" in none["reason"] and "--route-track-materials" in none["reason"]
     if args.admitted_state:
         admitted = args.admitted_state.resolve()
         data = admitted / "UserData"

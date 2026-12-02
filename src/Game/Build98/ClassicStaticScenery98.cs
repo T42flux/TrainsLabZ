@@ -129,7 +129,7 @@ public static partial class ClassicSourceGroundTextures98
                 foreach (var geometry in ClassicStaticIm98.Read(files[member], member, cancellation, anchors))
                 {
                     var (materialIndex, materialName) = owner.Trackside is null
-                        ? materials.Add(geometry.Material.Span, member)
+                        ? materials.AddScenery(geometry.Material.Span, member)
                         : materials.AddTrackside(geometry.Material.Span, member);
                     if (owner.Trackside is not null) meshFiles.Add(member.ToLowerInvariant());
                     string name = owner.Name + "/" + materialName;
@@ -164,6 +164,8 @@ public static partial class ClassicSourceGroundTextures98
                 if (smokeAnchors is not null)
                     description.Add("smoke", RawScenerySmoke98.Bind(owner.Smoke98, smokeAnchors));
             }
+            var missingTextures = materials.MissingTextures.ToArray();
+            if (missingTextures.Length > 0) description.Add("missingTextures", missingTextures);
             foreach (var (path, png) in materials.Textures)
                 Add(path, png);
             if (!string.IsNullOrEmpty(downloadStationId))

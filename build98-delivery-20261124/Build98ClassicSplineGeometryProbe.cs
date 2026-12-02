@@ -153,8 +153,12 @@ var lightingTerms = Clone(authored, "caps/start.im", bytes =>
     int name = bytes.AsSpan().IndexOf("post*m.notex\0"u8);
     BinaryPrimitives.WriteSingleLittleEndian(bytes.AsSpan(name + "post*m.notex\0"u8.Length + 12), .25f);
 });
-Refuse("ordinary spline lighting needs its own contract", lightingTerms, probeName, refs, 8_000_000,
-    "independent MATL lighting requires its own spline renderer contract");
+object litSpline = Convert(lightingTerms, probeName, refs, 8_000_000);
+var litRows = JsonSerializer.SerializeToNode(Property(litSpline, "Materials"))!.AsArray();
+Check(litRows.Any(row => row?["classicLighting"]?["ambient"]?[0]?.GetValue<float>() == .25f),
+    "lit spline preserves independent authored ambient");
+Refuse("unlit river retains its active lighting boundary", lightingTerms, probeName, refs, 8_000_000,
+    "independent MATL lighting requires its own spline renderer contract", false);
 var longPart = Clone(authored, "caps/end.pm", bytes =>
 {
     int vertices = bytes.AsSpan().IndexOf("GEOM"u8) + 8 + 28;

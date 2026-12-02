@@ -33,18 +33,41 @@ var startup = method.CreateDelegate<Action<string, string>>();
 Environment.SetEnvironmentVariable("TRAINZLAB_LEGACY_STATE", null);
 string game = typeof(AssetLoader).Assembly.Location;
 string stockIndex = Path.Combine(assets, "prebuilt", "assets-index.json");
+string? coldStateRoot = Environment.GetEnvironmentVariable("B98_COMPILED_CENSUS_STATE");
+bool coldRead = Environment.GetEnvironmentVariable("B98_COMPILED_CENSUS_COLD_READ") == "1";
+string cohortHash = Hex(SHA256.HashData(caseData));
+if (coldStateRoot is not null) coldStateRoot = Path.GetFullPath(coldStateRoot);
+if (coldRead && coldStateRoot is null)
+    throw new InvalidOperationException("Set B98_COMPILED_CENSUS_STATE for the separate cold read.");
+if (coldStateRoot is not null)
+{
+    string marker = Path.Combine(coldStateRoot, "cohort.sha256");
+    if (coldRead)
+    {
+        if (File.ReadAllText(marker) != cohortHash)
+            throw new InvalidDataException("The cold state belongs to a different cohort.");
+    }
+    else
+    {
+        if (Directory.Exists(coldStateRoot) || File.Exists(coldStateRoot))
+            throw new IOException("Intake requires a fresh state directory.");
+        Directory.CreateDirectory(coldStateRoot);
+        File.WriteAllText(marker, cohortHash);
+    }
+}
 Directory.CreateDirectory(Path.GetDirectoryName(resultPath)!);
 using var result = new StreamWriter(new FileStream(resultPath, FileMode.CreateNew)) { AutoFlush = true };
 Write(new JsonObject {
     ["schema"] = "trainzlab-classic-compiled-census-result/1", ["record"] = "run",
-    ["selection"] = casesPath, ["selectionSha256"] = Hex(SHA256.HashData(caseData)),
+    ["selection"] = casesPath, ["selectionSha256"] = cohortHash,
     ["censusSha256"] = String(input.GetProperty("census"), "sha256"),
     ["assets"] = assets, ["stockIndexSha256"] = File.Exists(stockIndex) ? FileHash(stockIndex) : null,
     ["game"] = game, ["gameSha256"] = FileHash(game),
-    ["startup"] = method.Name, ["originalArchives"] = cases.GetArrayLength(), ["isolationLimit"] = remainingIsolation
+    ["startup"] = method.Name, ["originalArchives"] = cases.GetArrayLength(), ["isolationLimit"] = remainingIsolation,
+    ["processId"] = Environment.ProcessId, ["coldRead"] = coldRead
 });
 
-int expectedCount = 0, originalQueued = 0, originalPublished = 0, isolatedPublished = 0, skipped = 0, inputErrors = 0;
+int expectedCount = 0, originalQueued = 0, originalPublished = 0, isolatedPublished = 0, skipped = 0, inputErrors = 0, coldVisible = 0;
 foreach (var item in cases.EnumerateArray())
 {
     string path = String(item, "path"), sourceHash = String(item, "sha256");
@@ -52,6 +75,35 @@ foreach (var item in cases.EnumerateArray())
     var providers = expected.Select(row => String(row, "provider")).ToArray();
     expectedCount += providers.Length;
     var owners = item.GetProperty("originalOwners");
+    if (coldRead)
+    {
+        var state = RetainedState(coldStateRoot!, sourceHash);
+        var status = new JsonArray();
+        string? error = null;
+        try
+        {
+            if (!Directory.Exists(state))
+                throw new DirectoryNotFoundException("No recorded intake state for " + sourceHash);
+            var rows = ImportedContentInventory98.Read(assets, state).Rows;
+            foreach (string provider in providers)
+            {
+                var row = rows.FirstOrDefault(asset => asset.Kuid == provider);
+                if (row is not null) coldVisible++;
+                status.Add(new JsonObject { ["provider"] = provider, ["visible"] = row is not null,
+                    ["section"] = row?.Section, ["kind"] = row?.Kind,
+                    ["missingDependencies"] = row is null ? null : Strings(row.Dependencies
+                        .Where(dep => dep.Status == ImportedContentDependencyStatus98.Missing).Select(dep => dep.Kuid)) });
+            }
+        }
+        catch (Exception fault) when (fault is IOException or InvalidDataException or UnauthorizedAccessException or JsonException)
+        {
+            inputErrors++;
+            error = Detail(fault);
+        }
+        Write(new JsonObject { ["record"] = "cold-inventory", ["archive"] = path, ["archiveSha256"] = sourceHash,
+            ["expected"] = status, ["error"] = error });
+        continue;
+    }
     Write(new JsonObject {
         ["record"] = "archive", ["archive"] = path, ["archiveSha256"] = sourceHash, ["length"] = item.GetProperty("length").GetInt32(),
         ["outerFrames"] = Copy(item.GetProperty("outerFrames")), ["originalOwners"] = Copy(owners), ["expected"] = Copy(item.GetProperty("expected"))
@@ -109,7 +161,13 @@ foreach (var item in cases.EnumerateArray())
         string[] wanted, JsonElement? owner)
     {
         const string tempPrefix = "trainzlab-classic-census-";
-        string state = Directory.CreateTempSubdirectory(tempPrefix).FullName;
+        bool retain = coldStateRoot is not null && owner is null;
+        string state = retain ? RetainedState(coldStateRoot!, transportHash) : Directory.CreateTempSubdirectory(tempPrefix).FullName;
+        if (retain)
+        {
+            if (Directory.Exists(state)) throw new IOException("Duplicate retained archive state " + transportHash);
+            Directory.CreateDirectory(state);
+        }
         string userData = Path.Combine(state, "UserData");
         string inbox = Path.Combine(userData, "editing", "kuid-inbox");
         string index = Path.Combine(userData, "assets-index.json");
@@ -166,22 +224,34 @@ foreach (var item in cases.EnumerateArray())
         }
         finally
         {
-            var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-            if (!string.Equals(Path.GetDirectoryName(Path.GetFullPath(state)), Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.GetTempPath())), comparison) ||
-                !Path.GetFileName(state).StartsWith(tempPrefix, StringComparison.Ordinal) || (File.GetAttributes(state) & FileAttributes.ReparsePoint) != 0)
-                throw new IOException("Refused to remove an unexpected probe scratch path: " + state);
-            Directory.Delete(state, recursive: true);
+            if (!retain)
+            {
+                var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+                if (!string.Equals(Path.GetDirectoryName(Path.GetFullPath(state)), Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.GetTempPath())), comparison) ||
+                    !Path.GetFileName(state).StartsWith(tempPrefix, StringComparison.Ordinal) || (File.GetAttributes(state) & FileAttributes.ReparsePoint) != 0)
+                    throw new IOException("Refused to remove an unexpected probe scratch path: " + state);
+                Directory.Delete(state, recursive: true);
+            }
         }
     }
 }
 
 Write(new JsonObject { ["record"] = "summary", ["expectedProviderOccurrences"] = expectedCount,
     ["originalQueued"] = originalQueued, ["originalPublished"] = originalPublished, ["isolatedAdditionalPublished"] = isolatedPublished,
-    ["isolationSkipped"] = skipped, ["inputErrors"] = inputErrors });
-Console.WriteLine($"Classic census complete. Original CDPs queued {originalQueued}/{expectedCount} and published {originalPublished}/{expectedCount}. " +
-    $"Diagnostic owner envelopes additionally published {isolatedPublished}. Input errors {inputErrors}.");
+    ["isolationSkipped"] = skipped, ["inputErrors"] = inputErrors, ["coldInventoryVisible"] = coldVisible });
+Console.WriteLine(coldRead
+    ? $"Cold Imported Content read: {coldVisible}/{expectedCount} visible. Read errors {inputErrors}."
+    : $"Classic census complete. Original CDPs queued {originalQueued}/{expectedCount} and published {originalPublished}/{expectedCount}. " +
+      $"Diagnostic owner envelopes additionally published {isolatedPublished}. Input errors {inputErrors}.");
 
 void Write(JsonObject row) => result.WriteLine(row.ToJsonString());
+
+static string RetainedState(string root, string hash)
+{
+    if (hash.Length != 64 || hash.Any(c => c is not (>= '0' and <= '9') and not (>= 'a' and <= 'f')))
+        throw new InvalidDataException("Invalid retained archive digest.");
+    return Path.Combine(root, "archive-" + hash);
+}
 
 static MemoryStream OwnerEnvelope(FileStream archive, JsonElement owner, int version)
 {

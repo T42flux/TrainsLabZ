@@ -14,6 +14,7 @@ from import_local_kuid98 import (
     folder_key, parse_jirf, project_classic_materials, read_config, rights_restricted, safe_member, scalar, write_json,
 )
 from import_local_stock98 import read_source, reject_link, source_record, vehicle_key, HEADER, SENTINEL
+from classic_progressive_mesh98 import validate_progressive_model
 
 
 def digest(data):
@@ -122,6 +123,8 @@ class WagonConversion(Conversion):
         from build55_crossing_anim import im_bind_poses
 
         original = asset.read(path)
+        if path.casefold().endswith(".pm"):
+            validate_progressive_model(original, path)
         parsed = project_classic_materials(parse_jirf(original))
         if any(any(raw["geom"].get(tag) for tag in ("weights", "influences")) for raw in parsed["meshes"]):
             raise ValueError(f"Skinned geometry requires an additional binding: {path}")
@@ -168,6 +171,7 @@ def gl(point):
 
 
 def levels(asset, reference):
+    reference = safe_member(reference).as_posix()
     if not reference.lower().endswith(".lm"):
         return [(None, reference)], None
     text = asset.read(reference + ".txt").decode("utf-8-sig")

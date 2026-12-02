@@ -129,4 +129,69 @@ internal static partial class Build98AndroidClassicSafProbe
         }
         return new { key, explicitReverse, speed, elapsed, trucks };
     }
+
+    private static object VerifyElectricVehicle(string stock, string state, JsonNode row)
+    {
+        string key = ProbeText(row, "kuid");
+        string root = ExactVehicle(stock, state, key, 1);
+        string host = ProbeText(row, "host");
+        Require(BakedSnapshot(root).SequenceEqual(BakedSnapshot(host)),
+            "The Android prepared locomotive differs from the exact host package.");
+        var list = LoadReceiverVehicle(stock, root);
+        var receiver = list.Cast<object>().Single();
+        var template = (TrainzLab.Engine.QuickDriveVehicleTemplate)ReceiverValue(receiver, "Template")!;
+        var rig = (TrainzLab.Assets.VehicleAnimationCatalogue.Vehicle)ReceiverValue(receiver, "Animation")!;
+        Require(template.Spec.Powered && template.Spec.Engine is not null && rig.Bogies.Count() == 2,
+            "The prepared locomotive lost its original power and bogey owners.");
+        var electric = ReceiverValue(receiver, "ElectricAudio")!;
+        var bank = (IReadOnlyDictionary<string, byte[]>)ReceiverValue(electric, "Samples")!;
+        Require(bank.Count == row["engineSamples"]!.GetValue<int>(), "Electric engine/horn sample count differs.");
+
+        bool authored = row["authored"]!.GetValue<bool>();
+        var horn = ReceiverValue(receiver, "HornAudio");
+        var numbers = ReceiverValue(receiver, "AlphaNumbers98");
+        var cab = ReceiverValue(receiver, "ClassicElectricCab98");
+        Require((horn is not null) == authored && (numbers is not null) == authored && (cab is not null) == authored,
+            "Original and retained legacy electric branches differ.");
+        if (!authored) return new { key, samples = bank.Count, authored };
+
+        Require((string)ReceiverValue(horn!, "SourceKey")! == ProbeText(row, "hornKuid") &&
+            (bool)ReceiverValue(horn!, "TwoPart")!, "Original two-part horn identity differs.");
+        var hornSamples = (IReadOnlyDictionary<string, byte[]>)ReceiverValue(horn!, "Samples")!;
+        foreach (var sample in row["hornSamples"]!.AsObject())
+            Require(Convert.ToHexString(SHA256.HashData(hornSamples[sample.Key])).ToLowerInvariant() ==
+                sample.Value!.GetValue<string>(), "An authored horn phase changed.");
+
+        var surfaces = (System.Collections.IEnumerable)ReceiverValue(numbers!, "Surfaces")!;
+        var textureFor = numbers!.GetType().GetMethod("TextureFor", ReceiverMember)!;
+        var expectedDigits = row["digits"]!.AsObject();
+        var digits = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var pair in surfaces)
+        {
+            var surface = ReceiverValue(pair, "Value")!;
+            string slot = $"{ReceiverValue(surface, "Position")}:{ReceiverValue(surface, "Font")}";
+            var actual = (TrainzLab.Assets.TextureImage)textureFor.Invoke(numbers, [surface, ProbeText(row, "number")])!;
+            var blank = (TrainzLab.Assets.TextureImage)textureFor.Invoke(numbers, [surface, ""])!;
+            string digest = Convert.ToHexString(SHA256.HashData(actual.Rgba)).ToLowerInvariant();
+            Require(digest == expectedDigits[slot]!.GetValue<string>() && blank.HasAlpha &&
+                Enumerable.Range(0, blank.Width * blank.Height).All(i => blank.Rgba[i * 4 + 3] == 0),
+                "The authored running number chose a different glyph or missing-glyph fallback.");
+            digits.Add(slot, digest);
+        }
+        Require(digits.Count == expectedDigits.Count, "The exact prepared vehicle lost a number surface.");
+
+        var cabSource = (TrainzLab.Assets.CabControlSources.Interior)cab!.GetType().GetField("Item1")!.GetValue(cab)!;
+        var interior = (TrainzLab.Assets.CabCatalogue)ReceiverValue(receiver, "Interior")!;
+        Require(cabSource.Controls.Count == row["cabControls"]!.GetValue<int>() &&
+            interior.Parts.Count == row["cabParts"]!.GetValue<int>() &&
+            interior.CameraEntry == ProbeText(row, "camera") &&
+            interior.Parts.Any(part => part.ControlName == "window" && part.Opacity == .2f),
+            "The original cab controls, selected camera, exact indexed geometry or window opacity differ.");
+        var rigidParts = rig.Bogies.Select(truck => truck.Parts.Select(index => template.Parts[index]).ToArray()).ToArray();
+        Require(rigidParts.All(parts => parts.Count(part => part.BoneBinding is not null) ==
+            row["animatedPartsPerTruck"]!.GetValue<int>()) && rigidParts[0].All(part => part.YawDeg == 0) &&
+            rigidParts[1].All(part => part.YawDeg == 180), "The original rigid truck ownership or reversal differs.");
+        return new { key, samples = bank.Count, authored, hornSamples = hornSamples.Count, digits,
+            cabControls = cabSource.Controls.Count, cabParts = interior.Parts.Count, interior.CameraEntry };
+    }
 }

@@ -25,7 +25,7 @@ from plan_official_route_bindings98 import actor_records
 from prepare_classic_route_ground98 import prepare as prepare_terrain
 from classic_route_water98 import has_water_header, prepare_water
 from prepare_external_route_geometry98 import native_inputs
-from prepare_external_route_ground98 import installed_ground, prepare as prepare_paint
+from prepare_external_route_ground98 import classic_grid_binding, installed_ground, prepare as prepare_paint
 from prepare_fresh_session_bundles98 import digest, encoded
 from prepare_legacy_route_import98 import MAX_BUILD, source_members, train_usage
 from prepare_classic_profile_vehicle_inputs98 import bind_profile_vehicles, prepare_profile_vehicle_packages
@@ -99,7 +99,7 @@ class AuthoredProfileSource:
         return "-".join(map(str, self.key[:2]))
 
 
-def read_profile(root, route_key):
+def read_profile(root, route_key, route_objects_version=None):
     extra = sorted(member.name for member in root.iterdir()
                    if member.name.casefold().startswith(("profile.", "profile_")) and
                    member.name.casefold() not in PROFILE_FILES)
@@ -115,10 +115,14 @@ def read_profile(root, route_key):
             bank[name] = exact_member(root, name)
     dat = bank["profile.dat"]
     if dat.startswith(b"\x01\x00\x00\x00"):
-        groups = inspect_compact_trains(dat)
+        groups = inspect_compact_trains(dat, objects_version=route_objects_version)
         count = sum(row["declaredVehicles"] for row in groups)
         gaps = [f"Classic profile {label(key)}: DAT1 requires a legacy train, rule and clock reader "
                 f"(compact train groups {len(groups)}, vehicle entries {count})"]
+        for group in groups:
+            if lead := group.get("leadPlacement"):
+                gaps.append(f"Compact manager {group['manager']} lead placement: {label(lead['resource'])}, "
+                            f"{lead['name']!r}, span {lead['coordinate']['handle']}")
         if absent := [name for name in PROFILE_FILES if name not in bank]:
             gaps.append("Absent original profile companions: " + ", ".join(sorted(absent)))
         raise ValueError("\n".join(gaps))
@@ -301,13 +305,15 @@ def prepare(options):
     map_members = source_members(options.map_source)
     route_bank = {name: exact_member(options.map_source, member.name) for name, member in sorted(map_members.items())}
     route_config, route_key = config_identity(route_bank, "map")
+    route_objects = route_bank["mapfile.obs"]
+    route_objects_version = int.from_bytes(route_objects[:4], "little")
     gaps = []
     if missing := set(ROUTE_EDITOR_FILES) - route_bank.keys():
         gaps.append("Missing native editor map members: " + ", ".join(sorted(missing)))
     profiles = []
     for root in profile_roots:
         try:
-            profiles.append(read_profile(root, route_key))
+            profiles.append(read_profile(root, route_key, route_objects_version))
         except ValueError as error:
             gaps.append(str(error))
     absent_route = sorted(set(ROUTE_OPTIONAL_FILES) - route_bank.keys())
@@ -387,10 +393,11 @@ def prepare(options):
         installed_paint = installed_ground(stock)
         needed_paint = ground["paintResources"].keys() - installed_paint.keys()
         paint = local_paint(options.paint_source, needed_paint)
+        fallback_paint = classic_grid_binding(needed_paint, installed_paint, paint)
         gaps = {}
         if missing_splines:
             gaps["missing spline catalogue KUIDs"] = missing_splines
-        if missing := needed_paint - paint.keys():
+        if missing := needed_paint - paint.keys() - fallback_paint.keys():
             gaps["missing exact groundtexture KUIDs"] = sorted(missing)
         bridge_lanes, bridge_specs = {}, {}
         if bridges and not missing_splines:
@@ -460,11 +467,6 @@ def prepare(options):
                 gaps["route water"] = str(error)
         if not links:
             gaps["missing route track"] = "A playable authored profile requires a bound route graph"
-        typed_source_assets = sorted({program["typedProvider"]["scriptAsset"]
-                                      for _, programs, _, _ in profile_rules.values()
-                                      for program in programs if "typedProvider" in program})
-        if typed_source_assets:
-            gaps["typed rule source verified, runtime provider validation pending"] = typed_source_assets
         if gaps:
             raise ValueError("Classic route/profile preparation has unresolved inputs:\n" + json.dumps(gaps, indent=2))
 
@@ -488,7 +490,7 @@ def prepare(options):
 
         paint_dir = route / "external-ground-catalogue"
         prepare_paint(SimpleNamespace(source=sources, prepared=route, assets=stock, output=paint_dir),
-                      receipt_name="classic_ground.json", exact_sources=paint)
+                      receipt_name="classic_ground.json", exact_sources=paint, classic_grid_fallback=True)
         (route / "consists.bin").write_bytes(b"TLCP\x02\0\0\0" + bytes(12))
         coverage = dict(sourceHashes={name: digest(data) for name, data in route_bank.items()})
         absent_profiles = {label(profile.key): sorted(set(PROFILE_FILES) - source_profiles[profile.session].keys())

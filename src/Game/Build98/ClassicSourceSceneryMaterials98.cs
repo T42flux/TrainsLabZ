@@ -40,6 +40,11 @@ internal sealed partial class ClassicSourceSceneryMaterials98(Dictionary<string,
     private readonly Dictionary<MaterialKey, int> materialIds = [];
     private readonly Dictionary<string, byte[]> textures = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> prepared = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<(string Mesh, string Binding, string Member)> missingTextures = [];
+    internal IEnumerable<object> MissingTextures => missingTextures
+        .OrderBy(row => row.Mesh, StringComparer.Ordinal).ThenBy(row => row.Binding, StringComparer.Ordinal)
+        .ThenBy(row => row.Member, StringComparer.Ordinal)
+        .Select(row => new { mesh = row.Mesh, binding = row.Binding, member = row.Member });
     private int textureBytes;
     internal IReadOnlyList<Row> Rows => rows;
     internal IReadOnlyDictionary<string, byte[]> Textures => textures;
@@ -49,6 +54,9 @@ internal sealed partial class ClassicSourceSceneryMaterials98(Dictionary<string,
     internal (int MaterialIndex, string Name) Add(ReadOnlySpan<byte> material, string meshRelativePath) =>
         AddMaterial(material, meshRelativePath, allowLighting: true, allowFinishes: false);
 
+    internal (int MaterialIndex, string Name) AddScenery(ReadOnlySpan<byte> material, string meshRelativePath) =>
+        AddMaterial(material, meshRelativePath, allowLighting: true, allowFinishes: false, allowMissingTexture: true);
+
     internal (int MaterialIndex, string Name) AddSpline(ReadOnlySpan<byte> material, string meshRelativePath,
         bool allowAuthoredWorldTerms) =>
         AddMaterial(material, meshRelativePath, allowLighting: allowAuthoredWorldTerms, allowFinishes: allowAuthoredWorldTerms);
@@ -57,7 +65,7 @@ internal sealed partial class ClassicSourceSceneryMaterials98(Dictionary<string,
         AddMaterial(material, meshRelativePath, allowLighting: true, allowFinishes: false, plainTrackside: true);
 
     private (int MaterialIndex, string Name) AddMaterial(ReadOnlySpan<byte> material, string meshRelativePath,
-        bool allowLighting, bool allowFinishes, bool plainTrackside = false)
+        bool allowLighting, bool allowFinishes, bool plainTrackside = false, bool allowMissingTexture = false)
     {
         cancellation.ThrowIfCancellationRequested();
         var input = new MaterialReader(material, meshRelativePath);
@@ -97,8 +105,16 @@ internal sealed partial class ClassicSourceSceneryMaterials98(Dictionary<string,
             throw input.Invalid("invalid authored MATL lighting values");
 
         string? reference = ReadDiffuse(ref input, name, materialType, count);
-        string path = reference is null ? "" : ResolveTexture(reference, meshRelativePath);
-        return RowsFor(new(name, PrepareTexture(path), color, sided != 0, authoredLighting, null));
+        try
+        {
+            string path = reference is null ? "" : ResolveTexture(reference, meshRelativePath, allowMissingTexture);
+            return RowsFor(new(name, PrepareTexture(path, allowMissingTexture), color, sided != 0, authoredLighting, null));
+        }
+        catch (FileNotFoundException error) when (allowMissingTexture && reference is not null && error.FileName is not null)
+        {
+            missingTextures.Add((meshRelativePath, reference, error.FileName));
+            return RowsFor(new(name, PrepareTexture(""), new(1, 1, 1, color.W), sided != 0, null, null));
+        }
     }
 
     private static SourceBinding ReadBinding(ref MaterialReader input) => new(input.UInt(), input.Text(), input.Number());
@@ -133,11 +149,12 @@ internal sealed partial class ClassicSourceSceneryMaterials98(Dictionary<string,
         return PrepareTexture(sources[0]);
     }
 
-    private string PrepareTexture(string path)
+    private string PrepareTexture(string path, bool reportMissingImages = false)
     {
         if (prepared.TryGetValue(path, out string? texture)) return texture;
         cancellation.ThrowIfCancellationRequested();
-        byte[] png = ClassicSourceGroundTextures98.PrepareSceneryTexture(members, path.Length == 0 ? null : path, cancellation);
+        byte[] png = ClassicSourceGroundTextures98.PrepareSceneryTexture(members, path.Length == 0 ? null : path,
+            cancellation, reportMissingImages);
         cancellation.ThrowIfCancellationRequested();
         string member = "textures/" + Convert.ToHexString(SHA256.HashData(png)).ToLowerInvariant() + ".png";
         if (!textures.ContainsKey(member))
@@ -152,22 +169,28 @@ internal sealed partial class ClassicSourceSceneryMaterials98(Dictionary<string,
         return texture;
     }
 
-    private string ResolveTexture(string reference, string meshPath)
+    private string ResolveTexture(string reference, string meshPath, bool reportMissing = false)
     {
         string normalized = reference.Trim().Replace('\\', '/');
         int split = meshPath.LastIndexOf('/');
         string parent = split < 0 ? "" : meshPath[..split];
         if (normalized.StartsWith('/') || normalized.Length >= 3 && normalized[1..3] == ":/" && char.IsAsciiLetter(normalized[0]))
-            return ResolveAbsolute(normalized, parent);
+            return ResolveAbsolute(normalized, parent, reportMissing);
 
         string relative = ClassicSourceGroundTextures98.ResolveRelative(normalized, parent);
         string? selected = Member(relative);
         if (selected is null && parent.Length > 0 && !normalized.StartsWith("../", StringComparison.Ordinal))
             selected = Member(ClassicSourceGroundTextures98.ResolveRelative(normalized, ""));
-        return selected ?? throw new InvalidDataException("Missing authored scenery texture: " + reference);
+        return selected ?? throw MissingTexture(reference, relative, reportMissing);
     }
 
-    private string ResolveAbsolute(string reference, string parent)
+    private static Exception MissingTexture(string reference, string member, bool reportMissing)
+    {
+        string message = "Missing authored scenery texture: " + reference;
+        return reportMissing ? new FileNotFoundException(message, member) : new InvalidDataException(message);
+    }
+
+    private string ResolveAbsolute(string reference, string parent, bool reportMissing)
     {
         // Some exporters wrote the author's drive path. Resolve its tail only against packaged members.
         string binding = WithoutTxt(reference);
@@ -186,7 +209,8 @@ internal sealed partial class ClassicSourceSceneryMaterials98(Dictionary<string,
             }
         }
         if (matches.Length == 0)
-            throw new InvalidDataException("No packaged member matches authored scenery texture: " + reference);
+            throw reportMissing ? MissingTexture(reference, name, reportMissing) :
+                new InvalidDataException("No packaged member matches authored scenery texture: " + reference);
         string selected = Member(matches[0])!;
         if (matches.Skip(1).Select(key => Member(key)!).Any(candidate =>
             !members[selected].AsSpan().SequenceEqual(members[candidate]) || PrepareTexture(selected) != PrepareTexture(candidate)))
