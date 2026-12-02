@@ -140,8 +140,9 @@ internal static class LocalRoutePackages98
                 if (claim is null) continue;
                 if (File.Exists(request))
                 {
-                    File.Delete(request);
                     RequeueRetiredRoute98(state, directory, digest, receipt);
+                    // Keep the explicit request if the previous receipt cannot be archived yet.
+                    File.Delete(request);
                 }
                 replaceReceipt = File.Exists(receipt);
                 if (replaceReceipt && !IsLegacyGroundRefusal98(receipt, digest)) continue;

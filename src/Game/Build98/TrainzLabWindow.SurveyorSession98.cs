@@ -572,7 +572,8 @@ public sealed partial class TrainzLabWindow
             .Concat(["radiobutton-off","radiobutton-on","checkbox-off","checkbox-on"]))
             EnsureSurveyorRuleImage98("profile-rules/"+name+".png");
         var retainedRules = editor.HighlandRetainedRuleRows98;
-        if (retainedRules is null) desktop.BindAuthoringRuleMetadata93();
+        bool northbayFirstSave = _scene?.Assets.NorthbayFirstSave98 is not null;
+        if (retainedRules is null && !northbayFirstSave) desktop.BindAuthoringRuleMetadata93();
         var owner = editor.Authoring93;
         long revision = owner.Revision;
         var draft = owner.OpenSessionDraft98();
@@ -616,8 +617,7 @@ public sealed partial class TrainzLabWindow
                         .TryGetProperty("resolvedScriptAsset",out var identity) &&
                     identity.GetString() is { } id && art.TryGetValue(id,out var visual))
                     return new(visual.Title,RuleDescription98(id,visual,rule,ruleGraph.RuntimeSessionId),visual.Icon,depth);
-                string label = _scene?.Assets.NorthbayFirstSave98 is not null
-                    ? rule.SessionDisplayLabel98 ?? rule.Script : rule.Script;
+                string label = northbayFirstSave ? NorthbayFirstSaveEditor98.RuleTitle(rule.Kuid) : rule.Script;
                 return new(label,"",null,depth);
             }
             profile.RuleRows98 = visible.Select(Describe).ToArray();

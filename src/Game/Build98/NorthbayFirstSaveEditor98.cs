@@ -57,21 +57,29 @@ namespace TrainzLab.Engine
                 ledgerPath, NorthbayFirstSaveState98.StateSha, ceiling));
         }
 
+        internal static string RuleTitle(string kuid) => kuid switch
+        {
+            "-25:1580:127" => "Driver Setup",
+            "-25:1585:127" => "Driver Command",
+            "60850:89003:1" => "Clean Up Derailed Trains",
+            "401543:3203:1" => "Interlocking Tower Path Selection UI",
+            _ => "<kuid:" + kuid + ">",
+        };
+
         internal static SurveyorAuthoringDocument93 Authoring(NorthbayFirstSaveState98 source,
             SurveyorNativeRoute native, SurveyorAuthoringDocument93? saved)
         {
             var rules = source.Rules.Select(rule =>
             {
-                (string script, string title) = rule.Kuid switch
+                string script = rule.Kuid switch
                 {
-                    "-25:1580:127" => ("DriverSetupRule", "Driver Setup"),
-                    "-25:1585:127" => ("DriverCommandRule", "Driver Command"),
-                    "60850:89003:1" => ("CleanUpDerailedTrains", "Clean Up Derailed Trains"),
-                    "401543:3203:1" => (string.Empty, "Interlocking Tower Path Selection UI"),
-                    _ => (string.Empty, "<kuid:" + rule.Kuid + ">"),
+                    "-25:1580:127" => "DriverSetupRule",
+                    "-25:1585:127" => "DriverCommandRule",
+                    "60850:89003:1" => "CleanUpDerailedTrains",
+                    _ => string.Empty,
                 };
                 return new SurveyorRule93(rule.Id.ToString(CultureInfo.InvariantCulture), script, rule.Kuid,
-                    rule.Properties, rule.SourceOffset, rule.Id, title);
+                    rule.Properties, rule.SourceOffset, rule.Id);
             }).ToArray();
             var original = new SurveyorAuthoringDocument93(SurveyorAuthoring93.Schema,
                 native.RouteId.ToString(), native.SessionId.ToString(), NorthbayFirstSaveState98.ProfileSha,
