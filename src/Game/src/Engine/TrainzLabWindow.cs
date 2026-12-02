@@ -865,6 +865,7 @@ public sealed partial class TrainzLabWindow : GameWindow
             Console.WriteLine("gsl-vm: unavailable - v13 signal behaviour");
             return;
         }
+        _gslHost.ClassicHtmlStateDirectory98 = _options.StateDir;
         _gslHost.NativeWorldService=ApplyNativeWorldService;
         // M3.2 compiled horn mapping: the window audio owner supplies the per-car horn id
         // (SND-04 resolver); the compiled owner only runs when explicitly opted in.

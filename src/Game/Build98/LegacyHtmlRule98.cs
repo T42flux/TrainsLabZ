@@ -39,8 +39,8 @@ public sealed partial class GslHost
     private CompiledSessionEffectResult83 BeginLegacyHtml98(CompiledSessionEffectRequest83 request)
     {
         bool video = request.ClassName == LegacyHtmlRule98.VideoClass;
-        string source = LegacyHtmlRule98.AssetKey(request.Properties,video);
-        if (source.Length == 0 || !LegacyHtmlRule98.Sources.Any(asset => asset.Key == source))
+        string source = DirectBrowserHtmlAsset98(request.Properties, video ? LegacyHtmlRule98.VideoHtmlAsset : LegacyHtmlRule98.HtmlAsset);
+        if (source.Length == 0 || !LegacyHtmlRule98.Sources.Any(asset => asset.Key == source) && FindDirectClassicHtml98(source) is null)
             return new(true, RemainsActive: true);
 
         string filename = LegacyHtmlRule98.Page(request.Properties,video) + ".html";
@@ -67,11 +67,11 @@ public sealed partial class GslHost
         PublishDirectSessionBrowsers83();
     }
 
-    private static void ValidateLegacyHtmlView98(SourceSessionBrowser83 view, string? checkpoint)
+    private void ValidateLegacyHtmlView98(SourceSessionBrowser83 view, string? checkpoint)
     {
         string prefix = view.Owner == LegacyHtmlRule98.VideoClass ? "display-video:" : "display-html:";
         if (checkpoint?.StartsWith(prefix, StringComparison.Ordinal) != true ||
-            !LegacyHtmlRule98.Sources.Any(asset => asset.Key == view.Asset) ||
+            !LegacyHtmlRule98.Sources.Any(asset => asset.Key == view.Asset) && FindDirectClassicHtml98(view.Asset) is null ||
             !view.File.EndsWith(".html", StringComparison.Ordinal) || view.Style != 1 || !view.Buttons.SequenceEqual(new[] { 0, 0 }))
             throw new InvalidDataException("Invalid authored Display HTML browser checkpoint.");
     }
@@ -89,16 +89,16 @@ public sealed partial class TrainzLabWindow
         string pageField = video ? LegacyHtmlRule98.VideoPageName : LegacyHtmlRule98.PageName;
         string identity = video ? LegacyHtmlRule98.VideoAsset : LegacyHtmlRule98.Asset;
         string text = LegacyHtmlRule98.Page(rule.Instance,video);
-        int selected = Array.FindIndex(LegacyHtmlRule98.Sources, item => item.Key == LegacyHtmlRule98.AssetKey(rule.Instance,video));
+        var sources = ReadSurveyorRuleHtmlAssets98();
+        int selected = Array.FindIndex(sources, item => JsonNode.DeepEquals(item.Identity, original[assetField]));
         var page = HudOptionsPage98(title, profile, restore);
         page.Ok = () =>
         {
             try
             {
                 if (selected < 0) return;
-                var asset = LegacyHtmlRule98.Sources[selected];
                 var values = (JsonObject)original.DeepClone();
-                values[assetField] = DriverCommandRules98.WriteKuid(asset.Key, asset.Version);
+                values[assetField] = sources[selected].Identity.DeepClone();
                 values[pageField] = text.Length == 0 ? "index" : text;
                 if (!JsonNode.DeepEquals(original, values))
                     draft.SetTypedRuleInstance98(rule.SourceKey, identity, JsonSerializer.SerializeToElement(values));
@@ -109,9 +109,9 @@ public sealed partial class TrainzLabWindow
 
         void Describe()
         {
-            string asset = selected >= 0 ? LegacyHtmlRule98.Sources[selected].Name : "click to select";
+            string asset = selected >= 0 ? sources[selected].Name : "click to select";
             page.Commands["asset"] = () =>
-                choose("HTML asset", LegacyHtmlRule98.Sources.Select(row => row.Name).ToArray(),
+                choose("HTML asset", sources.Select(row => row.Name).ToArray(),
                     value => { selected = value; Describe(); }, Describe, Math.Max(selected, 0));
             page.Commands["page"] = () =>
             {

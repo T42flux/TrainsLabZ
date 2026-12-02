@@ -57,14 +57,21 @@ internal sealed class SurveyorEnvironmentHost28 : ISurveyorEnvironmentHost28
         byte[] catalog=File.ReadAllBytes(Member(_assetsRoot,CatalogRelative));
         // This is the genuine EXISTING driver texture loader, not a vehicle
         // actor/proxy. Both published/development resource layouts are supported.
-        string texture=new EngineSmokeCatalog(_assetsRoot).TexturePath;
+        var sprites=new EngineSmokeCatalog(_assetsRoot);
+        string texture=sprites.TexturePath;
         byte[] Config(string relative)
         {
             string prefix="maps/"+actualScene.Assets.MapId+"/surveyor/resources/";
             return File.ReadAllBytes(relative.StartsWith(prefix,StringComparison.Ordinal)
                 ?Member(content.Resources,relative[prefix.Length..]):Member(_assetsRoot,relative));
         }
-        Catalog=new(catalog,CatalogSha256,texture,File.ReadAllBytes(texture),Config);
+        var importedSmoke=actualScene.Assets.LocalAddons98.Smoke98;
+        Catalog=new(catalog,CatalogSha256,texture,File.ReadAllBytes(texture),Config)
+        {
+            ImportedResources98 = importedSmoke,
+            ImportedTexture98 = importedSmoke.Count == 0 ? null : sprites.SteamTexturePath ??
+                throw new InvalidDataException("Original -1:6329 scenery smoke sprite is absent.")
+        };
         BuildFrameBindings(catalog,File.ReadAllBytes(content.Assembly));
         // Borrow the real Scene's already-loaded visual weather settings, not a
         // fabricated Driver World/session. A settings-only default is valid when
@@ -106,6 +113,8 @@ internal sealed class SurveyorEnvironmentHost28 : ISurveyorEnvironmentHost28
     public Matrix4 Attachment(bool session,PlacedSceneryPfx27.Pose pose,PlacedSceneryPfxCatalog27.Emitter emitter)
     {
         if(pose.Pitch!=0||pose.Roll!=0)throw new NotSupportedException("Actual pitch/roll PFX body consumer is not admitted by this simple scenery context.");
+        if (!Catalog.Resources.ContainsKey(pose.Owner.Asset) && Catalog.ImportedResources98?.ContainsKey(pose.Owner.Asset) == true)
+            return PlacedSceneryPfx27.StaticYawAttachment(pose, emitter);
         Matrix4 delta=Matrix4.Identity;
         if(!session)
         {

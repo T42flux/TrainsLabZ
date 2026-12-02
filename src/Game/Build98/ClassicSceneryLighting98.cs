@@ -36,10 +36,10 @@ internal readonly record struct ClassicSceneryLighting98(Vector3 Ambient, Vector
             if (!row.TryGetProperty("classicLighting", out var source)) continue;
             int id = row.GetProperty("id").GetInt32();
             var material = materials[id];
-            if (kind != "scenery" || !IsRigidDiffuseName(material.Name) || material.UnlitAlphaSurface98 ||
+            if (kind is not ("scenery" or "trackside") || !IsRigidDiffuseName(material.Name) || material.UnlitAlphaSurface98 ||
                 row.TryGetProperty("classicFinish", out _) || !ValidColor(material.BaseColor.Xyz) ||
                 material.BaseColor.W is < 0 or > 1)
-                throw new InvalidDataException("Classic lighting requires an ordinary rigid scenery material: " + material.Name);
+                throw new InvalidDataException("Classic lighting requires a rigid scenery or Track Object material: " + material.Name);
             if (source.ValueKind != JsonValueKind.Object || source.EnumerateObject().Count() != 4 ||
                 !source.TryGetProperty("ambient", out var ambient) || !source.TryGetProperty("specular", out var specular) ||
                 !source.TryGetProperty("emissive", out var emissive) || !source.TryGetProperty("shininess", out var shininess))

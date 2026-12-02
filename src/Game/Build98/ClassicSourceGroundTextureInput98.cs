@@ -66,9 +66,22 @@ public static partial class ClassicSourceGroundTextures98
             {
                 string tag = tokens[cursor++].Value;
                 if (tag == "}" && depth != 0) return result;
-                if (tag is "}" or "{" || cursor == tokens.Count || tokens[cursor].Value == "}")
-                    throw new InvalidDataException("Unbalanced or incomplete Classic config field: " + tag);
+                if (tag is "}" or "{") throw new InvalidDataException("Unbalanced Classic config field: " + tag);
                 string name = Unquote(tag).ToLowerInvariant();
+                if (depth == 0 && name is ("author" or "contact-email" or "contact-website" or "description" or "license" or "organisation"))
+                {
+                    var field = tokens[cursor - 1];
+                    bool missing = cursor == tokens.Count || tokens[cursor].Value == "}" ||
+                        text.AsSpan(field.Index + field.Length, tokens[cursor].Index - field.Index - field.Length).IndexOfAny('\r', '\n') >= 0 &&
+                        Regex.IsMatch(tokens[cursor].Value, @"^[a-zA-Z][a-zA-Z0-9_-]*$", RegexOptions.CultureInvariant);
+                    if (missing)
+                    {
+                        if (!result.TryAdd(name, "")) throw new InvalidDataException("Repeated Classic config field: " + name);
+                        continue;
+                    }
+                }
+                if (cursor == tokens.Count || tokens[cursor].Value == "}")
+                    throw new InvalidDataException("Incomplete Classic config field: " + tag);
                 var first = tokens[cursor++];
                 string token = first.Value;
                 object value = token == "{" ? Read(depth + 1) : Unquote(token);

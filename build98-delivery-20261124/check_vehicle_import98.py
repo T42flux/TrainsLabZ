@@ -46,12 +46,14 @@ STOCK_PHYSICS = LAB / "artifacts/build93-validation-20261109/stage-r98-528/Train
 TS12_BUILTIN = Path("D:/SteamLibrary/steamapps/common/TS2012/Builtin")
 CLASSIC_MAX_BUILD = Decimal("3.8")
 NAMED = ("enginespec", "enginesound", "hornsound", "interior", "soundscript-kuid", "smoke-kuid")
-BOGEY_FIELD = re.compile(r"^bogey(?:-\d+)?$")
+BOGEY_FIELD = re.compile(r"^bogey(?:-\d+)?(?:-r)?$")
 
 # What the current prepared vehicle formats carry. Each entry names the code that owns it.
 FORMATS = {
     "body": ("generic", "prepare_local_vehicle98.py body mesh, LOD levels and textures"),
     "bogeys": ("generic", "prepare_fresh_vehicle98.py static or animated default-slot bogeys"),
+    "bogeyLod": ("one-off", "PreparedBogieLod98 only binds the existing route-specific truck LOD bank"),
+    "legacyBogeyReversal": ("none", "prepared vehicle reversal validation currently reads nested bogeys only"),
     "nativePlacement": ("generic", "PreparedFreshNativeStock98 passive and basic diesel placement from original configs"),
     "extraMeshSlots": ("one-off", "only the private older Highland Daylight stagers"),
     "animatedSlots": ("one-off", "only the private older Highland Daylight stagers (doors)"),
@@ -226,6 +228,7 @@ class Locator(VehicleSourceSelection):
         scope.callback(self.db.close)
         self.loaded = {}
         self.errors = []
+        self.archives = {}
         self.named = {}
         self.discovered_obsoletes = {}
         if archives is None:
@@ -233,7 +236,7 @@ class Locator(VehicleSourceSelection):
                 path = TS12_BUILTIN.parent / name
                 if not path.is_file():
                     continue
-                for source in scan_ja(path, scope, named_only=True, errors=self.errors):
+                for source in scan_ja(path, scope, named_only=True, errors=self.errors, opened=self.archive(path)):
                     self.named.setdefault(source.key[:2], []).append((source, "ja", path))
                     try:
                         if incompatible_build(source.config, CLASSIC_MAX_BUILD) or rights_restricted(source.config):
@@ -249,7 +252,7 @@ class Locator(VehicleSourceSelection):
         # Extra JA archives (Trainz 12 builtins by default): index their KUID folders by member name only.
         self.extra = {}
         for path in (sorted(TS12_BUILTIN.glob("ts12*.ja")) if archives is None else archives):
-            archive = scope.enter_context(JaArchive(path))
+            archive = self.archive(path)
             for row in archive.idx:
                 parts = row["name"].replace("\\", "/").split("/")
                 if len(parts) < 2 or parts[-1].casefold() not in ("config.chump", "config.txt"):
@@ -260,6 +263,11 @@ class Locator(VehicleSourceSelection):
                     continue
                 if key:
                     self.extra.setdefault(key[:2], []).append((Path(path), "/".join(parts[:-1]), key[2]))
+
+    def archive(self, path):
+        if path not in self.archives:
+            self.archives[path] = self.scope.enter_context(JaArchive(path))
+        return self.archives[path]
 
     def candidates(self, user, content):
         kuid = f"{user}:{content}"
@@ -288,7 +296,7 @@ class Locator(VehicleSourceSelection):
                     rows = scan_cdp(path, self.errors)
                 elif origin == "ja":
                     rows = scan_ja(path, self.scope, requested={folder_key(member.rsplit("/", 1)[-1])},
-                                   errors=self.errors, include_named=False)
+                                   errors=self.errors, include_named=False, opened=self.archive(path))
                 else:
                     rows = [scan_folder(path)]
                 for source in rows:
@@ -635,6 +643,7 @@ def inspect(locator, key, stock_engines, obsolete_bindings=None):
     diesel_engine = None
     diesel_sounds = {}
     material_sources = {source.key: source}
+    bogey_lod = set()
     for field, ref in references(cfg):
         dep, dep_how, dep_where = locator.resolve_dependency(ref, obsolete_bindings or {})
         entry = dict(field=field, request=label(ref), resolution=dep_how, source=dep_where)
@@ -649,11 +658,23 @@ def inspect(locator, key, stock_engines, obsolete_bindings=None):
                 product_sources[field] = dep
             if dep.kind in ("bogey", "mesh", "mesh-library"):
                 material_sources.setdefault(dep.key, dep)
+            if dep.kind == "bogey" and (BOGEY_FIELD.fullmatch(field) or field.startswith("bogeys.")):
+                slots = dep.config.get("mesh-table")
+                slot = slots.get("default") if isinstance(slots, dict) else None
+                mesh = scalar(slot, "mesh", "") if isinstance(slot, dict) else ""
+                if isinstance(mesh, str) and mesh.casefold().endswith(".lm"):
+                    bogey_lod.add((label(dep.key), mesh))
             if dep.kind == "interior":
                 entry["interiorDependencies"] = [label(k) for _, k in references(dep.config)]
         dependencies.append(entry)
     row["dependencies"] = dependencies
     row["features"] = features(cfg, kinds, stock_engines)
+    if bogey_lod:
+        row["features"]["bogeyLod"] = [f"{owner}/{mesh}" for owner, mesh in sorted(bogey_lod)]
+    if not isinstance(cfg.get("bogeys"), dict):
+        reversed_fields = sorted(field for field in cfg if BOGEY_FIELD.fullmatch(field) and field.endswith("-r"))
+        if reversed_fields:
+            row["features"]["legacyBogeyReversal"] = reversed_fields
     row["blocking"] = sorted(name for name in row["features"]
                              if FORMATS.get(name, ("none",))[0] not in ("generic",))
     if "diesel" in row["features"]:

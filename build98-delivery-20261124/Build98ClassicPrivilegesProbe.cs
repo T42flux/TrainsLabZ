@@ -3,6 +3,7 @@ using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -13,6 +14,10 @@ string auditPath = Environment.GetEnvironmentVariable("B98_PRIVILEGES_AUDIT")
 string userDataRoot = Environment.GetEnvironmentVariable("B98_PRIVILEGES_OUT")
     ?? throw new InvalidOperationException("Set B98_PRIVILEGES_OUT to a fresh directory for probe user data.");
 using var report = JsonDocument.Parse(File.ReadAllBytes(auditPath));
+const BindingFlags InternalStatic = BindingFlags.NonPublic | BindingFlags.Static;
+var readConfig = typeof(ClassicSourceGroundTextures98).GetMethod("BinaryConfig", InternalStatic)!;
+var rightsRule = typeof(ClassicSourceGroundTextures98).Assembly.GetType("TrainzLab.Assets.ClassicRightsText98", true)!
+    .GetMethod("IsUnrestrictedFlag", InternalStatic)!;
 
 foreach (string key in new[] { "405066:35:1", "86105:60600:2", "447264:1132:1" })
 {
@@ -20,22 +25,22 @@ foreach (string key in new[] { "405066:35:1", "86105:60600:2", "447264:1132:1" }
         .Single(item => item.GetProperty("provider").GetString() == key);
     byte[] archive = File.ReadAllBytes(row.GetProperty("archive").GetString()!);
     byte[] owner = Owner(archive.AsSpan(16), key, out bool hasOtherOwners);
-    byte[] config = OwnerConfig(ClassicSourceConsists98.Next(owner).Body);
+    byte[] config = OwnerConfig(new PrivilegeProbeFrame(owner).Body);
     Require(Convert.ToHexString(SHA256.HashData(config)).Equals(row.GetProperty("configSha256").GetString(),
         StringComparison.OrdinalIgnoreCase), key + " original config bytes");
-    var fields = ClassicSourceGroundTextures98.BinaryConfig(config);
+    var fields = (Dictionary<string, object>)readConfig.Invoke(null, [config, 0])!;
     var privileges = (Dictionary<string, object>)fields["privileges"];
     var expected = row.GetProperty("privileges");
     Require(privileges.Count == expected.EnumerateObject().Count() && expected.EnumerateObject().All(field =>
         privileges.TryGetValue(field.Name, out var actual) && actual is int flag && flag == field.Value[0].GetInt32()),
         key + " exact integer permits");
-    Require(ClassicRightsText98.IsUnrestrictedFlag("privileges", privileges), key + " shared rights rule");
+    Require((bool)rightsRule.Invoke(null, ["privileges", privileges])!, key + " shared rights rule");
 
     string caseName = key.Replace(':', '-');
     CheckArchive(caseName, archive);
     // A multi-owner CDP can stop on a different asset. Keep the selected frame byte-identical in a single-owner envelope.
     if (hasOtherOwners)
-        CheckArchive(caseName + "-isolated", ClassicSourceGroundTextures98.Envelope(Chunk("assets", 0, owner)));
+        CheckArchive(caseName + "-isolated", Envelope(Chunk("assets", 0, owner)));
 }
 
 const int user = 8123456;
@@ -108,7 +113,7 @@ void RequireQueued(string name) =>
     Require(Directory.GetFiles(Path.Combine(State(name), "editing", "kuid-inbox"), "*.tlkuid").Length == 1,
         name + " published one package");
 
-byte[] BinaryConsist(params byte[][] permissions) => ClassicSourceGroundTextures98.Envelope(Join(
+byte[] BinaryConsist(params byte[][] permissions) => Envelope(Join(
     Chunk("kuid", 13, Join(Integer(user), Integer(binaryId))),
     Chunk("kind", 3, "consist\0"u8.ToArray()),
     Chunk("username", 3, "Classic listing permissions\0"u8.ToArray()),
@@ -121,13 +126,13 @@ static byte[] Owner(ReadOnlySpan<byte> document, string key, out bool hasOtherOw
 {
     while (!document.IsEmpty)
     {
-        var field = ClassicSourceConsists98.Next(document);
+        var field = new PrivilegeProbeFrame(document);
         document = document[field.Encoded.Length..];
         if (field.Name != "assets") continue;
         var assets = field.Body;
         while (!assets.IsEmpty)
         {
-            var asset = ClassicSourceConsists98.Next(assets);
+            var asset = new PrivilegeProbeFrame(assets);
             if (asset.Name == "kuid2:" + key || asset.Name == "<kuid2:" + key + ">")
             {
                 hasOtherOwners = assets.Length != field.Body.Length || asset.Encoded.Length != assets.Length;
@@ -144,12 +149,14 @@ static byte[] OwnerConfig(ReadOnlySpan<byte> owner)
     using var config = new MemoryStream();
     while (!owner.IsEmpty)
     {
-        var field = ClassicSourceConsists98.Next(owner);
+        var field = new PrivilegeProbeFrame(owner);
         if (field.Name is not ("files" or "compression" or "dsid")) config.Write(field.Encoded);
         owner = owner[field.Encoded.Length..];
     }
-    return ClassicSourceGroundTextures98.Envelope(config.ToArray());
+    return Envelope(config.ToArray());
 }
+
+static byte[] Envelope(byte[] body) => Join("ACS$"u8.ToArray(), Integer(1), Integer(0), Integer(body.Length), body);
 
 static byte[] Chunk(string field, byte kind, byte[] body)
 {
@@ -173,4 +180,23 @@ static bool MentionsRights(InvalidDataException error) =>
 static void Require(bool pass, string label)
 {
     if (!pass) throw new InvalidOperationException(label);
+}
+
+readonly ref struct PrivilegeProbeFrame
+{
+    public readonly string Name;
+    public readonly ReadOnlySpan<byte> Encoded, Body;
+
+    public PrivilegeProbeFrame(ReadOnlySpan<byte> source)
+    {
+        if (source.Length < 6) throw new InvalidDataException("Truncated CDP fixture field.");
+        int extent = checked(4 + BinaryPrimitives.ReadInt32LittleEndian(source));
+        int nameLength = source[4];
+        int valueOffset = 6 + nameLength;
+        if (nameLength == 0 || extent < valueOffset || extent > source.Length || source[valueOffset - 2] != 0)
+            throw new InvalidDataException("Invalid CDP fixture field.");
+        Name = Encoding.UTF8.GetString(source.Slice(5, nameLength - 1));
+        Encoded = source[..extent];
+        Body = Encoded[valueOffset..];
+    }
 }

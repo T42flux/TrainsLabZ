@@ -13,6 +13,7 @@ from types import SimpleNamespace
 
 from bind_classic_profile_rules98 import bind_rules
 from classic_compact_profile_dat98 import inspect_compact_trains
+from classic_editor_working_banks98 import profile_working_banks, route_working_banks
 from classic_profile_obs98 import bind_profile_obs
 from prepare_classic_route_spline_inputs98 import companion_spline_role, prepare_route_spline_packages
 from classic_profile_scenery98 import bind_profile_scenery, prepare_supplied_scenery, scenery_keys
@@ -39,7 +40,8 @@ from spline_semantics import validate_trk
 
 SPLINE_FILES = dict(rail="track", road="roads", fence="fences", wire="wires", trees="trees", other="other")
 PROFILE_FILES = ("config.chump", "profile.dat", "profile.obs", "profile.trk", "profile.lyr", "profile.rlr")
-ROUTE_EDITOR_FILES = ("config.chump", "mapfile.bmk", "mapfile.lyr", "mapfile.rlr", "mapfile.trc")
+ROUTE_OPTIONAL_FILES = ("mapfile.lyr", "mapfile.rlr", "mapfile.trc")
+ROUTE_EDITOR_FILES = ("config.chump", "mapfile.bmk")
 
 
 def read(path):
@@ -107,16 +109,19 @@ def read_profile(root, route_key):
     config, key = config_identity(bank, "profile")
     if route_key == key or config_key(config["map-kuid"]) != route_key:
         raise ValueError(f"Profile {label(key)} must have its own identity and link to this exact map revision")
+    for name in PROFILE_FILES:
+        path = root / name
+        if name not in bank and (path.exists() or path.is_symlink()):
+            bank[name] = exact_member(root, name)
     dat = bank["profile.dat"]
     if dat.startswith(b"\x01\x00\x00\x00"):
         groups = inspect_compact_trains(dat)
         count = sum(row["declaredVehicles"] for row in groups)
         gaps = [f"Classic profile {label(key)}: DAT1 requires a legacy train, rule and clock reader "
                 f"(compact train groups {len(groups)}, vehicle entries {count})"]
-        if missing := [name for name in PROFILE_FILES if not (root / name).is_file()]:
-            gaps.append("Missing native editor profile members: " + ", ".join(missing))
+        if absent := [name for name in PROFILE_FILES if name not in bank]:
+            gaps.append("Absent original profile companions: " + ", ".join(sorted(absent)))
         raise ValueError("\n".join(gaps))
-    bank.update((name, exact_member(root, name)) for name in PROFILE_FILES if name not in bank)
     return AuthoredProfileSource(key, config, bank)
 
 
@@ -305,12 +310,20 @@ def prepare(options):
             profiles.append(read_profile(root, route_key))
         except ValueError as error:
             gaps.append(str(error))
+    absent_route = sorted(set(ROUTE_OPTIONAL_FILES) - route_bank.keys())
     if gaps:
+        if absent_route:
+            gaps.insert(0, "Absent original map companions: " + ", ".join(absent_route))
         raise ValueError("\n".join(gaps))
     profiles.sort(key=lambda profile: profile.key)
     distinct_profile_families(profile.key for profile in profiles)
     separate = len(profiles) > 1
     stock = options.assets
+    source_profiles = {profile.session: profile.bank for profile in profiles}
+    route_additions = route_working_banks(route_bank, stock)
+    working_route = route_bank | route_additions
+    profile_additions = {profile.session: profile_working_banks(profile.bank, working_route, stock) for profile in profiles}
+    profiles = [replace(profile, bank=profile.bank | profile_additions[profile.session]) for profile in profiles]
     stock_registry = (stock / "manifest.json").read_bytes()
     map_id = options.map_id
     if any(row["id"] == map_id for row in json.loads(stock_registry)["maps"]):
@@ -338,10 +351,10 @@ def prepare(options):
         for profile in profiles:
             bundle = route / "surveyor/bundles" / profile.session
             bundles[profile.session] = bundle
-            write_bank(bundle / "route", route_bank)
+            write_bank(bundle / "route", working_route)
             write_bank(bundle / "session", profile.bank)
             try:
-                profile_tracks[profile.session] = mate_profile_track(route_bank, profile.bank)
+                profile_tracks[profile.session] = mate_profile_track(working_route, profile.bank)
                 native_profiles[profile.session] = profile_inputs(bundle / "session")
             except (ValueError, KeyError, struct.error) as error:
                 raise ValueError(f"Classic profile {label(profile.key)}: {error}") from error
@@ -385,7 +398,7 @@ def prepare(options):
                 bridge_lanes, bridge_specs = bind_bridge_lanes(stock, raw, links, bridges, roles)
             except (OSError, ValueError, KeyError) as error:
                 gaps["source bridge lane owners"] = str(error)
-        if trains := train_usage(route_bank["mapfile.trc"], {handle: key for handle, (_, key) in links.items()}):
+        if trains := train_usage(working_route["mapfile.trc"], {handle: key for handle, (_, key) in links.items()}):
             gaps["map train owners need domain-specific preparation"] = trains
         population = {"trains": [train for profile, _ in native_profiles.values() for train in profile["trains"]]}
         vehicle_packages = list(getattr(options, "vehicle_package", ()))
@@ -467,7 +480,15 @@ def prepare(options):
         prepare_paint(SimpleNamespace(source=sources, prepared=route, assets=stock, output=paint_dir),
                       receipt_name="classic_ground.json", exact_sources=paint)
         (route / "consists.bin").write_bytes(b"TLCP\x02\0\0\0" + bytes(12))
-        write_json(route / "import_coverage.json", dict(sourceHashes={name: digest(data) for name, data in route_bank.items()}))
+        coverage = dict(sourceHashes={name: digest(data) for name, data in route_bank.items()})
+        absent_profiles = {label(profile.key): sorted(set(PROFILE_FILES) - source_profiles[profile.session].keys())
+                           for profile in profiles}
+        if absent_route or any(absent_profiles.values()):
+            coverage["absentOriginalBanks"] = dict(route=absent_route, profiles=absent_profiles)
+            coverage["derivedEditorBanks"] = dict(route={name: digest(data) for name, data in route_additions.items()},
+                profiles={label(profile.key): {name: digest(data) for name, data in profile_additions[profile.session].items()}
+                          for profile in profiles})
+        write_json(route / "import_coverage.json", coverage)
         write_json(route / "manifest.json", dict(id=map_id, name=scalar(route_config, "username"),
             sourceRoute=dict(kuid=route_kuid, revision=route_key[2], config="native-source/route"), routePreparationOnly98=True,
             terrain="terrain.bin", track="track.bin", scenery="scenery.bin", consists="consists.bin", bridges2="bridges2.bin",
@@ -484,7 +505,7 @@ def prepare(options):
             native, semantics = native_profiles[profile.session]
             profile_scratch = Path(scratch) / profile.session if separate else Path(scratch)
             profile_scratch.mkdir(exist_ok=True)
-            topology = write_profile_topology(stock, route, sources, raw, route_bank, profile, track,
+            topology = write_profile_topology(stock, route, sources, raw, working_route, profile, track,
                                               profile_roles.get(profile.session), profile_scratch)
             _, frames = validate_trk(track.graph if track is not None else raw)
             ceiling = source_identity_ceiling(frames, route_bank["mapfile.obs"], profile.bank["profile.dat"],
@@ -496,7 +517,7 @@ def prepare(options):
             editors.append(dict(sourceIdentity=identity, bundle=bundle.relative_to(assets).as_posix(),
                                 runtimeSessionId=profile.session, profileSha256=dat_sha))
             proof_profiles.append(dict(profileKuid=identity, session=profile.session, datSha256=dat_sha,
-                name=scalar(profile.config, "username"), nativeProfile={name: digest(data) for name, data in profile.bank.items()},
+                name=scalar(profile.config, "username"), nativeProfile={name: digest(data) for name, data in source_profiles[profile.session].items()},
                 **({"sourceProfileLinks": track.profile_links, "profileGraphSha256": topology["graphSha256"]}
                    if track is not None else {})))
         catalogues = authored_catalogues(route, map_id, authored)
@@ -531,6 +552,9 @@ def prepare(options):
             single, = proof_profiles
             proof.update((key, single[key]) for key in ("profileKuid", "session", "datSha256"))
         proof["nativeMap"] = {name: digest(data) for name, data in route_bank.items()}
+        for field in ("absentOriginalBanks", "derivedEditorBanks"):
+            if field in coverage:
+                proof[field] = coverage[field]
         if not separate:
             proof["nativeProfile"] = single["nativeProfile"]
         proof.update(boards=len(ground["sections"]), sourceLinks=len(links), sceneSha256=package["hash"], sceneFiles=package["files"])

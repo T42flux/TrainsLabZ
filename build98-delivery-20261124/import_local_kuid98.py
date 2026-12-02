@@ -400,8 +400,8 @@ def scan_cdp(path, errors):
                            "reason": str(error) or type(error).__name__})
 
 
-def scan_ja(path, scope, *, requested=None, errors=None, include_named=True, named_only=False):
-    archive = scope.enter_context(JaArchive(path))
+def scan_ja(path, scope, *, requested=None, errors=None, include_named=True, named_only=False, opened=None):
+    archive = opened if opened is not None else scope.enter_context(JaArchive(path))
     # JA members are read lazily. Hash the same open file once, only if a
     # vehicle manifest needs it, and reject an archive modified during import.
     stream = archive._f
@@ -658,7 +658,7 @@ def rights_restricted(cfg):
     return False
 
 
-def unsupported(source):
+def unsupported(source, *, scenery_smoke_runtime=True):
     cfg = source.config
     if rights_restricted(cfg):
         return "Payware or rights-restricted metadata"
@@ -677,8 +677,10 @@ def unsupported(source):
     if source.kind == "mosignal":
         if "script" in cfg or "class" in cfg:
             return "An authored MOSignal selector requires its own port"
-        if not {"trackside", "signals", "lights"} <= cfg.keys():
+        if "trackside" not in cfg or ("buffer-speed" not in cfg and not {"signals", "lights"} <= cfg.keys()):
             return "Standalone signals require an authored trackside offset and explicit signals and lights tables"
+        if "buffer-speed" in cfg and {"signals", "lights"}.intersection(cfg):
+            return "A Classic buffer with authored signal lamps needs its own combined runtime support"
     if source.kind == "mospeedboard" and "trackside" not in cfg:
         return "Speedboards require an authored trackside number"
     if conversion_kind(source) == "trackside":
@@ -693,7 +695,7 @@ def unsupported(source):
             # The original MOTrackside spec sets the restriction flag on tag presence (RawTrackside.Read).
             fields.update({"speedlimit", "surveyor-only"})
         if source.kind == "mosignal":
-            fields.update({"signals", "lights", "overlap", *SIGNAL_FLAGS})
+            fields.update({"signals", "lights", "buffer-speed", "overlap", *SIGNAL_FLAGS})
         active = sorted(field for field in cfg if field not in fields and field.casefold() not in RIGHTS_FLAGS and
                         not re.fullmatch(r"(?:(?:username|description|name)-[a-z]{2,3}|category-(?:era|region)-[0-9]+)",
                                          field) and
@@ -719,8 +721,13 @@ def unsupported(source):
               and (name != "bridgetrack" or source.kind != "bridge")
               and (name != "nightmode" or source.kind != "scenery" or not supported_scenery_night(cfg))
               and (name != "soundscript" or source.kind != "scenery" or not supported_scenery_sound(source))]
-    if source.kind == "scenery":
-        active.extend(sorted(name for name in cfg if re.fullmatch(r"smoke[0-9]+", name)))
+    if source.kind == "scenery" and (not scenery_smoke_runtime or "trackside" in cfg):
+        active.extend(sorted(name for name in cfg if SCENERY_SMOKE_FIELD.fullmatch(name)))
+    elif source.kind == "scenery":
+        try:
+            scenery_smoke(cfg)
+        except ValueError:
+            active.extend(sorted(name for name in cfg if SCENERY_SMOKE_FIELD.fullmatch(name)))
     if active:
         return "Authored fields require their own runtime support: " + ", ".join(active)
     return None
@@ -1043,7 +1050,8 @@ class Conversion:
                                  dict(textures=routed, specular=specular, shininess=shininess))
 
     def add_mesh(self, reference, name, *, shared_texture_binding=False, typed_bumps=None, rigid_root=None,
-                 plain_trackside=False, signal_lamps=None, typed_finishes=False, typed_scenery_lighting=False):
+                 plain_trackside=False, signal_lamps=None, typed_finishes=False, typed_scenery_lighting=False,
+                 smoke_anchors=None):
         path = self.resolve_mesh(reference)
         blob = self.files[path].read_bytes()
         if len(blob) < 8 or struct.unpack_from("<I", blob, 4)[0] != len(blob) - 8:
@@ -1062,6 +1070,8 @@ class Conversion:
             raise ValueError(f"Track Object mesh attachments require their own runtime owner: {path}")
         if signal_lamps is not None:
             signal_lamps.extend(parsed["attachments"])
+        if smoke_anchors is not None:
+            smoke_anchors.extend(parsed["attachments"])
         if any(raw["geom"].get("weights") or raw["geom"].get("influences") or
                (raw["geom"].get("parent") or None) not in (None, rigid_root) for raw in parsed["meshes"]):
             raise ValueError(f"Mesh hierarchy or skinning requires runtime support: {path}")
@@ -1267,6 +1277,86 @@ def supported_scenery_sound(source):
     return True
 
 
+SCENERY_SMOKE_FIELD = re.compile(r"smoke[0-9]+")
+SCENERY_SMOKE_KEYS = {"attachment", "mode", "color", "accel", "start", "period", "rate", "velocity",
+                      "lifetime", "minsize", "maxsize", "enabled"}
+
+
+def scenery_smoke(cfg):
+    """Read the rigid ordinary/timeofday subset of ANG1 FXSteamEmitterSpec (0x27389c)."""
+    definitions = []
+    for name, fields in cfg.items():
+        if not SCENERY_SMOKE_FIELD.fullmatch(name):
+            continue
+        suffix = name[5:]
+        if len(suffix) > 2 or suffix != str(int(suffix)) or int(suffix) >= 64 or not isinstance(fields, dict):
+            raise ValueError(f"{name}: invalid numbered smoke identity or container")
+        extra = fields.keys() - SCENERY_SMOKE_KEYS
+        if extra:
+            raise ValueError(f"{name}: unsupported smoke parameter {sorted(extra)[0]}")
+
+        def values(field, count, default=None):
+            value = fields.get(field, default)
+            items = value.split(",") if isinstance(value, str) else value if isinstance(value, list) else [value]
+            if len(items) != count:
+                raise ValueError(f"{name}: smoke {field} requires {count} value(s)")
+            try:
+                nums = [struct.unpack("<f", struct.pack("<f", float(item)))[0] for item in items]
+            except (TypeError, ValueError, OverflowError, struct.error) as error:
+                raise ValueError(f"{name}: invalid smoke number in {field}") from error
+            if not all(map(math.isfinite, nums)):
+                raise ValueError(f"{name}: invalid smoke number in {field}")
+            return nums
+
+        attachment = fields.get("attachment")
+        mode = fields.get("mode")
+        if (not isinstance(attachment, str) or not 2 < len(attachment) <= 63 or
+                not attachment.casefold().startswith("a.") or mode not in ("time", "timeofday")):
+            raise ValueError(f"{name}: smoke needs a rigid attachment and time or timeofday mode")
+        timed = mode == "time"
+        start, = values("start", 1, [0] if timed else None)
+        period, = values("period", 1, [-1] if timed else None)
+        rate, = values("rate", 1)
+        velocity, = values("velocity", 1)
+        lifetime, = values("lifetime", 1)
+        minimum, = values("minsize", 1)
+        maximum, = values("maxsize", 1)
+        enabled, = values("enabled", 1, [1])
+        color = values("color", 4)
+        accel = values("accel", 3, [0, 0, 0])
+        if (start < 0 or (not timed and not (start < 1 and 0 < period <= 1)) or
+                (timed and period <= 0 and period != -1) or min(rate, velocity) < 0 or
+                min(lifetime, minimum, maximum) <= 0 or enabled not in (0, 1) or
+                any(not 0 <= channel <= 255 for channel in color) or accel[0] ** 2 + accel[1] ** 2 > 3.4028234663852886e38):
+            raise ValueError(f"{name}: unsupported ordinary timed smoke data")
+        definitions.append(dict(index=int(suffix), attachment=attachment, mode=mode, color=color, accel=accel,
+                                start=start, period=period, rate=rate, velocity=velocity, lifetime=lifetime,
+                                minimum=minimum, maximum=maximum, enabled=bool(enabled)))
+    definitions.sort(key=lambda row: row["index"])
+    if any(row["index"] != i for i, row in enumerate(definitions)):
+        raise ValueError("smoke: noncontiguous numbered emitters")
+    return definitions
+
+
+def bind_scenery_smoke(definitions, anchors):
+    requested = {row["attachment"].casefold() for row in definitions}
+    if any(anchor["name"].casefold() not in requested and
+           not re.fullmatch(r"a\.smoke[0-9]+", anchor["name"], re.IGNORECASE) for anchor in anchors):
+        raise ValueError("smoke: the source mesh declares an attachment with another runtime owner")
+    for row in definitions:
+        matched = [anchor for anchor in anchors if anchor["name"].casefold() == row["attachment"].casefold()]
+        if len(matched) != 1:
+            raise ValueError(f"smoke{row['index']}: requires one exact rigid attachment frame")
+        anchor, = matched
+        orient, (x, y, z) = anchor["orientation"], anchor["position"]
+        a, b, c, d, e, f, g, h, i = orient
+        determinant = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g)
+        if not all(map(math.isfinite, (*orient, x, y, z, determinant))) or abs(determinant) < 1e-6:
+            raise ValueError(f"smoke{row['index']}: degenerate rigid attachment frame")
+        row.update(orientation=orient, renderOffset=(x, z, -y))
+    return definitions
+
+
 def passive_speedboard_separator(source):
     raw = source.config_bytes
     if source.kind != "mospeedboard" or "speedlimit" in source.config or not raw or not raw.startswith(b"ACS$"):
@@ -1372,10 +1462,14 @@ def signal_lighting(source, conversion, attachments):
             raise ValueError("Standalone signal aspect repeats a light index")
         aspects[state] = indices
 
-    options = {field: trackside_number(source, field) for field in ("overlap", *SIGNAL_FLAGS) if field in cfg}
+    return dict(lights=lamps, aspects=aspects, options=trackside_signal_options(source))
+
+
+def trackside_signal_options(source):
+    options = {field: trackside_number(source, field) for field in ("overlap", *SIGNAL_FLAGS) if field in source.config}
     if options.get("overlap", 0) < 0 or any(options.get(field, 0) not in (0, 1) for field in SIGNAL_FLAGS):
         raise ValueError("Invalid authored signal overlap or flag")
-    return dict(lights=lamps, aspects=aspects, options=options)
+    return options
 
 
 def text_consist_kuid(value):
@@ -1641,10 +1735,13 @@ def convert(source, payload, output):
             refs = scenery_meshes(cfg)
             if not refs or any(not ref for ref in refs):
                 raise ValueError("No authored scenery mesh reference")
-            lamps = [] if source.kind == "mosignal" else None
+            buffer = source.kind == "mosignal" and "buffer-speed" in cfg
+            lamps = [] if source.kind == "mosignal" and not buffer else None
+            smoke = [] if trackside else scenery_smoke(cfg)
+            smoke_anchors = [] if smoke else None
             parts = [part for ref in refs for part in c.add_mesh(
                 ref, source.name, plain_trackside=trackside, signal_lamps=lamps, typed_finishes=not trackside,
-                typed_scenery_lighting=True)]
+                typed_scenery_lighting=True, smoke_anchors=smoke_anchors)]
             if trackside:
                 row["trackside"] = {"offset": trackside_number(source, "trackside"),
                                     "meshFiles": [part["file"] for part in parts]}
@@ -1669,6 +1766,14 @@ def convert(source, payload, output):
                     if any(posixpath.basename(part["file"]).startswith("rail_end") for part in parts):
                         raise ValueError("A local rail-end signal requires its own buffer runtime support")
                     row["trackside"]["signal"] = signal_lighting(source, c, lamps)
+                if buffer:
+                    if {"lights", "signals"}.intersection(cfg):
+                        raise ValueError("A Classic buffer with authored signal lamps needs its own combined runtime support")
+                    threshold = trackside_number(source, "buffer-speed")
+                    if threshold <= 0:
+                        raise ValueError("A Classic rail buffer needs a positive authored buffer-speed in metres per second")
+                    row["trackside"]["bufferSpeedMps"] = threshold
+                    row["trackside"]["signal"] = dict(lights=[], aspects={}, options=trackside_signal_options(source))
             else:
                 row["rotationRadians"] = math.radians(float(scalar(cfg, "rotstep", 1)))
                 if not math.isfinite(row["rotationRadians"]) or row["rotationRadians"] < 0:
@@ -1682,6 +1787,8 @@ def convert(source, payload, output):
                         ref, source.name, typed_finishes=True, typed_scenery_lighting=True)]
                 if "soundscript" in cfg:
                     row["sound"] = scenery_sound(source, payload)
+                if smoke_anchors is not None:
+                    row["smoke"] = bind_scenery_smoke(smoke, smoke_anchors)
         else:
             classification = dict(cfg, istrack=int(scalar(cfg, "istrack", 0)), isroad=int(scalar(cfg, "isroad", 0)))
             bridge = None

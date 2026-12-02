@@ -345,7 +345,7 @@ public sealed class MaterialData
     public bool DoubleSided { get; init; }
 
     internal bool UnlitAlphaSurface98 { get; init; }
-    internal bool UnlitTrackside98 { get; init; }
+    internal bool AmbientOnly98 { get; init; }
     internal bool SuppressSunShadow98 { get; init; }
 
     internal ClassicSceneryLighting98? ClassicLighting98 { get; init; }

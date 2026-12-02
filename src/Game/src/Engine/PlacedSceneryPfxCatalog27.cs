@@ -21,6 +21,8 @@ public sealed class PlacedSceneryPfxCatalog27
     private readonly Dictionary<SurveyorNativeKuid,Resource> _resources=new();
     public IReadOnlyDictionary<SurveyorNativeKuid,Resource> Resources=>_resources;
     public string TexturePath {get;}
+    internal IReadOnlyDictionary<SurveyorNativeKuid,Resource>? ImportedResources98 { get; init; }
+    internal string? ImportedTexture98 { get; init; }
     private static SurveyorNativeConfig Soup(byte[] raw)
     {
         byte[] envelope=new byte[checked(raw.Length+16)];"ACS$"u8.CopyTo(envelope);NativeBytes.U32(envelope,4,1);NativeBytes.U32(envelope,12,(uint)raw.Length);raw.CopyTo(envelope,16);return new(envelope);

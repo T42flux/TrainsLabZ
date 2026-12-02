@@ -61,6 +61,7 @@ public sealed partial class TrainzLabWindow
                 _options.VmFrameRate,log,authority,driverUi);
             var host=candidateHost;
             host.SourceDriverContextExpected83=true;
+            host.ClassicHtmlStateDirectory98 = _options.StateDir;
             host.NativeWorldService=ApplyNativeWorldService;
             host.CompiledHornResolver=car=>_audio?.ResolveHornForTraincar(car.Spec?.Traincar??"");
             host.BindNativeWorld(world);host.Turntables=scene.Turntables;

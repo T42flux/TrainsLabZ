@@ -315,21 +315,30 @@ def population(prefixes, kinds, fixtures=False):
     return keys
 
 
-def run_chunk(job):
-    """One worker: inspect a run of assets with its own index connection and archive cache."""
-    keys, convert = job
+def init_worker(convert):
+    """Keep each worker's original archives open across chunks."""
+    import atexit
+    global WORKER_CENSUS
     stock = json.loads(vehicles.STOCK_PHYSICS.read_bytes()).get("engines", {}) if vehicles.STOCK_PHYSICS.is_file() else {}
+    scope = ExitStack()
+    atexit.register(scope.close)
+    WORKER_CENSUS = Census(scope, stock, convert)
+
+
+def run_chunk(keys):
+    census = WORKER_CENSUS
     rows = []
-    with ExitStack() as scope:
-        census = Census(scope, stock, convert)
-        for key in keys:
-            try:
-                rows.append(census.inspect(key))
-            except SOURCE_ERRORS as error:
-                rows.append(dict(asset=label(key), needs=["census error: " + (str(error) or type(error).__name__)[:100]]))
-            if len(census.locator.loaded) > 48:
-                census.locator.loaded.clear()
-        return rows, census.locator.errors
+    for key in keys:
+        try:
+            rows.append(census.inspect(key))
+        except SOURCE_ERRORS as error:
+            rows.append(dict(asset=label(key), needs=["census error: " + (str(error) or type(error).__name__)[:100]]))
+        if len(census.locator.loaded) > 48:
+            census.locator.loaded.clear()
+    census.locator.loaded.clear()
+    errors = census.locator.errors[:]
+    census.locator.errors.clear()
+    return rows, errors
 
 
 def role(row):
@@ -476,9 +485,9 @@ def main(argv=None):
     if args.limit:
         keys = keys[:args.limit]
     size = max(8, min(40, len(keys) // (args.workers * 4) or 8))
-    jobs = [(keys[start:start + size], args.convert) for start in range(0, len(keys), size)]
+    jobs = [keys[start:start + size] for start in range(0, len(keys), size)]
     rows, errors = [], []
-    with ProcessPoolExecutor(max_workers=args.workers) as pool:
+    with ProcessPoolExecutor(max_workers=args.workers, initializer=init_worker, initargs=(args.convert,)) as pool:
         futures = [pool.submit(run_chunk, job) for job in jobs]
         for done, future in enumerate(as_completed(futures), 1):
             chunk_rows, chunk_errors = future.result()

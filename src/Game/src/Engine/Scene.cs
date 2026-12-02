@@ -16,6 +16,7 @@ public sealed class SceneMaterial
     internal StockBumpSurface98? StockBump98 { get; init; }
     public bool TextureAlphaIsOpacity { get; init; } = true;
     internal bool Unlit98 { get; init; }
+    internal bool AmbientOnly98 { get; init; }
     public required int Id { get; init; }
     public required string Name { get; init; }
     public Texture? Texture { get; init; }
@@ -1039,7 +1040,8 @@ public sealed partial class Scene : IDisposable
                 Id = m.Id,
                 Name = m.Name,
                 TextureAlphaIsOpacity = textureAlphaIsOpacity,
-                Unlit98 = m.UnlitAlphaSurface98 || m.UnlitTrackside98,
+                Unlit98 = m.UnlitAlphaSurface98,
+                AmbientOnly98 = m.AmbientOnly98,
                 Texture = texture,
                 BaseColor = m.BaseColor,
                 DoubleSided = m.DoubleSided,

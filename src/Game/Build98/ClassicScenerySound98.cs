@@ -114,7 +114,7 @@ namespace TrainzLab.Assets
                     : throw new InvalidDataException("Invalid Classic scenery SoundScript container.");
             }
 
-            private static JsonObject BinaryObject(byte[] chump, int depth)
+            internal static JsonObject BinaryObject(byte[] chump, int depth)
             {
                 if (depth > 8) throw new InvalidDataException("Classic scenery SoundScript nesting exceeds 8.");
                 var result = new JsonObject();
@@ -140,7 +140,7 @@ namespace TrainzLab.Assets
                 return result;
             }
 
-            private static JsonObject TextObject(object source, int depth)
+            internal static JsonObject TextObject(object source, int depth)
             {
                 if (depth > 8 || source is not Dictionary<string, object> container)
                     throw new InvalidDataException("Invalid Classic scenery SoundScript container.");

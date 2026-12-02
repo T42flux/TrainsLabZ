@@ -16,6 +16,9 @@ public sealed partial class TrainzLabWindow
     {
         _engineSmokeActors927.Clear();_engineSmokeTrainOf927.Clear();_engineSmokeManagerOf93.Clear();
         _engineSmokeSystem?.Clear();_engineSmokeSystem=null;_engineSmokeCatalog98=null;
+#if TRAINZLAB_SURVEYOR_90S1
+        ResetImportedDriverSmoke98();
+#endif
         _engineSmokeScene=null;_engineSmokeWorld83=null;_engineSmokeLastClock=0;
     }
     /// <summary>Call once after this update's actual actor publication. The
@@ -24,6 +27,9 @@ public sealed partial class TrainzLabWindow
     {
         if(_scene is null||_renderer is null||_sim is null)return;
         if(ReferenceEquals(_scene,_engineSmokeScene)&&ReferenceEquals(_sim,_engineSmokeWorld83)&&_clock<=_engineSmokeLastClock)return;
+#if TRAINZLAB_SURVEYOR_90S1
+        bool sceneryChanged = !ReferenceEquals(_scene,_engineSmokeScene) || !ReferenceEquals(_sim,_engineSmokeWorld83);
+#endif
         if(!ReferenceEquals(_scene,_engineSmokeScene))
         {
             _engineSmokeScene=_scene;_engineSmokeLastClock=_clock;
@@ -35,6 +41,13 @@ public sealed partial class TrainzLabWindow
             _engineSmokeWorld83=_sim;_engineSmokeSystem!.Clear();_engineSmokeLastClock=_clock;
         }
         float dt=(float)Math.Max(0,_clock-_engineSmokeLastClock);_engineSmokeLastClock=_clock;
+#if TRAINZLAB_SURVEYOR_90S1
+        if (sceneryChanged)
+        {
+            ResetImportedDriverSmoke98();
+            BindImportedDriverSmoke98(_scene, _renderer, _engineSmokeCatalog98!);
+        }
+#endif
         // fix7: no per-frame list, LINQ chains or train search per car (it scanned every train's vehicle list
         // for every car, every frame). Preserve roster order and reusable
         // dictionaries, but native demand follows CURRENT Train/clone membership.
@@ -83,5 +96,9 @@ public sealed partial class TrainzLabWindow
         _renderer.SmokeTexturePath=_engineSmokeSystem.TexturePath;
         _renderer.SteamTexturePath=_engineSmokeSystem.SteamTexturePath;
         _renderer.SmokeParticles=_engineSmokeSystem.Particles;
+#if TRAINZLAB_SURVEYOR_90S1
+        if (dt > 0 && _importedDriverSmoke98 is { } scenery)
+            scenery.Advance(dt, ScenerySoundEnvironment27.NativeDayPhase(_environment.TimeOfDayHours), _sim.WorldSettings.WindVector98);
+#endif
     }
 }

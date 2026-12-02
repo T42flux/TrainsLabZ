@@ -42,7 +42,25 @@ public sealed partial class TrainzLabWindow
                 throw new InvalidDataException("Unknown original Play Sound asset catalogue.");
             _playWaveAssets98 = source.RootElement.GetProperty("assets").Clone();
         }
+        string identity = CompiledSessionProperties83.Text(properties, PlayWaveRule98.Asset);
+        var selectedProperty = CompiledSessionProperties83.Find(properties, PlayWaveRule98.Asset);
+        string selected = selectedProperty is { } field
+            ? TrainzLab.Assets.ClassicSourceGroundTextures98.HtmlAsset.RuleIdentity(field, identity) : identity;
         var wave = PlayWaveRule98.Resolve(properties, _playWaveAssets98.Value);
+        if (!_playWaveAssets98.Value.TryGetProperty(identity, out _))
+        {
+            var installed = TrainzLab.Assets.ClassicSourceGroundTextures98.HtmlAsset.ReadCatalogue(_options.StateDir);
+            var local = TrainzLab.Assets.ClassicSourceGroundTextures98.HtmlAsset.Select(installed.Values, selected);
+            if (local is not null)
+            {
+                string name = PlayWaveRule98.WaveName(CompiledSessionProperties83.Text(properties, PlayWaveRule98.Wave));
+                string? file = local.Find(name + ".wav", TrainzLab.Assets.ClassicSourceGroundTextures98.HtmlAsset.IsWave) ??
+                    local.Find(name, TrainzLab.Assets.ClassicSourceGroundTextures98.HtmlAsset.IsWave);
+                if (file is not null && _worldRawSounds is { } localSound)
+                    localSound.PlayClassicHtml98(local, file);
+                return new(true, WaitSeconds: CompiledSessionProperties83.Flag(properties, PlayWaveRule98.Sleep, true) ? 0 : 2);
+            }
+        }
         if (wave.File is { } filename && _worldRawSounds is { } sound)
         {
             // Original World.Play2DSound invokes the non-positional, non-looping World.PlaySound overload.

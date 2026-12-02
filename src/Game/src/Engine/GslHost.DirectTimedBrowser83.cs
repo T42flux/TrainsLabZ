@@ -35,7 +35,7 @@ public sealed partial class GslHost
         int height=Math.Clamp(Value("height",canvasHeight/2),canvasHeight/10,9*canvasHeight/10);
         int left=Math.Clamp(Value("left",canvasWidth/4),0,canvasWidth-width);
         int top=Math.Clamp(Value("top",canvasHeight/4),0,canvasHeight-height);
-        string asset=CompiledSessionProperties83.Text(p,"html-kuid");
+        string asset=DirectBrowserHtmlAsset98(p,"html-kuid");
         string page=CompiledSessionProperties83.Text(p,"html-page","index")+".html";
         string html=RenderDirectPage83(page,null,asset);
         int id=OpenDirectSessionBrowser83(asset,page,html,[left,top,left+width,top+height],0,[0,0],

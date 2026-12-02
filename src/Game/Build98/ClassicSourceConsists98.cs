@@ -21,6 +21,9 @@ public static class ClassicSourceConsists98
         @"^kuid(2?):(-?[0-9]+):([0-9]+)(?::([0-9]+))?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static readonly Regex FolderIdentity = new(
         @"^kuid(2?)[ ]+([-_]?[0-9]+)[ ]+([0-9]+)(?:[ ]+([0-9]+))?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    private static readonly Regex LooseFolderIdentity = new(
+        @"^kuid(2)?[ ]+([-_]?[0-9]+)[ ]+([0-9]+)(?(1)[ ]+([0-9]+))(?:[ ]+.+)?$",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     // Claude, 2 Dec 2026: a licence that forbids payware use is not a payware claim (ClassicRightsText98).
     private static readonly ClassicRightsText98 RestrictedText = new();
     private static readonly Regex LocalizedText = new(
@@ -178,9 +181,10 @@ public static class ClassicSourceConsists98
     internal static void RequireConfigPathIdentity(string name, SurveyorNativeKuid key)
     {
         string[] parts = name.Split('/');
+        bool bucket = parts.Length > 2 && IsBucket(parts[^3]);
         if (parts.Length > 1 && IsKuidLeaf(parts[^2]))
-            RequireIdentity(FolderIdentity.Match(parts[^2]), key);
-        if (parts.Length > 2 && IsBucket(parts[^3]) &&
+            RequireIdentity((bucket ? FolderIdentity : LooseFolderIdentity).Match(parts[^2]), key);
+        if (bucket &&
             !AssetLoader.ImportedContentOriginal98(key).StartsWith(parts[^3] + "/", StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("The Classic hash bucket differs from the authored config KUID.");
     }
@@ -194,7 +198,7 @@ public static class ClassicSourceConsists98
     internal static SurveyorNativeKuid? FolderOwnerKey(string folder)
     {
         string leaf = folder[(folder.LastIndexOf('/') + 1)..];
-        var match = FolderIdentity.Match(leaf);
+        var match = (folder.Contains('/') ? FolderIdentity : LooseFolderIdentity).Match(leaf);
         return match.Success ? DeclaredOwnerKey(match) : null;
     }
 
