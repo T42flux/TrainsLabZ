@@ -91,6 +91,7 @@ public static class SurveyorSaveFileValidation
         }
         if(file.EndsWith("config.chump",StringComparison.Ordinal))
         {
+            if (file == "route/config.chump" && SurveyorNativeConfig.IsWorldOriginEdit98(original, edited)) return;
             var before=new SurveyorNativeConfig(original);var after=new SurveyorNativeConfig(edited);var a=before.Fields;var b=after.Fields;
             if(a.Count!=b.Count)throw new NotSupportedException("Original config field membership changed.");
             for(int i=0;i<a.Count;i++)

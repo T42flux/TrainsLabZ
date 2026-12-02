@@ -1025,6 +1025,8 @@ public SurveyorLocalContent18.Registration SaveAs18(SurveyorLocalContent18 actua
             _save.Register("route/mapfile.gnd","editor-terrain-water",_terrain.EncodeOriginalGround(),()=>_terrainScene.Revision,_terrain.EncodeOriginalGround);
             _save.Register("route/mapfile.trk","editor-route-track",_expected.RouteTrack,()=>_routeTrack18.Revision,()=>_trackBanks20.Encode().Route);
             _save.Register("session/profile.trk","editor-session-track",_expected.SessionTrack,()=>_routeTrack18.Revision,()=>_trackBanks20.Encode().Session);
+            _save.Register(WorldOriginConfigFile98, WorldOriginConfigOwner98, _baseline.OriginalFile(WorldOriginConfigFile98),
+                () => Authoring93.Revision, RouteConfigBytes98);
             if(_bookmarks98 is { } bookmarks)
                 _save.Register(SurveyorNativeBookmarks98.File,SurveyorNativeBookmarks98.Owner,bookmarks.Encode(),
                     ()=>_bookmarkRevision98,BookmarkFileBytes98);
@@ -1476,10 +1478,21 @@ public SurveyorLocalContent18.Registration SaveAs18(SurveyorLocalContent18 actua
     }
     private SurveyorProfileTrains20 OpenProfileTrainLayers98(byte[] bytes) => new(bytes, _baseline.RouteOnly98);
 
+    private const string WorldOriginConfigFile98 = "route/config.chump";
+    private const string WorldOriginConfigOwner98 = "editor-route-world-origin";
+
+    private byte[] RouteConfigBytes98()
+    {
+        var config = _baseline.RouteConfig;
+        return AllowsRouteEditing && SurveyorWorldOrigin98.ReadEditorTools(Authoring93?.ToolExtras97f11) is { } origin
+            ? config.EncodeWorldOrigin98(origin) : config.Encode();
+    }
+
     private Dictionary<string,byte[]> CurrentFiles()
     {
         // EncodeFiles already returns independently owned byte buffers.
         var files=_baseline.EncodeFiles().ToDictionary(p=>p.Key,p=>p.Value,StringComparer.Ordinal);
+        files[WorldOriginConfigFile98] = RouteConfigBytes98();
         byte[] bookmarkFile=BookmarkFileBytes98();
         if(bookmarkFile.Length!=0)files[SurveyorNativeBookmarks98.File]=bookmarkFile;
         files["route/mapfile.obs"]=_route.Encode();files["session/profile.obs"]=_session.Encode();files["route/mapfile.lyr"]=_layers.Encode(1);files["session/profile.lyr"]=_layers.Encode(2);files["route/mapfile.gnd"]=_terrain.EncodeOriginalGround();var track20=_trackBanks20.Encode();files["route/mapfile.trk"]=track20.Route;files["session/profile.trk"]=track20.Session;files["route/mapfile.trc"]=_trainLayers19.Encode();
@@ -1493,6 +1506,7 @@ public SurveyorLocalContent18.Registration SaveAs18(SurveyorLocalContent18 actua
         return files;
     }
     private SurveyorNativeRoute CurrentBundle()=>new(CurrentFiles(),_nativeCatalog,_baseline.RouteOnly98);
+    internal SurveyorWorldOrigin98 NativeWorldOrigin98 => _baseline.RouteConfig.ReadWorldOrigin98();
     public SurveyorNativeRoute SnapshotBundle(){Ready();return CurrentBundle();}
     public SurveyorSavePlan PrepareSave()
     {
@@ -1529,6 +1543,11 @@ public SurveyorLocalContent18.Registration SaveAs18(SurveyorLocalContent18 actua
             string before=SurveyorSaveBytes.Hash(baseline[file]),after=SurveyorSaveBytes.Hash(current[file]);contributions.Add(new(file,owner,before,revision,current[file]));
             if(before!=after)changes.Add(new(file,owner,before,after,true));
         }
+        string originBefore = SurveyorSaveBytes.Hash(baseline[WorldOriginConfigFile98]);
+        string originAfter = SurveyorSaveBytes.Hash(current[WorldOriginConfigFile98]);
+        contributions.Add(new(WorldOriginConfigFile98, WorldOriginConfigOwner98, originBefore, Authoring93.Revision, current[WorldOriginConfigFile98]));
+        if (originBefore != originAfter)
+            changes.Add(new(WorldOriginConfigFile98, WorldOriginConfigOwner98, originBefore, originAfter, true));
         if((_bookmarks98 is not null||_canCreateBookmarkBank98)&&current.ContainsKey(SurveyorNativeBookmarks98.File))
         {
             const string file=SurveyorNativeBookmarks98.File;

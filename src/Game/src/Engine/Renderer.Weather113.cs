@@ -143,7 +143,9 @@ public sealed partial class Renderer
     {
         string map = _worldEnvironmentMap111 ?? throw new InvalidOperationException("No source sky route.");
         float rain = _worldEnvironmentSettings111?.RainValue ?? 0, snow = _worldEnvironmentSettings111?.SnowValue ?? 0;
-        var source = NativeWorldEnvironment111.SampleLighting97f11(map, Environment.TimeOfDayHours, rain, snow, lightingKeys: _worldEnvironmentSettings111?.LightingKeys97f11);
+        var source = NativeWorldEnvironment111.SampleLighting97f11(map, Environment.TimeOfDayHours, rain, snow,
+            lightingKeys: _worldEnvironmentSettings111?.LightingKeys97f11,
+            latitude: _worldEnvironmentSettings111?.AuthoredWorldOrigin98?.Latitude);
         return NativeSkyWeather113.SampleWithCamera113(source, rain, snow, Weather113.CloudTextureOffsetV113, camera.Position.X);
     }
 

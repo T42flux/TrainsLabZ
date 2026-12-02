@@ -10,6 +10,7 @@ public sealed class NativeWorldSettings
     public int RateIndex {get;private set;}
     public int WeatherKind {get;private set;}
     public int WeatherMode {get;private set;}
+    internal Surveyor.Native.SurveyorWorldOrigin98? AuthoredWorldOrigin98 { get; set; }
     private NativeWeatherVariation _rain=new();
     private NativeWeatherVariation _snow=new();
     // FXEnvironmental recreates these variations at world construction. Its

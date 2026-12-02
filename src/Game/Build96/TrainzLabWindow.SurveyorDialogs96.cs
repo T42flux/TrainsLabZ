@@ -1621,11 +1621,24 @@ public sealed partial class TrainzLabWindow
     {
         var d = NewSurveyorDialog96("Origin");
         string Get(string k, string f) => desktop.Extras96.Names.GetValueOrDefault("origin:" + k, f);
-        (string Field, string Stored)[] fields = [("LATD", "latd"), ("LATM", "latm"), ("LNGD", "lngd"), ("LNGM", "lngm"), ("ALTD", "alt")];
-        var original = fields.Select(field => Get(field.Stored, "0")).ToArray();
+        var origin = _surveyorEditor90!.NativeWorldOrigin98;
+        var latitude = SurveyorWorldOrigin98.Split(origin.Latitude);
+        var longitude = SurveyorWorldOrigin98.Split(origin.Longitude);
+        (string Field, string Stored, string NativeValue)[] fields =
+        [
+            ("LATD", "latd", latitude.Degrees.ToString(CultureInfo.InvariantCulture)),
+            ("LATM", "latm", latitude.Minutes.ToString(CultureInfo.InvariantCulture)),
+            ("LNGD", "lngd", longitude.Degrees.ToString(CultureInfo.InvariantCulture)),
+            ("LNGM", "lngm", longitude.Minutes.ToString(CultureInfo.InvariantCulture)),
+            ("ALTD", "alt", origin.Altitude.ToString(CultureInfo.InvariantCulture)),
+        ];
+        var original = fields.Select(field => Get(field.Stored, field.NativeValue)).ToArray();
         for (int i = 0; i < fields.Length; i++) SetText96(d, fields[i].Field, original[i]);
         var displayed = fields.Select(field => Text96(d, field.Field)).ToArray();
-        d.On.Add(Get("ns", "N") == "N" ? "NRTH" : "SOTH"); d.On.Add(Get("ew", "E") == "E" ? "EAST" : "WEST");
+        string oldNorthSouth = Get("ns", origin.Latitude >= 0d ? "N" : "S");
+        string oldEastWest = Get("ew", origin.Longitude > 0d ? "E" : "W");
+        d.On.Add(oldNorthSouth == "N" ? "NRTH" : "SOTH");
+        d.On.Add(oldEastWest == "E" ? "EAST" : "WEST");
         d.Commands["RSET"] = () =>
         {
             foreach (var field in fields) SetText96(d, field.Field, "0");
@@ -1651,11 +1664,14 @@ public sealed partial class TrainzLabWindow
                 ShowSurveyorDialog96(d);
                 return;
             }
+            string northSouth = d.On.Contains("SOTH") ? "S" : "N";
+            string eastWest = d.On.Contains("WEST") ? "W" : "E";
+            if (values.SequenceEqual(original) && northSouth == oldNorthSouth && eastWest == oldEastWest) return;
             desktop.CommitToolNames98(names =>
             {
                 for (int i = 0; i < fields.Length; i++) names["origin:" + fields[i].Stored] = values[i];
-                names["origin:ns"] = d.On.Contains("SOTH") ? "S" : "N";
-                names["origin:ew"] = d.On.Contains("WEST") ? "W" : "E";
+                names["origin:ns"] = northSouth;
+                names["origin:ew"] = eastWest;
             });
         };
         ShowSurveyorDialog96(d);

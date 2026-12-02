@@ -189,6 +189,7 @@ public sealed partial class TrainzLabWindow
         if(_activeUserSession93 is not{}plan||_userEnvironmentApplied93||plan.RestorePath is not null)return;
         if(_sim is null||_gslHost?.CurrentSession?.Id!=plan.Row.Session.Id)throw new InvalidOperationException("User overlay has no correctly registered runtime.");
         _shellSession=plan.Row.Session;
+        _sim.WorldSettings.AuthoredWorldOrigin98 = plan.AuthoredWorldOrigin98;
         UserSessionSourceCoordinator93.ApplyEnvironment(plan.Row.Authoring,_environment,_sim.WorldSettings,plan.Row.Session.Id);
         SetEnvironmentTimeOfDay(_environment.TimeOfDayHours,_environment.Source);_userEnvironmentApplied93=true;
     }
@@ -233,6 +234,7 @@ public sealed partial class TrainzLabWindow
         if(!RequireCurrentUserPlan93(saved)){_gslHost?.BindNativeWorld(restored);return;}
         var plan=_activeUserSession93!;
         if(saved is null||plan.Opened is null||plan.RestoreLaunch is null||_gslHost is null)throw new InvalidOperationException("Missing verified user restore context.");
+        restored.WorldSettings.AuthoredWorldOrigin98 = plan.AuthoredWorldOrigin98;
         UserSessionSourceCoordinator93.ApplyEnvironmentAppearance10(plan.Row.Authoring, restored.WorldSettings);
         _gslHost.BeginRestoredUserWorld93(plan.Opened,saved,plan.RestoreLaunch,restored);
     }

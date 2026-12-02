@@ -33,6 +33,7 @@ public sealed class UserNativeEnvelopeResult93
     public IReadOnlyDictionary<string,string> OriginalMembers { get; }
     public IReadOnlyList<UserNativeDifference93> Differences { get; }
     internal string? RosworthF2Manifest98 { get; init; }
+    internal SurveyorWorldOrigin98? AuthoredWorldOrigin98 { get; init; }
     internal IReadOnlyDictionary<uint,sbyte>? HighlandJunctionBranches98 { get; init; }
     internal HighlandSavedScenery98? HighlandScenery98 { get; init; }
     internal UserScenerySoundPosePlan93? ScenerySoundPlan98 => SceneryConversion?.SoundPlan ?? HighlandScenery98?.SoundPlan;
@@ -93,6 +94,7 @@ public static class UserNativeEnvelopeAdmission93
         UserNativeTopologyInput93? topology=null;
         NativeRemainingSourceInput93? remaining=null;
         UserLayerMetadata93? layerMetadata=null;
+        SurveyorWorldOrigin98? physicalWorldOrigin = null;
         bool reusableRosworthF298=false;
         IReadOnlyDictionary<uint,sbyte>? highlandBranches = null;
         HighlandSavedScenery98? highlandScenery = null;
@@ -162,7 +164,7 @@ public static class UserNativeEnvelopeAdmission93
             IReadOnlyDictionary<string,byte[]> physicalOriginal=original;
             bool createdBookmarks=SurveyorNativeBookmarks98.AdmitNew(original,raw,blank97f1);
             int expectedNativeCount=original.Count+(createdBookmarks?1:0);
-            bool admittedBookmarks=createdBookmarks;
+            bool admittedBookmarks=createdBookmarks, admittedWorldOrigin = false;
             if(raw.Count==expectedNativeCount&&original.Keys.All(raw.ContainsKey))
             {
                 const string bookmarkMember=SurveyorNativeBookmarks98.File;
@@ -173,6 +175,16 @@ public static class UserNativeEnvelopeAdmission93
                     physicalOriginal=new Dictionary<string,byte[]>(original,StringComparer.Ordinal)
                         { [bookmarkMember]=raw[bookmarkMember] };
                     admittedBookmarks=true;
+                }
+                const string originMember = "route/config.chump";
+                if (!original[originMember].AsSpan().SequenceEqual(raw[originMember]) &&
+                    SurveyorWorldOrigin98.ReadEditorTools(authored.ToolExtras97f11) is { } worldOrigin &&
+                    new SurveyorNativeConfig(original[originMember]).EncodeWorldOrigin98(worldOrigin).AsSpan().SequenceEqual(raw[originMember]))
+                {
+                    physicalOriginal = new Dictionary<string, byte[]>(physicalOriginal, StringComparer.Ordinal)
+                        { [originMember] = raw[originMember] };
+                    physicalWorldOrigin = new SurveyorNativeConfig(raw[originMember]).ReadWorldOrigin98();
+                    admittedWorldOrigin = true;
                 }
                 bool fullLayers93=false;
                 try{layerMetadata=UserLayerMetadata93.Prepare(physicalOriginal,raw);}catch(NotSupportedException){fullLayers93=true;}
@@ -245,7 +257,8 @@ public static class UserNativeEnvelopeAdmission93
             }
             foreach(string key in original.Keys.Union(user.Keys,StringComparer.Ordinal).OrderBy(x=>x,StringComparer.Ordinal))
             {
-                if(key==Construction&&originalBoardHandoff||key==SurveyorNativeBookmarks98.File&&admittedBookmarks)continue;
+                if(key==Construction&&originalBoardHandoff||key==SurveyorNativeBookmarks98.File&&admittedBookmarks||
+                    key=="route/config.chump"&&admittedWorldOrigin)continue;
                 bool hasOriginal=original.TryGetValue(key,out var a),hasUser=user.TryGetValue(key,out var b);
                 if(hasOriginal&&hasUser&&a!.AsSpan().SequenceEqual(b))continue;
                 differences.Add(new(key,Domain(key),!hasOriginal?"Additional native member":!hasUser?"Missing native member":"Native bytes changed",
@@ -263,7 +276,7 @@ public static class UserNativeEnvelopeAdmission93
             // With no recorded differences and no admitted bookmark edit, raw contains
             // exactly the original native bytes whose codec roundtrip passed above.
             // A new or changed bookmark still needs its own complete roundtrip.
-            if(differences.Count==0 && admittedBookmarks)
+            if(differences.Count==0 && (admittedBookmarks || admittedWorldOrigin))
             {
                 var userBundle=LoadCodec(raw);
                 if(userBundle.RouteId!=native.RouteId||userBundle.SessionId!=native.SessionId||!Equal(raw,userBundle.EncodeFiles()))
@@ -272,10 +285,11 @@ public static class UserNativeEnvelopeAdmission93
 
         }
         catch(Exception error)when(error is IOException or InvalidDataException or ArgumentException or InvalidOperationException or NotSupportedException or KeyNotFoundException or JsonException or OverflowException)
-        {conversion=null;water=null;height=null;track=null;topology=null;remaining=null;layerMetadata=null;admittedHighlandScenery=false;differences.Add(new("admission","source/envelope-validation",error.Message));}
+        {conversion=null;water=null;height=null;track=null;topology=null;remaining=null;layerMetadata=null;admittedHighlandScenery=false;physicalWorldOrigin=null;differences.Add(new("admission","source/envelope-validation",error.Message));}
         return new(basis,assets,scene,originalPath,userPath,descriptorSha,originalFingerprint,userFingerprint,members,differences,conversion,water,height,track,layerMetadata,topology,remaining)
         {
             RosworthF2Manifest98=reusableRosworthF298 && topology is not null && remaining is not null ? expectedManifest : null,
+            AuthoredWorldOrigin98=physicalWorldOrigin,
             HighlandScenery98=admittedHighlandScenery ? highlandScenery : null,
             HighlandJunctionBranches98=differences.Count==0 || admittedHighlandScenery ||
                 (layerMetadata is { OnlyMetadataChanges: true } && differences.All(row => row.Member is "route/mapfile.lyr" or "session/profile.lyr"))

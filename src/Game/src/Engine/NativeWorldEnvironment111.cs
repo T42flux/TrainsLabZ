@@ -160,7 +160,7 @@ public static class NativeWorldEnvironment111
 
     internal static NativeWorldEnvironmentSample111 SampleLighting97f11(string mapId, double hours,
         float rain = 0, float snow = 0, float goodFog = DefaultGoodWeatherFog,
-        float badFog = DefaultBadWeatherFog, float[][]? lightingKeys = null)
+        float badFog = DefaultBadWeatherFog, float[][]? lightingKeys = null, double? latitude = null)
     {
         if (!Routes.TryGetValue(mapId == "new-route" ? "outback-australia" : mapId, out var route)) // build97-fix1: template keeps the Outback world origin
             throw new InvalidDataException("No original world environment for route: " + mapId);
@@ -175,7 +175,7 @@ public static class NativeWorldEnvironment111
         Vector3 fog = weatherFog * (1f - night);
         float minimumFog = MathF.Max(goodFog, .6f) * .002f;
         float density = minimumFog + (.01f - minimumFog) * badFog * MathF.Max(rain, snow);
-        return new(phase, Color(1), Color(5), Direction(phase, route.Latitude), fog, density, night)
+        return new(phase, Color(1), Color(5), Direction(phase, latitude ?? route.Latitude), fog, density, night)
         {
             CloudColor113 = Color(SurveyorLighting97f11.Channel(1, a.Length)),
             SkyColor113 = Color(SurveyorLighting97f11.Channel(2, a.Length)),
@@ -215,7 +215,8 @@ public static class NativeWorldEnvironment111
         NativeWorldSettings? settings)
     {
         var state = SampleLighting97f11(mapId, skyAdapter.TimeOfDayHours,
-            settings?.RainValue ?? 0, settings?.SnowValue ?? 0, lightingKeys: settings?.LightingKeys97f11);
+            settings?.RainValue ?? 0, settings?.SnowValue ?? 0, lightingKeys: settings?.LightingKeys97f11,
+            latitude: settings?.AuthoredWorldOrigin98?.Latitude);
         // Original GPU ParallelLight is .375*packets; original COLOR_X2 gives
         // .75. Device ambient is black. Do not add the unused CPU ambient owner.
         // r96 material ambient/diffuse ratio and emission remain in the shader.

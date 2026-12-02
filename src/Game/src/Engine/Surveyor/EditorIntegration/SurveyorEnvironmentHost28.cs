@@ -32,6 +32,7 @@ internal sealed class SurveyorEnvironmentHost28 : ISurveyorEnvironmentHost28
     private readonly DateOnly _baseDate93;
     private readonly int _baseWeatherRate93;
     private long _environmentRevision93=-1;
+    private long _originRevision98=-1;
     private sealed record PreviewState93(double Hours,double Rate,double? AuthoredRate,DateOnly Date,int WeatherRate,NativeWorldSettings.WeatherSnapshot Weather,SurveyorEnvironment93? Definition);
     private PreviewState93? _previewState93;
     private readonly Dictionary<(uint Id,int Emitter),(int Placement,int Mesh)[]> _frames=new();
@@ -142,6 +143,11 @@ internal sealed class SurveyorEnvironmentHost28 : ISurveyorEnvironmentHost28
 
     private void ApplyAuthoringEnvironment93()
     {
+        if (_originRevision98 != _authoring93.Revision)
+        {
+            _weather.AuthoredWorldOrigin98 = SurveyorWorldOrigin98.ReadEditorTools(_authoring93.ToolExtras97f11);
+            _originRevision98 = _authoring93.Revision;
+        }
         if(_environmentRevision93==_authoring93.EnvironmentRevision)return;
         _weather.LightingKeys97f11 = _authoring93.EffectiveEnvironment?.LightingKeys97f11;
         _weather.WaterColour97f11 = _authoring93.EffectiveEnvironment?.WaterColour97f11;

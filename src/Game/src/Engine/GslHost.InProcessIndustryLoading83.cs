@@ -240,7 +240,10 @@ public sealed partial class GslHost
         =>NativeServiceWorld!.RestoreIndustryControls83(command.Manager,command.Reverser,command.Advisory);
     internal InProcessDriverEffect83 ApplyInProcessIndustryCommand83(DriverAssignment driver,DriverCommandState command,string phase)
     {
-        EnsureDirectIndustryLoading83();var world=NativeServiceWorld!;
+        var world=NativeServiceWorld!;
+        if(phase=="begin" && (driver.VehicleKey is not { } vehicle || !world.TryCurrentQuickDriveVehicle(vehicle,out _,out _)))
+            return new(InProcessDriverEffectState83.NotStarted);
+        EnsureDirectIndustryLoading83();
         if(phase=="end")
         {
             if(directIndustryCommands83.Remove(driver.IdentityKey,out var old)&&old.Phase==2&&old.Remaining.Count!=0)RestoreDirectIndustryControl83(old);
@@ -258,7 +261,7 @@ public sealed partial class GslHost
             if(owner is null)
             {
                 WindowInProcess83("driver-notify83",ArgumentsInProcess83(new{driver=driver.IdentityKey,text=CommandStringInProcess83(command.Kuid,"msg_error_industry_not_found")}));
-                return new(InProcessDriverEffectState83.Failed,"Original industry was not found.");
+                return new(InProcessDriverEffectState83.NotStarted);
             }
             if (owner.RuntimeUnavailable98 is { } reason)
                 return new(InProcessDriverEffectState83.Failed, reason);

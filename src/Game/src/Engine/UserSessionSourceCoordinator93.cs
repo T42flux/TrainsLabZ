@@ -12,6 +12,8 @@ public sealed class UserSessionLoadPlan93
 {
     public UserSessionPublishedRow93 Row {get;}
     public UserNativeEnvelopeResult93 Native {get;}
+    internal Surveyor.Native.SurveyorWorldOrigin98? AuthoredWorldOrigin98 => Native.AuthoredWorldOrigin98 ??
+        Surveyor.Native.SurveyorWorldOrigin98.ReadEditorTools(Row.Authoring.ToolExtras97f11);
     public string SourceAssetsRoot=>Native.SceneAssetsRoot;
     public string CataloguePath=>UserSessionSourceCoordinator93.CataloguePath(SourceAssetsRoot,Row.Base.RuntimeRouteId,Row.Base.RuntimeSessionId);
     public string? RestorePath {get;}
