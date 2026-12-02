@@ -10,7 +10,8 @@ using OpenTK.Mathematics;
 using TrainzLab.Assets;
 using TrainzLab.Engine;
 
-if (args.Length != 2) throw new ArgumentException("Expected the original/prepared host receipt and fresh output directory.");
+if (args.Length < 2 || args.Length > 3 || args.Length == 3 && args[2] != "--strict-owner-check")
+    throw new ArgumentException("Expected the original/prepared host receipt, fresh output and optional --strict-owner-check.");
 var output = Path.GetFullPath(args[1]);
 var map = Path.Combine(output, "maps", "fixedtrack-check");
 var native = Path.Combine(map, "native-source", "route");
@@ -61,6 +62,7 @@ Refuse("source bank", track => track["bank"] = "session");
 File.WriteAllText(specialPath, fixedTracks.ToJsonString());
 Console.WriteLine($"Driver joined {owners.Count} native fixed-track owners to {handleCount} exact TRK stretches.");
 Console.WriteLine("Missing original shapes remained unacquired. Five corrupted identity/ownership cases refused.");
+if (args.Length == 3) CheckStrictIdentity();
 string modelRoot = Path.Combine(args[0], "shape");
 if (Directory.Exists(modelRoot)) CheckShape(modelRoot);
 string productionRoot = Path.Combine(args[0], "production");
@@ -78,6 +80,22 @@ void Refuse(string name, Action<JsonNode> change)
 
 static JsonArray OnlyFixed(JsonArray rows) =>
     new(rows.Where(row => row!["tag"]!.GetValue<string>() == "TXFm").Select(row => row!.DeepClone()).ToArray());
+
+void CheckStrictIdentity()
+{
+    var altered = ledger.DeepClone();
+    altered["records"]![0]!["sourceKuid"] = "351022:25082:99";
+    string ledgerPath = Path.Combine(map, "source_scenery.json");
+    File.WriteAllText(ledgerPath, altered.ToJsonString());
+    try { _ = NativeRouteResourceAcquisition.ReadSceneOwners(Assets()); }
+    catch (InvalidDataException)
+    {
+        File.WriteAllText(ledgerPath, ledger.ToJsonString());
+        Console.WriteLine("The second scene ledger refused the correct KUID family with the wrong revision.");
+        return;
+    }
+    throw new InvalidDataException("Driver admitted a fixed track with the wrong scene-ledger revision.");
+}
 
 void CheckShape(string root)
 {
@@ -136,10 +154,30 @@ void CheckProductionShape(string root)
     var textures = new Dictionary<string, TextureImage>();
     var placements = new List<SceneryPlacementData>();
     load.Invoke(null, ["fixedtrack-check", map, map, mapIdentity.RootElement, authored, materials, meshes, textures, placements]);
-    if (placements.Count != 96 || meshes.Count != 3 || textures.Count != 2 ||
-        materials.Any(material => typeof(MaterialData).GetProperty("ClassicLighting98",
-            BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(material) is null))
+    if (placements.Count != 96 || meshes.Count != 3 || textures.Count != 2)
         throw new InvalidDataException("The production fixed-track bank omitted an original draw or material.");
+    string bank = Path.Combine(map, "catalogues", "classic-fixed-track-shapes", "0");
+    using var materialOracle = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(bank, "materials.json")));
+    foreach (var row in materialOracle.RootElement.EnumerateArray())
+    {
+        var material = materials[row.GetProperty("id").GetInt32()];
+        var lighting = typeof(MaterialData).GetProperty("ClassicLighting98",
+            BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(material);
+        var wanted = row.GetProperty("classicLighting");
+        if (lighting is null || !SameColor("Ambient", "ambient") || !SameColor("Specular", "specular") ||
+            !SameColor("Emissive", "emissive") ||
+            Bits((float)lighting.GetType().GetProperty("Shininess")!.GetValue(lighting)!) != Bits(wanted.GetProperty("shininess").GetSingle()))
+            throw new InvalidDataException("Production fixed-track MATL differs from the original geometry.");
+
+        bool SameColor(string field, string source)
+        {
+            Vector3 actual = (Vector3)lighting!.GetType().GetProperty(field)!.GetValue(lighting)!;
+            var expectedColor = wanted.GetProperty(source);
+            return Bits(actual.X) == Bits(expectedColor[0].GetSingle()) &&
+                Bits(actual.Y) == Bits(expectedColor[1].GetSingle()) &&
+                Bits(actual.Z) == Bits(expectedColor[2].GetSingle());
+        }
+    }
     var preparedLedger = JsonNode.Parse(File.ReadAllText(Path.Combine(map, "source_scenery.json")))!;
     foreach (var owner in OnlyFixed(preparedLedger["records"]!.AsArray()))
     {
@@ -156,7 +194,29 @@ void CheckProductionShape(string root)
         Assets(meshes, placements, materials, textures));
     if (!acquired.Complete) throw new InvalidDataException("Driver failed to initialize the production fixed-track placements.");
     Console.WriteLine("The opt-in route catalogue mounted 96 source-pose placements with their authored MATL and initialized every carried stretch.");
+
+    // Restore the published ledger before isolating a changed geometry member.
+    File.Copy(Path.Combine(root, "source_scenery.json"), Path.Combine(map, "source_scenery.json"), overwrite: true);
+    File.Copy(Path.Combine(root, "special_records.json"), specialPath, overwrite: true);
+    string alteredPath = Path.Combine(bank, "meshes.bin");
+    byte[] alteredMesh = File.ReadAllBytes(alteredPath);
+    alteredMesh[^1] ^= 1;
+    File.WriteAllBytes(alteredPath, alteredMesh);
+    try
+    {
+        load.Invoke(null, ["fixedtrack-check", map, map, mapIdentity.RootElement, authored,
+            new List<MaterialData>(), new List<MeshData>(), new Dictionary<string, TextureImage>(), new List<SceneryPlacementData>()]);
+    }
+    catch (TargetInvocationException error) when (error.InnerException is InvalidDataException)
+    {
+        File.Copy(Path.Combine(root, "catalogues", "classic-fixed-track-shapes", "0", "meshes.bin"), alteredPath, overwrite: true);
+        Console.WriteLine("The production catalogue refused a physically altered mesh member.");
+        return;
+    }
+    throw new InvalidDataException("The production catalogue admitted geometry with changed source bytes.");
 }
+
+static uint Bits(float value) => BitConverter.SingleToUInt32Bits(value);
 
 SceneAssets Assets(List<MeshData>? meshes = null, List<SceneryPlacementData>? placements = null,
     List<MaterialData>? materials = null, Dictionary<string, TextureImage>? textures = null) => new()

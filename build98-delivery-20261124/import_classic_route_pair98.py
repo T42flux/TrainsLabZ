@@ -1,4 +1,4 @@
-"""Discover and queue one exact Classic map and profile through the host importer."""
+"""Discover and queue one exact Classic map and its authored profiles."""
 
 from contextlib import ExitStack, redirect_stdout
 from hashlib import sha256
@@ -13,9 +13,10 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 from import_local_kuid98 import (
     MIB, checked_key, config_key, data_root, file_sha256, label, lock_store, reparse, rights_restricted,
-    scan_inputs,
+    conversion_kind, scan_inputs,
 )
-from prepare_classic_route_pair98 import prepare
+from classic_world_environment98 import derive_environment
+from prepare_classic_route_pair98 import distinct_profile_families, prepare, write_json
 from stage_prepared_classic_playtest98 import member
 
 
@@ -55,12 +56,13 @@ def source_pair(paths, scope, *, skip_directory):
             f"{row['source']}: {row['reason']}" for row in faults))
     maps = [source for source in inputs if source.kind == "map"]
     profiles = [source for source in inputs if source.kind == "profile"]
-    if len(maps) != 1 or len(profiles) != 1:
-        raise ValueError(f"Select exactly one Classic map and its authored profile. Found {len(maps)} map(s) "
+    if len(maps) != 1 or not profiles:
+        raise ValueError(f"Select exactly one Classic map and at least one authored profile. Found {len(maps)} map(s) "
                          f"and {len(profiles)} profile(s).")
-    route, profile = maps[0], profiles[0]
-    if (route.key == profile.key or config_key(profile.config.get("map-kuid")) != route.key):
-        raise ValueError(f"Profile {label(profile.key)} must link to the exact selected map revision {label(route.key)}")
+    route = maps[0]
+    for profile in profiles:
+        if route.key == profile.key or config_key(profile.config.get("map-kuid")) != route.key:
+            raise ValueError(f"Profile {label(profile.key)} must link to the exact selected map revision {label(route.key)}")
     unsupported = [f"{label(source.key)} ({source.kind})" for source in inputs if source.archive_path is not None]
     if unsupported:
         raise ValueError("Select loose Classic owners or CDP/CDP2 for the map, profile and their dependencies: " +
@@ -71,7 +73,9 @@ def source_pair(paths, scope, *, skip_directory):
                 source.kind in ("map", "profile", "groundtexture") and not (source.config_member or '').casefold().endswith("config.chump")):
             raise ValueError(f"Expected a unique supported Classic config for {label(source.key)}")
         keys.add(source.key)
-    return route, profile, [source for source in inputs if source.kind not in ("map", "profile")]
+    distinct_profile_families(profile.key for profile in profiles)
+    return route, sorted(profiles, key=lambda profile: profile.key), [
+        source for source in inputs if source.kind not in ("map", "profile")]
 
 
 def require_directory(path):
@@ -190,24 +194,45 @@ def queue(scene, state, receipt, scene_hash):
         return target, "queued-for-restart"
 
 
-def import_pair(paths, state, assets, environment, track_materials, destination, *, archive=False, vehicle_package=()):
-    document = json.loads(environment.read_bytes())
+def import_pair(paths, state, assets, environment, track_materials, destination, *, archive=False, vehicle_package=(),
+                spline_package=(), rule_provider=()):
+    document = json.loads(environment.read_bytes()) if environment is not None else None
     map_id = document.get("map") if isinstance(document, dict) else None
-    if not isinstance(map_id, str) or not MAP_ID.fullmatch(map_id):
+    if environment is not None and (not isinstance(map_id, str) or not MAP_ID.fullmatch(map_id)):
         raise ValueError("The route environment must name a valid map ID")
     with TemporaryDirectory(prefix="classic-route-pair-") as temp, ExitStack() as scope:
         root = Path(temp)
-        route, profile, providers = source_pair(paths, scope, skip_directory=data_root(state).absolute())
+        route, profiles, providers = source_pair(paths, scope, skip_directory=data_root(state).absolute())
+        if map_id is None:
+            map_id = "classic-kuid-" + label(route.key).replace(":", "-")
         if registered := registered_route(assets, map_id, route.key):
             raise ValueError(f"Route {registered} is already registered in the supplied TrainzResources. "
                              "A paired scene needs its own route ID and KUID.")
-        map_folder, profile_folder = root / "map", root / "profile"
+        map_folder = root / "map"
         route.extract(map_folder)
-        profile.extract(profile_folder)
-        paint_folders, water_sources, vehicle_sources = [], set(), {}
+        profile_folders = []
+        for index, profile in enumerate(profiles):
+            folder = root / ("profile" if len(profiles) == 1 else f"profile-{index}")
+            profile.extract(folder)
+            profile_folders.append(folder)
+        if environment is None:
+            try:
+                document = derive_environment(map_folder, map_id)
+            except ValueError as error:
+                raise ValueError(f"Cannot derive the route environment: {error}. Supply --route-environment with "
+                                 "the authored latitude and lighting rows for this map.") from error
+            environment = root / "world-environment.json"
+            write_json(environment, document)
+        paint_folders, water_sources, vehicle_sources, profile_scenery, spline_sources = [], set(), {}, {}, {}
         for source in providers:
+            if source.kind == "track":
+                spline_sources[source.key] = source
+                continue
             if source.kind == "water2":
                 water_sources.add(Path(source.origin))
+                continue
+            if conversion_kind(source) == "scenery":
+                profile_scenery[source.key] = source
                 continue
             if source.kind != "groundtexture":
                 vehicle_sources[source.key] = source
@@ -216,11 +241,13 @@ def import_pair(paths, state, assets, environment, track_materials, destination,
             source.extract(folder)
             paint_folders.append(folder)
         output = root / "prepared"
-        options = SimpleNamespace(map_source=map_folder, profile_source=profile_folder, output=output,
+        options = SimpleNamespace(map_source=map_folder, profile_source=profile_folders[0],
+                                  additional_profiles=profile_folders[1:], output=output,
                                   map_id=map_id, assets=assets, environment=environment,
                                   track_materials=track_materials, paint_source=paint_folders,
                                   config_source=sorted(water_sources), vehicle_package=vehicle_package,
-                                  vehicle_sources=vehicle_sources)
+                                  vehicle_sources=vehicle_sources, profile_scenery_sources=profile_scenery,
+                                  spline_sources=spline_sources, spline_package=spline_package, rule_provider=rule_provider)
         with redirect_stdout(sys.stderr):
             proof = prepare(options)
         scene = output / "scene"
@@ -235,6 +262,9 @@ def import_pair(paths, state, assets, environment, track_materials, destination,
             else:
                 publish_folder(scene, destination, receipt)
             target, status = destination, "prepared"
-    return dict(kind="route-scene", name=route.name, kuid=proof["routeKuid"], map=map_id,
-                authoredProfile=proof["profileKuid"], authoredProfileName=profile.name, status=status,
+    profile_rows = (dict(authoredProfile=proof["profileKuid"], authoredProfileName=profiles[0].name)
+                    if len(profiles) == 1 else dict(authoredProfiles=[
+                        dict(kuid=row["profileKuid"], name=row["name"], session=row["session"], profileSha256=row["datSha256"])
+                        for row in proof["profiles"]]))
+    return dict(kind="route-scene", name=route.name, kuid=proof["routeKuid"], map=map_id, **profile_rows, status=status,
                 sceneSha256=proof["sceneSha256"], path=str(target))

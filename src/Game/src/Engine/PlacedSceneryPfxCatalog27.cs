@@ -79,8 +79,19 @@ public sealed class PlacedSceneryPfxCatalog27
     }
     public static int ActiveWindow(Emitter emitter,double nativeDayFraction)
     {
-        if(!double.IsFinite(nativeDayFraction))throw new ArgumentOutOfRangeException(nameof(nativeDayFraction));double phase=emitter.Mode=="timeofday"?nativeDayFraction-Math.Floor(nativeDayFraction):nativeDayFraction;int active=-1;
-        for(int i=0;i<emitter.Start.Length;i++){double distance=phase-emitter.Start[i];if(distance<0&&emitter.Mode=="timeofday")distance+=1;float period=emitter.Period[Math.Min(i,emitter.Period.Length-1)];if(distance>=0&&(period<0||distance<period))active=i;}return active;
+        if (!double.IsFinite(nativeDayFraction)) throw new ArgumentOutOfRangeException(nameof(nativeDayFraction));
+        // ANG1 0x275d28 folds the biased clock and then picks the newest
+        // start. A period crossing one does not create another segment.
+        float phase = Math.Max(0, (float)nativeDayFraction);
+        if (emitter.Mode == "timeofday" && phase > 1f) phase %= 1f;
+        for (int i = emitter.Start.Length - 1; i >= 0; i--)
+        {
+            float start = emitter.Start[i];
+            if (phase < start) continue;
+            float period = At(emitter.Period, i);
+            return period < 0 || phase < start + period ? i : -1;
+        }
+        return -1;
     }
     public static float At(float[] values,int window)=>values[Math.Min(window,values.Length-1)];
 }

@@ -42,6 +42,7 @@ public static class RouteCatalogues98
         new("bufferSpeeds", "backend", 1, "maps", "original-route-buffer-speeds/1", true),
         new("installedTracksidePlacements", "catalog", 1, null, "trainzlab-classic-installed-trackside-placements/1", true),
         new("classicScenerySupplement", "catalog", 1, null, "trainzlab-classic-scenery-supplement/1", true),
+        new("classicFixedTrackShapes", "catalog", 1, null, "trainzlab-classic-fixed-track-shapes/1", true),
         new("authoredSessions", "catalog", 1, "routes", "original-authored-sessions/1", true),
         new("authoredSessionPlacements", "catalog", 1, null, "original-authored-session-placements/1", true),
         new("authoredSessionPrograms", "catalog/m5", 2, null, "avd-m5-compiled-sessions/1", true),

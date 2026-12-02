@@ -12,7 +12,6 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 
 from bind_classic_profile_rules98 import bind_rules
-from classic_compact_profile_dat98 import inspect_compact_trains
 from classic_editor_working_banks98 import profile_working_banks, route_working_banks
 from classic_profile_obs98 import bind_profile_obs
 from prepare_classic_route_spline_inputs98 import companion_spline_role, prepare_route_spline_packages
@@ -33,6 +32,7 @@ from prepare_classic_profile_vehicle_inputs98 import bind_profile_vehicles, prep
 from prepare_route_authored_population98 import prepare_population
 from prepare_runtime_scene_package98 import prepare as seal
 from stage_prepared_classic_playtest98 import sha
+from classic_compact_profile_dat98 import inspect_compact_trains
 from native_session import decode_session, editable_profile_envelope
 from normalize_local_route_track98 import normalize_track
 from source_semantics62 import session_inventory
@@ -414,11 +414,16 @@ def prepare(options):
         companions.update(scenery_companions)
         companions.update(spline_companions)
         profile_roles, profile_rules = {}, {}
+        if provider_manifests := getattr(options, "rule_provider", ()):
+            from classic_rule_provider_revisions98 import prepare_provider
+            local_rule_providers = [prepare_provider(manifest) for manifest in provider_manifests]
+        else:
+            local_rule_providers = ()
         for profile in profiles:
             cohort_gaps = {} if separate else gaps
             _, semantics = native_profiles[profile.session]
             try:
-                profile_rules[profile.session] = bind_rules(stock, semantics)
+                profile_rules[profile.session] = bind_rules(stock, semantics, local_rule_providers)
             except ValueError as error:
                 cohort_gaps["profile rules"] = str(error)
             actor_links, actor_roles = links, roles
@@ -455,6 +460,11 @@ def prepare(options):
                 gaps["route water"] = str(error)
         if not links:
             gaps["missing route track"] = "A playable authored profile requires a bound route graph"
+        typed_source_assets = sorted({program["typedProvider"]["scriptAsset"]
+                                      for _, programs, _, _ in profile_rules.values()
+                                      for program in programs if "typedProvider" in program})
+        if typed_source_assets:
+            gaps["typed rule source verified, runtime provider validation pending"] = typed_source_assets
         if gaps:
             raise ValueError("Classic route/profile preparation has unresolved inputs:\n" + json.dumps(gaps, indent=2))
 
@@ -525,6 +535,8 @@ def prepare(options):
         configs.mkdir()
         build_catalogues(["--assets", str(assets), "--map", map_id, "--world-environment", str(options.environment),
                            "--configs", *(str(path) for path in options.config_source or [configs]),
+                           *(argument for path in getattr(options, "fixed_track_source", ())
+                             for argument in ("--fixed-track-source", str(path))),
                            "--authored-session-catalogues", *map(str, catalogues)])
         declaration = read(route / "route-catalogues.json")
         if declaration["pending"]:
@@ -574,7 +586,8 @@ def main():
     parser.add_argument("--map-id", required=True)
     for name in ("assets", "environment", "track-materials"):
         parser.add_argument("--" + name, type=Path, required=True)
-    for name in ("paint-source", "config-source", "vehicle-package", "scenery-source", "spline-package"):
+    for name in ("paint-source", "config-source", "vehicle-package", "scenery-source", "spline-package", "rule-provider",
+                 "fixed-track-source"):
         parser.add_argument("--" + name, type=Path, action="append", default=[])
     try:
         result = prepare(parser.parse_args())

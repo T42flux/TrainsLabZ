@@ -152,7 +152,7 @@ public sealed partial class PlacedSceneryPfx27 : IDisposable
         {
             var d=owner.Definition;owner.Age=NativeSceneryParticleMath27.Add(owner.Age,elapsedSeconds);
             // Native27389c timeofday = mode3, scale1/offset.5/loop1.
-            int window=PlacedSceneryPfxCatalog27.ActiveWindow(d,d.Mode=="timeofday"?nativeDayFraction+.5:owner.Age);
+            int window=PlacedSceneryPfxCatalog27.ActiveWindow(d,d.Mode=="timeofday"?(float)nativeDayFraction+.5f:owner.Age);
             if(!owner.Visible||!(owner.Override??owner.Enabled))continue;
             if(window<0){owner.Credit=0;continue;} // Native275d28 clears its fraction outside every authored interval.
             int count=NativeSceneryParticleMath27.EmissionCount(ref owner.Credit,elapsedSeconds,PlacedSceneryPfxCatalog27.At(d.Rate,window),d.MinimumRate,d.MaximumRate,_random.NextWord());
