@@ -103,10 +103,13 @@ public static class PreparedLegacyMapImports98
                 !PreparedNames.SetEquals(prepared.Select(pin => pin.Name)) || SourceDigest(identity, source) != digest)
                 throw new InvalidDataException("The receipt has missing banks or a different source digest.");
             var references = new Dictionary<SurveyorNativeKuid, SurveyorNativeKuid>();
+            string nullResource = new SurveyorNativeKuid(uint.MaxValue, uint.MaxValue).ToString();
             foreach (var dependency in row.GetProperty("resources").EnumerateArray())
             {
-                var target = AssetLoader.ImportedContentKey98(dependency.GetProperty("kuid").GetString());
-                if (target != key && !target.IsNullResource97f11) references.TryAdd(target, target);
+                string? wire = dependency.GetProperty("kuid").GetString();
+                if (wire == nullResource) continue;
+                var target = AssetLoader.ImportedContentKey98(wire);
+                if (target != key) references.TryAdd(target, target);
             }
             return new(raw, digest, key, name, source, prepared, references);
         }

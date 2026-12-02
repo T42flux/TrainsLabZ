@@ -703,15 +703,19 @@ public sealed class NativeProductionAudio : IDisposable
         if (_hornCars.ContainsKey(car)) return;
         // Preserve the desktop player tag for the first voice; every additional
         // car has a distinct source identity and cannot stop another car's slot.
-        string key=_hornCars.Values.Contains(HornInstance)?"horn:native:"+car.SourceKey:HornInstance;
+        bool threePart = _host.Engine.HornSpecFor(id)?.NativeThreePart == true;
+        string key = threePart ? "horn:classic:" + car.SourceKey :
+            _hornCars.Values.Contains(HornInstance) ? "horn:native:" + car.SourceKey : HornInstance;
+        if (threePart) _hornReleaseCars.RemoveAll(tail => tail.Key == key);
         Train? train = TrainOf(car);
         Vector3 position = PositionOf(car);
         bool started = _host.Engine.StartHorn(id,position,1f,key,train?.Name??"");
         _hornCars.Add(car,key);
         HornStarts++;
         Report("horn-start",car.SourceKey,
-            "id="+id+" instance="+key+" ref=150 authored native horn mode, finite shared-cursor "+
-            "sample queue or natural one-shot; voice "+(started?"started":"headless/silent")+" train="+
+            "id="+id+" instance="+key+(threePart ? " ref=200 authored three-part horn; voice " :
+            " ref=150 authored native horn mode, finite shared-cursor sample queue or natural one-shot; voice ")+
+            (started?"started":"headless/silent")+" train="+
             (train?.Name??"?"));
     }
 
@@ -740,7 +744,8 @@ public sealed class NativeProductionAudio : IDisposable
         else releaseKey=_host.Engine.ReleaseHornWithTail(key);
         HornStops++;
         Report("horn-stop",car.SourceKey,"instance="+key+" release "+
-            (immediate?"immediate":"700 ms fade")+"; slot cleared");
+            (immediate ? "immediate" : key.StartsWith("horn:classic:", StringComparison.Ordinal)
+                ? "authored three-part stop" : "700 ms fade")+"; slot cleared");
         if(releaseKey is not null)_hornReleaseCars.Add((releaseKey,car));
     }
 

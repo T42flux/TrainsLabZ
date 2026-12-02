@@ -5,6 +5,8 @@ using TrainzLab.Engine.Surveyor.Native;
 
 namespace TrainzLab.Engine;
 
+internal enum ClassicHornMode98 { OneShot, TwoPart, ThreePart }
+
 internal static class ClassicVehicleAudioBanks98
 {
     internal const string Engine = "enginesound";
@@ -19,6 +21,12 @@ internal static class ClassicVehicleAudioBanks98
     {
         ["main"] = "horn.wav", ["start"] = "horn_start.wav", ["loop"] = "horn_loop.wav",
         ["end"] = "horn_end.wav", ["bell"] = "idle 1.wav",
+    };
+
+    private static readonly Dictionary<string, string> ThreePartHornMembers = new(StringComparer.Ordinal)
+    {
+        ["start"] = "horn/start.wav", ["loop"] = "horn/idle 1.wav", ["end"] = "horn/stop.wav",
+        ["bell"] = "idle 1.wav",
     };
 
     internal static bool IsRole(string kind) => kind is Engine or Horn;
@@ -55,16 +63,18 @@ internal static class ClassicVehicleAudioBanks98
         return (fading == 1, speedup);
     }
 
-    internal static bool ReadHornPolicy(SurveyorNativeConfig config)
+    internal static ClassicHornMode98 ReadHornPolicy(SurveyorNativeConfig config)
     {
         float build = PreparedElectricVehicle98.Number(config, "trainz-build", 1f);
         float twoPart = PreparedElectricVehicle98.Number(config, "two-part", 0f);
         float threePart = PreparedElectricVehicle98.Number(config, "three-part", 0f);
-        if (build <= 0 || build > 3.8f || twoPart is not (0 or 1) || threePart != 0)
-            throw new InvalidDataException("Supported HornSoundSpec families are one-shot and authored two-part horns.");
+        if (build <= 0 || build > 3.8f)
+            throw new InvalidDataException("HornSoundSpec exceeds the supported build through Trainz 12.");
+        if (twoPart is not (0 or 1) || threePart is not (0 or 1) || twoPart == 1 && threePart == 1)
+            throw new InvalidDataException("Supported HornSoundSpec families are one-shot and authored two-part horns or separately authored three-part horns.");
         if (HasExternalSound(config))
             throw new InvalidDataException("HornSoundSpec declares additional scripted or KUID-owned sound data.");
-        return twoPart == 1;
+        return threePart == 1 ? ClassicHornMode98.ThreePart : twoPart == 1 ? ClassicHornMode98.TwoPart : ClassicHornMode98.OneShot;
     }
 
     private static bool HasExternalSound(SurveyorNativeConfig config) => config.Fields.Any(field =>
@@ -81,13 +91,21 @@ internal static class ClassicVehicleAudioBanks98
         return expected;
     }
 
-    internal static Dictionary<string, string> ReadHornMembers(IEnumerable<string> names, bool twoPart)
+    internal static Dictionary<string, string> ReadHornMembers(IEnumerable<string> names, ClassicHornMode98 mode)
     {
         var authored = names.Where(IsAudioMember).ToHashSet(StringComparer.Ordinal);
-        var expected = HornMembers.Where(member => authored.Contains(member.Value))
+        var supported = mode == ClassicHornMode98.ThreePart ? ThreePartHornMembers : HornMembers;
+        if (mode == ClassicHornMode98.ThreePart)
+            authored.RemoveWhere(name => name.StartsWith("sound/", StringComparison.Ordinal));
+        var expected = supported.Where(member => authored.Contains(member.Value))
             .ToDictionary(member => member.Key, member => member.Value, StringComparer.Ordinal);
-        string[] required = twoPart ? ["start", "loop"] : ["main"];
-        RequireExactMembers(authored, expected.Values.Concat(required.Select(role => HornMembers[role])), "HornSoundSpec");
+        string[] required = mode switch
+        {
+            ClassicHornMode98.ThreePart => ["start", "loop", "end"],
+            ClassicHornMode98.TwoPart => ["start", "loop"],
+            _ => ["main"],
+        };
+        RequireExactMembers(authored, expected.Values.Concat(required.Select(role => supported[role])), "HornSoundSpec");
         return expected;
     }
 

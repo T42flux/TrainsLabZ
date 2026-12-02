@@ -987,7 +987,15 @@ public sealed partial class AudioEngine : IDisposable
         }
         if (_activeHorns.TryGetValue(instanceKey,out var existing))
         {
-            if(existing.Phase is "release" or "end")
+            if (existing.ClassicHorn is { } ramp && existing.Spec == spec)
+            {
+                ramp.Held = true;
+                existing.Position = position;
+                existing.Gain = spec.Gain * Math.Max(0f, gainScale);
+                UpdateClassicHorn98(instanceKey, existing, ramp);
+                return Enabled;
+            }
+            if(existing.ClassicHorn is not null || existing.Phase is "release" or "end")
                 FinishHorn(instanceKey,existing,"retrigger",immediate:true);
             else
             {
@@ -1008,7 +1016,12 @@ public sealed partial class AudioEngine : IDisposable
             LogHorn("down-headless", id, spec, act.Gain, instanceKey);
             return false;
         }
-        if(spec.NativeQueued)
+        if (spec.NativeThreePart)
+        {
+            act.ClassicHorn = new();
+            UpdateClassicHorn98(instanceKey, act, act.ClassicHorn);
+        }
+        else if(spec.NativeQueued)
         {
             PlayNativeHornQueue(spec,position,act.Gain,instanceKey+":loop");
             act.Phase="loop";
@@ -1081,6 +1094,13 @@ public sealed partial class AudioEngine : IDisposable
                 instanceKey);
             return null;
         }
+        if (!immediate && act.ClassicHorn is { } ramp)
+        {
+            ramp.Held = false;
+            UpdateClassicHorn98(instanceKey, act, ramp);
+            LogHorn("release", act.HornId, act.Spec, act.Gain, instanceKey);
+            return _activeHorns.ContainsKey(instanceKey) ? instanceKey : null;
+        }
         if(!immediate && act.Phase is "release" or "end")return instanceKey;
         if(!immediate && _hornClock<act.EarliestRelease)
         {
@@ -1127,7 +1147,12 @@ public sealed partial class AudioEngine : IDisposable
             LogHorn("blast-headless", id, spec, act.Gain, key);
             return false;
         }
-        if(spec.NativeQueued)
+        if (spec.NativeThreePart)
+        {
+            act.ClassicHorn = new();
+            UpdateClassicHorn98(key, act, act.ClassicHorn);
+        }
+        else if(spec.NativeQueued)
         {
             PlayNativeHornQueue(spec,position,act.Gain,key+":loop");
             act.Phase="loop";
@@ -1170,6 +1195,8 @@ public sealed partial class AudioEngine : IDisposable
             throw new ArgumentOutOfRangeException(nameof(position));
         bool hasActiveOwner = _activeHorns.TryGetValue(instanceKey, out var horn);
         if (horn is not null) horn.Position = position;
+        if (horn?.ClassicHorn is not null)
+            UpdateReleasedEnginePositions98(instanceKey + ":loop", instanceKey + ":start", position, instanceKey + ":end");
         // One-shots have a real playing voice without an ActiveHorn entry. A
         // previous release alias must not divert their position updates.
         bool moved = MoveParts(instanceKey);
@@ -1248,6 +1275,11 @@ public sealed partial class AudioEngine : IDisposable
         }
         foreach ((string key, ActiveHorn act) in _activeHorns.ToArray())
         {
+            if (act.ClassicHorn is { } ramp)
+            {
+                UpdateClassicHorn98(key, act, ramp);
+                continue;
+            }
             if(act.Phase is "release" or "end")
             {
                 if(act.Phase=="release")
@@ -1346,7 +1378,14 @@ public sealed partial class AudioEngine : IDisposable
 
     private void FinishHorn(string key, ActiveHorn act, string action, bool immediate=false)
     {
-        // Decoded horn release (0x5297e8): every hornsound that has a loop is released with
+        if (act.ClassicHorn is not null)
+        {
+            StopVoiceFamily(key + ":");
+            _activeHorns.Remove(key);
+            LogHorn(action, act.HornId, act.Spec, act.Gain, key);
+            return;
+        }
+        // Decoded two-part horn release (0x5297e8): the queued voice is released with
         // the 700 ms fade request and never with a hard Stop or an end-clip swap. The fade
         // applies to whichever of the instance's start/loop channels are still sustaining
         // (the native voice carries both in one voice; the port fades the audible pair).
@@ -1836,14 +1875,15 @@ public sealed partial class AudioEngine : IDisposable
             }
     }
 
-    internal void UpdateReleasedEnginePositions98(string steadyTag,string transitionTag,Vector3 position)
+    internal void UpdateReleasedEnginePositions98(string steadyTag,string transitionTag,Vector3 position,string? tailTag=null)
     {
         if (!Enabled) return;
         foreach (var release in _releases)
         {
             int channel = release.Channel;
             if (_sourceTag[channel] != release.Tag || _sourcePosition[channel] == position ||
-                !IsReleaseOf(release.Tag,steadyTag) && !IsReleaseOf(release.Tag,transitionTag))
+                !IsReleaseOf(release.Tag,steadyTag) && !IsReleaseOf(release.Tag,transitionTag) &&
+                (tailTag is null || !IsReleaseOf(release.Tag,tailTag)))
                 continue;
             _sourcePosition[channel] = position;
             ApplySourcePosition(channel);
@@ -2370,6 +2410,7 @@ public sealed partial class AudioEngine : IDisposable
         float ReleaseCrossfadeSeconds = 0f,string? NativePlayback=null)
     {
         public bool NativeQueued => NativePlayback=="two-part";
+        internal bool NativeThreePart => NativePlayback=="three-part";
         // Compatibility for old content packages without the versioned policy.
         // The shipped original profiles use the proved single-source queue.
         public bool NativeLayered => NativePlayback is null && Start is not null && Loop is not null;
@@ -2394,6 +2435,7 @@ public sealed partial class AudioEngine : IDisposable
         /// hornsound); 0 outside a release.</summary>
         public float ReleaseFadeSeconds;
         public readonly List<(int Channel,float Gain)> FadingSources = new();
+        public ClassicHornRamp98? ClassicHorn;
         public Vector3? Position;
         public float Gain = 1f;
         public string Consist = "";
