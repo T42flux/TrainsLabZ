@@ -401,6 +401,12 @@ public sealed partial class TrainzLabWindow
         try
         {
             using var timing = new LoadTiming("Surveyor F2 save on owner thread");
+            if (IsHighlandEditorCheckpoint98())
+            {
+                if (SaveSurveyorCopy98() is not null)
+                    _shellMessage = "Steaming Chips editor session saved. " + HighlandEditorCheckpoint98.DriverUnavailable;
+                return;
+            }
             var previous=_svLatestManualSave98;
             bool reuse=previous is not null && desktop.CanReuseManualSave98(previous.Generation);
             _svDriverEnvelope98=reuse ? previous!.Envelope : SaveSurveyorCopy98();

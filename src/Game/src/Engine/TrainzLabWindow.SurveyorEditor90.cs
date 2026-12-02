@@ -270,6 +270,12 @@ public sealed partial class TrainzLabWindow
                 ReopenSurveyorBundleScoped98(saved.Path, false, saved.ManifestSha256);
                 return;
             }
+            if (!routes && HighlandEditorCheckpoint98.Matches(session) &&
+                HighlandEditorCheckpoint98.Read(_options.StateDir) is { } highland)
+            {
+                ReopenSurveyorBundleWithCheckpoint98(highland.Path, true, highland.ManifestSha256, highlandCheckpoint: true);
+                return;
+            }
             var content = ReadSurveyorContent90(session, true, out var verifiedBundle);
             if (verifiedBundle is null) throw new InvalidDataException("Verified editor bundle is missing.");
             var layers = new SurveyorLayerDocument(verifiedBundle.OriginalFile("route/mapfile.lyr"),
@@ -519,9 +525,13 @@ public sealed partial class TrainzLabWindow
         }
     }
 
-    private void ReopenSurveyorBundleScoped98(string directory, bool? sessionScope, string? expectedManifest = null)
+    private void ReopenSurveyorBundleScoped98(string directory, bool? sessionScope, string? expectedManifest = null) =>
+        ReopenSurveyorBundleWithCheckpoint98(directory, sessionScope, expectedManifest, highlandCheckpoint: false);
+
+    private void ReopenSurveyorBundleWithCheckpoint98(string directory, bool? sessionScope, string? expectedManifest,
+        bool highlandCheckpoint)
     {
-        var resolved=ResolveSurveyorSavedContext22(directory, sessionScope, expectedManifest);
+        var resolved=ResolveSurveyorSavedContextWithCheckpoint98(directory, sessionScope, expectedManifest, highlandCheckpoint);
         _surveyorDiscardAuthorized90=true;
         if (resolved.SourceSession.RouteId == NativeRouteContent111.Rosworth && _scene is { } scene &&
             _surveyorSceneSession90 is { } current && current.RouteId == resolved.SourceSession.RouteId &&
@@ -559,6 +569,11 @@ public sealed partial class TrainzLabWindow
     }
     private void SaveSurveyorCopy90() => SaveSurveyorCopy98();
 
+    private bool IsHighlandEditorCheckpoint98() =>
+        _surveyorCurrentContent90 is { SessionScope: true } &&
+        _surveyorEditor90 is { HighlandRetainedRuleRows98: not null } &&
+        HighlandEditorCheckpoint98.Matches(_surveyorSceneSession90);
+
     private string? SaveSurveyorCopy98()
     {
         try
@@ -573,6 +588,13 @@ public sealed partial class TrainzLabWindow
                 NorthbayRouteEditorResume98.Write(parent, receipt.Destination, receipt.EnvelopeManifestSha25698!);
                 _svLatestManualSave98 = null;
                 _shellMessage = "Northbay County route saved.";
+                return receipt.Destination;
+            }
+            if (IsHighlandEditorCheckpoint98())
+            {
+                HighlandEditorCheckpoint98.Write(_options.StateDir, receipt.Destination, receipt.EnvelopeManifestSha25698!);
+                _svLatestManualSave98 = null;
+                _shellMessage = "Steaming Chips editor session saved.";
                 return receipt.Destination;
             }
             OnManualSurveyorEnvelopeSaved93(receipt.Destination,receipt.EnvelopeManifestSha25698!);

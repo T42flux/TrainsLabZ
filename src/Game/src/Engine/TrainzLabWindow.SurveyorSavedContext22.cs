@@ -17,7 +17,11 @@ public sealed partial class TrainzLabWindow
     {using var stream=File.OpenRead(path);return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();}
 
     private SurveyorSavedContext22 ResolveSurveyorSavedContext22(string directory, bool? sessionScope = null,
-        string? expectedManifest = null)
+        string? expectedManifest = null) =>
+        ResolveSurveyorSavedContextWithCheckpoint98(directory, sessionScope, expectedManifest, highlandCheckpoint: false);
+
+    private SurveyorSavedContext22 ResolveSurveyorSavedContextWithCheckpoint98(string directory, bool? sessionScope,
+        string? expectedManifest, bool highlandCheckpoint)
     {
         string nativeDirectory93=Path.GetFullPath(directory);
         SurveyorAuthoringDocument93? authoring93=null;
@@ -32,7 +36,13 @@ public sealed partial class TrainzLabWindow
             }
         }
         bool routeOnly98=SurveyorNorthbayRouteOnly98.Matches(authoring93);
-        if (expectedManifest is not null && !routeOnly98)
+        if (highlandCheckpoint)
+        {
+            if (expectedManifest is null || sessionScope != true || recovery93 is not null ||
+                !HighlandEditorCheckpoint98.Matches(authoring93))
+                throw new InvalidDataException("The Highland editor checkpoint identifies a different editor document.");
+        }
+        else if (expectedManifest is not null && !routeOnly98)
             throw new InvalidDataException("The saved Northbay route locator points to a different editor document.");
         var loaded=SurveyorEditorContent.LoadBundle(nativeDirectory93,routeOnly98);var files=loaded.Bundle.EncodeFiles();
         if(!files.TryGetValue(SurveyorBoardConstruction22.RelativeFile,out var dependency))
@@ -56,6 +66,9 @@ public sealed partial class TrainzLabWindow
         string[] context=construction.CanonicalContext22.CanonicalContext.Split('@');
         if(context.Length!=3||context[2].Length!=64||context[2].Any(c=>!Uri.IsHexDigit(c)))
             throw new InvalidDataException("Saved handoff does not identify its exact original map/profile source context; no context is guessed.");
+        if (highlandCheckpoint && (context[0] != HighlandProfile4Placement98.Map ||
+            context[1] != HighlandProfile4Placement98.ProfileKuid || context[2] != HighlandProfile4Placement98.ProfileSha))
+            throw new InvalidDataException("The Highland editor checkpoint identifies a different native route or profile.");
         var menu=_shellMenu??throw new InvalidOperationException("The actual source catalogue is not loaded.");
         if(!menu.Routes.Any(r=>r.Id==context[0]))throw new InvalidDataException("Saved canonical map context is not registered.");
         var candidates=menu.Sessions(context[0]).Where(s=>s.SourceIdentity==context[1]).ToArray();
