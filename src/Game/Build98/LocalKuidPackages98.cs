@@ -217,6 +217,11 @@ public static partial class AssetLoader
                     throw new InvalidDataException("Prepared textures exceed 128 MiB decoded.");
             }
 
+            if (rows is [{ Kind: "stockdonor" }])
+            {
+                PublishPortableStockDonor98(scratch, local, assets, rows[0]);
+                return;
+            }
             if (traincar is not null)
             {
                 PublishPortableTraincar98(scratch, local, assets, traincar, startup);
@@ -290,16 +295,19 @@ public static partial class AssetLoader
                 row.GetProperty("version").GetUInt32());
             if (!seen.Add(key)) throw new InvalidDataException($"Repeated package KUID {key}.");
             string kind = row.GetProperty("kind").GetString() ?? "";
-            bool traincar = kind == "traincar";
+            bool traincar = kind == "traincar", stockDonor = kind == "stockdonor";
             string leaf = FormattableString.Invariant($"{key.User}-{key.Content}-{key.Version}");
-            string original = traincar ? "vehicles/" + leaf : PortableOriginalFolder98(key);
-            string converted = traincar ? original : "converted/" + leaf;
+            string original = stockDonor ? "stock" : traincar ? "vehicles/" + leaf : PortableOriginalFolder98(key);
+            string converted = traincar || stockDonor ? original : "converted/" + leaf;
             if (row.GetProperty("folder").GetString() != original || row.GetProperty("converted").GetString() != converted ||
-                kind is not ("scenery" or "track" or "groundtexture" or "traincar" or "consist") || traincar && rows.GetArrayLength() != 1)
+                kind is not ("scenery" or "track" or "groundtexture" or "traincar" or "consist" or "stockdonor") ||
+                (traincar || stockDonor) && rows.GetArrayLength() != 1)
                 throw new InvalidDataException($"Invalid package paths or kind for {key}.");
             var references = row.GetProperty("dependencies");
             if (references.GetArrayLength() > 4096 || traincar && references.GetArrayLength() != 0)
                 throw new InvalidDataException($"Invalid portable dependencies for {key}. Prepared traincars must include their source dependencies.");
+            if (stockDonor && references.GetArrayLength() != 0)
+                throw new InvalidDataException($"A portable stock donor uses its exact installed model KUID {key}.");
             var dependencies = references.EnumerateArray().Select(reference => PortableKey98(reference.GetString())).ToArray();
             string name = row.GetProperty("name").GetString() ?? key.ToString();
             var indexRow = new JsonObject
@@ -334,6 +342,7 @@ public static partial class AssetLoader
         var result = new Dictionary<string, (long, string)>(StringComparer.OrdinalIgnoreCase);
         long total = 0;
         var traincar = assets is [{ Kind: "traincar" }] ? assets[0] : null;
+        bool stockDonor = assets is [{ Kind: "stockdonor" }];
         var owned = assets.SelectMany(row => new[] { row.Original, row.Converted }).ToHashSet(StringComparer.Ordinal);
         var consists = assets.Where(row => row.Kind == "consist").Select(row => row.Converted).ToHashSet(StringComparer.Ordinal);
         foreach (var row in rows.EnumerateObject())
@@ -351,6 +360,8 @@ public static partial class AssetLoader
             bool allowed;
             if (traincar is not null)
                 allowed = PortableTraincarMember98(name, traincar.Original, hash);
+            else if (stockDonor)
+                allowed = PortableStockDonorMember98(name, hash, size);
             else
                 allowed = name.StartsWith("textures/", StringComparison.Ordinal)
                     ? name == "textures/" + hash + ".png"
@@ -365,6 +376,11 @@ public static partial class AssetLoader
         if (traincar is not null)
         {
             CheckPortableTraincarMembers98(exactNames, traincar.Original);
+            return result;
+        }
+        if (stockDonor)
+        {
+            CheckPortableStockDonorMembers98(exactNames);
             return result;
         }
         foreach (var asset in assets)

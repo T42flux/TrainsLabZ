@@ -14,7 +14,7 @@ internal static class LocalNativeStock98
         if (state is null) return Array.Empty<NativeTrainStockSource93>();
         string root = PlayerDataLayout98.StatePath(state, Store);
         if (!Directory.Exists(root)) return Array.Empty<NativeTrainStockSource93>();
-        try { return LoadStore(assets, state, root); }
+        try { return LoadStore(assets, root); }
         catch (Exception error) when (ImportError(error))
         {
             Console.Error.WriteLine($"Local stock registry: {error.Message}");
@@ -22,31 +22,21 @@ internal static class LocalNativeStock98
         }
     }
 
-    private static IReadOnlyList<NativeTrainStockSource93> LoadStore(string assets, string state, string root)
+    private static IReadOnlyList<NativeTrainStockSource93> LoadStore(string assets, string root)
     {
         UserSessionRegistry93.NoLinks(root);
         string[] receipts = Directory.GetFiles(root, "*.json");
         if (receipts.Length == 0) return Array.Empty<NativeTrainStockSource93>();
         Array.Sort(receipts, StringComparer.Ordinal);
-        using var shapes = JsonDocument.Parse(File.ReadAllBytes(
-            Path.Combine(assets, NativeTrainCarShapeSpecification.RelativePath)));
+        using var shapes = ReadShapes98(assets);
         var profiles = shapes.RootElement.GetProperty("profiles");
         var result = new List<NativeTrainStockSource93>();
         foreach (string receipt in receipts)
         {
             try
             {
-                var source = Read(state, receipt);
-                var selection = source.LocalSelection98!.Value;
-                var key = selection.Resource;
-                string model = FormattableString.Invariant($"{key.User}:{key.Content}");
-                if (!profiles.TryGetProperty(model, out var shape) ||
-                    !shape.TryGetProperty("nativeAssetId", out var identity) ||
-                    identity.GetArrayLength() != 3 ||
-                    unchecked((int)identity[0].GetInt64()) != key.User ||
-                    identity[1].GetUInt32() != key.Content || identity[2].GetUInt32() != key.Version)
-                    throw new InvalidDataException("Local vehicle requires its exact installed model revision.");
-                new NativeTrainStockBroker93().Admit(source);
+                var source = Read(root, receipt);
+                ValidateModel98(profiles, source);
                 result.Add(source);
             }
             catch (Exception error) when (ImportError(error))
@@ -63,7 +53,8 @@ internal static class LocalNativeStock98
         string hash = NativeTrainAuthoringBank93.Hash(candidate.NativeBytes);
         try
         {
-            var current = Read(state, Path.Combine(PlayerDataLayout98.StatePath(state, Store), ReceiptName(hash, selection.Train, selection.Ordinal)));
+            string root = PlayerDataLayout98.StatePath(state, Store);
+            var current = Read(root, Path.Combine(root, ReceiptName(hash, selection.Train, selection.Ordinal)));
             return current.LocalSelection98 == selection && current.InstalledMember == candidate.InstalledMember &&
                 current.NativeBytes.AsSpan().SequenceEqual(candidate.NativeBytes);
         }
@@ -73,7 +64,35 @@ internal static class LocalNativeStock98
         }
     }
 
-    private static NativeTrainStockSource93 Read(string state, string receipt)
+    private static JsonDocument ReadShapes98(string assets) => JsonDocument.Parse(File.ReadAllBytes(
+        Path.Combine(assets, NativeTrainCarShapeSpecification.RelativePath)));
+
+    private static string ValidateModel98(JsonElement profiles, NativeTrainStockSource93 source)
+    {
+        var key = source.LocalSelection98!.Value.Resource;
+        string model = FormattableString.Invariant($"{key.User}:{key.Content}");
+        if (!profiles.TryGetProperty(model, out var shape) ||
+            !shape.TryGetProperty("nativeAssetId", out var identity) ||
+            identity.GetArrayLength() != 3 || unchecked((int)identity[0].GetInt64()) != key.User ||
+            identity[1].GetUInt32() != key.Content || identity[2].GetUInt32() != key.Version)
+            throw new InvalidDataException("Local vehicle requires its exact installed model revision.");
+        new NativeTrainStockBroker93().Admit(source);
+        return model;
+    }
+
+    internal static NativeTrainStockSource93 ReadPortable98(string assets, string receipt)
+    {
+        var source = Read(Path.GetDirectoryName(receipt)!, receipt);
+        using var shapes = ReadShapes98(assets);
+        string model = ValidateModel98(shapes.RootElement.GetProperty("profiles"), source);
+        using var templates = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(assets, "catalog", "quickdrive_vehicle_templates.json")));
+        if (!templates.RootElement.GetProperty("templates").EnumerateArray().Any(row =>
+            row.GetProperty("kuid").GetString() == model && row.GetProperty("parts").GetArrayLength() > 0))
+            throw new InvalidDataException("Install the exact vehicle model and its dependencies before importing its donor.");
+        return source;
+    }
+
+    private static NativeTrainStockSource93 Read(string root, string receipt)
     {
         using var document = JsonDocument.Parse(ReadBytes(receipt, 16 * 1024));
         var row = document.RootElement;
@@ -85,7 +104,7 @@ internal static class LocalNativeStock98
             Path.GetFileName(receipt) != ReceiptName(hash, train, ordinal))
             throw new InvalidDataException("Invalid local stock receipt identity.");
         string member = Store + "/banks/" + hash + ".trc";
-        byte[] bytes = ReadBytes(PlayerDataLayout98.StatePath(state, member), 8 * 1024 * 1024);
+        byte[] bytes = ReadBytes(Path.Combine(root, "banks", hash + ".trc"), 8 * 1024 * 1024);
         if (NativeTrainAuthoringBank93.Hash(bytes) != hash)
             throw new InvalidDataException("Local stock bank bytes differ from the receipt.");
         var resource = new SurveyorNativeKuid(row.GetProperty("content").GetUInt32(), row.GetProperty("packedUser").GetUInt32());

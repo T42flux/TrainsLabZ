@@ -1,0 +1,452 @@
+"""Prepare a legacy powered traincar and its local binary-config dependencies for Build 98."""
+
+from contextlib import ExitStack
+from pathlib import Path, PurePosixPath
+import argparse
+import hashlib
+import json
+import math
+import os
+import re
+import struct
+import tempfile
+import wave
+
+from import_local_kuid98 import (MIB, SOURCE_ERRORS, Source, checked_key, chunks, config_key, data_root, reparse,
+                                 safe_member, same_tree, scalar, scan_inputs, write_json)
+from import_local_stock98 import reject_link
+from prepare_local_pantograph98 import attachment_frames, pantograph_files, select_asset
+from prepare_local_vehicle98 import WagonConversion, asset_label, digest, gl, levels
+from build55_crossing_anim import Kin
+from build_vehicle_animation_resources74 import skeleton
+from chump_read import decode_kuid
+
+
+SCHEMA = "trainzlab-local-vehicle-preparation/3"
+EU43_SCRIPT_SHA256 = "3dde59b57df9e7c61476a50139088e6624f65d65e16fc4212a2678d0dcda793c"
+TRAXX_RED_CORONA = (-3, 10112, 127)
+TRAXX_RED_REPLACEMENT = (-25, 761, 127)
+
+
+def exact_config(blob):
+    """Keep native binary32 values instead of the display decoder's decimal rounding."""
+    if blob[:4] != b"ACS$" or len(blob) < 16 or struct.unpack_from("<I", blob, 12)[0] != len(blob) - 16:
+        raise ValueError("Invalid original CDP config header")
+
+    def read_children(data, depth=0):
+        if depth > 32:
+            raise ValueError("Original CDP config nesting exceeds the supported depth")
+        result = {}
+        for name, kind, raw, _ in chunks(data):
+            if name in result:
+                raise ValueError(f"Duplicate original tag {name}")
+            if kind == 0:
+                val = read_children(raw, depth + 1)
+            elif kind in (1, 2):
+                if len(raw) % 4:
+                    raise ValueError(f"Invalid numeric original tag {name}")
+                val = list(struct.unpack(f"<{len(raw) // 4}{'i' if kind == 1 else 'f'}", raw))
+            elif kind == 3:
+                val = raw.split(b"\0", 1)[0].decode("utf-8", "replace")
+            elif kind == 13 and len(raw) == 8:
+                user, content, version = decode_kuid(raw)
+                val = {"kuid": f"{user}:{content}", "version": version}
+            else:
+                val = raw.hex()
+            result[name] = val
+        return result
+
+    return read_children(blob[16:])
+
+
+class PreparedSource:
+    def __init__(self, source, root, archive_asset=None):
+        self.source = source
+        self.archive_asset = archive_asset
+        source.extract(root)
+        self.files = {}
+        for path in root.rglob("*"):
+            if path.is_file():
+                member = path.relative_to(root).as_posix().casefold()
+                if path.suffix.lower() in (".tzarc", ".cdp", ".cdp2"):
+                    raise ValueError(f"Unsupported nested source member {member}")
+                self.files[member] = path
+        if "config.chump" not in self.files:
+            raise ValueError("Powered preparation requires its original config.chump")
+        self.config = exact_config(self.read("config.chump"))
+        if config_key(self.config["kuid"]) != source.key:
+            raise ValueError("Original binary config KUID differs from its source identity")
+
+    def read(self, member):
+        path = self.files[safe_member(member).as_posix().casefold()]
+        if not 0 < path.stat().st_size <= 64 * 1024 * 1024:
+            raise ValueError(f"Invalid original member extent {member}")
+        return path.read_bytes()
+
+    def provenance(self):
+        package = self.source.archive_path or Path(self.source.origin)
+        members = {member: {"sha256": digest(path.read_bytes()), "bytes": path.stat().st_size}
+                   for member, path in sorted(self.files.items())}
+        if self.archive_asset is None and package.is_dir():
+            tree = json.dumps(members, sort_keys=True, separators=(",", ":")).encode("utf-8")
+            return {"sourceKind": "loose", "directory": package.name, "sourceTreeSha256": digest(tree),
+                    "kuid": list(self.source.key), "members": members}
+        result = {"archive": package.name, "kuid": list(self.source.key), "members": members}
+        if self.archive_asset is None:
+            with package.open("rb") as stream:
+                result["archiveSha256"] = hashlib.file_digest(stream, "sha256").hexdigest()
+            if self.source.archive_directory is not None:
+                result["directory"] = self.source.archive_directory
+        else:
+            result["directory"] = self.archive_asset.root
+            for name, pin in result["members"].items():
+                pin["entry"] = self.archive_asset.pins[name]["entry"]
+                pin["crc32"] = self.archive_asset.members()[name]["chk"]
+        return result
+
+
+def read_number(cfg, name):
+    value = scalar(cfg, name)
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        raise ValueError(f"Authored numeric value required for {name}")
+    value = float(value)
+    if not math.isfinite(value):
+        raise ValueError(f"Non-finite original value for {name}")
+    return value
+
+
+def load_sources(inputs, scope, *, output=None):
+    known = {}
+    errors = []
+    skip_directory = Path(os.path.abspath(output)) if output is not None else None
+    for source in scan_inputs(inputs, scope, errors, archive_limit=128 * MIB, skip_directory=skip_directory):
+        if source.key in known:
+            raise ValueError(f"Repeated source asset {asset_label(source.key)}")
+        cfg = source.config
+        if any(str(scalar(cfg, name, "0")).casefold() not in ("", "0", "false") for name in (
+                "payware", "is-payware", "payware-status", "privileges", "drm")) or re.search(
+                r"\bpayware\b|\bpaid content\b|\brequires purchase\b",
+                str(cfg.get("license", "")), re.I):
+            raise ValueError(f"Restricted source asset {asset_label(source.key)}")
+        known[source.key] = source
+    if errors:
+        raise ValueError(errors)
+    return known
+
+
+def resolve(sources, requested, expected_kind, *, legacy_latest=False):
+    exact = sources.get(requested)
+    if exact is None and requested[2] == 0 and legacy_latest:
+        choices = [s for key, s in sources.items() if key[:2] == requested[:2]]
+        if choices:
+            exact = max(choices, key=lambda value: value.key[2])
+    if exact is None or exact.kind != expected_kind:
+        raise ValueError(f"Missing authored {expected_kind} source {asset_label(requested)}")
+    return exact
+
+
+def engine_data(asset):
+    cfg = asset.config
+    motor = cfg["motor"]
+    data = {"kind": "engine", "source": "original/engine/config.chump",
+            "sha256": digest(asset.read("config.chump")), "trainz_build": read_number(cfg, "trainz-build")}
+    for tag in ("maxspeed", "max-accel", "max-decel", "adhesion", "brakeratio",
+                "moving-friction-coefficient", "air-drag-coefficient", "surface-area", "axle-count",
+                "resistance", "maxvoltage", "throttle-notches", "driving-wheel-weight-ratio", "throttle-adjustment-rate"):
+        if tag in motor:
+            data[tag.replace("-", "_")] = read_number(motor, tag)
+    for tag, field in (("pressure", "pressures"), ("volume", "volumes"), ("flowsize", "flowsizes"),
+                       ("mass", "raw_mass")):
+        group = cfg.get(tag, {})
+        data[field] = {name: read_number(group, name) for name in group}
+    for tag in ("throttle-power", "dynamic-brake"):
+        data[tag.replace("-", "_")] = {
+            notch: sorted((float(speed), read_number(points, speed)) for speed in points)
+            for notch, points in cfg.get(tag, {}).items()
+        }
+    if set(data["throttle_power"]) != {str(i) for i in range(9)}:
+        raise ValueError("The powered legacy engine requires all nine authored traction tables")
+    return data
+
+
+def frames(parsed):
+    result = {row["name"]: row for row in parsed["attachments"]}
+    if len(result) != len(parsed["attachments"]):
+        raise ValueError("Duplicate authored attachment name")
+    return result
+
+
+def animation_rows(asset, model, clip, parts):
+    raw = asset.read(clip)
+    kin = Kin(raw)
+    bones = skeleton(asset.read(model))
+    parents = {part["parent"] for part in parts if part["parent"] is not None}
+    if (kin.info["version"] != 100 or kin.info["fps"] <= 0 or len(kin.frames) != kin.info["frames"]
+            or not parents or not parents <= {bone["name"] for bone in bones}
+            or any(not parents <= frame.keys() for frame in kin.frames)):
+        raise ValueError("Original rigid animation differs from the authored mesh hierarchy")
+    return {"animation": clip, "animationSha256": digest(raw), "animationFrames": len(kin.frames),
+            "animationFps": kin.info["fps"], "bones": bones}
+
+
+def read_audio_sample(asset, member, directory):
+    raw = asset.read(member)
+    with asset.files[member].open("rb") as source, wave.open(source) as wav:
+        encoding = wav.getparams()
+        if encoding.comptype != "NONE" or encoding.nchannels not in (1, 2) or encoding.sampwidth != 2:
+            raise ValueError(f"Unsupported authored WAV encoding {member}")
+        if len(wav.readframes(encoding.nframes)) != encoding.nframes * encoding.nchannels * encoding.sampwidth:
+            raise ValueError(f"Truncated authored WAV sample {member}")
+    return {"file": f"original/{directory}/{member}", "sha256": digest(raw), "frames": encoding.nframes,
+            "channels": encoding.nchannels, "sampleRate": encoding.framerate}
+
+
+def audio_rows(raw, horn_requested, engine_requested):
+    horn, engine = raw["hornsound"], raw["enginesound"]
+    ids = range(1, 9)
+    phases = {"idle": {str(i): f"idle {i}.wav" for i in ids},
+              "up": {str(i): f"up {i} - {i+1}.wav" for i in range(1, 8)},
+              "down": {str(i): f"down {i} - {i-1}.wav" for i in range(2, 9)}}
+    return {
+        "horn": {"requested": list(horn_requested), "kuid": list(horn.source.key),
+                 "samples": {name: read_audio_sample(horn, name + ".wav", "hornsound") for name in ("horn", "idle")}},
+        "engine": {"requested": list(engine_requested), "kuid": list(engine.source.key),
+                   **{phase: {notch: read_audio_sample(engine, path, "enginesound")
+                              for notch, path in entries.items()} for phase, entries in phases.items()}}
+    }
+
+
+def cabin_rows(cab, body_frames, conversion):
+    cfg = cab.config
+    if any(tag in cfg for tag in ("script", "class", "soundscript")):
+        raise ValueError("This legacy cab requires additional authored handlers")
+    if "mesh-table" in cfg:
+        table = cfg["mesh-table"]
+        default = table.get("default")
+        if set(table) != {"default"} or set(default) != {"mesh", "auto-create"} or scalar(default, "auto-create") != 1:
+            raise ValueError("This legacy cab has additional authored mesh routes")
+        mesh = scalar(default, "mesh")
+    else:
+        mesh = scalar(cfg, "asset-filename") + ".im"
+    path = safe_member(mesh).as_posix()
+    parts, _, sha = conversion.mesh(cab, PurePosixPath("interior"), path, "legacy-cab", False)
+    cameras = cfg["cameralist"]
+    default = int(read_number(cfg, "cameradefault"))
+    if f"camera{default}" not in cameras or any(len(row) not in (3, 4, 5) or
+            any(not math.isfinite(value) for value in row) for row in cameras.values()):
+        raise ValueError("Invalid authored cab cameras")
+    return {"kuid": list(cab.source.key), "sourceMesh": path, "sourceMeshSha256": sha, "parts": parts,
+            "camerasTrainz": cameras, "defaultCamera": default,
+            "attachments": [body_frames[key] for key in ("a.cabfront", "a.cabback") if key in body_frames]}
+
+
+def authored_lamps(body, attachments, white, conversion, red=None):
+    cfg = body.config
+    raw = body.read("lights.gs")
+    if ((scalar(cfg, "script"), scalar(cfg, "class")) != ("lights", "EU43")
+            or digest(raw) != EU43_SCRIPT_SHA256):
+        raise ValueError("No verified implementation is available for this authored traincar script")
+    source = raw.decode("latin-1")
+    states = {}
+    block = source.split("  void SetLamps(int position, bool facing)", 1)[1].split("  int PosCheck(void)", 1)[0]
+    calls = r'SetFXCoronaTexture\("(\d+)", (null|coronawhite|coronared)\);'
+    for state, program in re.findall(r"case CAR_(DERAILED|CENTER|FRONT|BACK|SINGLE):(.+?)break;", block, re.S):
+        if state in ("DERAILED", "CENTER"):
+            branches = {"facing": program, "reversed": program}
+        else:
+            forward, backward = program.split("} else {")
+            branches = {"facing": forward, "reversed": backward}
+        for orientation, contents in branches.items():
+            rows = re.findall(calls, contents)
+            if [int(slot) for slot, _ in rows] != list(range(10)):
+                raise ValueError("Incomplete authored EU43 lamp state")
+            states[f"{state.lower()}:{orientation}"] = [None if value == "null" else value[6:] for _, value in rows]
+    if len(states) != 10:
+        raise ValueError("Incomplete authored EU43 direction monitor")
+    car_dependencies = cfg["kuid-table"]
+    textures = {}
+    for alias, model in (("white", white), ("red", red)):
+        reference = config_key(car_dependencies[f"corona_{alias}"])
+        row = {"kuid": list(reference)}
+        if model is not None:
+            # The asset must already have the same owner/content as the exact effect.
+            obsolete = {config_key(value) for value in model.config.get("obsolete-table", {}).values()}
+            if model.source.key[:2] != reference[:2] and reference not in obsolete:
+                raise ValueError("Authored corona identity differs")
+            filename = scalar(model.config, "asset-filename") + ".texture"
+            texture_base = "corona-" + alias
+            conversion.files = {path[len(texture_base) + 1:]: file for path, file in conversion.payloads.items()
+                                if path.startswith(texture_base + "/")}
+            row.update({"kuid": list(model.source.key), "texture": conversion.texture(filename, ""),
+                        "requested": list(reference)})
+        textures[alias] = row
+    effects = []
+    for key, effect in cfg["mesh-table"]["default"]["effects"].items():
+        att = scalar(effect, "att")
+        ref = config_key(effect["texture-kuid"])
+        if att not in attachments or scalar(effect, "kind") != "corona":
+            raise ValueError("Invalid authored EU43 corona attachment")
+        aliases = [alias for alias in textures if config_key(car_dependencies["corona_" + alias]) == ref]
+        alias, = aliases
+        effects.append({"id": int(key), "texture": alias, "attachment": attachments[att],
+                        "directional": read_number(effect, "directional") != 0,
+                        "size": read_number(effect, "object-size")})
+    return {"script": "lights", "class": "EU43", "scriptSha256": digest(raw), "textures": textures,
+            "effects": sorted(effects, key=lambda effect: effect["id"]), "states": states,
+            "intervalSeconds": float(re.search(r"Sleep\(([0-9.]+)\)", source)[1]),
+            "scriptProperties": ["oto", "left", "right"]}
+
+
+def prepare(inputs, key, output, red_archive=None):
+    reject_link(output.parent)
+    reject_link(output)
+    with ExitStack() as scope:
+        sources = load_sources(inputs, scope, output=output)
+        body_source = resolve(sources, key, "traincar")
+        if str(scalar(body_source.config, "engine")) != "1" or body_source.config.get("queues"):
+            raise ValueError("The powered preparation accepts legacy locomotives without vehicle queues")
+        output.parent.mkdir(parents=True, exist_ok=True)
+        work = scope.enter_context(tempfile.TemporaryDirectory(dir=output.parent, prefix=".prepare-powered-vehicle-"))
+        stage = Path(work) / "prepared"
+        original = stage / "original"
+        original.mkdir(parents=True)
+        body = PreparedSource(body_source, original / "body")
+        cfg = body.config
+        links = {tag: config_key(cfg[tag]) for tag in ("enginespec", "pantograph", "interior", "enginesound", "hornsound",
+                                                       "bogey", "bogey-1")}
+        white_ref = config_key(cfg["kuid-table"]["corona_white"])
+        red_ref = config_key(cfg["kuid-table"]["corona_red"])
+        references = {config_key(value) for value in cfg["kuid-table"].values()}
+        if references != {*links.values(), white_ref, red_ref} or cfg.get("optional-kuid-table"):
+            raise ValueError("The powered traincar has additional authored dependencies")
+        roles = {
+            "engine": (links["enginespec"], "engine"), "interior": (links["interior"], "interior"),
+            "pantograph": (links["pantograph"], "pantograph"), "enginesound": (links["enginesound"], "enginesound"),
+            "hornsound": (links["hornsound"], "hornsound"), "bogey-0": (links["bogey"], "bogey"),
+            "corona-white": (white_ref, "texture"),
+        }
+        if red_ref in sources:
+            roles["corona-red"] = (red_ref, "texture")
+        elif red_archive is None or red_ref != TRAXX_RED_CORONA:
+            raise ValueError("Missing original corona " + asset_label(red_ref))
+        raw = {"body": body}
+        for role, (requested, kind) in roles.items():
+            source = resolve(sources, requested, kind, legacy_latest=role == "hornsound")
+            raw[role] = PreparedSource(source, original / role)
+        if "corona-red" not in raw:
+            if reparse(red_archive) or not red_archive.is_file() or red_archive.suffix.lower() != ".ja":
+                raise ValueError("Expected a regular local original archive for the red corona")
+            archive_asset, meta = select_asset(scope, red_archive, TRAXX_RED_REPLACEMENT)
+            if meta.kind != "texture" or red_ref not in {config_key(value) for value in meta.config["obsolete-table"].values()}:
+                raise ValueError("The replacement corona does not obsolete the authored exact source")
+            red_source = Source(str(red_archive), meta.key, meta.config, archive_asset.unpack)
+            raw["corona-red"] = PreparedSource(red_source, original / "corona-red", archive_asset)
+        shared_bogey = links["bogey"] == links["bogey-1"]
+        if not shared_bogey:
+            raw["bogey-1"] = PreparedSource(resolve(sources, links["bogey-1"], "bogey"), original / "bogey-1")
+        conversion = WagonConversion(original)
+        table = cfg["mesh-table"]
+        if set(table) - {"default", "shadow"} or scalar(table["default"], "auto-create") != 1:
+            raise ValueError("Unsupported powered mesh table")
+        body_levels, lod = levels(body, table["default"]["mesh"])
+        levels_out = []
+        fixed_mounts = None
+        for threshold, mesh in body_levels:
+            parts, parsed, sha = conversion.mesh(body, PurePosixPath("body"), mesh, "powered-body/" + mesh, False)
+            mounts = attachment_frames(parsed)
+            if fixed_mounts is not None and mounts != fixed_mounts:
+                raise ValueError("Pantograph attachment frames change across authored body LODs")
+            fixed_mounts = mounts
+            levels_out.append({"threshold": threshold, "source": mesh, "sourceMeshSha256": sha, "parts": parts})
+        body_frames = frames(parsed)
+        front, rear = -body_frames["a.limfront"]["position"][1], body_frames["a.limback"]["position"][1]
+        mass = read_number(cfg, "mass")
+        if min(front, rear, mass) <= 0:
+            raise ValueError("Positive authored mass and coupler distances are required")
+        bogeys = []
+        for i, tag in enumerate(("bogey", "bogey-1")):
+            directory = "bogey-0" if i == 0 or shared_bogey else "bogey-1"
+            bogey = raw[directory]
+            cfg_bogey = bogey.config
+            table_bogey = cfg_bogey["mesh-table"]
+            if set(table_bogey) - {"default", "shadow"} or scalar(table_bogey["default"], "auto-create") != 1:
+                raise ValueError("Unsupported powered bogey mesh table")
+            name = table_bogey["default"]["mesh"]
+            # Preserve separate catalogue occurrence names; the original dependency bytes stay shared.
+            meshes, bogey_model, sha = conversion.mesh(bogey, PurePosixPath(directory), name, f"powered-bogey/{i}", True)
+            contact = body_frames[f"a.bog{i}"]
+            ground = [point["position"] for point in bogey_model["attachments"] if re.fullmatch(r"a\.ground\d+", point["name"])]
+            bogeys.append({"requested": list(links[tag]), "source": list(bogey.source.key), "sourceDirectory": directory,
+                           "attachmentGl": gl(contact["position"]), "orientationTrainz": contact["orientation"],
+                           "sourceMesh": name, "sourceMeshSha256": sha, "parts": meshes, "groundTrainz": ground,
+                           "directDrive": int(scalar(cfg_bogey, "direct-drive", 0)),
+                           "animationDistanceM": read_number(cfg_bogey, "animdist"),
+                           **animation_rows(bogey, name, "anim.kin", meshes)})
+        pant = raw["pantograph"]
+        name, clip, recipe = pantograph_files(pant.config)
+        pant_parts, _, pant_sha = conversion.mesh(pant, PurePosixPath("pantograph"), name, "powered-pantograph", True)
+        pantograph = {"kuid": list(links["pantograph"]), "sourceMesh": name, "sourceMeshSha256": pant_sha,
+                      "sourceRecipe": recipe, "parts": pant_parts, "attachments": fixed_mounts,
+                      **animation_rows(pant, name, clip, pant_parts)}
+        engine = engine_data(raw["engine"])
+        cab = cabin_rows(raw["interior"], body_frames, conversion)
+        lamps = authored_lamps(body, body_frames, raw["corona-white"], conversion, raw.get("corona-red"))
+        audio = audio_rows(raw, links["hornsound"], links["enginesound"])
+        conversion.mesh_file(stage / "meshes.bin")
+        texture_root = stage / "textures"
+        texture_root.mkdir()
+        for name, png in conversion.images.items():
+            (texture_root / name).write_bytes(png)
+        manifest = {
+            "schema": SCHEMA, "kuid": list(key), "name": scalar(cfg, "username"), "massKg": mass,
+            "origin": scalar(cfg, "origin", ""), "company": scalar(cfg, "company", ""), "description": scalar(cfg, "description", ""),
+            "powered": True, "nativePlacement": "queue-free-electric/1",
+            "enginespec": list(links["enginespec"]), "engineConfigSha256": engine["sha256"],
+            "engineData": engine, "materials": conversion.materials, "meshesSha256": digest((stage / "meshes.bin").read_bytes()),
+            "bodyLevels": levels_out, "lod": lod, "frontCouplerM": front, "rearCouplerM": rear,
+            "sourceShadow": scalar(table.get("shadow", {}), "mesh"), "bodyAttachments": list(body_frames.values()),
+            "bogeys": bogeys, "pantograph": pantograph, "cab": cab, "lamps": lamps, "audio": audio,
+            "sources": {role: resource.provenance() for role, resource in raw.items()}
+        }
+        write_json(stage / "vehicle.json", manifest)
+        if output.exists():
+            if not same_tree(stage, output):
+                raise ValueError("A different prepared vehicle already owns the destination")
+        else:
+            stage.rename(output)
+        return manifest
+
+
+def install(inputs, key, state, red_archive=None):
+    leaf = f"{key[0]}-{key[1]}-{key[2]}"
+    output = data_root(state) / "local" / "vehicles" / leaf
+    return prepare(inputs, key, output, red_archive), output
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--source", "--cdp", type=Path, action="append", required=True, help="Original loose folder, CDP/CDP2 or compatible JA")
+    parser.add_argument("--red-corona-archive", type=Path, help="Local ts12h.ja with exact legacy red-corona successor")
+    parser.add_argument("--vehicle", required=True)
+    destination = parser.add_mutually_exclusive_group(required=True)
+    destination.add_argument("--out", type=Path)
+    destination.add_argument("--state-dir", type=Path)
+    args = parser.parse_args()
+    try:
+        key = checked_key(*map(int, args.vehicle.split(":")))
+        leaf = f"{key[0]}-{key[1]}-{key[2]}"
+        if args.state_dir is not None:
+            row, output = install(args.source, key, args.state_dir, args.red_corona_archive)
+        else:
+            output = args.out
+            if output.name != leaf:
+                raise ValueError(f"Use {leaf} as the prepared vehicle directory name")
+            row = prepare(args.source, key, output, args.red_corona_archive)
+    except SOURCE_ERRORS as error:
+        parser.exit(2, f"Powered vehicle preparation failed: {error}\n")
+    print(json.dumps({"kuid": row["kuid"], "name": row["name"], "manifest": str(output / "vehicle.json"),
+                      "sourceBodies": len(row["bodyLevels"]), "pantographMounts": len(row["pantograph"]["attachments"])}))
+
+
+if __name__ == "__main__":
+    main()
