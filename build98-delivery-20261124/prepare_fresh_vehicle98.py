@@ -44,7 +44,7 @@ from check_vehicle_import98 import (  # noqa: E402
     CLASSIC_MAX_BUILD, Locator, authored_product_queue, basic_diesel_body_gaps, basic_diesel_engine_gaps,
     kuid_of, parse_full_kuid, queue_instance_meshes, safe, truthy, validate_queue_product,
 )
-from import_local_kuid98 import SOURCE_ERRORS, checked_key, label, rights_restricted, safe_member, scalar, write_json  # noqa: E402
+from import_local_kuid98 import SOURCE_ERRORS, checked_key, file_sha256, label, rights_restricted, safe_member, scalar, write_json  # noqa: E402
 from classic_vehicle_materials98 import ClassicVehicleConversion  # noqa: E402
 from classic_engine_sound98 import ramping_samples  # noqa: E402
 from classic_horn_sound98 import horn_samples  # noqa: E402
@@ -488,7 +488,7 @@ def prepare(vehicle, output, stock_physics=STOCK_PHYSICS, product_bindings=None,
                 "name": scalar(cfg, "username", scalar(cfg, "name")), "massKg": mass, "enginespec": list(engine_ref),
                 "origin": scalar(cfg, "origin", ""), "company": scalar(cfg, "company", ""),
                 "description": scalar(cfg, "description", ""), "engineConfigSha256": engine_sha,
-                "materials": cv.materials, "meshesSha256": digest((stage / "meshes.bin").read_bytes()),
+                "materials": cv.materials, "meshesSha256": file_sha256(stage / "meshes.bin"),
                 "bodyLevels": levels_out, "lod": lod, "bogeys": bogeys, "frontCouplerM": front[2],
                 "rearCouplerM": -rear[2], "sourceShadow": scalar(slots.get("shadow", {}), "mesh"),
                 "nativePlacement": "queue-free/1", "sources": sources,

@@ -26,7 +26,7 @@ public sealed partial class TrainzLabWindow
             string inbox = Path.Combine(PlayerDataLayout98.Editing(_options.StateDir), "kuid-inbox");
             Directory.CreateDirectory(Path.Combine(inbox, "prepared-scenes"));
             using var folder = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(inbox) { UseShellExecute = true });
-            _importedStatus98 = "Copy prepared content here, then restart TrainzLab. Raw CDP or hash folders need preparation.";
+            _importedStatus98 = "Copy a consist source or prepared content here, then restart TrainzLab.";
             DebugLog.Add(DebugSeverity.Info, "local-asset-import",
                 "Use the inbox for .tlkuid packages and prepared maps or profiles. Put prepared runtime scene folders in prepared-scenes. " +
                 global::TrainzLab.Assets.LocalKuidPackage98.PrepareClassicSource98);

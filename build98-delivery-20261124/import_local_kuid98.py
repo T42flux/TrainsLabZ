@@ -4,6 +4,7 @@ import argparse
 from contextlib import ExitStack, contextmanager, nullcontext
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import cache
 import hashlib
 import io
 import json
@@ -269,27 +270,51 @@ def scan_folder(path, *, skip_directory=None):
     return source
 
 
+def cdp_chunk_views(data):
+    """Read CHUMP framing without copying complete asset and file containers."""
+    pos = 0
+    while pos < len(data):
+        if len(data) - pos < 6:
+            raise ValueError("Truncated chump tag")
+        end = pos + 4 + struct.unpack_from("<I", data, pos)[0]
+        name_size = data[pos + 4]
+        kind_offset = pos + 5 + name_size
+        if not name_size or end > len(data) or kind_offset >= end:
+            raise ValueError("Invalid chump tag bounds")
+        if data[kind_offset - 1] != 0:
+            raise ValueError("Unterminated chump tag name")
+        name = bytes(data[pos + 5:kind_offset - 1]).decode("utf-8")
+        yield name, data[kind_offset], data[kind_offset + 1:end], data[pos:end]
+        pos = end
+
+
 def scan_cdp(path, errors):
     data = path.read_bytes()
     if len(data) < 16 or data[:4] != b"ACS$" or struct.unpack_from("<I", data, 12)[0] != len(data) - 16:
         raise ValueError("Invalid CDP header or body size")
-    containers = [raw for name, kind, raw, _ in chunks(data[16:]) if name == "assets" and kind == 0]
+    containers = [raw for name, kind, raw, _ in cdp_chunk_views(memoryview(data)[16:])
+                  if name == "assets" and kind == 0]
     if len(containers) != 1:
         raise ValueError("Expected one CDP assets container")
-    scanned_digest = hashlib.sha256(data).hexdigest()
+    @cache
     def archive_digest():
-        return scanned_digest
+        return hashlib.sha256(data).hexdigest()
 
-    for name, kind, raw, _ in chunks(containers[0]):
+    # Check all outer record extents before exposing the first asset. This
+    # retains the previous all-or-nothing handling of a broken package table.
+    for name, kind, raw, _ in list(cdp_chunk_views(containers[0])):
         try:
             if kind != 0:
                 raise ValueError("CDP asset is not a container")
-            nodes = chunks(raw)
+            nodes = list(cdp_chunk_views(raw))
             body = b"".join(row[3] for row in nodes if row[0] not in ("files", "compression", "dsid"))
             config = b"ACS$" + struct.pack("<III", 1, 0, len(body)) + body
-            asset = {"nodes": nodes, "configBytes": config, "config": parse_chump(config)}
+            parsed = parse_chump(config)
 
-            def extract(dest, asset=asset):
+            def extract(dest, raw=raw, config=config, parsed=parsed):
+                # The legacy extractor accepts bytes. Materialise only the
+                # selected owner, after discovery and dependency selection.
+                asset = {"nodes": chunks(bytes(raw)), "configBytes": config, "config": parsed}
                 files = [row[2] for row in asset["nodes"] if row[0] == "files"]
                 if len(files) > 1:
                     raise ValueError("CDP contains more than one asset files container")
@@ -300,13 +325,13 @@ def scan_cdp(path, errors):
                 extract_asset(asset, dest)
                 (dest / "config.json").unlink()
 
-            source = make_source(str(path), checked_key(*cdp_key(name)), asset["config"], extract)
+            source = make_source(str(path), checked_key(*cdp_key(name)), parsed, extract)
             source.config_bytes = config
             source.config_member = name + "/config.chump"
             source.archive_digest = archive_digest
             ids = [value for field, field_kind, value, _ in nodes if field == "dsid" and field_kind == 3]
             if len(ids) == 1 and re.fullmatch(rb"[0-9]{1,10}:-?[0-9]{1,10}\x00", ids[0]):
-                source.download_station_id = ids[0][:-1].decode("ascii")
+                source.download_station_id = bytes(ids[0][:-1]).decode("ascii")
             yield source
         except SOURCE_ERRORS as error:
             errors.append({"source": f"{path} [{name}]", "status": "unreadable",

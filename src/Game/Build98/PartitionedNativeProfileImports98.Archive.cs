@@ -65,7 +65,14 @@ public static partial class PartitionedNativeProfileImports98
         string inbox = Path.Combine(PlayerDataLayout98.Editing(state), "kuid-inbox");
         if (!Directory.Exists(inbox)) return;
         UserSessionRegistry93.NoLinks(inbox);
-        foreach (string source in Directory.EnumerateFileSystemEntries(inbox).Order(StringComparer.Ordinal))
+        var drops = Directory.EnumerateFileSystemEntries(inbox).Order(StringComparer.Ordinal).ToArray();
+        string userData = PlayerDataLayout98.UserData(state);
+        try { WindowsClassicSourceDrops98.Resume(userData, inbox); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            DebugLog.Add(DebugSeverity.Warning, "local-asset-import", "Classic source recovery: " + error.Message);
+        }
+        foreach (string source in drops)
         {
             try
             {
@@ -79,8 +86,15 @@ public static partial class PartitionedNativeProfileImports98
                 else if (Directory.Exists(source) && File.Exists(Path.Combine(source, PreparedLegacyMapImports98.ReceiptName)))
                     QueueWindowsFolder(state, source, PreparedLegacyMapImports98.ReceiptName);
                 else if (IsClassicSourceDrop98(source))
-                    DebugLog.Add(DebugSeverity.Warning, "local-asset-import",
-                        Path.GetFileName(source) + ": " + LocalKuidPackage98.PrepareClassicSource98);
+                {
+                    try { WindowsClassicSourceDrops98.Queue(userData, source); }
+                    catch (InvalidDataException error)
+                    {
+                        string detail = error.Message.Contains(LocalKuidPackage98.PrepareClassicSource98, StringComparison.Ordinal)
+                            ? error.Message : error.Message + " " + LocalKuidPackage98.PrepareClassicSource98;
+                        DebugLog.Add(DebugSeverity.Warning, "local-asset-import", Path.GetFileName(source) + ": " + detail);
+                    }
+                }
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
             {
@@ -93,7 +107,8 @@ public static partial class PartitionedNativeProfileImports98
     {
         if (File.Exists(source))
             return Path.GetExtension(source).Equals(".cdp", StringComparison.OrdinalIgnoreCase) ||
-                Path.GetExtension(source).Equals(".cdp2", StringComparison.OrdinalIgnoreCase);
+                Path.GetExtension(source).Equals(".cdp2", StringComparison.OrdinalIgnoreCase) ||
+                Path.GetExtension(source).Equals(".chump", StringComparison.OrdinalIgnoreCase);
         if (!Directory.Exists(source) || (File.GetAttributes(source) & FileAttributes.ReparsePoint) != 0) return false;
         if (HashBucket(Path.GetFileName(source)) || File.Exists(Path.Combine(source, "config.txt")) ||
             File.Exists(Path.Combine(source, "config.chump"))) return true;

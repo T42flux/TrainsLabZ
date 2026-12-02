@@ -86,7 +86,7 @@ class PreparedSource:
 
     def provenance(self):
         package = self.source.archive_path or Path(self.source.origin)
-        members = {member: {"sha256": digest(path.read_bytes()), "bytes": path.stat().st_size}
+        members = {member: {"sha256": file_sha256(path), "bytes": path.stat().st_size}
                    for member, path in sorted(self.files.items())}
         if self.archive_asset is None and self.source.archive_digest is None and package.is_dir():
             tree = json.dumps(members, sort_keys=True, separators=(",", ":")).encode("utf-8")
@@ -414,7 +414,7 @@ def prepare(inputs, key, output, red_archive=None, *, allow_passive=False, asset
             "origin": scalar(cfg, "origin", ""), "company": scalar(cfg, "company", ""), "description": scalar(cfg, "description", ""),
             "powered": True, "nativePlacement": "queue-free-electric/1",
             "enginespec": list(links["enginespec"]), "engineConfigSha256": engine["sha256"],
-            "engineData": engine, "materials": conversion.materials, "meshesSha256": digest((stage / "meshes.bin").read_bytes()),
+            "engineData": engine, "materials": conversion.materials, "meshesSha256": file_sha256(stage / "meshes.bin"),
             "bodyLevels": levels_out, "lod": lod, "frontCouplerM": front, "rearCouplerM": rear,
             "sourceShadow": scalar(table.get("shadow", {}), "mesh"), "bodyAttachments": list(body_frames.values()),
             "bogeys": bogeys, "pantograph": pantograph, "cab": cab, "lamps": lamps, "audio": audio,
