@@ -17,7 +17,9 @@ public static class NormalSavedIdentities
 {
     public sealed record Result(HashSet<uint> Identities, uint? Ceiling);
 
-    public static Result Validate(SessionSnapshotDoc doc)
+    public static Result Validate(SessionSnapshotDoc doc) => Validate(doc, verifiedEditedUserSource: false);
+
+    internal static Result Validate(SessionSnapshotDoc doc, bool verifiedEditedUserSource)
     {
         ArgumentNullException.ThrowIfNull(doc);
         var identities = new HashSet<uint>();
@@ -41,19 +43,22 @@ public static class NormalSavedIdentities
                 // the SAME allocator ceiling in all three places; never reset it or
                 // invent a car/manager identity to satisfy the application-only rule.
                 if (doc.Schema != "trainzlab-session/1" || doc.FormatVersion != 1 || !doc.DynamicMembership || doc.Trains.Count != 0 ||
-                    doc.Identity is not { RouteQuickDrive115: {} route } identity ||
+                    doc.Native is not { Version: SnapshotNativeContinuation.CurrentVersion,
+                        Schema: "trainzlab-native-continuation/1", UnifiedControlOrientation: true,
+                        VehicleCount: 0, Vehicles.Count: 0, Trains.Count: 0, Managers.Count: 0,
+                        Clones.Count: 0, QuickDriveOrigins.Count: 0, World.ObjectIdentities: not null } native ||
+                    ceiling == 0 || native.IdentityCeiling != ceiling || native.World.IdentityCeiling != ceiling)
+                    throw new InvalidDataException("Saved identity ceiling without saved identities");
+                if (!verifiedEditedUserSource &&
+                    (doc.Identity is not { RouteQuickDrive115: {} route } identity ||
                     !string.IsNullOrEmpty(identity.SessionKuid) ||
                     string.IsNullOrWhiteSpace(route.MapId) || string.IsNullOrWhiteSpace(route.RouteKuid) ||
                     route.MapId != identity.MapId || route.RouteKuid != identity.RouteKuid ||
                     route.NativeDefaultsSha256 != NativeRouteQuickDriveIdentity115.NativeDefaultsCodeSha256 ||
                     route.RouteSha256 is not { Length: 64 } || !route.RouteSha256.All(Uri.IsHexDigit) ||
                     route.RouteSha256 != identity.AuthoredRouteSha256 ||
-                    doc.Native is not { Version: SnapshotNativeContinuation.CurrentVersion,
-                        Schema: "trainzlab-native-continuation/1", UnifiedControlOrientation: true,
-                        VehicleCount: 0, Vehicles.Count: 0, Trains.Count: 0, Managers.Count: 0,
-                        Clones.Count: 0, QuickDriveOrigins.Count: 0, World.ObjectIdentities.Count: >0 } native ||
-                    native.RouteSha256 != route.RouteSha256 || native.VehicleInputsSha256 != string.Empty ||
-                    ceiling == 0 || native.IdentityCeiling != ceiling || native.World.IdentityCeiling != ceiling)
+                    native.World.ObjectIdentities.Count == 0 ||
+                    native.RouteSha256 != route.RouteSha256 || native.VehicleInputsSha256 != string.Empty))
                     throw new InvalidDataException("Saved identity ceiling without saved identities");
                 var owned = new HashSet<uint>();
                 foreach (var pair in native.World.ObjectIdentities)

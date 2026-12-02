@@ -456,6 +456,8 @@ public sealed class SnapshotIdentity
     /// lack this field; a present field must match before live restoration.</summary>
     public string? AuthoredRouteSha256 { get; set; }
     public string? AuthoredTerrainSha256 { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PreparedRuntimeSceneSha256 { get; set; }
 }
 
 public sealed record RouteOnlyPlaytestSave98(string Folder, string ManifestSha256);
@@ -793,6 +795,7 @@ public static class SnapshotIdentityBuilder
             MapName = assets.MapName,
             AuthoredRouteSha256 = assets.AuthoredRoute?.Sha256,
             AuthoredTerrainSha256 = assets.AuthoredTerrain?.Sha256,
+            PreparedRuntimeSceneSha256 = PreparedRuntimeScenes98.SceneDigest(assets.AssetsDir, assets.MapId),
         };
         string manifestPath = Path.Combine(mapDir, "manifest.json");
         if (File.Exists(manifestPath))
@@ -971,6 +974,11 @@ public static class SnapshotStore
         error = "";
         SnapshotIdentity expected = SnapshotIdentityBuilder.Capture(assets);
         SnapshotIdentity got = doc.Identity;
+        if (got.PreparedRuntimeSceneSha256 != expected.PreparedRuntimeSceneSha256)
+        {
+            error = "Snapshot prepared runtime scene fingerprint mismatch";
+            return false;
+        }
         if(got.RouteQuickDrive115!=expected.RouteQuickDrive115)
         {error="Snapshot route QuickDrive launch/default identity differs";return false;}
         if(got.AuthoredTerrainSha256 is {} terrain && !string.Equals(terrain,expected.AuthoredTerrainSha256,StringComparison.Ordinal))

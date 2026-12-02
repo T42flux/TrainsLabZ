@@ -662,7 +662,7 @@ public sealed partial class TrainzLabWindow
             {
                 NorthbayRouteEditorResume98.Write(parent, receipt.Destination, receipt.EnvelopeManifestSha25698!, map: classic.Map);
                 _svLatestManualSave98 = null;
-                _shellMessage = "Northbay County route saved.";
+                _shellMessage = classic.Name + " route saved.";
                 return receipt.Destination;
             }
             if (_scene?.Assets.NorthbayFirstSave98 is not null)

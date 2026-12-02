@@ -121,6 +121,7 @@ public static class NormalSessionCandidateService
         // application-only legacy saves keep their original strict checks.
         Dictionary<string,SnapshotNativeVehicle>? nativeRows=null;
         NativeRailPoseMap? nativePoses=null;
+        bool verifiedEditedUserSource = false;
         if(doc.Native is { } migration && assets.NativeSplineIdentities)
         {
             if(!SnapshotStore.ValidateIdentity(doc,assets,out string identityError))
@@ -145,6 +146,7 @@ public static class NormalSessionCandidateService
             {
                 (migration.EditedDomains93??throw new InvalidDataException("Saved current native source proof is missing.")).RequireReconstructed(edited93);
                 if(migration.RouteSha256!=assets.AuthoredRoute?.Sha256||migration.VehicleInputsSha256!=edited93.Vehicles.SourceSha256)throw new InvalidDataException("Saved edited native vehicle/route source fingerprints differ.");
+                verifiedEditedUserSource = doc.UserSession93 is { Version: 1, Base: not null };
             }
             else
             {
@@ -203,7 +205,7 @@ public static class NormalSessionCandidateService
                 throw new InvalidDataException("Invalid saved vehicle length");
             return true;
         }
-        var savedIds=NormalSavedIdentities.Validate(doc);
+        var savedIds=NormalSavedIdentities.Validate(doc, verifiedEditedUserSource);
         if(savedIds.Ceiling is { } savedCeiling)
             candidate.BindIdentityPool(new NativeObjectIdentityAllocator(savedCeiling));
         candidate.BodyGeometry=new(network,new VehicleRailSupport(assets,network));

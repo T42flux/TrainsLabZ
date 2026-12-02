@@ -174,7 +174,8 @@ public sealed partial class GslHost
         if (!IsInProcess83) throw new InvalidOperationException("The host is not in-process.");
         if (compiledSignalRuntime83 is null)
         {
-            CompiledSignalConfigs83 = CompiledSignalConfigLoader83.Load(compiledSignalBridgeDir83,compiledSignalMapDir83);
+            CompiledSignalConfigs83 = CompiledSignalConfigLoader83.Load(compiledSignalBridgeDir83,
+                compiledSignalMapDir83, InProcessRegistry83?.EffectiveTrackInput53?.Assets93);
             string? summary = Environment.GetEnvironmentVariable("TRAINZLAB_COMPILED_SIGNAL_SUMMARY");
             compiledSignalRuntime83 = new(CompiledSignalMode83.Own,summary);
             compiledSignalInit83 = true;

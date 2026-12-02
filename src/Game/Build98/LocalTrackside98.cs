@@ -10,7 +10,7 @@ namespace TrainzLab.Assets;
 public static partial class AssetLoader
 {
     private static InstalledSignals98.Entry ReadLocalTrackside98(JsonElement row, SurveyorNativeKuid key,
-        string name, int meshStart, int meshCount)
+        string name, int meshStart, int meshCount, LocalTrackSignal98? signal)
     {
         float offset = row.GetProperty("offset").GetSingle();
         if (!float.IsFinite(offset) || string.IsNullOrWhiteSpace(name) || SurveyorTrackside97.IsMark(key))
@@ -29,12 +29,13 @@ public static partial class AssetLoader
             files[index++] = file;
         }
 
-        // 0x48fd48 -> 0x457b0c -> 0x1b32b4. All 91 ordinary decoration factory
-        // records have this MapObject4 / Actor1 / MOTrackside2 shape. The existing
-        // placement writer fills the ID, pose, layer, name and track coordinate.
+        // The original factory at 0x1b32b4 emits this frame for ordinary
+        // MOTrackside2 and default MOSignal actors, using their distinct tags.
+        // The shared placement writer fills the ID, pose, layer, and rail coordinate.
         const int headerBytes = 20, actor = 29, suffix = 64, coordinate = 69;
         byte[] frame = new byte[87];
-        NativeBytes.U32(frame, 4, SurveyorTrackside97.Trackside2);
+        uint tag = signal is null ? SurveyorTrackside97.Trackside2 : SurveyorTrackside97.Signal;
+        NativeBytes.U32(frame, 4, tag);
         NativeBytes.U32(frame, 8, key.Content);
         NativeBytes.U32(frame, 12, key.PackedUser);
         NativeBytes.U32(frame, 16, (uint)(frame.Length - headerBytes));
@@ -44,19 +45,21 @@ public static partial class AssetLoader
         NativeBytes.U32(frame, actor + 30, 1);
         NativeBytes.U32(frame, suffix, 2);
         NativeBytes.U32(frame, coordinate + 12, 1);
-        var template = new SurveyorTracksideTemplate97(key, SurveyorTrackside97.Trackside2, name, false,
+        var template = new SurveyorTracksideTemplate97(key, tag, name, false,
             frame, new(actor, 1, suffix, -1, coordinate))
         {
             InstalledOffset98 = offset, InstalledMeshes98 = Enumerable.Range(meshStart, meshCount).ToArray()
         };
         var attachment = new JsonObject
         {
-            ["kuid"] = SurveyorTrackside97.Wire(key), ["tag"] = "2Ost", ["assetName"] = name,
+            ["kuid"] = SurveyorTrackside97.Wire(key), ["tag"] = signal is null ? "2Ost" : "bOgs",
+            ["assetName"] = name,
             ["positionSource"] = "saved-track-coordinate-and-asset-offset"
         };
         JsonObject? speedboard = null;
         if (row.TryGetProperty("speedMps", out var declaredSpeed))
         {
+            if (signal is not null) throw new InvalidDataException("A local signal cannot also be a speedboard.");
             float speed = declaredSpeed.GetSingle();
             if (!float.IsFinite(speed) || speed <= 0)
                 throw new InvalidDataException("Speedboard needs a positive finite limit in metres per second.");
@@ -68,7 +71,25 @@ public static partial class AssetLoader
                 ["speedMps"] = speed
             };
         }
-        return new(template, attachment, []) { MeshFiles98 = files, Speedboard98 = speedboard };
+        JsonObject[] scripts = signal is null ? [] : [
+            new JsonObject
+            {
+                ["kind"] = "signal", ["class"] = "Signal", ["fresh_mosignal98"] = true,
+                ["asset"] = new JsonObject
+                {
+                    ["kuid"] = SurveyorTrackside97.Wire(key), ["asset_kind"] = "mosignal", ["username"] = name
+                },
+                ["script"] = new JsonObject
+                {
+                    ["library"] = "signal.gsl", ["libId"] = "50538d7025ecad98",
+                    ["compiledSha256"] = "240361e544666d222e7696e5157d0ce457c8349e5ae2115b14e827896090d166"
+                }
+            }
+        ];
+        return new(template, attachment, scripts)
+        {
+            MeshFiles98 = files, Speedboard98 = speedboard, LocalSignal98 = signal
+        };
     }
 }
 #endif

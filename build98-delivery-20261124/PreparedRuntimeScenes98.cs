@@ -1,0 +1,505 @@
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using TrainzLab.Assets;
+
+namespace TrainzLab.Engine;
+
+public static class PreparedRuntimeScenes98
+{
+    public const string ReceiptName = "scene.json";
+    private const string Registry = "manifest.json";
+    private const string Schema = "trainzlab-prepared-runtime-scene/1";
+    internal const string Origin = "prepared-runtime-origin98.json";
+    private const int ReceiptLimit = 8 * 1024 * 1024;
+    private const long MemberLimit = 2L * 1024 * 1024 * 1024;
+    private sealed record Package(string Folder, string Map, string Kuid, string Digest,
+        Dictionary<string, string> Files, string[] Editors, string? SourceRegistry);
+
+    private static string Inbox(string? state) => Path.Combine(PlayerDataLayout98.Editing(state), "kuid-inbox", "prepared-scenes");
+
+    public static bool TryQueueFolder(string state, Stream receipt, Func<string, Stream?> openMember,
+        CancellationToken cancellation)
+    {
+        byte[] bytes;
+        using (var data = new MemoryStream())
+        {
+            CopyBounded(receipt, data, ReceiptLimit, cancellation);
+            bytes = data.ToArray();
+        }
+        using var doc = JsonDocument.Parse(bytes);
+        var root = doc.RootElement;
+        if (!root.TryGetProperty("schema", out var schema) || schema.GetString() != Schema) return false;
+        string inbox = Inbox(state);
+        string digest = Hash(bytes);
+        string target = Path.Combine(inbox, ".queued", digest);
+        UserSessionRegistry93.NoLinks(target);
+        if (!Directory.Exists(target))
+        {
+            try
+            {
+                Publish(target, pending =>
+                {
+                    var files = root.GetProperty("files").EnumerateObject().Take(25_001).ToArray();
+                    if (files.Length > 25_000) throw new InvalidDataException("Too many prepared scene files.");
+                    foreach (var file in files)
+                    {
+                        string path = Member(pending, file.Name);
+                        if (file.Name.Equals(ReceiptName, StringComparison.OrdinalIgnoreCase))
+                            throw new InvalidDataException("The scene receipt cannot list itself.");
+                        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                        using var source = openMember(file.Name) ?? throw new InvalidDataException("Missing prepared scene member: " + file.Name);
+                        using (var destination = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                            CopyBounded(source, destination, MemberLimit, cancellation);
+                        if (HashFile(path) != file.Value.GetString())
+                            throw new InvalidDataException("Prepared scene file differs from its receipt: " + file.Name);
+                    }
+                    File.WriteAllBytes(Member(pending, ReceiptName), bytes);
+                    _ = ReadPackage(pending);
+                    cancellation.ThrowIfCancellationRequested();
+                });
+            }
+            catch (IOException) when (Directory.Exists(target)) { }
+        }
+        var queued = ReadPackage(target);
+        if (queued.Digest != digest || queued.Files.Any(file => HashFile(Member(target, file.Key)) != file.Value))
+            throw new InvalidDataException("Queued prepared scene differs from its original receipt.");
+        cancellation.ThrowIfCancellationRequested();
+        string selection = Path.Combine(inbox, ".active", queued.Map);
+        UserSessionRegistry93.NoLinks(selection);
+        Directory.CreateDirectory(Path.GetDirectoryName(selection)!);
+        string pendingSelection = selection + ".pending-" + Guid.NewGuid().ToString("N");
+        try
+        {
+            File.WriteAllText(pendingSelection, digest);
+            File.Move(pendingSelection, selection, overwrite: true);
+        }
+        finally { if (File.Exists(pendingSelection)) File.Delete(pendingSelection); }
+        return true;
+    }
+
+    public static string Resolve(string stock, string? state)
+    {
+        if (!OperatingSystem.IsWindows() && !OperatingSystem.IsAndroid()) return stock;
+        string inbox = Inbox(state);
+        if (!Directory.Exists(inbox)) return stock;
+        try
+        {
+            UserSessionRegistry93.NoLinks(inbox);
+            string store = Path.Combine(PlayerDataLayout98.LocalRoutes(state), "prepared-runtime98");
+            UserSessionRegistry93.NoLinks(store);
+            Directory.CreateDirectory(store);
+            string guard = Path.Combine(store, "startup.lock");
+            UserSessionRegistry93.NoLinks(guard);
+            using var gate = new FileStream(guard, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            return ResolveLocked(stock, inbox, store);
+        }
+        catch (Exception error) when (IsDataError(error))
+        {
+            DebugLog.Add(DebugSeverity.Warning, "prepared-runtime-scene", error.Message);
+            return stock;
+        }
+    }
+
+    private static string ResolveLocked(string stock, string inbox, string store)
+    {
+        var folders = Directory.EnumerateDirectories(inbox).Where(path => !Path.GetFileName(path).StartsWith('.'));
+        string[] sources = folders.Concat(SelectedFolders(inbox)).Order(StringComparer.Ordinal).Take(65).ToArray();
+        if (sources.Length == 0) return stock;
+        if (sources.Length > 64) throw new InvalidDataException("Too many prepared scenes in the inbox.");
+        stock = Path.TrimEndingDirectorySeparator(Path.GetFullPath(stock));
+        if (UserSessionRegistry93.Within(stock, store))
+            throw new InvalidDataException("Prepared runtime scene storage must be outside installed assets.");
+        UserSessionRegistry93.NoLinks(stock);
+        string rootPath = Path.Combine(stock, Registry);
+        var manifest = JsonNode.Parse(ReadReceipt(rootPath))!.AsObject();
+        var routes = manifest["maps"]!.AsArray();
+        var mapIds = routes.Select(row => row!["id"]!.GetValue<string>()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var kuids = StockRouteKuids(stock, routes);
+        var packages = new List<Package>();
+        var overlay = new Dictionary<string, (string Source, string Digest)>(StringComparer.OrdinalIgnoreCase);
+        var edits = new Dictionary<string, JsonObject>(StringComparer.OrdinalIgnoreCase);
+        foreach (string source in sources)
+        {
+            try
+            {
+                var package = ReadPackage(source);
+                if (packages.Any(previous => previous.Digest == package.Digest)) continue;
+                if (mapIds.Contains(package.Map) || kuids.Contains(package.Kuid) || Directory.Exists(Path.Combine(stock, "maps", package.Map)))
+                    throw new InvalidDataException("This route ID or KUID is already admitted.");
+                CheckCollisions(stock, overlay, package);
+                string installed = Path.Combine(store, "packages", package.Digest);
+                PublishPackage(package, installed, store);
+                package = package with { Folder = installed };
+                var descriptors = ReadEditors(package);
+                foreach (var file in package.Files)
+                {
+                    if (!File.Exists(Member(stock, file.Key)) && !descriptors.ContainsKey(file.Key))
+                        overlay.TryAdd(file.Key, (Member(installed, file.Key), file.Value));
+                }
+                foreach (var descriptor in descriptors) edits.Add(descriptor.Key, descriptor.Value);
+                packages.Add(package);
+                mapIds.Add(package.Map);
+                kuids.Add(package.Kuid);
+                routes.Add(new JsonObject { ["id"] = package.Map, ["path"] = $"maps/{package.Map}/{Registry}" });
+            }
+            catch (Exception error) when (IsDataError(error))
+            {
+                DebugLog.Add(DebugSeverity.Warning, "prepared-runtime-scene", Path.GetFileName(source) + ": " + error.Message);
+            }
+        }
+        if (packages.Count == 0) return stock;
+
+        var members = StockMembers(stock).OrderBy(file => file.Relative, StringComparer.Ordinal).ToArray();
+        var stamp = new StringBuilder(stock).Append('\n');
+        foreach (var file in members)
+            stamp.Append(file.Relative).Append('\t').Append(file.Info.Length).Append('\t').Append(file.Info.LastWriteTimeUtc.Ticks).Append('\n');
+        stamp.Append(HashFile(rootPath)).Append('\n');
+        foreach (var package in packages) stamp.Append(package.Digest).Append('\n');
+        string target = Path.Combine(store, "views", Hash(Encoding.UTF8.GetBytes(stamp.ToString())));
+        string json = manifest.ToJsonString();
+        string registryDigest = Hash(Encoding.UTF8.GetBytes(json));
+        var reboundEditors = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+        foreach (var descriptor in edits)
+        {
+            var pin = descriptor.Value["files"]!.AsArray().Single(row => row!["path"]!.GetValue<string>() == Registry)!;
+            pin["sha256"] = registryDigest;
+            reboundEditors.Add(descriptor.Key, Encoding.UTF8.GetBytes(descriptor.Value.ToJsonString()));
+        }
+        if (!Directory.Exists(target))
+        {
+            Publish(target, pending =>
+            {
+                foreach (var file in members)
+                {
+                    if (!file.Relative.Equals(Registry, StringComparison.OrdinalIgnoreCase))
+                        LinkOrCopy(file.Info.FullName, Member(pending, file.Relative), store);
+                }
+                foreach (var file in overlay)
+                    LinkOrCopy(file.Value.Source, Member(pending, file.Key), store);
+                File.WriteAllText(Member(pending, Registry), json);
+                foreach (var descriptor in reboundEditors)
+                {
+                    string file = Member(pending, descriptor.Key);
+                    Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+                    File.WriteAllBytes(file, descriptor.Value);
+                }
+                foreach (var package in packages)
+                    File.WriteAllText(Member(pending, $"maps/{package.Map}/{Origin}"), package.Digest);
+            });
+        }
+        UserSessionRegistry93.NoLinks(target);
+        if (HashFile(Member(target, Registry)) != registryDigest || packages.Any(package =>
+            SceneDigest(target, package.Map) != package.Digest) ||
+            overlay.Any(file => HashFile(Member(target, file.Key)) != file.Value.Digest) ||
+            reboundEditors.Any(file => HashFile(Member(target, file.Key)) != Hash(file.Value)))
+            throw new InvalidDataException("The prepared scene view differs from its release inputs.");
+        return target;
+    }
+
+    private static IEnumerable<string> SelectedFolders(string inbox)
+    {
+        string selections = Path.Combine(inbox, ".active");
+        if (!Directory.Exists(selections)) yield break;
+        UserSessionRegistry93.NoLinks(selections);
+        foreach (string path in Directory.EnumerateFiles(selections))
+        {
+            string map = Path.GetFileName(path);
+            if (!IsMapId(map)) continue;
+            string? selected = null;
+            try
+            {
+                string digest = Encoding.UTF8.GetString(ReadReceipt(path));
+                if (!IsSha(digest)) throw new InvalidDataException("Invalid queued scene identity.");
+                string folder = Path.Combine(inbox, ".queued", digest);
+                var package = ReadPackage(folder);
+                if (package.Digest != digest || package.Map != map)
+                    throw new InvalidDataException("Queued scene selection differs from its package.");
+                selected = folder;
+            }
+            catch (Exception error) when (IsDataError(error))
+            {
+                DebugLog.Add(DebugSeverity.Warning, "prepared-runtime-scene", map + ": " + error.Message);
+            }
+            if (selected is not null) yield return selected;
+        }
+    }
+
+    internal static string? SceneDigest(string assets, string map)
+    {
+        string path = Path.Combine(assets, "maps", map, Origin);
+        if (!File.Exists(path)) return null;
+        UserSessionRegistry93.NoLinks(path);
+        if (new FileInfo(path).Length != 64) throw new InvalidDataException("Invalid prepared scene source identity.");
+        string digest = File.ReadAllText(path);
+        if (!IsSha(digest)) throw new InvalidDataException("Invalid prepared scene source identity.");
+        return digest;
+    }
+
+    private static Package ReadPackage(string folder)
+    {
+        UserSessionRegistry93.NoLinks(folder);
+        byte[] receipt = ReadReceipt(Member(folder, ReceiptName));
+        using var doc = JsonDocument.Parse(receipt);
+        var row = doc.RootElement;
+        if (row.GetProperty("schema").GetString() != Schema)
+            throw new InvalidDataException("Unknown prepared runtime scene format.");
+        string map = row.GetProperty("map").GetString()!;
+        if (!IsMapId(map))
+            throw new InvalidDataException("Invalid prepared map name.");
+        string kuid = AssetLoader.ImportedContentKey98(row.GetProperty("routeKuid").GetString()).ToString();
+        string prefix = $"maps/{map}/";
+        var files = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var file in row.GetProperty("files").EnumerateObject())
+        {
+            _ = Member(folder, file.Name);
+            string digest = file.Value.GetString()!;
+            if (!IsSha(digest) || files.Count >= 25_000 || !files.TryAdd(file.Name, digest) ||
+                (!file.Name.StartsWith(prefix, StringComparison.Ordinal) && !OwnedSidecar(file.Name)) ||
+                file.Name.Equals(prefix + Origin, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Invalid or unowned prepared scene file: " + file.Name);
+        }
+        if (!files.ContainsKey(prefix + Registry) || !files.ContainsKey(prefix + "route-catalogues.json"))
+            throw new InvalidDataException("Prepared scene needs a renderer manifest and declared route catalogues.");
+        using var mapDoc = JsonDocument.Parse(ReadReceipt(Member(folder, prefix + Registry)));
+        var mapRoot = mapDoc.RootElement;
+        if (mapRoot.GetProperty("id").GetString() != map || mapRoot.GetProperty("sourceRoute").GetProperty("kuid").GetString() != kuid)
+            throw new InvalidDataException("Prepared scene manifest and source KUID do not match.");
+        void CheckRendererFile(JsonElement row, string name, bool required)
+        {
+            if (!row.TryGetProperty(name, out var reference) && !required) return;
+            if (reference.ValueKind != JsonValueKind.String)
+                throw new InvalidDataException("Prepared renderer field is missing or invalid: " + name);
+            string path = prefix + reference.GetString();
+            _ = Member(folder, path);
+            if (!files.ContainsKey(path)) throw new InvalidDataException("Prepared renderer member is not sealed: " + path);
+        }
+        foreach (string name in new[] { "terrain", "track", "scenery", "consists" })
+            CheckRendererFile(mapRoot, name, required: true);
+        foreach (string name in new[] { "roads", "fences", "wires", "trees", "other", "bridges2", "bridges", "portals", "linkHandles" })
+            CheckRendererFile(mapRoot, name, required: false);
+        foreach (var splineClass in mapRoot.GetProperty("splineClasses").EnumerateObject())
+            CheckRendererFile(splineClass.Value, "stylesFile", required: true);
+        using var catalogue = JsonDocument.Parse(ReadReceipt(Member(folder, prefix + "route-catalogues.json")));
+        var declaration = catalogue.RootElement;
+        if (declaration.GetProperty("schema").GetString() != "trainzlab-route-catalogues/1" || declaration.GetProperty("map").GetString() != map)
+            throw new InvalidDataException("Prepared catalogue declares another map.");
+        foreach (var item in declaration.GetProperty("catalogues").EnumerateObject())
+        {
+            string file = prefix + item.Value.GetProperty("file").GetString();
+            if (!files.TryGetValue(file, out string? digest) || digest != item.Value.GetProperty("sha256").GetString())
+                throw new InvalidDataException("Prepared route catalogue is not sealed by the package: " + file);
+        }
+        string[] editors = row.TryGetProperty("editors", out var editorRows)
+            ? editorRows.EnumerateArray().Select(item => item.GetString()!).ToArray() : [];
+        string? sourceRegistry = row.TryGetProperty("sourceRegistrySha256", out var sourceRow) ? sourceRow.GetString() : null;
+        if (editors.Length > 64 || editors.Distinct(StringComparer.OrdinalIgnoreCase).Count() != editors.Length ||
+            editors.Any(file => !file.StartsWith(prefix, StringComparison.Ordinal) || !files.ContainsKey(file) ||
+                file.Equals(prefix + Registry, StringComparison.OrdinalIgnoreCase)) ||
+            (editors.Length != 0 && !IsSha(sourceRegistry)))
+            throw new InvalidDataException("Prepared editor descriptors lack their source registry binding.");
+        return new(folder, map, kuid, Hash(receipt), files, editors, sourceRegistry);
+    }
+
+    private static bool OwnedSidecar(string file) => file.StartsWith("backend/", StringComparison.Ordinal) && file.EndsWith(".json", StringComparison.Ordinal) ||
+        file.StartsWith("catalog/", StringComparison.Ordinal) && file.EndsWith(".json", StringComparison.Ordinal) ||
+        file.StartsWith("sounds/scenery/", StringComparison.Ordinal) &&
+            (file.EndsWith(".json", StringComparison.Ordinal) || file.EndsWith(".wav", StringComparison.Ordinal));
+
+    private static Dictionary<string, JsonObject> ReadEditors(Package package)
+    {
+        var result = new Dictionary<string, JsonObject>(StringComparer.OrdinalIgnoreCase);
+        foreach (string file in package.Editors)
+        {
+            var document = JsonNode.Parse(ReadReceipt(Member(package.Folder, file)))!.AsObject();
+            if (document["schema"]!.GetValue<string>() != "trainslabz-surveyor-content/1" ||
+                document["mapId"]!.GetValue<string>() != package.Map ||
+                document["files"]!.AsArray().Count(row => row!["path"]!.GetValue<string>() == Registry &&
+                    row["sha256"]!.GetValue<string>() == package.SourceRegistry) != 1)
+                throw new InvalidDataException("Prepared editor descriptor has a different map or registry binding.");
+            result.Add(file, document);
+        }
+        return result;
+    }
+
+    private static void CheckCollisions(string stock, Dictionary<string, (string Source, string Digest)> overlay, Package package)
+    {
+        foreach (var file in package.Files)
+        {
+            string existing = Member(stock, file.Key);
+            if (Directory.Exists(existing) || (File.Exists(existing) && HashFile(existing) != file.Value) ||
+                (overlay.TryGetValue(file.Key, out var entry) && entry.Digest != file.Value))
+                throw new InvalidDataException("Prepared scene collides with existing assets: " + file.Key);
+            int slash = file.Key.LastIndexOf('/');
+            while (slash >= 0)
+            {
+                string parent = file.Key[..slash];
+                if (File.Exists(Member(stock, parent)) || package.Files.ContainsKey(parent) || overlay.ContainsKey(parent))
+                    throw new InvalidDataException("Prepared scene file has a conflicting parent: " + file.Key);
+                slash = parent.LastIndexOf('/');
+            }
+        }
+    }
+
+    private static void PublishPackage(Package package, string installed, string store)
+    {
+        if (!Directory.Exists(installed))
+        {
+            Publish(installed, pending =>
+            {
+                foreach (var file in package.Files)
+                {
+                    string source = Member(package.Folder, file.Key);
+                    UserSessionRegistry93.NoLinks(source);
+                    var info = new FileInfo(source);
+                    if (!info.Exists || info.Length > MemberLimit) throw new InvalidDataException("Missing or oversized scene member: " + file.Key);
+                    string destination = Member(pending, file.Key);
+                    Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+                    if (OperatingSystem.IsAndroid()) LinkOrCopy(source, destination, store);
+                    else File.Copy(source, destination);
+                    if (HashFile(destination) != file.Value) throw new InvalidDataException("Prepared scene file differs from its receipt: " + file.Key);
+                }
+                File.Copy(Member(package.Folder, ReceiptName), Member(pending, ReceiptName));
+                if (HashFile(Member(pending, ReceiptName)) != package.Digest) throw new InvalidDataException("Prepared scene receipt changed during import.");
+            });
+        }
+        UserSessionRegistry93.NoLinks(installed);
+        if (HashFile(Member(installed, ReceiptName)) != package.Digest || package.Files.Any(file => HashFile(Member(installed, file.Key)) != file.Value))
+            throw new InvalidDataException("Stored prepared runtime scene no longer matches its receipt.");
+    }
+
+    private static void Publish(string target, Action<string> build)
+    {
+        string parent = Path.GetDirectoryName(target)!;
+        UserSessionRegistry93.NoLinks(parent);
+        Directory.CreateDirectory(parent);
+        string pending = Path.Combine(parent, ".pending-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(pending);
+        try { build(pending); Directory.Move(pending, target); }
+        finally { if (Directory.Exists(pending)) Directory.Delete(pending, recursive: true); }
+    }
+
+    private static HashSet<string> StockRouteKuids(string stock, JsonArray routes)
+    {
+        var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in routes)
+        {
+            string path = Member(stock, entry!["path"]!.GetValue<string>());
+            if (!File.Exists(path)) continue;
+            using var doc = JsonDocument.Parse(ReadReceipt(path));
+            if (doc.RootElement.TryGetProperty("sourceRoute", out var source) && source.ValueKind == JsonValueKind.Object &&
+                source.TryGetProperty("kuid", out var kuid) && kuid.ValueKind == JsonValueKind.String)
+                result.Add(kuid.GetString()!);
+        }
+        return result;
+    }
+
+    private static IEnumerable<(string Relative, FileInfo Info)> StockMembers(string root)
+    {
+        var pending = new Stack<string>();
+        pending.Push(root);
+        while (pending.TryPop(out string? directory))
+        {
+            foreach (string path in Directory.EnumerateFileSystemEntries(directory))
+            {
+                var attributes = File.GetAttributes(path);
+                if ((attributes & FileAttributes.ReparsePoint) != 0)
+                    throw new InvalidDataException("Stock resource view cannot traverse an alias: " + path);
+                if ((attributes & FileAttributes.Directory) != 0) pending.Push(path);
+                else yield return (Path.GetRelativePath(root, path).Replace('\\', '/'), new FileInfo(path));
+            }
+        }
+    }
+
+    private static string Member(string root, string relative)
+    {
+        foreach (string part in relative.Split('/'))
+        {
+            if (part.Length == 0 || part is "." or ".." || part.EndsWith('.') || part.EndsWith(' ') ||
+                part.Any(value => value < 32 || value is '\\' or ':' or '<' or '>' or '|' or '"' or '?' or '*') ||
+                Regex.IsMatch(part, @"\A(?:con|conin\$|conout\$|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|\z)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
+                throw new InvalidDataException("Invalid prepared scene path: " + relative);
+        }
+        return Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar));
+    }
+
+    private static void LinkOrCopy(string source, string target, string store)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        if (CreateLink(target, source)) return;
+        int error = Marshal.GetLastWin32Error();
+        if (error != (OperatingSystem.IsWindows() ? 17 : 18))
+            throw new IOException("Failed to link prepared runtime asset: " + target, new Win32Exception(error));
+        string digest = HashFile(source);
+        string bank = Path.Combine(store, "shared-copy", digest);
+        UserSessionRegistry93.NoLinks(bank);
+        if (!File.Exists(bank))
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(bank)!);
+            string pending = bank + ".pending-" + Guid.NewGuid().ToString("N");
+            try
+            {
+                File.Copy(source, pending);
+                if (HashFile(pending) != digest) throw new InvalidDataException("Stock source changed during view assembly.");
+                File.Move(pending, bank);
+            }
+            finally { if (File.Exists(pending)) File.Delete(pending); }
+        }
+        if (HashFile(bank) != digest || !CreateLink(target, bank))
+            throw new IOException("Failed to admit the shared cross-volume runtime asset: " + target);
+    }
+
+    private static bool CreateLink(string target, string source) => OperatingSystem.IsWindows()
+        ? HardLink(target, source, IntPtr.Zero)
+        : UnixLink(source, target) == 0;
+
+    private static void CopyBounded(Stream source, Stream destination, long limit, CancellationToken cancellation)
+    {
+        byte[] buffer = new byte[64 * 1024];
+        long bytes = 0;
+        int read;
+        while ((read = source.Read(buffer, 0, buffer.Length)) != 0)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            bytes += read;
+            if (bytes > limit) throw new InvalidDataException("Prepared runtime scene member exceeds its bound.");
+            destination.Write(buffer, 0, read);
+        }
+        cancellation.ThrowIfCancellationRequested();
+    }
+
+    private static byte[] ReadReceipt(string path)
+    {
+        UserSessionRegistry93.NoLinks(path);
+        using var stream = File.OpenRead(path);
+        if (stream.Length > ReceiptLimit) throw new InvalidDataException("Prepared scene metadata exceeds its bound.");
+        var bytes = new byte[(int)stream.Length];
+        stream.ReadExactly(bytes);
+        return bytes;
+    }
+
+    private static string HashFile(string path)
+    {
+        UserSessionRegistry93.NoLinks(path);
+        using var stream = File.OpenRead(path);
+        return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
+    }
+
+    private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+    private static bool IsSha(string? value) => value is { Length: 64 } && value.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f');
+    private static bool IsMapId(string value) => Regex.IsMatch(value, @"\A[a-z0-9][a-z0-9-]{0,78}\z", RegexOptions.CultureInvariant);
+    private static bool IsDataError(Exception error) => error is IOException or InvalidDataException or UnauthorizedAccessException or JsonException or
+        ArgumentException or InvalidOperationException or KeyNotFoundException or NullReferenceException or NotSupportedException;
+
+    [DllImport("Kernel32.dll", EntryPoint = "CreateHardLinkW", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool HardLink(string destination, string source, IntPtr reserved);
+
+    [DllImport("libc.so", EntryPoint = "link", SetLastError = true)]
+    private static extern int UnixLink([MarshalAs(UnmanagedType.LPUTF8Str)] string existing,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string destination);
+}

@@ -599,7 +599,10 @@ public static class Program
             logDir ??= PlayerDataLayout98.Logs(stateDir);
             DebugLog.StartFile(logDir);
             if (shellMode)
+            {
                 Assets.AssetLoader.ApplyDesktopLocalContentAtStartup98(assetsDir, stateDir);
+                assetsDir = PreparedRuntimeScenes98.Resolve(assetsDir, stateDir);
+            }
             using var window = new TrainzLabWindow(new EngineOptions
             {
                 ShellMode = shellMode,

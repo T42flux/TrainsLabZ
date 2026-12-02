@@ -149,6 +149,15 @@ public static partial class AssetLoader
             !float.IsFinite(m.BaseColor.Z) || !float.IsFinite(m.BaseColor.W)))
             throw new InvalidDataException("Invalid add-on material or texture path.");
         var missing = localMaterials.Where(m => !textures.ContainsKey(m.Texture!)).ToList();
+#if TRAINZLAB_SURVEYOR_90S1
+        LocalTrackSignal98? localSignal = null;
+        if (kind == "trackside" && row.GetProperty("trackside").TryGetProperty("signal", out var definition))
+        {
+            localSignal = ReadLocalTrackSignal98(definition, root);
+            missing.AddRange(localSignal.Lamps.Where(lamp => !textures.ContainsKey(lamp.Texture))
+                .Select(lamp => new MaterialData { Id = lamp.Index, Name = name, Texture = lamp.Texture }));
+        }
+#endif
         foreach (string path in missing.Select(m => m.Texture!).Distinct(StringComparer.Ordinal))
             TrainzLab.Engine.UserSessionRegistry93.NoLinks(Path.Combine(root, path["addons/".Length..]));
         // Keep the content-addressed renderer key stable across storage layouts.
@@ -200,7 +209,7 @@ public static partial class AssetLoader
 #if TRAINZLAB_SURVEYOR_90S1
             else if (kind == "trackside")
                 loaded.Trackside.Add(key, ReadLocalTrackside98(row.GetProperty("trackside"), key, name,
-                    meshes.Count, localMeshes.Count));
+                    meshes.Count, localMeshes.Count, localSignal));
 #endif
             else
             {

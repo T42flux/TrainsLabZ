@@ -70,10 +70,18 @@ public sealed partial class SceneLightingSystem
     private SceneLightingSystem(Scene owner)
     {
         scene=owner;
+#if TRAINZLAB_SURVEYOR_90S1
+        foreach (var (resource, entry) in scene.Assets.LocalAddons98.Trackside)
+            if (entry.LocalSignal98 is { } localSignal)
+                signals.Add(Surveyor.ManagedS1.SurveyorTrackside97.Wire(resource), new(
+                    localSignal.Lamps.Select(lamp => new Point(lamp.Index, lamp.Position, lamp.Facing,
+                        localSignal.TexturePath(lamp), 0, 0, .5f, false)).ToArray(), localSignal.Aspects, Vector3.One));
+#endif
         string path=Path.Combine(scene.Assets.AssetsDir,"lighting",NativeRouteContent111.LightingFile(scene.Assets.MapId));
         if(!File.Exists(path))
         {
-            Console.WriteLine("lighting: original ATCH/catalog absent; no fabricated emitters");
+            JoinEditedSignalLamps98();
+            Console.WriteLine("lighting: route lighting catalogue absent");
             return;
         }
         using var doc=JsonDocument.Parse(File.ReadAllText(path));
@@ -165,7 +173,13 @@ public sealed partial class SceneLightingSystem
                 instances[row.Name]=new(row.Value.GetProperty("kuid").GetString()!,index);
             }
         if(edited is null) LoadClassicMounts98(doc.RootElement.GetProperty("signals"), supplementalDefinitions98);
-        if(edited is not null)
+        JoinEditedSignalLamps98();
+        Console.WriteLine($"lighting: {signals.Count} source signal assets, {vehicles.Count} traincars, {instances.Count} authored record joins");
+    }
+
+    private void JoinEditedSignalLamps98()
+    {
+        if (scene.Assets.NativeRemainingPlan93?.Scenery is { } edited)
         {
             foreach(var (alias,key) in edited.ActorAliases)
             {
@@ -173,14 +187,18 @@ public sealed partial class SceneLightingSystem
                 if(!alias.StartsWith(prefix,StringComparison.Ordinal) ||
                     !edited.Actors.TryGetValue(key,out var signal) || signal.DormantTrackside98 ||
                     signal.Actor.Tag != 0x73674f62 || signal.PlacementIndices.Count==0)continue;
-                string kuid=NativeDomainBytes93.Kuid(signal.Actor.Resource);
+                var resource = signal.Actor.Resource;
+                string kuid=NativeDomainBytes93.Kuid(resource);
+#if TRAINZLAB_SURVEYOR_90S1
+                if (scene.Assets.LocalAddons98.Trackside.GetValueOrDefault(resource)?.LocalSignal98 is not null)
+                    kuid = Surveyor.ManagedS1.SurveyorTrackside97.Wire(resource);
+#endif
                 if(!signals.ContainsKey(kuid))continue;
                 var instance=new Instance(kuid,signal.PlacementIndices[0]);
                 instances[alias]=instance;
                 instances[alias["route:".Length..]]=instance;
             }
         }
-        Console.WriteLine($"lighting: {signals.Count} source signal assets, {vehicles.Count} traincars, {instances.Count} authored record joins");
     }
 
     public void Build(TrainSim? sim,IReadOnlyList<GslSignalInfo> infos,

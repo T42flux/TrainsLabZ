@@ -310,7 +310,8 @@ internal sealed class CompiledSignalConfigSet83
 /// no JSON-RPC, no gameplay execution.</summary>
 internal static class CompiledSignalConfigLoader83
 {
-    public static CompiledSignalConfigSet83 Load(string bridgeDir,string mapDir)
+    public static CompiledSignalConfigSet83 Load(string bridgeDir, string mapDir,
+        TrainzLab.Assets.SceneAssets? sceneAssets = null)
     {
         var byKuid=new Dictionary<string,CompiledSignalConfig83>(StringComparer.OrdinalIgnoreCase);
         int scripted=0,defaulted=0;
@@ -401,6 +402,20 @@ internal static class CompiledSignalConfigLoader83
                     defaulted++;
                 }
         }
+#if TRAINZLAB_SURVEYOR_90S1
+        if (sceneAssets is not null)
+            foreach (var (key, entry) in sceneAssets.LocalAddons98.Trackside)
+            {
+                if (entry.LocalSignal98 is not { } localSignal) continue;
+                string kuid = Surveyor.ManagedS1.SurveyorTrackside97.Wire(key);
+                if (byKuid.TryAdd(kuid, Parse(kuid, localSignal.Config, false, true,
+                    new HashSet<int>(), new Dictionary<int, Vector3>())))
+                {
+                    freshDefaults.Add(kuid);
+                    defaulted++;
+                }
+            }
+#endif
         if(byKuid.Count==0)throw new InvalidDataException("No original signal config soup is admitted.");
         return new CompiledSignalConfigSet83{ByKuid=byKuid,ScriptedCount=scripted,DefaultCount=defaulted,
             FreshDefaults98=freshDefaults};
@@ -1490,14 +1505,18 @@ public sealed partial class CompiledSignalRuntime83
 #if TRAINZLAB_SURVEYOR_90S1
     private static bool OwnsFreshDefault98(GslHost host, GslSignalInfo info, CompiledSignalConfigSet83? configs)
     {
+        var assets = host.InProcessRegistry83?.EffectiveTrackInput53?.Assets93;
         if (configs?.FreshDefaults98.Contains(info.Kuid) != true || info.RecordIds.Count != 1 ||
-            host.InProcessRegistry83?.EffectiveTrackInput53?.Assets93.NativeRemainingPlan93?.Scenery is not { } scene)
+            assets?.NativeRemainingPlan93?.Scenery is not { } scene)
             return false;
         if (!scene.ActorAliases.TryGetValue("route:" + info.RecordIds[0], out var key) ||
             !scene.Actors.TryGetValue(key, out var projected) || projected.DormantTrackside98 ||
             projected.Actor.Tag != Surveyor.ManagedS1.SurveyorTrackside97.Signal)
             return false;
-        return NativeDomainBytes93.Kuid(projected.Actor.Resource) == info.Kuid;
+        var resource = projected.Actor.Resource;
+        if (assets.LocalAddons98.Trackside.GetValueOrDefault(resource)?.LocalSignal98 is not null)
+            return Surveyor.ManagedS1.SurveyorTrackside97.Wire(resource) == info.Kuid;
+        return NativeDomainBytes93.Kuid(resource) == info.Kuid;
     }
 #endif
 
