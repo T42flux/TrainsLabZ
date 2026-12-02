@@ -34,6 +34,8 @@ public sealed class NativeDriverMessageText
         NativeWorldDriverMessages.Validate(message);
         if(!strings.TryGetValue(message.FormatKey,out string? text))
             throw new InvalidDataException("Original driver-message text is absent: "+message.FormatKey);
+        if (message.JunctionName98 is { } junctionName)
+            return text.Replace("$(JUNCTION_NAME)", junctionName, StringComparison.Ordinal);
         // Original 0x86f704 stores a 32-bit signed integer in the formatting pack.
         string consistId = unchecked((int)message.ConsistId).ToString(CultureInfo.InvariantCulture);
         text = message.SecondConsistId is uint secondConsistId

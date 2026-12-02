@@ -256,11 +256,32 @@ public sealed partial class GslHost
                 directVehicle?world.DirectDriverVehicleDescriptor83(targetKey[8..],
                     inProcessDriverDomains83.TryGetValue(request.DriverKey,out var targetDomain)?targetDomain.RequestedVehicleEnd:null):null);
         }
+        if (IsInProcess83 && !plan.Found)
+            ReportInProcessPlanFailure98(world, request.ManagerIdentity, plan);
         CompiledAiStep83[] steps = plan.Steps
             .Select(step => new CompiledAiStep83(step.Method, step.Receiver, step.Direction))
             .ToArray();
         return new CompiledAiPlanResult83(plan.Found, plan.Reverse, steps,
             CompiledAiPlanSha83(plan), plan.FrontCost, plan.RearCost, plan.Stage);
+    }
+
+    private void ReportInProcessPlanFailure98(TrainSim world, uint managerId, NativeDriverNavigationPlan83.Result plan)
+    {
+        if (plan.Stage == "no source path")
+        {
+            world.DriverMessageEvents.Post("$msg_driverspec_worldstate_dest_check_2", managerId);
+            return;
+        }
+        if (plan.Stage != "unowned source junction" || world.SourceTrackGraph is not { } graph) return;
+        var previous = plan.Steps.LastOrDefault(step => step.Method == "DriverTakeJunction" &&
+            graph.TryJunction(step.Receiver, out var junction) && !junction.Source.TopologyOnly922);
+        if (previous is null)
+        {
+            world.DriverMessageEvents.PostMissingNavigationLever98(managerId, null);
+            return;
+        }
+        if (ConditionObjectName83(previous.Receiver) is { } name)
+            world.DriverMessageEvents.PostMissingNavigationLever98(managerId, name);
     }
 
     private CompiledAiBlock83? ReadCompiledAiBlock83(CompiledAiRequest83 request)

@@ -6,11 +6,15 @@ namespace TrainzLab.Engine;
 public sealed class NativeWorldDriverMessages
 {
     private const string LocalDecoupleFormat = "$train_fmt_msg_consist_decoupled";
+    private const string MissingLeverFormat = "$msg_driverspec_worldstate_dest_check_3";
+    private const string MissingLeverAfterFormat = "$msg_driverspec_worldstate_dest_check_3a";
 
     public sealed record Event(string FormatKey,uint ConsistId,uint FormattingFlag)
     {
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         public uint? SecondConsistId { get; init; }
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public string? JunctionName98 { get; init; }
     }
     private readonly Queue<Event> pending=new();
     public int Posted {get;private set;}
@@ -23,6 +27,10 @@ public sealed class NativeWorldDriverMessages
     }
     internal void PostLocalDecouple(uint peerConsistId, uint selectedConsistId)
         => Post(new Event(LocalDecoupleFormat, peerConsistId, 1) { SecondConsistId = selectedConsistId });
+
+    internal void PostMissingNavigationLever98(uint consistId, string? previousJunctionName)
+        => Post(new Event(previousJunctionName is null ? MissingLeverFormat : MissingLeverAfterFormat, consistId, 1)
+            { JunctionName98 = previousJunctionName });
 
     private void Post(Event entry)
     {
@@ -40,7 +48,9 @@ public sealed class NativeWorldDriverMessages
     public static void Validate(Event entry)
     {
         if(entry is null||string.IsNullOrEmpty(entry.FormatKey)||entry.FormatKey.Contains('\0')||entry.FormattingFlag!=1||
-           (entry.FormatKey==LocalDecoupleFormat)!=entry.SecondConsistId.HasValue)
+           (entry.FormatKey==LocalDecoupleFormat)!=entry.SecondConsistId.HasValue ||
+           (entry.FormatKey==MissingLeverAfterFormat)!=(entry.JunctionName98 is not null) ||
+           (entry.JunctionName98?.Contains('\0') ?? false))
             throw new InvalidDataException("Invalid saved original driver-message formatting inputs.");
     }
     public void Retire()=>pending.Clear();
