@@ -2,6 +2,7 @@
 using OpenTK.Mathematics;
 using OpenTK.Windowing.GraphicsLibraryFramework;
 using TrainzLab.Engine.Surveyor.EditorIntegration;
+using TrainzLab.Engine.Surveyor.Native;
 using TrainzLab.Engine.Surveyor.SceneIntegration;
 using TrainzLab.Platform;
 
@@ -27,6 +28,7 @@ public sealed partial class TrainzLabWindow
     private bool _svRightHeld96, _svDirectional96, _svMiddle96;
     private float _svRightHeldSeconds96;
     private Vector2 _svMiddleLast96;
+    private double? _svCameraMoveFirstPointer98;
     private const float SurveyorMaxDolly96 = 2000f;
 
     private bool SurveyorRoamOwnsPose98() => _camera is { } camera && _svRoam96.IsAdopted &&
@@ -56,12 +58,37 @@ public sealed partial class TrainzLabWindow
         if (_camera is null || !_svRoam96.IsAdopted) return;
         RecoverSurveyorCompass98();
         _svRoam96.TerrainClearanceHeight = (eye, radius) => RoamingTerrainClearance(eye, radius);
+        _svRoam96.ImmediateEyeClearance = _surveyorDesktop90?.NativeCameraMoveActive98 == true;
         _svRoam96.Tick(seconds > 0 ? seconds : .000001f,
             _svNativeStickTerrain98 ? SurveyorAnalogHeight98 : TerrainHeightAt, ReadAppliedSurveyorCompassSpeed93());
         if (!float.IsFinite(_svRoam96.Eye.X) || !float.IsFinite(_svRoam96.Eye.Y) || !float.IsFinite(_svRoam96.Eye.Z)) return;
         _camera.Position = _svRoam96.Eye; _camera.Yaw = _svRoam96.Yaw; _camera.Pitch = _svRoam96.Pitch;
         _svRoamEye96 = _camera.Position; _svRoamYaw96 = _camera.Yaw; _svRoamPitch96 = _camera.Pitch;
+        _surveyorDesktop90?.PublishNativeCameraMove98(_svRoam96.Eye, _svRoam96.DesiredGroundPivot);
     }
+
+    private bool AdoptSurveyorCameraMove98(SurveyorExtras96.CameraPoint camera)
+    {
+        if (_camera is null || !SurveyorRoamAdopt96()) return false;
+        _svCameraMoveFirstPointer98 = null;
+        float distance = SurveyorCameraRecord98.Delta(camera.NativeEye, camera.NativeTarget).Length;
+        if (distance > .0001f)
+            ApplySurveyorBookmarkOrbit98(new(camera.NativeTarget, distance, camera.Pitch + MathF.PI * .5f,
+                -camera.Yaw - MathF.PI * .5f), showCompass: false);
+        return true;
+    }
+
+    private void RetargetSurveyorCameraMove98(Vector3 point)
+    {
+        double now = _shellWall.Elapsed.TotalSeconds;
+        if (_svCameraMoveFirstPointer98 is double first && now - first <= NativeRoamingCamera.PointerRetargetDelay) return;
+        if (!_svRoam96.SetTarget(point)) return;
+        _svCameraMoveFirstPointer98 ??= now;
+        _svNativeStickTerrain98 = _svDirectional96 = false;
+        _svRoam96.AutoSteer = true;
+        _surveyorDesktop90?.PublishNativeCameraMove98(_svRoam96.Eye, _svRoam96.DesiredGroundPivot, firstPointerMove: true);
+    }
+
     private void SuspendSurveyorRoamInput98(float seconds, bool advance)
     {
         // UI takes the controls, while the orbit still owns its committed pivot.
@@ -306,6 +333,8 @@ public sealed partial class TrainzLabWindow
         desktop.ProjectUi96 = ProjectSurveyorUi96;
         desktop.PickSurveyorCoupler98 = PickSurveyorCoupler98;
         desktop.CameraPose96 = () => (_camera?.Position ?? Vector3.Zero, _camera?.Yaw ?? 0, _camera?.Pitch ?? 0);
+        desktop.AdoptNativeCameraMove98 = AdoptSurveyorCameraMove98;
+        desktop.RetargetNativeCameraMove98 = RetargetSurveyorCameraMove98;
         desktop.CaptureBookmarkCamera98 = CaptureSurveyorBookmark98;
         desktop.RestoreBookmarkCamera98 = RestoreSurveyorBookmark98;
         desktop.OpenDialog96 = OpenSurveyorDialog96;

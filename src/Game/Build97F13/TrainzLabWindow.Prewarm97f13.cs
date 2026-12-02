@@ -171,9 +171,7 @@ public sealed partial class TrainzLabWindow
         if (_cabPrewarmKuid97f13 is null)
         {
             if (scene.Cabs is not { } cabs) return;
-            Train? train = ActiveShellTrain();
-            TrainVehicle? lead = SelectedNativeRouteCameraVehicle() ?? train?.Vehicles.FirstOrDefault(v => v.SourceKey == train.Driver?.VehicleKey)
-                ?? (train is { Vehicles.Count: > 0 } ? train.Vehicles[Math.Clamp(train.FrontVehicleIndex, 0, train.Vehicles.Count - 1)] : null);
+            TrainVehicle? lead = ResolveDriverInteriorVehicle98(ActiveShellTrain());
             if (lead is null) return;
             string? kuid = cabs.InteriorFor(lead.Name, lead.Spec.Traincar);
             if (kuid is null || _cabPrewarmDone97f13.Contains(kuid)) return;

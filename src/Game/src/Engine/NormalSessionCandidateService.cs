@@ -464,6 +464,16 @@ public static class NormalSessionCandidateService
             doc.Ui.ConsistIndex==0&&doc.Ui.CameraMode is "Free roaming view" or "Map view";
         bool exactCabOwner137=CameraSaveAdmission137.InteriorOwnerMatches(doc.Ui,candidate.Trains,
             doc.Native?.Clones,candidate.NativeDrivers.Drivers,doc.Native?.Trains);
+        if (!exactCabOwner137 && doc.Native is not null && doc.Ui.InteriorLook is { } selectedLook)
+        {
+            var selection = RestoredCameraSelection149.Prepare(candidate, candidate.Trains, doc);
+            if (selection.SavedMiscOwner && !selection.NativeClone && selection.Vehicle == selectedLook.Vehicle &&
+                selection.ConsistIndex == doc.Ui.ConsistIndex)
+            {
+                var selected = candidate.Trains.SelectMany(train => train.Vehicles).Single(car => car.SourceKey == selection.Vehicle);
+                exactCabOwner137 = CameraSaveAdmission137.HasAdmittedInterior98(selected, assets.Cabs);
+            }
+        }
         if(doc.Ui.CameraMode=="Map view"&&CameraSaveAdmission137.IsInteriorMode(CameraSaveAdmission137.UnderlyingMode(doc.Ui))&&doc.Ui.InteriorLook is not null&&!exactCabOwner137)
             throw new InvalidDataException("Invalid saved Map interior camera source owner.");
         float minimumFov137=CameraSaveAdmission137.MinimumFov(doc.Ui,exactCabOwner137);

@@ -59,6 +59,10 @@ public static class CameraSaveAdmission137
         return lead?.SourceKey==look.Vehicle;
     }
 
+    internal static bool HasAdmittedInterior98(TrainVehicle vehicle, TrainzLab.Assets.CabCatalogueSet? cabs)
+        => cabs?.RenderAttachments is not null &&
+            cabs.CatalogueFor(cabs.InteriorFor(vehicle.Name, vehicle.Spec.Traincar)) is not null;
+
     public static float MinimumFov(SnapshotUi ui,bool exactInteriorOwner)=>
         IsInteriorMode(UnderlyingMode(ui))&&ui.InteriorLook is {Version:1} look&&
         float.IsFinite(look.Yaw)&&float.IsFinite(look.Pitch)&&exactInteriorOwner?MinimumCabDegrees:30f;

@@ -265,7 +265,7 @@ public sealed partial class SurveyorEditorDesktop
     {
         if (!_pointer96) return false;
         try { FinishPointer96(); } catch (Exception error) when (InputError(error)) { Status = error.Message; }
-        finally { _rulerDraft96 = null; _cameraDraftPosition96 = null; _pointer96 = false; _stroke96Terrain = _stroke96Track = _stroke96Pose = false; _boxStart96 = null; _rulerDrag96 = -1; _cameraDrag96 = -1; _waterBody96 = null; }
+        finally { ClearNativeCameraMove98(); _rulerDraft96 = null; _cameraDraftPosition96 = null; _pointer96 = false; _stroke96Terrain = _stroke96Track = _stroke96Pose = false; _boxStart96 = null; _rulerDrag96 = -1; _cameraDrag96 = -1; _waterBody96 = null; }
         return true;
     }
     private void CancelPointer96()
@@ -282,6 +282,7 @@ public sealed partial class SurveyorEditorDesktop
         finally
         {
             if (_waterBody96 is not null) WaterHeight = _waterHeightBeforeMove98;
+            ClearNativeCameraMove98();
             _rulerDraft96 = null; _cameraDraftPosition96 = null; _pointer96 = false; _stroke96Terrain = _stroke96Track = _stroke96Pose = false; _boxStart96 = null; _rulerDrag96 = -1; _cameraDrag96 = -1; _waterBody96 = null;
         }
     }
@@ -373,17 +374,7 @@ public sealed partial class SurveyorEditorDesktop
             case "ACAM":
             {
                 if (hit is null) { Status = "No terrain under the pointer."; return true; }
-                var pose = CameraPose96?.Invoke();
-                var to = hit.Position - (pose?.Eye ?? hit.Position + new Vector3(0, 10, 10));
-                float yaw = MathF.Atan2(to.Z, to.X);
-                var camera = new SurveyorExtras96.CameraPoint
-                {
-                    Position = SurveyorExtras96.A(hit.Position + Vector3.UnitY * 3f),
-                    Yaw = yaw, Pitch = -.15f, Type = Math.Clamp(CameraType96, 0, SurveyorExtras96.CameraTypes.Length - 1),
-                    Name = "Camera " + (CameraPoints98.Count + 1)
-                };
-                AddCamera98(camera);
-                Status = SurveyorExtras96.CameraTypes[camera.Type] + " camera placed.";
+                PlaceCamera98(hit.Position);
                 return true;
             }
             case "MCAM": BeginCameraMove98(NearestCamera96(x, y)); return true;
@@ -534,9 +525,11 @@ public sealed partial class SurveyorEditorDesktop
             }
             case "MCAM":
             {
-                if (!moved) return;
+                if (!moved && !_cameraDraftNativePose98.HasValue) return;
                 var hit = Hit96(ray); if (hit is null || _cameraDrag96 < 0 || _cameraDrag96 >= CameraPoints98.Count) return;
-                _cameraDraftPosition96 = SurveyorExtras96.A(hit.Position + Vector3.UnitY * 3f); return;
+                if (NativeCameraMoveActive98) RetargetNativeCameraMove98?.Invoke(hit.Position);
+                else _cameraDraftPosition96 = SurveyorExtras96.A(hit.Position + Vector3.UnitY * 3f);
+                return;
             }
             case "OAHT":
             {
@@ -592,7 +585,9 @@ public sealed partial class SurveyorEditorDesktop
         if (_cameraDraftPosition96 is { } position)
         {
             var camera = CameraPoints98[_cameraDrag96];
-            if (!position.AsSpan().SequenceEqual(camera.Position)) MoveCamera98(camera, position);
+            if (_cameraDraftNativePose98 is { } nativePose && camera.NativeId is uint id)
+                _editor.MoveCameraFromTerrain98(camera.NativeSession, id, nativePose.Eye, nativePose.Target);
+            else if (!position.AsSpan().SequenceEqual(camera.Position)) MoveCamera98(camera, position);
             return;
         }
         if (_tool96 == "XMOV") { FinishTrainMove98(); return; }

@@ -279,7 +279,7 @@ def authored_buffer_speeds(providers):
 
 
 def build(assets, map_id, config_paths, elf, scene_changes=None, compound_layout=None,
-          industry_source=None, product_bindings=None, sound_samples=None):
+          industry_source=None, product_bindings=None, sound_samples=None, attachment_projections=()):
     if Path(map_id).name != map_id or map_id in ("", ".", ".."):
         raise ValueError("Expected a single map folder name")
     scene_changes = {} if scene_changes is None else scene_changes
@@ -317,7 +317,7 @@ def build(assets, map_id, config_paths, elf, scene_changes=None, compound_layout
     scene_changes.update(static_changes)
     receipt["staticScene"] = static_receipt
     attached_changes, receipt["attachedScene"] = prepare_attached_scene(assets, directory, actors, config_paths,
-                                                                        resolve_configs, scene_changes)
+                                                                        resolve_configs, scene_changes, attachment_projections)
     scene_changes.update(attached_changes)
     compound_changes, receipt["compounds"] = prepare_compound_scene(assets, directory, route_kuid, raw, track,
                                                                     scene_changes, compound_layout)
@@ -646,6 +646,8 @@ def main(argv=None):
                         help="JA archives, CDPs or KUID folders with the route's asset configs (default: mobile Base.ja and builtin/*.ja)")
     parser.add_argument("--elf", type=Path, default=ELF)
     parser.add_argument("--compound-layout", type=Path, help="installed turntable layout captured from this source route and catalogue")
+    parser.add_argument("--attachment-projection", type=Path, action="append", default=[],
+                        help="original Junction coordinates projected by the native route traversal")
     parser.add_argument("--industry-source", type=Path, help="typed industry source evidence bound to this original route")
     parser.add_argument("--product-bindings", type=Path, help="product revision selections bound to this original route")
     parser.add_argument("--replace", action="store_true")
@@ -653,7 +655,8 @@ def main(argv=None):
     config_paths = args.configs if args.configs else DEFAULT_CONFIGS
     scene_changes, sound_samples = {}, {}
     files, pending, gaps, receipt = build(args.assets, args.map, config_paths, args.elf, scene_changes,
-        args.compound_layout, args.industry_source, args.product_bindings, sound_samples)
+        args.compound_layout, args.industry_source, args.product_bindings, sound_samples,
+        [read(path) for path in args.attachment_projection])
     declaration, receipt = write(args.assets, args.map, files, pending, receipt, args.replace, scene_changes, sound_samples)
     print(json.dumps(dict(map=args.map, catalogues={k: v["file"] for k, v in declaration["catalogues"].items()},
                           pending=declaration["pending"], gaps=gaps,

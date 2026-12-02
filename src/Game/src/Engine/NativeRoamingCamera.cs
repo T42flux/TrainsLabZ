@@ -72,6 +72,9 @@ public sealed class NativeRoamingCamera
     /// producer rather than a claim of native terrain-obstacle parity.</summary>
     public Func<Vector3, float, float?>? TerrainClearanceHeight { get; set; }
 
+    // The Surveyor Camera Move flag (+0x6c) bypasses eye clearance blending.
+    internal bool ImmediateEyeClearance { get; set; }
+
     private float _previousRawEyeHeight;
     private float _smoothedEyeHeight;
     private Vector3 _lastTravelVelocity921,_coastTarget921;
@@ -281,8 +284,12 @@ public sealed class NativeRoamingCamera
         float floor=terrain is float sample && float.IsFinite(sample)?sample:DesiredGroundPivot.Y;
         float minimum = Math.Max(floor,DesiredGroundPivot.Y)+1f;
         float wanted = Math.Max(raw.Y,minimum);
-        float blend = _smoothedEyeHeight < minimum ? .3f : .1f;
-        _smoothedEyeHeight += (wanted-_smoothedEyeHeight)*blend;
+        if (ImmediateEyeClearance) _smoothedEyeHeight = wanted;
+        else
+        {
+            float blend = _smoothedEyeHeight < minimum ? .3f : .1f;
+            _smoothedEyeHeight += (wanted-_smoothedEyeHeight)*blend;
+        }
         raw.Y = _smoothedEyeHeight;
         Eye = raw;
     }

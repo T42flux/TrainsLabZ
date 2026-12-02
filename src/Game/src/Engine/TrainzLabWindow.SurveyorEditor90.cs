@@ -877,18 +877,23 @@ public sealed partial class TrainzLabWindow
             if(_surveyorDiscard90)return;
             var ray=SurveyorWorldRay.FromCamera(_camera,pixel,Vector2.Zero,new Vector2(ClientSize.X,ClientSize.Y));
             UpdateSurveyorBrush98(desktop,host is null && ui.X < desktop.EditorPanelLeft93,ray);
+            bool nativeCameraPointerCovered = desktop.NativeCameraMoveActive98 && (host is not null || !SurveyorWorldPoint96(ui));
             if(pressed)
             {
                 if (desktop.BeginAdvancedFilterDrag98(ui.X,ui.Y,_shellWall.Elapsed.TotalSeconds)) return;
                 _surveyorPointer90=desktop.PointerDown(ui.X,ui.Y,ray);
             }
-            else if(down&&_surveyorPointer90)desktop.PointerMove96(ui.X,ui.Y,ray);
+            else if(down&&_surveyorPointer90&&!nativeCameraPointerCovered)desktop.PointerMove96(ui.X,ui.Y,ray);
             if (released)
             {
                 bool filterDrop = desktop.EndAdvancedFilterDrag98(ui.X,ui.Y);
                 filterDrop |= desktop.EndAdvancedBookmarkPointer98(ui.X,ui.Y,
                     _pointerRouter.IsTouch && _shellWall.Elapsed.TotalSeconds - desktop.AdvancedBookmarkPressed98 >= PointerRouter.TouchHoldSeconds);
-                if (_surveyorPointer90 && !filterDrop) desktop.PointerRelease97f11(ui.X, ui.Y, ray);
+                if (_surveyorPointer90 && !filterDrop)
+                {
+                    if (nativeCameraPointerCovered) desktop.PointerUp();
+                    else desktop.PointerRelease97f11(ui.X, ui.Y, ray);
+                }
                 _surveyorPointer90 = false;
             }
             if(desktop.Status.Length>0)_shellMessage=desktop.Status;

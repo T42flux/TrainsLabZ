@@ -82,17 +82,35 @@ namespace TrainzLab.Engine.Surveyor.EditorIntegration
             return true;
         }
 
-        internal static SurveyorNativeCoordinate Coordinate(Vector3 world)
+        internal static SurveyorNativeCoordinate Coordinate(Vector3 world) => Coordinate(world.X, -world.Z, world.Y);
+
+        internal static Vector3 Delta(SurveyorNativeCoordinate from, SurveyorNativeCoordinate to) =>
+            new((to.SectorX - from.SectorX) * 720f + (to.X - from.X), to.Z - from.Z,
+                -((to.SectorY - from.SectorY) * 720f + (to.Y - from.Y)));
+
+        internal static SurveyorNativeCoordinate MoveEye(SurveyorNativeCoordinate eye, SurveyorNativeCoordinate target)
         {
-            if (!float.IsFinite(world.X) || !float.IsFinite(world.Y) || !float.IsFinite(world.Z))
+            // ANG1 0x48385c backs the actor two metres away from the aim, using
+            // the view eye as the start. Add in the eye's sector before wrapping.
+            var direction = Delta(eye, target);
+            float square = direction.Z * direction.Z + direction.X * direction.X + direction.Y * direction.Y;
+            if (square == 0f) return eye;
+            var unit = direction * (1f / MathF.Sqrt(square));
+            return Coordinate(eye.SectorX * 720d + (eye.X - (unit.X + unit.X)),
+                eye.SectorY * 720d + (eye.Y + (unit.Z + unit.Z)), eye.Z - (unit.Y + unit.Y));
+        }
+
+        private static SurveyorNativeCoordinate Coordinate(double worldEast, double worldNorth, float height)
+        {
+            if (!double.IsFinite(worldEast) || !double.IsFinite(worldNorth) || !float.IsFinite(height))
                 throw new ArgumentException("Camera coordinate must be finite.");
-            double sx = Math.Floor(world.X / 720d), sy = Math.Floor(-world.Z / 720d);
-            float east = (float)(world.X - sx * 720d), north = (float)(-world.Z - sy * 720d);
+            double sx = Math.Floor(worldEast / 720d), sy = Math.Floor(worldNorth / 720d);
+            float east = (float)(worldEast - sx * 720d), north = (float)(worldNorth - sy * 720d);
             if (east >= 720) { sx++; east = 0; }
             if (north >= 720) { sy++; north = 0; }
             if (sx < short.MinValue || sx > short.MaxValue || sy < short.MinValue || sy > short.MaxValue)
                 throw new ArgumentException("Camera coordinate is outside the original signed-sector range.");
-            return SurveyorNativeCoordinate.FromLocal((short)sx, (short)sy, east, north, world.Y);
+            return SurveyorNativeCoordinate.FromLocal((short)sx, (short)sy, east, north, height);
         }
 
         internal static SurveyorNativeCoordinate ShiftTarget(SurveyorCameraFrame98 camera, SurveyorNativeCoordinate eye)
@@ -122,12 +140,19 @@ namespace TrainzLab.Engine.Surveyor.EditorIntegration
         internal bool CameraLayerVisible98(byte layer) => (_layers.EffectiveFlags(layer) & 4) == 0;
         internal void RequireCameraLayerEditable98(bool session, byte layer) => Destination(session, layer);
 
-        internal void AddCamera98(byte layer, SurveyorNativeCoordinate eye, SurveyorNativeCoordinate target, uint type)
+        internal void AddCamera98(byte layer, SurveyorNativeCoordinate eye, SurveyorNativeCoordinate target, uint type) =>
+            AddCameraAt98(layer, eye, target, type, eye);
+
+        internal void AddCameraFromTerrain98(byte layer, SurveyorNativeCoordinate eye, SurveyorNativeCoordinate target, uint type) =>
+            AddCameraAt98(layer, eye, target, type, target);
+
+        private void AddCameraAt98(byte layer, SurveyorNativeCoordinate eye, SurveyorNativeCoordinate target, uint type,
+            SurveyorNativeCoordinate terrainPosition)
         {
             Ready();
             bool session = layer >= 128;
             Destination(session, layer);
-            LoadedPosition(eye);
+            LoadedPosition(terrainPosition);
             Change(session ? Domain.Session : Domain.Route, "Add camera",
                 () => Source(session).AddCamera98(new(eye, target, layer, type)));
         }
@@ -142,12 +167,24 @@ namespace TrainzLab.Engine.Surveyor.EditorIntegration
             {
                 LoadedPosition(position);
                 var target = SurveyorCameraRecord98.ShiftTarget(camera, position);
-                Change(session ? Domain.Session : Domain.Route, "Move camera",
-                    () => source.MoveCamera98(id, camera with { Eye = position, Target = target }));
+                ChangeCameraPose98(session, id, camera with { Eye = position, Target = target });
             }
             else
                 Change(session ? Domain.Session : Domain.Route, "Delete camera", () => source.DeleteCamera98(id));
         }
+
+        internal void MoveCameraFromTerrain98(bool session, uint id, SurveyorNativeCoordinate eye, SurveyorNativeCoordinate target)
+        {
+            Ready();
+            var camera = Source(session).ReadCamera98(id);
+            Destination(session, camera.Layer);
+            LoadedPosition(target);
+            if (eye != camera.Eye || target != camera.Target)
+                ChangeCameraPose98(session, id, camera with { Eye = eye, Target = target });
+        }
+
+        private void ChangeCameraPose98(bool session, uint id, SurveyorCameraFrame98 camera) =>
+            Change(session ? Domain.Session : Domain.Route, "Move camera", () => Source(session).MoveCamera98(id, camera));
     }
 
     public sealed partial class SurveyorEditorDesktop
@@ -207,21 +244,28 @@ namespace TrainzLab.Engine.Surveyor.EditorIntegration
             }
         }
 
-        private void AddCamera98(SurveyorExtras96.CameraPoint camera)
+        private void PlaceCamera98(Vector3 target)
         {
-            if (camera.Type == 2)
+            int type = Math.Clamp(CameraType96, 0, SurveyorExtras96.CameraTypes.Length - 1);
+            var pose = CameraPose96?.Invoke();
+            if (type == 2)
             {
+                var direction = target - (pose?.Eye ?? target + new Vector3(0, 10, 10));
+                var camera = new SurveyorExtras96.CameraPoint
+                {
+                    Position = SurveyorExtras96.A(target + Vector3.UnitY * 3f),
+                    Yaw = MathF.Atan2(direction.Z, direction.X), Pitch = -.15f, Type = type,
+                    Name = "Camera " + (CameraPoints98.Count + 1)
+                };
                 CommitCameraRulerEdit96(candidate => candidate.Cameras.Add(camera));
-                return;
             }
-            var eye = SurveyorExtras96.V(camera.Position);
-            float flat = MathF.Cos(camera.Pitch);
-            var direction = new Vector3(flat * MathF.Cos(camera.Yaw), MathF.Sin(camera.Pitch),
-                flat * MathF.Sin(camera.Yaw));
-            // The port's placement gesture supplies orientation. Encode
-            // its unit direction as the native target coordinate.
-            _editor.AddCamera98(ActiveLayer, SurveyorCameraRecord98.Coordinate(eye),
-                SurveyorCameraRecord98.Coordinate(eye + direction), (uint)camera.Type);
+            else
+            {
+                if (pose is null) { Status = "Surveyor camera is unavailable."; return; }
+                _editor.AddCameraFromTerrain98(ActiveLayer, SurveyorCameraRecord98.Coordinate(pose.Value.Eye),
+                    SurveyorCameraRecord98.Coordinate(target), (uint)type);
+            }
+            Status = SurveyorExtras96.CameraTypes[type] + " camera placed.";
         }
 
         private void DeleteCamera98(SurveyorExtras96.CameraPoint camera)
@@ -241,6 +285,26 @@ namespace TrainzLab.Engine.Surveyor.EditorIntegration
                 });
         }
 
+        internal bool NativeCameraMoveActive98 { get; private set; }
+        internal Func<SurveyorExtras96.CameraPoint, bool>? AdoptNativeCameraMove98 { get; set; }
+        internal Action<Vector3>? RetargetNativeCameraMove98 { get; set; }
+        private (SurveyorNativeCoordinate Eye, SurveyorNativeCoordinate Target)? _cameraDraftNativePose98;
+
+        internal void PublishNativeCameraMove98(Vector3 eye, Vector3 target, bool firstPointerMove = false)
+        {
+            if (!NativeCameraMoveActive98 || (!firstPointerMove && !_cameraDraftNativePose98.HasValue)) return;
+            var aim = SurveyorCameraRecord98.Coordinate(target);
+            var actorEye = SurveyorCameraRecord98.MoveEye(SurveyorCameraRecord98.Coordinate(eye), aim);
+            _cameraDraftNativePose98 = (actorEye, aim);
+            _cameraDraftPosition96 = [actorEye.SectorX * 720f + actorEye.X, actorEye.Z, -(actorEye.SectorY * 720f + actorEye.Y)];
+        }
+
+        private void ClearNativeCameraMove98()
+        {
+            NativeCameraMoveActive98 = false;
+            _cameraDraftNativePose98 = null;
+        }
+
         private void BeginCameraMove98(int index)
         {
             if (index < 0)
@@ -249,7 +313,17 @@ namespace TrainzLab.Engine.Surveyor.EditorIntegration
                 return;
             }
             var camera = CameraPoints98[index];
-            if (camera.NativeId.HasValue) _editor.RequireCameraLayerEditable98(camera.NativeSession, camera.NativeLayer);
+            if (camera.NativeId.HasValue)
+            {
+                _editor.RequireCameraLayerEditable98(camera.NativeSession, camera.NativeLayer);
+                if (AdoptNativeCameraMove98?.Invoke(camera) != true)
+                {
+                    Status = "Surveyor camera is unavailable.";
+                    return;
+                }
+                CameraType96 = camera.Type;
+                NativeCameraMoveActive98 = true;
+            }
             _cameraDrag96 = index;
             _pointer96 = true;
         }

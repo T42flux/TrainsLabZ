@@ -50,6 +50,19 @@ public sealed partial class TrainzLabWindow
         catch(Exception error) { CabCrashDiagnostics87.Report(error); throw; }
     }
 
+    private TrainVehicle? ResolveDriverInteriorVehicle98(Train? train)
+    {
+        if (SelectedNativeRouteCameraVehicle() is { } split) return split;
+        if (train is not { Vehicles.Count: > 0 }) return null;
+        if (_sim is { NativeWorld: not null } world && ReferenceEquals(_activeSelectionSim, world) &&
+            _activeSelectedVehicleKey is { } selectedKey &&
+            train.Vehicles.FirstOrDefault(v => v.SourceKey == selectedKey) is { } selected &&
+            CameraSaveAdmission137.HasAdmittedInterior98(selected, _scene?.Cabs))
+            return selected;
+        return train.Vehicles.FirstOrDefault(v => v.SourceKey == train.Driver?.VehicleKey)
+            ?? train.Vehicles[Math.Clamp(train.FrontVehicleIndex, 0, train.Vehicles.Count - 1)];
+    }
+
     private void UpdateInteriorCameraCore87()
     {
         CabCrashDiagnostics87.Clear();
@@ -68,8 +81,7 @@ public sealed partial class TrainzLabWindow
         {_interiorLookTarget=null;BindOriginalCabSounds();return;}
         _scene.InternalCameraRequested=true;
         Train? train = ActiveShellTrain();
-        TrainVehicle? lead=SelectedNativeRouteCameraVehicle()??train?.Vehicles.FirstOrDefault(v=>v.SourceKey==train.Driver?.VehicleKey)
-            ??(train is{Vehicles.Count:>0}?train.Vehicles[Math.Clamp(train.FrontVehicleIndex,0,train.Vehicles.Count-1)]:null);
+        TrainVehicle? lead = ResolveDriverInteriorVehicle98(train);
         if(lead is null)return;
         CabCrashDiagnostics87.Target(lead.Name,lead.SourceKey,lead.Spec.Traincar,lead.SourceConsistIndex,lead.SourceVehicleIndex);
         string target=lead.SourceKey;

@@ -19,7 +19,7 @@ REGISTRY = "trackside_scripts.json"
 RAIL_FILES = ("track.bin", "curve_geometry.json", "link_handles.json")
 
 
-def prepare_attached_scene(assets, directory, actors, config_paths, resolve_configs, scene_changes):
+def prepare_attached_scene(assets, directory, actors, config_paths, resolve_configs, scene_changes, projections=()):
     def data(name):
         return scene_changes[name] if name in scene_changes else (directory / name).read_bytes()
 
@@ -27,6 +27,21 @@ def prepare_attached_scene(assets, directory, actors, config_paths, resolve_conf
     scene = json.loads(data(SOURCE))
     indices = {row["recordOffset"]: row for row in scene["records"]}
     source = {actor["recordOffset"]: actor for actor in actors if actor["coordinate"] is not None}
+    projected = {}
+    if projections:
+        obs = sha256(data("native-source/route/mapfile.obs")).hexdigest()
+        track_hash = sha256(data("authored_route.trk")).hexdigest()
+        for document in projections:
+            if (document["schema"] != "trainzlab-classic-junction-projection/1" or document["obsSha256"] != obs or
+                    document["trackSha256"] != track_hash):
+                raise ValueError("Prepared Junction projection differs from its original OBS/TRK")
+            for pose in document["mounts"]:
+                offset = pose["recordOffset"]
+                actor = source.get(offset)
+                if (offset in projected or actor is None or actor["tag"] != "bOnj" or
+                        actor["recordId"] != pose["actor"] or actor["kuid"] != document["kuid"]):
+                    raise ValueError("Duplicate or foreign source in the prepared Junction projection")
+                projected[offset] = (pose, document["trackside"])
     todo = [row for row in mounts["instances"] if row["tag"] in ("2Ost", "bOnj", "bOgs") and not row["placementIndices"]]
     if not todo:
         return {}, dict(admittedActors=0, addedParts=0, unresolved=[])
@@ -88,7 +103,19 @@ def prepare_attached_scene(assets, directory, actors, config_paths, resolve_conf
         if kuid in assembly["assets"] and assembly["assets"][kuid] != asset:
             unresolved[(wire, actor["tag"], "existing assembly differs from the installed prototype")] += 1
             continue
-        if mount["handle"] not in links or str(mount["handle"]) not in paths or not (
+        position_source = "original saved track coordinate and installed offset"
+        if offset in projected:
+            witness, offset_source = projected[offset]
+            if (offset_source != side or witness["sourceHandle"] != mount["handle"] or
+                    struct.pack("<f", witness["sourceDistance"]) != struct.pack("<f", mount["distance"]) or
+                    witness["sourceForward"] != mount["forward"] or witness["displayHandle"] not in links or
+                    not math.isfinite(witness["yaw"]) or
+                    any(len(witness[name]) != 3 or any(not math.isfinite(value) for value in witness[name])
+                        for name in ("position", "centre"))):
+                raise ValueError("Prepared Junction projection differs from its original coordinate and asset offset")
+            pose = witness["position"], witness["yaw"], witness["centre"]
+            position_source = "original saved track coordinate and native span traversal"
+        elif mount["handle"] not in links or str(mount["handle"]) not in paths or not (
                 pose := fitted_mount(actor, model, vertices, links, paths)):
             unresolved[(wire, actor["tag"], "original attachment does not fit a prepared rail path")] += 1
             continue
@@ -102,7 +129,7 @@ def prepare_attached_scene(assets, directory, actors, config_paths, resolve_conf
         owned = list(range(first, len(placed) + len(parts)))
         ledger["placementIndices"] = owned
         mount.update(placementIndices=owned, assetName=name, trackside=side, center=center, resolvedPosition=position,
-                     yaw=yaw, positionSource="original saved track coordinate and installed offset",
+                     yaw=yaw, positionSource=position_source,
                      resolvedAsset=dict(user=fields[0], content=fields[1], version=fields[2],
                                         configSha256=model["configSha256"], archive=model["archive"], directory=model["geometry"]))
         assembly["assets"][kuid] = asset

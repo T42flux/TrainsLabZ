@@ -549,7 +549,15 @@ public sealed partial class TrainzLabWindow
     }
     private void SetAuthoredDriverMap98(bool visible)
     {
-        if (_scene is null || _camera is null || visible == DriverMapVisible) return;
+        if (_scene is null || _camera is null) return;
+        if (visible == DriverMapVisible)
+        {
+            // Original Interface.SetMapView posts on every explicit request.
+            if (_sim is { SourcePostedRouter: not null } && _gslHost is { IsInProcess83: true, Available: true } host &&
+                _shellState is (ShellStateKind.Driver or ShellStateKind.Paused))
+                host.PostDriverCameraEvent98("Interface-Event", visible ? "MapViewOn" : "MapViewOff");
+            return;
+        }
         // Interface.SetMapView toggles the overlay over the retained camera.
         string mode = visible ? "Map view" : _mapCameraModeBeforeOverlay ?? "Chase view";
         SelectDriverCameraCore98(mode, authoredMapOverlay: true);
