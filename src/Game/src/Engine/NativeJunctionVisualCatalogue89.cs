@@ -53,6 +53,30 @@ public static class NativeJunctionVisualCatalogue89
                 }
                 continue;
             }
+#if TRAINZLAB_SURVEYOR_90S1
+            if (record.TryGetProperty("manualModePartMeshes98", out var installedModes))
+            {
+                var authored = assets?.LocalAddons98.Trackside.Where(pair => pair.Value.JunctionModeParts98 is not null &&
+                    NativeDomainBytes93.Kuid(pair.Key) == kuid).Select(pair => pair.Value).SingleOrDefault();
+                var parts = record.GetProperty("placementIndices").EnumerateArray().Select(part => part.GetInt32()).ToArray();
+                int[][] partModes = installedModes.EnumerateArray()
+                    .Select(mode => mode.EnumerateArray().Select(part => part.GetInt32()).ToArray()).ToArray();
+                int localOffset = record.GetProperty("recordOffset").GetInt32();
+                if (authored?.JunctionModeParts98 is not { } validModes || partModes.Length != 2 ||
+                    !validModes[0].SequenceEqual(partModes[0]) || !validModes[1].SequenceEqual(partModes[1]) ||
+                    parts.Length != partModes[0].Length || partModes[0].Length != partModes[1].Length ||
+                    !attached.TryGetValue((Bank(record), localOffset), out var localAttachment) ||
+                    localAttachment.GetProperty("kuid").GetString() != kuid)
+                    throw new InvalidDataException("A local Junction's model modes differ from its exact installed parts.");
+                uint actor = record.GetProperty("recordId").GetUInt32();
+                uint handle = localAttachment.GetProperty("resolvedHandle").GetUInt32();
+                float distance = localAttachment.GetProperty("resolvedDistance").GetSingle();
+                bool forward = localAttachment.GetProperty("resolvedForward").GetBoolean();
+                for (int i = 0; i < parts.Length; i++)
+                    result.Add(parts[i], new(actor, parts[i], handle, distance, forward, [partModes[0][i], partModes[1][i]]));
+                continue;
+            }
+#endif
             if (record.TryGetProperty("manualModeMeshes98",out var manualModes))
             {
                 int[] manualMeshes=manualModes.EnumerateArray().Select(item=>item.GetInt32()).ToArray();

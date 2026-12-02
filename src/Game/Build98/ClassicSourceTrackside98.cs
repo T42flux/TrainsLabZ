@@ -34,8 +34,9 @@ public static partial class ClassicSourceGroundTextures98
         internal static Owner Read(Dictionary<string, object> config, string kind, byte[]? binary)
         {
             bool isSignal = kind == "mosignal", isSpeedboard = kind == "mospeedboard";
+            bool isJunction = kind == "mojunction";
             // The original MOTrackside spec sets the restriction flag on tag presence.
-            bool hasSpeed = !isSignal && config.ContainsKey("speedlimit");
+            bool hasSpeed = !isSignal && !isJunction && config.ContainsKey("speedlimit");
             bool buffer = isSignal && config.ContainsKey("buffer-speed");
             bool ambientOnly = false;
             if (config.TryGetValue("light", out var light))
@@ -51,7 +52,8 @@ public static partial class ClassicSourceGroundTextures98
                 if (Metadata.Contains(field) || LocalizedMetadata.IsMatch(field) || field == "trackside" ||
                     ClassicRightsText98.IsFlag(field) && CheckUnrestrictedField("Classic Track Object", field, value) ||
                     hasSpeed && field == "speedlimit" || buffer && field == "buffer-speed" ||
-                    (!isSignal || buffer) && field == "surveyor-only" ||
+                    (!isSignal && !isJunction || buffer) && field == "surveyor-only" ||
+                    isJunction && field is ("mode0" or "mode1" or "soundscript") ||
                     isSignal && (field is "signals" or "lights" or "overlap" || SignalFlags.Contains(field) || IsSignalLabelField98(field)))
                     continue;
                 // Legacy CDP no-limit boards may carry a single zero-payload separator.
@@ -98,6 +100,24 @@ public static partial class ClassicSourceGroundTextures98
             {
                 AmbientOnly98 = ambientOnly
             };
+        }
+
+        internal static string[] ReadLegacyJunctionModes(Dictionary<string, object> config)
+        {
+            if (config.ContainsKey("mesh-table"))
+                throw new InvalidDataException("A Classic junction mesh table needs its own mode reader.");
+            string[] modes = [Mode("mode0"), Mode("mode1")];
+            if (modes[0].Equals(modes[1], StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Classic junction modes must have distinct authored members.");
+            return modes;
+
+            string Mode(string field)
+            {
+                string? directory = Text(config, field);
+                if (string.IsNullOrWhiteSpace(directory) || directory.Contains('/') || directory.Contains('\\'))
+                    throw new InvalidDataException("Classic legacy junction needs an authored mode directory: " + field);
+                return SourcePath(directory + "/" + directory + ".im");
+            }
         }
 
         internal static Dictionary<string, object> PortableRow(Owner owner, IReadOnlyList<string> meshes,

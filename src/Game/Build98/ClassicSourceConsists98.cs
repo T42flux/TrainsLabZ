@@ -679,20 +679,7 @@ public static class ClassicSourceConsists98
         {
             using (var file = new FileStream(scratch, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
             {
-                using (var archive = new ZipArchive(file, ZipArchiveMode.Create, leaveOpen: true))
-                {
-                    Write("package.json", manifest);
-                    foreach (var member in members) Write(member.Path, member.Bytes);
-
-                    void Write(string name, byte[] bytes)
-                    {
-                        cancellation.ThrowIfCancellationRequested();
-                        var entry = archive.CreateEntry(name, CompressionLevel.Fastest);
-                        entry.LastWriteTime = new DateTimeOffset(1980, 1, 1, 0, 0, 0, TimeSpan.Zero);
-                        using var output = entry.Open();
-                        output.Write(bytes);
-                    }
-                }
+                WritePreparedMembers(file, manifest, members, cancellation);
                 file.Flush(flushToDisk: true);
             }
             cancellation.ThrowIfCancellationRequested();
@@ -708,6 +695,25 @@ public static class ClassicSourceConsists98
             }
         }
         finally { File.Delete(scratch); }
+    }
+
+    internal static void WritePreparedMembers(Stream target, byte[] manifest,
+        IEnumerable<Member> members, CancellationToken cancellation)
+    {
+        if (manifest.Length > 4 * MaximumConfigBytes)
+            throw new InvalidDataException("Classic source package manifest exceeds 4 MiB.");
+        using var archive = new ZipArchive(target, ZipArchiveMode.Create, leaveOpen: true);
+        Write("package.json", manifest);
+        foreach (var member in members) Write(member.Path, member.Bytes);
+
+        void Write(string name, byte[] bytes)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var entry = archive.CreateEntry(name, CompressionLevel.Fastest);
+            entry.LastWriteTime = new DateTimeOffset(1980, 1, 1, 0, 0, 0, TimeSpan.Zero);
+            using var output = entry.Open();
+            output.Write(bytes);
+        }
     }
 
     private static byte[] ReadConfigStream(Stream stream, CancellationToken cancellation)

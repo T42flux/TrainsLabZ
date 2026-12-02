@@ -182,6 +182,7 @@ public static partial class AssetLoader
             }));
 #if TRAINZLAB_SURVEYOR_90S1
         LocalTrackSignal98? localSignal = null;
+        bool localJunction = false;
 #endif
         bool ambientTrackside = false;
         if (kind == "trackside")
@@ -194,6 +195,9 @@ public static partial class AssetLoader
                 ambientTrackside = light.GetBoolean();
             }
 #if TRAINZLAB_SURVEYOR_90S1
+            localJunction = trackside.TryGetProperty("junctionPartsPerMode", out _);
+            if (localJunction)
+                RequireLocalJunctionSource98(row, trackside, root, key, name, packagePreview);
             if (trackside.TryGetProperty("signal", out var definition))
             {
                 localSignal = ReadLocalTrackSignal98(definition, root, trackside.TryGetProperty("bufferSpeedMps", out _));
@@ -323,6 +327,8 @@ public static partial class AssetLoader
                 BindLocalNightScenery98(row, key, loaded, meshes);
                 BindLocalScenerySound98(row, root, key, loaded);
             }
+            if (localJunction)
+                BindLocalScenerySound98(row, root, key, loaded, "mojunction");
 #endif
         }
         foreach (var material in localMaterials)

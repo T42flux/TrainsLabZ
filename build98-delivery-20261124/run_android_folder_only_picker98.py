@@ -13,6 +13,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for field in ("runtime", "activity", "stock", "raw_fixture", "prepared_folder", "output", "state"):
         parser.add_argument(field, type=Path)
+    parser.add_argument("--junction-source", type=Path)
     args = parser.parse_args()
     args.output.mkdir()
     args.state.mkdir()
@@ -49,14 +50,18 @@ def main():
          f"-out:{runner}", *(f"-reference:{ref}" for ref in refs), generated,
          HERE / "Build98AndroidFolderOnlyPickerProbe.cs"], args.output / "compile.log", 45)
     for phase in ("picker", "cold"):
+        inputs = [args.output, args.state]
+        if args.junction_source is not None:
+            inputs.append(args.junction_source)
         run([dotnet, "exec", "--runtimeconfig", args.runtime / "TrainzLab.runtimeconfig.json", "--depsfile",
              args.runtime / "TrainzLab.deps.json", runner, phase, args.stock, args.raw_fixture, args.prepared_folder,
-             args.output, args.state], args.output / f"{phase}.log", 120)
+             *inputs], args.output / f"{phase}.log", 120)
     (args.output / "binding.json").write_text(json.dumps(dict(
         activity=str(args.activity.resolve()), activitySha256=sha256(args.activity.read_bytes()).hexdigest(),
         desktopDllSha256=sha256((args.runtime / "TrainzLab.dll").read_bytes()).hexdigest(),
         rawFixtureSha256=sha256((args.raw_fixture / "fixture.json").read_bytes()).hexdigest(),
         preparedKuidSha256=sha256((args.prepared_folder / "package.json").read_bytes()).hexdigest(),
+        junctionSource=str(args.junction_source.resolve()) if args.junction_source is not None else None,
         pickerSha256=sha256((args.output / "picker.json").read_bytes()).hexdigest(),
         coldSha256=sha256((args.output / "cold.json").read_bytes()).hexdigest()), indent=2) + "\n", encoding="utf-8")
 
