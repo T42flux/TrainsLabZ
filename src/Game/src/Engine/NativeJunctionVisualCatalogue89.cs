@@ -26,6 +26,8 @@ public static class NativeJunctionVisualCatalogue89
         {
             if(record.GetProperty("tag").GetString()!="bOnj")continue;
             string kuid=record.GetProperty("kuid").GetString()!;
+            // An original locator without an installed drawable provider cannot own a render batch.
+            if (record.GetProperty("placementIndices").GetArrayLength()==0) continue;
             if (record.TryGetProperty("sourceModeMeshes98", out var sourceModes))
             {
                 int sourceOffset = record.GetProperty("recordOffset").GetInt32();
