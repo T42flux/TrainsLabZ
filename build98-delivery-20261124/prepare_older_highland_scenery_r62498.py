@@ -1,7 +1,7 @@
 """Build ordinary scene placement and trackside banks for the exact older Highland OBS."""
 
 import argparse
-from collections import Counter, defaultdict
+from collections import Counter
 import hashlib
 import json
 import math
@@ -11,20 +11,20 @@ from tempfile import TemporaryDirectory
 
 import numpy as np
 
-from import_local_kuid98 import checked_key, folder_key, label
+from classic_mesh_prototypes98 import ATTACHED, DRAW_TAGS, fitted_mount, model_sources as _model_sources
+from import_local_kuid98 import label
 from normalize_local_route_obs98 import HEADER9, TRAILER9, packed_kuid
 from prepare_legacy_highland_ground_r62298 import KUID, MAP, TRACK_SHA
-from prepare_northbay_trackside_scripts98 import rail_index
+from classic_trackside_source98 import rail_index
 from stage_highland_scene_preparation98 import digest, link, read, write
-from build57_attachments import read_tlsp, sample
+from build57_attachments import read_tlsp
 from native_attachments import records, track_coordinate, TRACKSIDE_TAGS
 from source_semantics62 import _base
 
 
 OBS_SHA = "68bac08a2ffefd256d4578838122b23c55aafcda0a75a32fd8119b19d2ccfd38"
 STOCK = ("usa-city-and-country", "outback-australia", "black-forest", "rosworth-vale-sp2")
-DRAW_TAGS = {"sbom", "JBOm", "bOgs", "2Ost", "bOnj"}
-ATTACHED = {tag.decode("ascii") for tag in TRACKSIDE_TAGS}
+
 
 
 def compact(path, value):
@@ -34,65 +34,8 @@ def compact(path, value):
 
 
 def model_sources(stock, *, folders=STOCK, wanted=None, include_assembly=False, resolve_signal_offsets=False):
-    models = defaultdict(list)
-    script_types = defaultdict(list)
-    evidence = []
-    for folder in folders:
-        route = stock / "maps" / folder
-        names = ("scenery.bin", "source_scenery.json", "scenery_assembly.json",
-                 "source_attachments.json", "trackside_scripts.json")
-        evidence.extend((f"maps/{folder}/{name}", digest(route / name)) for name in names)
-        placed, strings = read_tlsp((route / "scenery.bin").read_bytes())
-        assembly = read(route / "scenery_assembly.json")["assets"]
-        attachments = {row["recordOffset"]: row for row in read(route / "source_attachments.json")["instances"]}
-        for row in read(route / "trackside_scripts.json")["objects"]:
-            if row["kind"] in ("signal", "trackside", "trackmark", "trigger"):
-                script_types[row["asset"]["kuid"]].append({key: row[key] for key in
-                    ("kind", "class", "asset", "script", "native_slots") if key in row})
-
-        for row in read(route / "source_scenery.json")["records"]:
-            indices, tag, raw = row["placementIndices"], row["tag"], row["kuid"]
-            if not indices or tag not in DRAW_TAGS or raw not in assembly:
-                continue
-            asset = assembly[raw]
-            asset_dir = asset["directory"].replace("\\", "/")
-            key = folder_key(asset_dir.rsplit("/", 1)[-1])
-            if key is None or "speedtree" in json.dumps(asset).casefold():
-                continue
-            if wanted is not None and (label(key), tag) not in wanted:
-                continue
-            mount = attachments.get(row["recordOffset"])
-            if tag in ATTACHED:
-                owner = (mount or {}).get("resolvedAsset")
-                if owner is None or checked_key(
-                        owner["user"], owner["content"], owner["version"]) != key:
-                    continue
-                if "trackside" not in mount and not (resolve_signal_offsets and tag == "bOgs"
-                                                      and owner.get("configSha256")):
-                    continue
-            parts = [placed[index] for index in indices]
-            own = {part["meshId"]: part for part in asset["meshes"]}
-            if any(row[0] not in own or own[row[0]].get("parent") is not None or own[row[0]].get("nightMesh") or
-                   row[1:6] != parts[0][1:6] for row in parts):
-                continue
-            name = strings[parts[0][6]]
-            if name != asset["name"] or any(strings[row[6]] != name for row in parts):
-                continue
-            models[(label(key), tag)].append(dict(
-                prototype=folder, assetName=name, meshes=[row[0] for row in parts],
-                geometry=asset_dir, archive=asset["archive"],
-                trackside=mount.get("trackside") if tag in ATTACHED else None,
-                configSha256=mount["resolvedAsset"]["configSha256"] if tag in ATTACHED else None,
-            ))
-            if include_assembly:
-                models[(label(key), tag)][-1]["assembly"] = asset
-    selected = {}
-    for identity, candidates in models.items():
-        signatures = {(tuple(row["meshes"]), row["assetName"], row["trackside"], row["configSha256"])
-                      for row in candidates}
-        if len(signatures) == 1:
-            selected[identity] = candidates[0]
-    return selected, script_types, dict(evidence)
+    return _model_sources(stock, folders=folders, wanted=wanted, include_assembly=include_assembly,
+                          resolve_signal_offsets=resolve_signal_offsets)
 
 
 def actor_rows(raw):
@@ -133,29 +76,6 @@ def actor_rows(raw):
     if len(ids) != 20309:
         raise ValueError("Original OBS9 actor population changed")
 
-
-def fitted_mount(row, model, vertices, links, paths):
-    source = row["coordinate"]
-    handle, distance, forward = (source[field] for field in ("handle", "distance", "forward"))
-    link = links[handle]
-    if link["class_"] != "rail":
-        return None
-    path = paths[str(handle)]
-    ends = vertices[[path[0], path[-1]]]
-    a, b = np.asarray(link["a"]), np.asarray(link["b"])
-    if not (np.linalg.norm(ends[0] - a) <= .01 and np.linalg.norm(ends[1] - b) <= .01 or
-            np.linalg.norm(ends[0] - b) <= .01 and np.linalg.norm(ends[1] - a) <= .01):
-        return None
-    center, direction, length = sample(vertices, path, link, distance, forward)
-    if distance > length + .01:
-        return None
-    right = np.array([-direction[2], 0, direction[0]])
-    width = np.linalg.norm(right)
-    if width <= 1e-9:
-        return None
-    position = (center + right * (model["trackside"] / width)).tolist()
-    yaw = math.degrees(math.atan2(-direction[0], -direction[2]))
-    return position, yaw, center.tolist()
 
 
 def write_tlsp(path, placed, strings):

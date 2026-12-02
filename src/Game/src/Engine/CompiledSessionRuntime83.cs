@@ -359,8 +359,11 @@ public sealed class CompiledSessionCatalog83
             if (program.ContentSha256.Length != 64)
                 errors.Add("program hash length " + program.ProgramKey);
         }
+        var sessionIds = new HashSet<string>(StringComparer.Ordinal);
         foreach (var session in Sessions)
         {
+            if (!sessionIds.Add(session.SessionId))
+                errors.Add("duplicate session " + session.SessionId);
             if (session.Rules.Count != session.RuleCount)
                 errors.Add(session.SessionId + ": descriptor count");
             if (session.CompiledRules + session.BlockedRules != session.RuleCount)

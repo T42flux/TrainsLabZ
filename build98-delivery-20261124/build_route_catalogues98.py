@@ -43,7 +43,7 @@ from native_attachments import TRACKSIDE_TAGS, records, track_coordinate  # noqa
 from normalize_local_route_obs98 import packed_kuid  # noqa: E402
 from normalize_local_route_track98 import validate_trk  # noqa: E402
 from source_semantics62 import _base  # noqa: E402
-from stage_northbay_navigation98 import authored_policy, verify_native  # noqa: E402
+from classic_trackside_source98 import authored_policy, native_contract, verify_native  # noqa: E402
 from classic_map_names98 import HEADER8, build_map_names  # noqa: E402
 from classic_attached_scene98 import prepare_attached_scene  # noqa: E402
 from classic_installed_trackside98 import (KIND as INSTALLED_TRACKSIDE, RELATIVE as INSTALLED_TRACKSIDE_BANK,
@@ -526,10 +526,12 @@ def build(assets, map_id, config_paths, elf, scene_changes=None, compound_layout
         assets_out = {item["approvedKuid"]: {k: v for k, v in item.items() if k not in ("origin", "approvedKuid")}
                       for item in classified.values()}
         files["trackDirection"] = ("catalogues/track-direction.json", dict(
-            schema="original-track-direction-assets/1", nativeContract=verify_native(elf), maps={map_id: route},
+            schema="original-track-direction-assets/1",
+            nativeContract=verify_native(elf) if elf is not None else native_contract(), maps={map_id: route},
             assets=assets_out, sourceProofs=dict(configSources=config_sources)), CLASSIC_TRACKSIDE)
         receipt["trackDirection"] = dict(records=len(instances), roles=dict(roles),
-                                         searchLimited=route["searchLimitedRecords"], colocated=len(colocated))
+                                         searchLimited=route["searchLimitedRecords"], colocated=len(colocated),
+                                         nativeContractEvidence="replayed ELF" if elf is not None else "retained proof")
         inputs = {name: effective_digest(name) for name in INPUTS}
         if receipt["triggers"]["refused"]:
             pending["trackTriggerRanges"] = "one or more authored targets lack a unique, matching registry owner"
@@ -811,7 +813,7 @@ def main(argv=None):
     parser.add_argument("--map", required=True)
     parser.add_argument("--configs", type=Path, nargs="*", default=None,
                         help="JA archives, CDPs or KUID folders with the route's asset configs (default: mobile Base.ja and builtin/*.ja)")
-    parser.add_argument("--elf", type=Path, default=ELF)
+    parser.add_argument("--elf", type=Path, help="replay the retained Trackside search-limit proof against this original ELF")
     parser.add_argument("--compound-layout", type=Path, help="installed turntable layout captured from this source route and catalogue")
     parser.add_argument("--attachment-projection", type=Path, action="append", default=[],
                         help="original Junction or signal coordinates projected by the native route traversal")

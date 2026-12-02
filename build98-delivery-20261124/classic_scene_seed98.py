@@ -5,7 +5,7 @@ import json
 import struct
 
 from build57_attachments import read_tlsp
-from prepare_northbay_trackside_scripts98 import rail_index
+from classic_trackside_source98 import rail_index
 
 
 def seed_classic_scene(directory, actors):

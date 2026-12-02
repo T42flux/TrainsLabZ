@@ -13,7 +13,7 @@ from normalize_local_route_track98 import validate_trk
 from prepare_legacy_highland_ground_r62298 import KUID, MAP, TRACK_SHA
 from prepare_older_highland_scenery_r62498 import OBS_SHA, actor_rows, compact
 from stage_highland_scene_preparation98 import digest, link, read, write
-from stage_northbay_navigation98 import authored_policy, verify_native
+from classic_trackside_source98 import authored_policy, verify_native
 from stage_older_highland_speedboards98 import CLASSIC, source_configs
 
 

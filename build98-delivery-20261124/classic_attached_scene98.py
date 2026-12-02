@@ -6,12 +6,11 @@ import json
 import math
 import struct
 
-import numpy as np
-
 from build57_attachments import read_tlsp
+from classic_mesh_prototypes98 import fitted_mount, model_sources
 from import_local_kuid98 import scalar
 from prepare_classic_scene_models98 import ASSEMBLY, PLACEMENTS, SOURCE, appended_placements, same_provider
-from prepare_older_highland_scenery_r62498 import fitted_mount, model_sources
+
 
 
 ATTACHMENTS = "source_attachments.json"
@@ -72,6 +71,8 @@ def prepare_attached_scene(assets, directory, actors, config_paths, resolve_conf
     source_bytes = {}
     configs, archives, errors = resolve_configs(config_paths, by_key.keys(), source_bytes=source_bytes,
         accept=lambda key, origin: any(same_provider(asset, origin) for asset in by_key[key])) if by_key else ({}, {}, [])
+
+    import numpy as np
 
     track = data("track.bin")
     if struct.unpack_from("<4sI", track) != (b"TLTR", 4):

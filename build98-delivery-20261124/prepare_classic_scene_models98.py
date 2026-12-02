@@ -8,8 +8,9 @@ from pathlib import Path
 import struct
 
 from build57_attachments import read_tlsp
+from classic_mesh_prototypes98 import digest, read
 from import_local_kuid98 import folder_key, scalar
-from stage_highland_scene_preparation98 import digest, read
+
 
 
 STATIC_TAGS = {"JBOm", "sbom"}
