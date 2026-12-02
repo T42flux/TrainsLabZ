@@ -176,7 +176,12 @@ public sealed class NativeRailCurve
     /// coordinate-facing owner optionally negates the vector.</summary>
     public Vector3 PlanarTangentAt(float distance) => PlanarTangentAtParameter98(ParameterAt(distance));
 
-    internal Vector3 PlanarTangentAtParameter98(float parameter)
+    internal Vector3 PlanarTangentAtParameter98(float parameter) => TangentAtParameter98(parameter, false);
+
+    /// <summary>0x34954c's normalized derivative retains all three axes.</summary>
+    internal Vector3 FullTangentAt98(float distance) => TangentAtParameter98(ParameterAt(distance), true);
+
+    private Vector3 TangentAtParameter98(float parameter, bool followGradient)
     {
         float twice=parameter+parameter;
         float tripleSquare=parameter*parameter*3f;
@@ -184,8 +189,10 @@ public sealed class NativeRailCurve
         {
             float value=twice*_coefficients[offset+1];value+=tripleSquare*_coefficients[offset];return value+_coefficients[offset+2];
         }
-        var tangent=new Vector3(Component(0),Component(4),0f);
-        float square=tangent.Y*tangent.Y;square+=tangent.X*tangent.X;square+=0f;
+        var tangent = new Vector3(Component(0), Component(4), followGradient ? Component(8) : 0f);
+        float square = tangent.Y * tangent.Y;
+        square += tangent.X * tangent.X;
+        square += tangent.Z * tangent.Z;
         if(square!=0)
         {
             float length=square*(1f/MathF.Sqrt(square));

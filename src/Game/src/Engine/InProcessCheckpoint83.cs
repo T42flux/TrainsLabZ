@@ -101,6 +101,9 @@ public sealed partial class InProcessCheckpoint83
     }
 
     public bool TryRestore(string text,double clock,out string error)
+        =>TryRestoreWithSceneryProof98(text,clock,out error,null);
+
+    internal bool TryRestoreWithSceneryProof98(string text,double clock,out string error,InProcessRestoreContext83? context)
     {
         error="";
         var prepared=new List<Prepared>();int published=0;
@@ -117,8 +120,8 @@ public sealed partial class InProcessCheckpoint83
                     !double.IsFinite(document.Clock)||document.Clock<0||
                     !double.IsFinite(clock)||Math.Abs(document.Clock-clock)>1e-9)
                     throw new InvalidDataException("Compiled checkpoint schema, route or clock differs.");
-                if(document.SourceHashes is null||document.Sections is null||
-                    !sources.SequenceEqual(document.SourceHashes.OrderBy(p=>p.Key,StringComparer.Ordinal))||
+                if(document.SourceHashes is null||document.SourceHashes.Values.Any(hash=>!IsHash(hash))||
+                    document.Sections is null||
                     !bindings.Keys.SequenceEqual(document.Sections.Keys.OrderBy(k=>k,StringComparer.Ordinal)))
                     throw new InvalidDataException("Compiled checkpoint content or owner inventory differs.");
                 if(!IsHash(document.ContentSha256)||document.ContentSha256!=DocumentHash(document))
@@ -126,10 +129,15 @@ public sealed partial class InProcessCheckpoint83
                 foreach(var (name,binding) in bindings)
                 {
                     var section=document.Sections[name];
-                    if(section.Schema!=binding.Schema||!IsHash(section.Sha256)||section.Sha256!=Hash(section.State))
+                    if(section is null||section.Schema!=binding.Schema||!IsHash(section.Sha256)||section.Sha256!=Hash(section.State))
                         throw new InvalidDataException("Compiled checkpoint owner schema/hash differs: "+name);
-                    prepared.Add(binding.Prepare(section.State));
                 }
+                if(!sources.SequenceEqual(document.SourceHashes.OrderBy(p=>p.Key,StringComparer.Ordinal))&&
+                    !(context is { SceneryAppend98: { } append } &&
+                        append.MatchesCompiledSources(context.Assets,document.SourceHashes,sources)))
+                    throw new InvalidDataException("Compiled checkpoint content or owner inventory differs.");
+                foreach(var (name,binding) in bindings)
+                    prepared.Add(binding.Prepare(document.Sections[name].State));
                 // All validation/allocation finished before the first direct store.
                 foreach(var item in prepared){published++;item.Publish();}
             }

@@ -58,7 +58,11 @@ public static partial class AssetLoader
     private static void AppendClassicScenerySupplement98(string mapId, string mapDirectory, string catalogue,
         JsonElement map, AuthoredRouteData? route, AuthoredTerrainData? terrain, List<MaterialData> materials,
         List<MeshData> meshes, Dictionary<string, TextureImage> textures, List<SceneryPlacementData> placements,
-        List<ExternalSceneryActorBank98> actorBanks)
+        List<ExternalSceneryActorBank98> actorBanks
+#if TRAINZLAB_SURVEYOR_90S1
+        , Dictionary<uint, PreparedRouteScenerySmoke98> routeSmoke
+#endif
+        )
     {
         var source = RouteCatalogues98.Find(mapId)?.Catalogues.GetValueOrDefault("classicScenerySupplement");
         if (source is null) return;
@@ -89,7 +93,11 @@ public static partial class AssetLoader
                 16 * 1024 * 1024, sha);
         }
         AppendExternalScenery98(mapDirectory, catalogue, proof, routeKuid, obs, terrain, materials, meshes,
-            textures, placements, actorBanks, bank);
+            textures, placements, actorBanks, bank
+#if TRAINZLAB_SURVEYOR_90S1
+            , routeSmoke
+#endif
+            );
         if (placements.Count - first != additional)
             throw new InvalidDataException("Classic scenery supplement has an unexpected number of placement parts.");
     }
@@ -97,7 +105,11 @@ public static partial class AssetLoader
     private static void AppendExternalScenery98(string mapDirectory, string catalogue, JsonElement declaration,
         string route, string sourceObsHash, AuthoredTerrainData terrain, List<MaterialData> materials,
         List<MeshData> meshes, Dictionary<string, TextureImage> textures, List<SceneryPlacementData> placements,
-        List<ExternalSceneryActorBank98> actorBanks, string assetBank = "external-scenery")
+        List<ExternalSceneryActorBank98> actorBanks, string assetBank = "external-scenery"
+#if TRAINZLAB_SURVEYOR_90S1
+        , Dictionary<uint, PreparedRouteScenerySmoke98>? routeSmoke = null
+#endif
+        )
     {
         bool highland = route == HighlandRouteKuid98;
         string directory = Path.Combine(mapDirectory, assetBank);
@@ -123,6 +135,9 @@ public static partial class AssetLoader
             throw new InvalidDataException("Northbay scenery source binding has changed.");
 
         var models = new Dictionary<string, (int[] Meshes, int Actors)>(StringComparer.Ordinal);
+#if TRAINZLAB_SURVEYOR_90S1
+        Dictionary<string, PlacedSceneryPfxCatalog27.Resource>? smokeModels = null;
+#endif
         int meshCount = index.GetProperty("meshes").GetInt32();
         foreach (var model in root.GetProperty("models").EnumerateObject())
         {
@@ -131,6 +146,16 @@ public static partial class AssetLoader
             if (parts.Length == 0 || owners <= 0 || parts.Any(id => (uint)id >= meshCount) ||
                 !models.TryAdd(model.Name, (parts, owners)))
                 throw new InvalidDataException($"Invalid Northbay scenery binding {model.Name}.");
+            if (!model.Value.TryGetProperty("smoke", out _)) continue;
+#if TRAINZLAB_SURVEYOR_90S1
+            if (routeSmoke is not null)
+            {
+                (smokeModels ??= new(StringComparer.Ordinal)).Add(model.Name,
+                    PreparedRouteScenerySmoke98.ReadModel(model.Name, model.Value));
+                continue;
+            }
+#endif
+            throw new InvalidDataException("This external scenery bank has no prepared route smoke receiver.");
         }
 
         var actors = root.GetProperty("actors");
@@ -154,6 +179,15 @@ public static partial class AssetLoader
             for (int i = 0; i < words.Length; i++) words[i] = actor[4 + i].GetUInt32();
             var pose = DecodeExternalSceneryPose98(words, terrain.Grids, savedElevation: highland);
             models[kuid] = (binding.Meshes, binding.Actors - 1);
+#if TRAINZLAB_SURVEYOR_90S1
+            if (smokeModels is not null && smokeModels.TryGetValue(kuid, out var smoke))
+            {
+                if ((words[5] & 0x7fffffffu) != 0)
+                    throw new InvalidDataException("Prepared route smoke requires a rigid yaw-only source actor.");
+                uint actorTag = tag == "sbom" ? 0x6d6f6273u : 0x6d4f424au;
+                routeSmoke!.Add(actor[0].GetUInt32(), new(actorTag, placements.Count, smoke));
+            }
+#endif
             foreach (int mesh in binding.Meshes)
                 placements.Add(new()
                 {

@@ -405,14 +405,18 @@ public sealed partial class TrainzLabWindow
                         ClockSeconds=doc.SimClock,HostCheckpointHash=compiledSaveV2.ContentSha256??"",
                         WorldGeneration=compiledSaveV2.WorldGeneration},compiledSaveContext,
                     compiledSaveToken,() => {
-                        bool restored=compiledSaveHost.RestoreCheckpoint(doc.VmStatics!,doc.SimClock,
+                        bool restored=compiledSaveHost.RestoreCheckpointWithSceneryProof98(doc.VmStatics!,doc.SimClock,
                             out string restoreError,candidateState.Candidate.DriverCommandAssets,
-                            candidateState.Candidate.NativeDrivers,doc,_scene.Assets,candidateState.Candidate);
+                            candidateState.Candidate.NativeDrivers,doc,_scene.Assets,candidateState.Candidate,sceneryAppend);
                         return (restored,restoreError);
                     },out error))
                     throw new InvalidDataException("Compiled-save v2 restore refused: "+error);
             }
-            else if(_options.Vm&&(doc.VmStatics is null||_gslHost is null||!_gslHost.RestoreCheckpoint(doc.VmStatics,doc.SimClock,out error,candidateState.Candidate.DriverCommandAssets,candidateState.Candidate.NativeDrivers,doc,_scene.Assets,candidateState.Candidate)))throw new InvalidDataException("VM restore refused: "+error);
+            else if(_options.Vm&&(doc.VmStatics is null||_gslHost is null||
+                !_gslHost.RestoreCheckpointWithSceneryProof98(doc.VmStatics,doc.SimClock,out error,
+                    candidateState.Candidate.DriverCommandAssets,candidateState.Candidate.NativeDrivers,
+                    doc,_scene.Assets,candidateState.Candidate,sceneryAppend)))
+                throw new InvalidDataException("VM restore refused: "+error);
             // M2.1H: independent restore verification (no saved-document tautology):
             //  * ALWAYS enforced: VM-clock bit-identity read back from the restored
             //    checkpoint, session-clock bit-identity, every pending event preserved

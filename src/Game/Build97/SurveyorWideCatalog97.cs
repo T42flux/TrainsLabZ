@@ -110,16 +110,22 @@ namespace TrainzLab.Engine.Surveyor.ManagedS1
     {
         internal const uint JBOm=0x6d4f424a,Sbom=0x6d6f6273;
         internal static Matrix4 PoseModel(SurveyorNativeCoordinate p,uint yawBits)
-            =>Matrix4.CreateRotationY(BitConverter.UInt32BitsToSingle(yawBits))*Matrix4.CreateTranslation(new Vector3((float)(p.SectorX*720d+p.X),p.Z,-(float)(p.SectorY*720d+p.Y)));
+            => PoseModel(p, Matrix4.CreateRotationY(BitConverter.UInt32BitsToSingle(yawBits)));
+
+        internal static Matrix4 PoseModel(SurveyorNativeCoordinate p, Matrix4 orientation)
+            => orientation * Matrix4.CreateTranslation(new Vector3((float)(p.SectorX * 720d + p.X), p.Z, -(float)(p.SectorY * 720d + p.Y)));
         internal static Matrix4 ActorModel(SurveyorNativeActor a)
         {
             var p=a.Position;var world=new Vector3((float)(p.SectorX*720d+p.X),p.Z,-(float)(p.SectorY*720d+p.Y));
             return Matrix4.CreateRotationY(BitConverter.UInt32BitsToSingle(a.YawBits))*Matrix4.CreateTranslation(world);
         }
-        private static Matrix4 PlacementModel(SurveyorWideInputs97 inputs,int index)
+        private static Matrix4 PlacementModel(SurveyorWideInputs97 inputs,int index, bool useNativeOrientation = false)
         {
             var p=inputs.Placements[index];float scale=p.Scale==0f?1f:p.Scale;
-            return Matrix4.CreateScale(scale)*Matrix4.CreateRotationY(MathHelper.DegreesToRadians(inputs.DrawnYawDeg(index)))*Matrix4.CreateTranslation(p.Position);
+            var orientation = useNativeOrientation && p.NativeSceneryOrientation98 is { } rotation
+                ? Matrix4.CreateFromQuaternion(rotation)
+                : Matrix4.CreateRotationY(MathHelper.DegreesToRadians(inputs.DrawnYawDeg(index)));
+            return Matrix4.CreateScale(scale) * orientation * Matrix4.CreateTranslation(p.Position);
         }
         private static bool Near(Matrix4 a,Matrix4 b)
         {
@@ -314,6 +320,11 @@ namespace TrainzLab.Engine.Surveyor.ManagedS1
                         int index = templates.FindIndex(row => row.Key == template.Key);
                         templates[index] = template with { HistoricalMarker98 = templates[index] };
                     }
+                    else if (template.FollowGradient98)
+                    {
+                        int index = templates.FindIndex(row => row.Key == template.Key);
+                        templates[index] = templates[index] with { FollowGradient98 = true };
+                    }
                     continue;
                 }
                 if (template.InstalledMeshes98 is null &&
@@ -349,7 +360,8 @@ namespace TrainzLab.Engine.Surveyor.ManagedS1
                                     frame = serializedFrame;
                                 }
                                 // Drawn placements already include the donor rail frame. Keep only its mesh-local pose.
-                                pieces.Add((mesh, meshes[mesh], PlacementModel(inputs, index) * Matrix4.Invert(frame)));
+                                pieces.Add((mesh, meshes[mesh],
+                                    PlacementModel(inputs, index, template.FollowGradient98) * Matrix4.Invert(frame)));
                             }
                             if(pieces.Count>0)break;
                         }

@@ -65,8 +65,9 @@ public sealed partial class Scene
         private readonly SurveyorLayerOccurrence26[] _bindings;
         private readonly IReadOnlyDictionary<uint, byte> _retainedLayers98;
         private readonly SceneryBatch[] _batches;
-        private readonly Dictionary<uint,(TracksidePose98 Pose,(SceneryBatch Batch,int Slot,int Placement)[] Slots)> _trackside98 = new();
-        private readonly Dictionary<uint,uint> _initialHeadings98 = new();
+        private readonly Dictionary<uint, (TracksidePose98 Pose, (SceneryBatch Batch, int Slot, int Placement)[] Slots,
+            bool FollowGradient)> _trackside98 = new();
+        private readonly Dictionary<uint, NativeTracksideHeading98.Orientation> _initialHeadings98 = new();
         private Dictionary<uint,TracksidePose98> _currentTrackside98 = new();
         private IReadOnlyDictionary<int,Matrix4>? _donorFrames98;
         internal IReadOnlyList<Surveyor.EditorIntegration.SurveyorSignalLamps98.Occurrence> SignalLampSlots98 { get; }
@@ -113,7 +114,9 @@ public sealed partial class Scene
                     var occurrence = scene._surveyorOccurrences21[i];
                     return (occurrence.Batch, occurrence.Slot, i);
                 }).ToArray();
-                _trackside98.Add(binding.Key.Id,(pose,slots));
+                bool followGradient = scene.Assets.LocalAddons98.Trackside.TryGetValue(row.Asset, out var installed) &&
+                    installed.Template.FollowGradient98;
+                _trackside98.Add(binding.Key.Id, (pose, slots, followGradient));
                 if (row.Tag == SurveyorTrackside97.Signal && slots.Length > 0)
                     lampSlots.Add(new(new(binding.Key.Session, binding.Key.Id), row.Asset, slots[0].Batch, slots[0].Slot));
             }
@@ -242,24 +245,25 @@ public sealed partial class Scene
                 foreach (var entry in _trackside98)
                 {
                     var pose = entry.Value.Pose;
-                    _initialHeadings98.Add(entry.Key,NativeTracksideHeading98.Resolve(track,pose.Coordinate,pose.Yaw));
+                    _initialHeadings98.Add(entry.Key, NativeTracksideHeading98.ResolveOrientation(
+                        track, pose.Coordinate, pose.Yaw, entry.Value.FollowGradient));
                 }
 
             var moves = new Dictionary<SceneryBatch,Dictionary<int,Matrix4>>();
             foreach (var (id,pose) in poses)
             {
                 var old = _trackside98[id];
-                uint beforeYaw = _initialHeadings98[id];
-                uint afterYaw = NativeTracksideHeading98.Resolve(track,pose.Coordinate,pose.Yaw);
-                if (old.Pose == pose && beforeYaw == afterYaw) continue;
+                var beforeHeading = _initialHeadings98[id];
+                var afterHeading = NativeTracksideHeading98.ResolveOrientation(track, pose.Coordinate, pose.Yaw, old.FollowGradient);
+                if (old.Pose == pose && beforeHeading == afterHeading) continue;
 
                 _donorFrames98 ??= NativeTracksideHeading98.SourcePlacementFrames(_scene.Assets);
-                var after = SurveyorWideCatalog97.PoseModel(pose.Position,afterYaw);
+                var after = afterHeading.Model(pose.Position);
                 foreach (var slot in old.Slots)
                 {
                     if (!moves.TryGetValue(slot.Batch,out var slots)) moves.Add(slot.Batch,slots=new());
                     if (!_donorFrames98.TryGetValue(slot.Placement,out var before))
-                        before = SurveyorWideCatalog97.PoseModel(old.Pose.Position,beforeYaw);
+                        before = beforeHeading.Model(old.Pose.Position);
                     else if (_scene._stockSignalTranslations98?.TryGetValue(slot.Placement,out var stockTranslation) == true)
                         before *= Matrix4.CreateTranslation(stockTranslation);
                     slots.Add(slot.Slot,Matrix4.Invert(before) * after);

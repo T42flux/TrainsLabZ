@@ -107,7 +107,7 @@ def retain_static_save_compatibility(directory, edits, declaration, existing):
     edits[EXTERNAL_DECLARATION] = compact_bytes(supplement)
 
 
-def prepare(input_plan, output, configs, projections=(), stock_assets=None, external=None):
+def prepare(input_plan, output, configs, projections=(), stock_assets=None, external=None, *, allow_smoke=False):
     input_plan = input_plan.resolve(strict=True)
     plan = read(input_plan)
     source = (input_plan.parent / plan["assets"]).resolve(strict=True)
@@ -123,6 +123,8 @@ def prepare(input_plan, output, configs, projections=(), stock_assets=None, exte
     original_obs = directory / "native-source/route/mapfile.obs"
     actors = list(actor_rows(original_obs.read_bytes()))
     input_scenery = {row["recordId"]: row for row in read(directory / SOURCE)["records"]}
+    if allow_smoke and not external:
+        raise ValueError("Prepared route smoke needs an external scenery bank")
     if external:
         existing = None
         if existing_item := declaration["catalogues"].get(EXTERNAL_KIND):
@@ -155,7 +157,8 @@ def prepare(input_plan, output, configs, projections=(), stock_assets=None, exte
             counts.add(len(occurrences))
         prefix, = counts
         edits, prefix, count = prepare_external_scene(map_id, plan["kuid"], directory, actors,
-                                                       external, prefix, compact_bytes, existing=existing)
+                                                       external, prefix, compact_bytes, existing=existing,
+                                                       allow_smoke=allow_smoke)
     elif projections:
         edits, prefix, count = append_passive_trackside(directory, map_id, stock_assets or source, actors,
                                                        [read(path) for path in projections], configs, resolve_configs)
@@ -193,8 +196,18 @@ def prepare(input_plan, output, configs, projections=(), stock_assets=None, exte
         if path.is_relative_to(route) and (relative := path.relative_to(route).as_posix()) in edits:
             pins[name] = hash_bytes(edits[relative])
     edits[declaration_name] = compact_bytes(declaration)
-    plan["mapSha256"] = hash_bytes(edits["manifest.json"])
-    plan["cataloguesSha256"] = hash_bytes(edits[declaration_name])
+    map_sha = hash_bytes(edits["manifest.json"])
+    catalogue_sha = hash_bytes(edits[declaration_name])
+    marker_name = "classic-free-drive.json"
+    if plan.get("localFreeDrive") is True and (directory / marker_name).is_file():
+        marker = read(member(directory, marker_name))
+        expected = dict(schema="trainzlab-classic-free-drive/1", map=map_id, routeKuid=plan["kuid"],
+                        manifestSha256=plan["mapSha256"], cataloguesSha256=plan["cataloguesSha256"])
+        if marker != expected:
+            raise ValueError("Existing Free Drive marker differs from the input scene plan")
+        edits[marker_name] = compact_bytes(dict(expected, manifestSha256=map_sha, cataloguesSha256=catalogue_sha))
+    plan["mapSha256"] = map_sha
+    plan["cataloguesSha256"] = catalogue_sha
 
     drifted_editor_pins = {}
     for name, expected in plan.get("editorDescriptors", {}).items():
@@ -259,7 +272,10 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--attachment-projection", action="append", type=Path, default=[])
     mode.add_argument("--external-scenery", type=Path, help="Prepared external stationary scenery bank to append")
+    parser.add_argument("--allow-smoke", action="store_true",
+                        help="Admit checked smoke descriptors when the target build has the route smoke receiver")
     parser.add_argument("--stock-assets", type=Path, help="Stock provider for passive mounted mesh catalogue entries")
     args = parser.parse_args()
-    result = prepare(args.input, args.output, args.configs, args.attachment_projection, args.stock_assets, args.external_scenery)
+    result = prepare(args.input, args.output, args.configs, args.attachment_projection, args.stock_assets, args.external_scenery,
+                     allow_smoke=args.allow_smoke)
     print(f"{result['map']}: {len(result['addedActors'])} exact scenery owners and {result['meshParts']} added parts")

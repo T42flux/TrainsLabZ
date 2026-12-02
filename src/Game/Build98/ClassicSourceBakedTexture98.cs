@@ -71,7 +71,8 @@ public static partial class ClassicSourceGroundTextures98
         // The stored hint determines the pixel layout, independently of mip lengths.
         bool bgra = format is 1 or 3;
         bool bc3 = format == 12;
-        if (!bgra && format != 10 && !bc3)
+        bool etc1 = format == 28;
+        if (!bgra && format != 10 && !bc3 && !etc1)
             throw BakedTextureError(path, "unsupported JIRF baked texture codec");
         if (BinaryPrimitives.ReadUInt32LittleEndian(info) != 0x108 ||
             BinaryPrimitives.ReadUInt32LittleEndian(info[4..]) != 0 ||
@@ -105,15 +106,20 @@ public static partial class ClassicSourceGroundTextures98
             int extent = bgra ? mipWidth * mipHeight * 4 : Blocks(mipWidth) * Blocks(mipHeight) * blockSize;
             if (declared != extent || extent > data.Length - position)
                 throw BakedTextureError(path, $"invalid JIRF baked texture mip {level} extent");
-            if (level == 0) baseMip = data.Slice(position, extent);
+            var mip = data.Slice(position, extent);
+            if (etc1) ValidateJirfEtc1(path, mip, cancellation);
+            if (level == 0) baseMip = mip;
             position += extent;
         }
         if (position != data.Length)
             throw BakedTextureError(path, "unexpected JIRF baked texture tail");
 
-        byte[] pixels = bgra
-            ? DecodeJirfBgra(baseMip, width, height, cancellation)
-            : DecodeBakedBlocks(baseMip, width, height, bc3, blockSize, cancellation);
+        byte[] pixels = format switch
+        {
+            1 or 3 => DecodeJirfBgra(baseMip, width, height, cancellation),
+            28 => DecodeJirfEtc1(baseMip, width, height, cancellation),
+            _ => DecodeBakedBlocks(baseMip, width, height, bc3, blockSize, cancellation),
+        };
         return new(width, height, pixels, true);
     }
 
@@ -127,6 +133,71 @@ public static partial class ClassicSourceGroundTextures98
             int end = (row + 1) * stride;
             for (int index = row * stride; index < end; index += 4)
                 (pixels[index], pixels[index + 2]) = (pixels[index + 2], pixels[index]);
+        }
+        return pixels;
+    }
+
+    private static void ValidateJirfEtc1(string path, ReadOnlySpan<byte> mip, CancellationToken cancellation)
+    {
+        for (int offset = 0; offset < mip.Length; offset += 8)
+        {
+            if ((offset & 8191) == 0) cancellation.ThrowIfCancellationRequested();
+            if ((mip[offset + 3] & 2) == 0) continue;
+            for (int channel = 0; channel < 3; channel++)
+                if ((uint)Etc1SecondEndpoint(mip[offset + channel]) > 31)
+                    throw BakedTextureError(path, "invalid ETC1 differential endpoint");
+        }
+    }
+
+    private static int Etc1SecondEndpoint(byte word) => (word >> 3) + (word & 3) - (word & 4);
+
+    private static byte[] DecodeJirfEtc1(ReadOnlySpan<byte> blocks, int width, int height, CancellationToken cancellation)
+    {
+        ReadOnlySpan<byte> modifiers = [2, 8, 5, 17, 9, 29, 13, 42, 18, 60, 24, 80, 33, 106, 47, 183];
+        var pixels = new byte[width * height * 4];
+        Span<int> endpoints = stackalloc int[6];
+        int offset = 0;
+        for (int blockY = 0; blockY < height; blockY += 4)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            int rows = Math.Min(4, height - blockY);
+            for (int blockX = 0; blockX < width; blockX += 4)
+            {
+                var block = blocks.Slice(offset, 8);
+                offset += 8;
+                byte mode = block[3];
+                bool differential = (mode & 2) != 0;
+                bool flip = (mode & 1) != 0;
+                for (int channel = 0; channel < 3; channel++)
+                {
+                    byte word = block[channel];
+                    int first = differential ? word >> 3 : word >> 4;
+                    int second = differential ? Etc1SecondEndpoint(word) : word & 15;
+                    endpoints[channel] = differential ? (first << 3) | (first >> 2) : first * 17;
+                    endpoints[3 + channel] = differential ? (second << 3) | (second >> 2) : second * 17;
+                }
+
+                ushort signs = BinaryPrimitives.ReadUInt16BigEndian(block[4..]);
+                ushort magnitudes = BinaryPrimitives.ReadUInt16BigEndian(block[6..]);
+                int columns = Math.Min(4, width - blockX);
+                for (int y = 0; y < rows; y++)
+                {
+                    int target = ((blockY + y) * width + blockX) * 4;
+                    for (int x = 0; x < columns; x++, target += 4)
+                    {
+                        // ETC1 selectors are column-first and independently encode sign and magnitude.
+                        int selector = x * 4 + y;
+                        bool second = (flip ? y : x) >= 2;
+                        int table = (mode >> (second ? 2 : 5)) & 7;
+                        int amount = modifiers[table * 2 + ((magnitudes >> selector) & 1)];
+                        if (((signs >> selector) & 1) != 0) amount = -amount;
+                        int color = second ? 3 : 0;
+                        for (int channel = 0; channel < 3; channel++)
+                            pixels[target + channel] = (byte)Math.Clamp(endpoints[color + channel] + amount, 0, 255);
+                        pixels[target + 3] = 255;
+                    }
+                }
+            }
         }
         return pixels;
     }

@@ -1697,6 +1697,13 @@ public sealed partial class GslHost : IDisposable
         SessionSnapshotDoc? restoredSignalQueryDoc83,
         TrainzLab.Assets.SceneAssets? restoredSignalQueryAssets83,
         TrainSim? restoredWorld83=null)
+        =>RestoreCheckpointWithSceneryProof98(checkpoint,clock,out error,restoredCommandAssets,restoredDriverOwner,
+            restoredSignalQueryDoc83,restoredSignalQueryAssets83,restoredWorld83,null);
+
+    internal bool RestoreCheckpointWithSceneryProof98(string checkpoint,double clock,out string error,
+        DriverCommandAssetAvailability? restoredCommandAssets,NativeDriverAssignmentOwner? restoredDriverOwner,
+        SessionSnapshotDoc? restoredSignalQueryDoc83,TrainzLab.Assets.SceneAssets? restoredSignalQueryAssets83,
+        TrainSim? restoredWorld83,ClassicStaticScenerySaveCompatibility98.Proof? sceneryAppend)
     {
         error="";
         if(IsInProcess83)
@@ -1713,7 +1720,8 @@ public sealed partial class GslHost : IDisposable
                         throw new InvalidDataException("Direct restore context differs from the actual checkpoint.");
                     if(restoredWorld83 is{}candidate&&restoredDriverOwner is not null&&!ReferenceEquals(candidate.NativeDrivers,restoredDriverOwner))
                         throw new InvalidDataException("Direct restore candidate differs from the actual driver owner.");
-                    ActiveInProcessRestoreContext83=new(saved,restoredSignalQueryAssets83!,restoredWorld83);
+                    ActiveInProcessRestoreContext83=new(saved,restoredSignalQueryAssets83!,restoredWorld83)
+                        {SceneryAppend98=sceneryAppend};
                     ActiveSignalQueryRestoreContext83=new(saved,restoredSignalQueryAssets83!);
                     NativeSignalQueryTransportValidation83.Validate(saved,restoredSignalQueryAssets83!);
                 }

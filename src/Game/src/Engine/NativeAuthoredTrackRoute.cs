@@ -93,7 +93,9 @@ public sealed class NativeAuthoredTrackRoute(
     public double CurveDegrees(NativeTrackCoordinate coordinate,uint ownerSector)
         => NativeCurveResistance.SampleSource(this,coordinate,ownerSector);
 
-    public Vector3 Tangent(NativeTrackCoordinate coordinate)
+    public Vector3 Tangent(NativeTrackCoordinate coordinate) => Tangent(coordinate, false);
+
+    internal Vector3 Tangent(NativeTrackCoordinate coordinate, bool followGradient)
     {
         // Original 5eeda0/5ef368 admit a null registry. The released
         // source coordinate is the exact (-1, +0, false) owner tuple.
@@ -102,7 +104,8 @@ public sealed class NativeAuthoredTrackRoute(
         if (ParallelTrack97f8.Active && Turntables?.Involves97f5(coordinate.Edge) == true)
             throw ParallelTrack97f8.NotReady;
         var state=catalog.Build((uint)coordinate.Edge);var curve=state.Cache.SamplingCurve();
-        var tangent=curve.PlanarTangentAt(coordinate.Flipped?coordinate.Distance:state.TraversalLength-coordinate.Distance);
+        float arc = coordinate.Flipped ? coordinate.Distance : state.TraversalLength - coordinate.Distance;
+        var tangent = followGradient ? curve.FullTangentAt98(arc) : curve.PlanarTangentAt(arc);
         // Native VNEG flips each sign bit, including positive zero.
         tangent=coordinate.Flipped?tangent:new(-tangent.X,-tangent.Y,-tangent.Z);
         return Turntables?.TransformTangent(coordinate.Edge,tangent)??tangent;

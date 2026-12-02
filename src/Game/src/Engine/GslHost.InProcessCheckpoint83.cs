@@ -78,7 +78,8 @@ public sealed partial class GslHost
             ValidateStopStartCheckpoint89(checkpoint);
             ValidateWaitSleepCheckpoint89(checkpoint);
             ValidateTriggerCheckpoint90(checkpoint);
-            return inProcessCheckpoint83!.TryRestore(checkpoint,clock,out error);
+            return inProcessCheckpoint83!.TryRestoreWithSceneryProof98(checkpoint,clock,out error,
+                ActiveInProcessRestoreContext83);
         }
         catch(Exception failure){error=failure.Message;return false;}
         finally{_restoringPlayerDriverOwner78=previous;}

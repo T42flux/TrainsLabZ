@@ -49,7 +49,8 @@ internal sealed partial class SurveyorEditorScene : IDisposable
     private HashSet<SceneryBatch> _tracksideHeadingBatches98 = new();
 
     private sealed record TracksideInstance98(SceneryBatch Batch,int Slot,SurveyorNativeCoordinate Position,
-        uint AuthoredYaw,uint PublishedYaw,NativeTrackCoordinate Coordinate);
+        uint AuthoredYaw, NativeTracksideHeading98.Orientation PublishedOrientation,
+        NativeTrackCoordinate Coordinate, bool FollowGradient);
 
     private void RefreshTracksideHeading98(SurveyorSourcePacket20 track)
     {
@@ -57,10 +58,10 @@ internal sealed partial class SurveyorEditorScene : IDisposable
         var changes = new Dictionary<SceneryBatch,Dictionary<int,Matrix4>>();
         foreach (var slot in _tracksideInstances98)
         {
-            uint after = NativeTracksideHeading98.Resolve(track,slot.Coordinate,slot.AuthoredYaw);
-            if (slot.PublishedYaw == after) continue;
-            var beforeFrame = SurveyorWideCatalog97.PoseModel(slot.Position,slot.PublishedYaw);
-            var afterFrame = SurveyorWideCatalog97.PoseModel(slot.Position,after);
+            var after = NativeTracksideHeading98.ResolveOrientation(track, slot.Coordinate, slot.AuthoredYaw, slot.FollowGradient);
+            if (slot.PublishedOrientation == after) continue;
+            var beforeFrame = slot.PublishedOrientation.Model(slot.Position);
+            var afterFrame = after.Model(slot.Position);
             if (!changes.TryGetValue(slot.Batch,out var entries)) changes.Add(slot.Batch,entries=new());
             entries.Add(slot.Slot,Matrix4.Invert(beforeFrame) * afterFrame);
         }
@@ -179,7 +180,7 @@ internal sealed partial class SurveyorEditorScene : IDisposable
                         var actor = new SurveyorEditorActor(entries[i].Session, rows[i].ActorId);
                         if (namedActors.Add(actor)) sceneryNameSlots.Add(new(actor, sceneryStyle, batch, i));
                     }
-                    if (_route.Catalog.TracksideTemplates97.ContainsKey(rows[i].Resource))
+                    if (_route.Catalog.TracksideTemplates97.TryGetValue(rows[i].Resource, out var tracksideTemplate))
                     {
                         var key = new SurveyorEditorActor(entries[i].Session,rows[i].ActorId);
                         if (!tracksideSlots.TryGetValue(key,out var slots)) tracksideSlots.Add(key,slots=[]);
@@ -191,11 +192,12 @@ internal sealed partial class SurveyorEditorScene : IDisposable
                                 signalSlots.TryAdd(key, new(key, nativeActor.Asset, batch, i));
                             var actor = owner.TracksideActor97(key.Id);
                             var coordinate = owner.TracksideCoordinate98(key.Id);
-                            var yaw = NativeTracksideHeading98.Resolve(track,coordinate,actor.YawBits);
+                            bool followGradient = tracksideTemplate.FollowGradient98;
+                            var orientation = NativeTracksideHeading98.ResolveOrientation(track, coordinate, actor.YawBits, followGradient);
                             var model = rows[i].Model * Matrix4.Invert(SurveyorWideCatalog97.ActorModel(actor)) *
-                                SurveyorWideCatalog97.PoseModel(actor.Position,yaw);
+                                orientation.Model(actor.Position);
                             if (rows[i].Animation97f11 is null)
-                                tracksideInstances.Add(new(batch,i,actor.Position,actor.YawBits,yaw,coordinate));
+                                tracksideInstances.Add(new(batch, i, actor.Position, actor.YawBits, orientation, coordinate, followGradient));
                             batch.Models[i] = model;
                             (batch.WorldMin[i], batch.WorldMax[i]) = SurveyorWideCatalog97.Bounds(mesh, model);
                         }

@@ -32,6 +32,7 @@ public static partial class ClassicSourceGroundTextures98
         internal sealed record Owner(float Offset, float? Speed, float? BufferSpeed, bool SurveyorOnly, Signal? Signal, NameStyle? Name)
         {
             internal bool AmbientOnly98 { get; init; }
+            internal bool FollowGradient98 { get; init; }
         }
 
         internal static Owner Read(Dictionary<string, object> config, string kind, byte[]? binary)
@@ -55,7 +56,7 @@ public static partial class ClassicSourceGroundTextures98
                 if (Metadata.Contains(field) || LocalizedMetadata.IsMatch(field) || field == "trackside" ||
                     ClassicRightsText98.IsFlag(field) && CheckUnrestrictedField("Classic Track Object", field, value) ||
                     hasSpeed && field == "speedlimit" || buffer && field == "buffer-speed" ||
-                    !isJunction && field == "surveyor-only" ||
+                    !isJunction && field is ("surveyor-only" or "follow-gradient") ||
                     isJunction && field is ("mode0" or "mode1" or "soundscript") ||
                     isSignal && (field is "signals" or "lights" or "overlap" || SignalFlags.Contains(field) || IsSignalLabelField98(field)))
                     continue;
@@ -107,7 +108,10 @@ public static partial class ClassicSourceGroundTextures98
             }
             return new(offset, speed, bufferSpeed, surveyorOnly, isSignal ? ReadSignal(config, binary, buffer) : null, label)
             {
-                AmbientOnly98 = ambientOnly
+                AmbientOnly98 = ambientOnly,
+                // ANG1 0x4baa6c tests the authored binary32 word for zero.
+                FollowGradient98 = config.TryGetValue("follow-gradient", out var gradient) &&
+                    BitConverter.SingleToUInt32Bits(Number(gradient, "follow-gradient")) != 0
             };
         }
 
@@ -161,6 +165,7 @@ public static partial class ClassicSourceGroundTextures98
             if (owner.Speed is { } speed) result.Add("speedMps", speed);
             if (owner.BufferSpeed is { } buffer) result.Add("bufferSpeedMps", buffer);
             if (owner.SurveyorOnly) result.Add("surveyorOnly", true);
+            if (owner.FollowGradient98) result.Add("followGradient", true);
             if (owner.AmbientOnly98) result.Add("ambientOnly", true);
             if (owner.Signal is not { } signal) return result;
 

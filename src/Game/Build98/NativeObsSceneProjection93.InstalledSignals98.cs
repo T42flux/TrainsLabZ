@@ -28,6 +28,9 @@ public sealed partial class NativeObsSceneProjection93
         float offset = installed.Template.InstalledOffset98!.Value;
         var position = center + right * offset;
         float yaw = MathHelper.RadiansToDegrees(MathF.Atan2(-direction.X,-direction.Z));
+        Quaternion? gradedOrientation = installed.Template.FollowGradient98
+            ? NativeTracksideHeading98.GradedOrientation(route.Tangent(resolved, true))
+            : null;
         string kuid = SurveyorTrackside97.Wire(actor.Resource);
         var indices = new List<int>();
         IEnumerable<int> meshes = installed.Template.InstalledMeshes98 ??
@@ -42,7 +45,8 @@ public sealed partial class NativeObsSceneProjection93
             {
                 MeshId = id, Position = position, YawDeg = yaw, Scale = 1f,
                 Name = installed.Template.Name, SourceAttached = true,
-                SurveyorOnly98 = installed.SurveyorOnly98
+                SurveyorOnly98 = installed.SurveyorOnly98,
+                NativeSceneryOrientation98 = gradedOrientation
             });
         }
         if (indices.Count == 0) throw new InvalidDataException("Installed signal has no admitted day mesh: " + kuid);
@@ -67,6 +71,7 @@ public sealed partial class NativeObsSceneProjection93
         attachment["center"] = Vector(center);
         attachment["rotation"] = BitConverter.UInt32BitsToSingle(actor.YawBits);
         attachment["yaw"] = yaw;
+        if (gradedOrientation.HasValue) attachment["followGradient"] = true;
         attachment["handle"] = (uint)coordinate.Edge;
         attachment["distance"] = coordinate.Distance;
         attachment["forward"] = coordinate.Flipped;

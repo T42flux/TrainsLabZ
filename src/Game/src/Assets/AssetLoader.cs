@@ -563,10 +563,14 @@ public static partial class AssetLoader
         AppendNorthbayWaterFilling98(assetsDir, mapDir, catalogDir, materials, meshes, textures, placements);
         var northbayNightMeshes98 = AppendNorthbayNightScenery98(mapDir, catalogDir, mapMan, authoredTerrain,
             materials, meshes, textures, placements, externalSceneryActorBanks98);
+#if TRAINZLAB_SURVEYOR_90S1
+        var routeScenerySmoke98 = new Dictionary<uint, PreparedRouteScenerySmoke98>();
+        AppendClassicScenerySupplement98(mapId, mapDir, catalogDir, mapMan, authoredRoute, authoredTerrain,
+            materials, meshes, textures, placements, externalSceneryActorBanks98, routeScenerySmoke98);
+        AppendClassicFixedTrackShapes98(mapId, mapDir, catalogDir, mapMan, authoredRoute, materials, meshes, textures, placements);
+#else
         AppendClassicScenerySupplement98(mapId, mapDir, catalogDir, mapMan, authoredRoute, authoredTerrain,
             materials, meshes, textures, placements, externalSceneryActorBanks98);
-#if TRAINZLAB_SURVEYOR_90S1
-        AppendClassicFixedTrackShapes98(mapId, mapDir, catalogDir, mapMan, authoredRoute, materials, meshes, textures, placements);
 #endif
         Snapshot(Contract.SceneryPlacements, placements.Count, "contract scenery placements");
 
@@ -608,6 +612,9 @@ public static partial class AssetLoader
             HighlandStaticExpansion98 = highlandStaticExpansion98,
             NorthbayNightMeshes98 = northbayNightMeshes98,
             ExternalSceneryActorBanks98 = externalSceneryActorBanks98,
+#if TRAINZLAB_SURVEYOR_90S1
+            RouteScenerySmoke98 = routeScenerySmoke98,
+#endif
             HighlandSearchlights98 = highlandSearchlights,
             HighlandTurntableVisuals98 = highlandTurntables98,
             SourceBridgeSpecifications = SourceBridgeSpecifications.IncludeLocalBridges98(

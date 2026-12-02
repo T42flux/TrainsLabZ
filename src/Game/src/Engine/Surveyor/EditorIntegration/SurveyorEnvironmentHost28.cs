@@ -5,7 +5,9 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using OpenTK.Mathematics;
+using TrainzLab.Engine.Surveyor.Backend25;
 using TrainzLab.Engine.Surveyor.Backend26;
+using TrainzLab.Engine.Surveyor.ManagedS1;
 using TrainzLab.Engine.Surveyor.Native;
 
 namespace TrainzLab.Engine.Surveyor.EditorIntegration;
@@ -21,6 +23,7 @@ internal sealed class SurveyorEnvironmentHost28 : ISurveyorEnvironmentHost28
     internal const string CatalogRelative="local/effects/scenery-pfx27.json";
     internal const string CatalogSha256="62c487f420181650ba26c93ffefab9d41001f5e224abd7113cd75eab3e407080";
     private readonly Scene _scene;private readonly Renderer _renderer;private readonly Camera _camera;
+    private readonly Dictionary<uint, (SurveyorNativeCoordinate Position, uint Yaw, uint Other, Matrix4 Body)> _routeSmokeFrames98 = new();
     private readonly EnvironmentClock _clock;private readonly AudioEngine? _audio;private readonly string _assetsRoot;
     private readonly NativeWorldSettings _weather;
     private readonly SurveyorAuthoring93 _authoring93;
@@ -69,7 +72,9 @@ internal sealed class SurveyorEnvironmentHost28 : ISurveyorEnvironmentHost28
         Catalog=new(catalog,CatalogSha256,texture,File.ReadAllBytes(texture),Config)
         {
             ImportedResources98 = importedSmoke,
-            ImportedTexture98 = importedSmoke.Count == 0 ? null : sprites.SteamTexturePath ??
+            PreparedRouteSmoke98 = actualScene.Assets.RouteScenerySmoke98,
+            ImportedTexture98 = importedSmoke.Count == 0 && actualScene.Assets.RouteScenerySmoke98.Count == 0
+                ? null : sprites.SteamTexturePath ??
                 throw new InvalidDataException("Original -1:6329 scenery smoke sprite is absent.")
         };
         BuildFrameBindings(catalog,File.ReadAllBytes(content.Assembly));
@@ -95,7 +100,25 @@ internal sealed class SurveyorEnvironmentHost28 : ISurveyorEnvironmentHost28
         var metadata=catalog.RootElement.GetProperty("assets").EnumerateArray().ToDictionary(a=>new SurveyorNativeKuid(a.GetProperty("content").GetUInt32(),a.GetProperty("packedUser").GetUInt32()));
         foreach(var row in mapping.RootElement.GetProperty("records").EnumerateArray())
         {
-            uint id=row.GetProperty("recordId").GetUInt32();var record=native[id];if(!Catalog.Resources.TryGetValue(record.Asset,out var resource))continue;
+            uint id=row.GetProperty("recordId").GetUInt32();var record=native[id];
+            if (Catalog.PreparedRouteSmoke98?.TryGetValue(id, out var smoke) == true)
+            {
+                if (!smoke.Matches(record.Tag, record.Asset) ||
+                    !row.GetProperty("placementIndices").EnumerateArray().Any(index => index.GetInt32() == smoke.PlacementIndex))
+                    throw new InvalidDataException("Prepared route smoke differs from the Surveyor actor placement.");
+                var reference = SurveyorObsLayerAuthority25.Read(OriginalObs, record);
+                int common = reference.LayerOffset - 29;
+                uint yaw = NativeBytes.U32(OriginalObs, common + 17);
+                uint pitch = NativeBytes.U32(OriginalObs, common + 21);
+                uint other = NativeBytes.U32(OriginalObs, common + 25);
+                if ((pitch & 0x7fffffffu) != 0)
+                    throw new InvalidDataException("Prepared route smoke Surveyor body is not yaw-only.");
+                var placement = _scene.Assets.Placements[smoke.PlacementIndex];
+                _routeSmokeFrames98.Add(id, (reference.Position, yaw, other,
+                    Scene.SceneryModel97f11(placement, Matrix4.Identity, placement.YawDeg)));
+                continue;
+            }
+            if(!Catalog.Resources.TryGetValue(record.Asset,out var resource))continue;
             string wire=$"{unchecked((int)record.Asset.PackedUser)}:{record.Asset.Content}";
             var actual=assembly.RootElement.GetProperty("assets").GetProperty(wire);string directory=actual.GetProperty("directory").GetString()!.Replace('\\','/').TrimEnd('/')+"/";
             int[] indices=row.GetProperty("placementIndices").EnumerateArray().Select(i=>i.GetInt32()).ToArray();
@@ -109,9 +132,22 @@ internal sealed class SurveyorEnvironmentHost28 : ISurveyorEnvironmentHost28
                 _frames.Add((id,emitter.ScriptIndex),occurrences);
             }
         }
+        if (_routeSmokeFrames98.Count != (Catalog.PreparedRouteSmoke98?.Count ?? 0))
+            throw new InvalidDataException("A prepared route smoke actor is absent from the Surveyor scene.");
     }
     public Matrix4 Attachment(bool session,PlacedSceneryPfx27.Pose pose,PlacedSceneryPfxCatalog27.Emitter emitter)
     {
+        if (!session && _routeSmokeFrames98.TryGetValue(pose.Owner.RecordId, out var source) &&
+            Catalog.PreparedRouteSmoke98![pose.Owner.RecordId].Matches(pose.Owner.Tag, pose.Owner.Asset))
+        {
+            if ((pose.Pitch & 0x7fffffffu) != 0 || pose.Roll != source.Other)
+                throw new InvalidDataException("A prepared route smoke actor has a different source transform type.");
+            Matrix4 body = source.Body;
+            if (pose.Position != source.Position || pose.Yaw != source.Yaw)
+                body = body * Matrix4.Invert(SurveyorWideCatalog97.PoseModel(source.Position, source.Yaw)) *
+                    SurveyorWideCatalog97.PoseModel(pose.Position, pose.Yaw);
+            return emitter.LocalFrame * body;
+        }
         if(pose.Pitch!=0||pose.Roll!=0)throw new NotSupportedException("Actual pitch/roll PFX body consumer is not admitted by this simple scenery context.");
         if (!Catalog.Resources.ContainsKey(pose.Owner.Asset) && Catalog.ImportedResources98?.ContainsKey(pose.Owner.Asset) == true)
             return PlacedSceneryPfx27.StaticYawAttachment(pose, emitter);
