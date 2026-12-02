@@ -549,6 +549,9 @@ public static partial class AssetLoader
             materials, meshes, textures, placements);
         AppendClassicScenerySupplement98(mapId, mapDir, catalogDir, mapMan, authoredRoute, authoredTerrain,
             materials, meshes, textures, placements);
+#if TRAINZLAB_SURVEYOR_90S1
+        AppendClassicFixedTrackShapes98(mapId, mapDir, catalogDir, mapMan, authoredRoute, materials, meshes, textures, placements);
+#endif
         Snapshot(Contract.SceneryPlacements, placements.Count, "contract scenery placements");
 
         var stockBogieRigs = StockBogieAnimation98.Read(catalogDir).Values
