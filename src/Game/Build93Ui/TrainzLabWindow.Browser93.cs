@@ -35,10 +35,17 @@ public sealed partial class TrainzLabWindow
             _options.StateDir, process.MainWindowHandle, folder);
     }
 
-    private void OpenLocalKuidInbox98()
+    private void OpenLocalKuidStorage98(bool hashes)
     {
         try
         {
+            if (hashes)
+            {
+                string workspace = PlayerDataLayout98.ClassicHashWorkspace98(_options.StateDir);
+                using var browser = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(workspace) { UseShellExecute = true });
+                _importedStatus98 = "Add your assets, then choose Import folder.";
+                return;
+            }
             string inbox = Path.Combine(PlayerDataLayout98.Editing(_options.StateDir), "kuid-inbox");
             Directory.CreateDirectory(Path.Combine(inbox, "prepared-scenes"));
             using var folder = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(inbox) { UseShellExecute = true });
@@ -50,7 +57,7 @@ public sealed partial class TrainzLabWindow
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {
             DebugLog.Add(DebugSeverity.Error, "local-asset-import", error.ToString());
-            _importedStatus98 = "Could not open the local asset inbox. " + error.Message;
+            _importedStatus98 = "Could not open the local asset folders. " + error.Message;
         }
     }
 

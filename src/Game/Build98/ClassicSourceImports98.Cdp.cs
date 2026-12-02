@@ -125,7 +125,9 @@ public static partial class ClassicSourceImports98
 
         var expected = ClassicSourceConsists98.ArchiveOwnerKey(owner);
         var vehicle = RawVehicle.IsKind(kind) ? RawVehicle.ReadOwner(kind, name, bytes, expected) : null;
-        var key = vehicle?.Key ?? ValidateCompanionOwner(kind, name, bytes, expected);
+        var key = vehicle?.Key ?? (IsRouteOwner(kind)
+            ? ClassicSourceGroundTextures98.ReadRawRouteOwnerKey98(kind, name, bytes, expected)
+            : ValidateCompanionOwner(kind, name, bytes, expected));
         ClassicSourceConsists98.RequireArchiveIdentity(owner, key);
         bool configOnly = RawVehicle.IsConfigOnlyKind(kind);
         if (configOnly && !files.IsEmpty)
@@ -136,7 +138,12 @@ public static partial class ClassicSourceImports98
         ReadFiles(files, "", input, kind, budget, cancellation);
         CheckFileDirectoryCollisions(input);
         if (vehicle is not null) batch.AddVehicleSource(new(vehicle, input, downloadStationId), cancellation);
-        else batch.AddPrepared(ConvertCompanionOwner(kind, input, key, downloadStationId, cancellation));
+        else if (IsRouteOwner(kind)) batch.AddRouteSource(kind, key, input);
+        else
+        {
+            batch.AddPrepared(ConvertCompanionOwner(kind, input, key, downloadStationId, cancellation));
+            if (kind == "groundtexture") batch.AddRoutePaint(key, input);
+        }
     }
 
     private static void ReadFiles(ReadOnlySpan<byte> remaining, string prefix, Dictionary<string, byte[]> input,
