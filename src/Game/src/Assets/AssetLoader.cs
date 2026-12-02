@@ -517,7 +517,7 @@ public static partial class AssetLoader
             localAddons98.FixedTrackMarkMeshOffset98 = LoadPortableCatalogueGeometry98(
                 objectsCatalogue, markers, materials, meshes, textures, out _);
 #endif
-        var carriedSplineAliases98 = ClassicCarriedSplineAliases98(splineAssets, externalSplineLod98);
+        var carriedSplineAliases98 = ClassicCarriedSplineAliases98(splineAssets, externalSplineLod98, localAddons98);
         foreach (var (requested, provider) in carriedSplineAliases98)
             splineAssets.Add(requested, provider);
         var preparedVehicles98 = LoadPreparedVehicles98(addonStateDir, assetsDir, meshes, materials, textures);

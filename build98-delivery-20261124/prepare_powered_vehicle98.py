@@ -19,6 +19,7 @@ from import_local_stock98 import reject_link
 from prepare_local_pantograph98 import attachment_frames, pantograph_files, select_asset
 from prepare_local_vehicle98 import asset_label, digest, gl, levels
 from classic_vehicle_materials98 import ClassicVehicleConversion
+from classic_texture_provider98 import bind_texture
 from build55_crossing_anim import Kin
 from build_vehicle_animation_resources74 import skeleton
 from chump_read import decode_kuid
@@ -310,11 +311,11 @@ def authored_lamps(body, attachments, white, conversion, red=None):
             obsolete = {config_key(value) for value in model.config.get("obsolete-table", {}).values()}
             if model.source.key[:2] != reference[:2] and reference not in obsolete:
                 raise ValueError("Authored corona identity differs")
-            filename = scalar(model.config, "asset-filename") + ".texture"
+
             texture_base = "corona-" + alias
             conversion.files = {path[len(texture_base) + 1:]: file for path, file in conversion.payloads.items()
                                 if path.startswith(texture_base + "/")}
-            row.update({"kuid": list(model.source.key), "texture": conversion.texture(filename, ""),
+            row.update({"kuid": list(model.source.key), "texture": bind_texture(model.config, conversion),
                         "requested": list(reference)})
         textures[alias] = row
     effects = []

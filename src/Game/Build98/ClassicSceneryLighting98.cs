@@ -36,7 +36,7 @@ internal readonly record struct ClassicSceneryLighting98(Vector3 Ambient, Vector
             if (!row.TryGetProperty("classicLighting", out var source)) continue;
             int id = row.GetProperty("id").GetInt32();
             var material = materials[id];
-            if (kind is not ("scenery" or "trackside" or "track") ||
+            if (kind is not ("scenery" or "trackside" or "track" or "fixedtrack") ||
                 !IsRigidDiffuseName(material.Name) || material.UnlitAlphaSurface98 ||
                 row.TryGetProperty("classicFinish", out _) || !ValidColor(material.BaseColor.Xyz) ||
                 material.BaseColor.W is < 0 or > 1)

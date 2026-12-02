@@ -90,7 +90,7 @@ public sealed class NativeTrackBank93
         var added = AddedLinks.ToHashSet();
         var links = after.RawLinks.ToDictionary(row => row.Id);
 #if TRAINZLAB_SURVEYOR_90S1
-        var owned = new Dictionary<uint, byte>();
+        var owned = new Dictionary<uint, (byte Layer, uint Tag)>();
         if (combinedAuthority is not null && added.Count > 0)
         {
             string obsMember = session ? "session/profile.obs" : "route/mapfile.obs";
@@ -103,7 +103,7 @@ public sealed class NativeTrackBank93
                 var serializedPoints = new HashSet<uint>();
                 foreach (uint id in spans)
                 {
-                    if (!added.Contains(id) || !links.TryGetValue(id, out var link) || !owned.TryAdd(id, actor.Layer))
+                    if (!added.Contains(id) || !links.TryGetValue(id, out var link) || !owned.TryAdd(id, (actor.Layer, actor.Tag)))
                         throw new InvalidDataException("Added compound OBS has a missing or multiply owned TRK row.");
                     byte[] wire = Record(current, link);
                     serializedPoints.Add(NativeDomainBytes93.U(wire, 24));
@@ -126,10 +126,12 @@ public sealed class NativeTrackBank93
 #if TRAINZLAB_SURVEYOR_90S1
             if (row.Tag == 0x746b4272) continue;
             if (carried.Contains(row.Id) && !owned.ContainsKey(row.Id)) continue;
-            if (owned.TryGetValue(row.Id, out byte layer))
+            if (owned.TryGetValue(row.Id, out var owner))
             {
-                if (!SurveyorTrackWire98.PlainWithEmptyLabel(b) || b[44] != layer ||
-                    NativeDomainBytes93.U(b, 40) is not (0x54u or 0x94u) ||
+                uint flags = NativeDomainBytes93.U(b, 40);
+                bool fixedTrack = owner.Tag == TrainzLab.Assets.LocalFixedTrack98.ActorTag;
+                if (!SurveyorTrackWire98.PlainWithEmptyLabel(b) || b[44] != owner.Layer ||
+                    (fixedTrack ? flags != 0x84u : flags is not (0x54u or 0x94u)) ||
                     NativeDomainBytes93.U(b, 8) != NativeDomainBytes93.U(b, 32) ||
                     NativeDomainBytes93.U(b, 12) != NativeDomainBytes93.U(b, 36))
                     throw new InvalidDataException("Added native compound stretch differs from its OBS-owned topology.");

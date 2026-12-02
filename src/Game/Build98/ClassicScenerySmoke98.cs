@@ -15,7 +15,7 @@ public static partial class ClassicSourceGroundTextures98
     internal static class RawScenerySmoke98
     {
         internal static readonly Regex Field = new(@"^smoke[0-9]+$", RegexOptions.CultureInvariant);
-        private static readonly Regex UnboundRigidLocator = new(@"^(?:a\.smoke[0-9]+|a\.steam\.[a-z0-9]+|point[0-9]+)$",
+        internal static readonly Regex UnboundRigidLocator = new(@"^(?:a\.smoke[0-9]+|a\.steam\.[a-z0-9]+|point[0-9]+)$",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         private static readonly HashSet<string> Supported = new(StringComparer.Ordinal)
         {

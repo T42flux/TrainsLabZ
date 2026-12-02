@@ -22,6 +22,8 @@ internal sealed class SurveyorCompositeShape98
     internal string PlacementArchive { get; }
     internal ReadOnlyMemory<byte> OriginalObs { get; }
     internal IEnumerable<string> Archives => _archiveKnots.Keys;
+    internal IReadOnlyList<uint> NodeSlots98 => _nodeSlots;
+    internal IReadOnlyList<SurveyorCompositeSpan98> Spans98 => _spans;
 
     internal SurveyorCompositeShape98(string kind, string name, string placementArchive, byte[] originalObs,
         uint[] nodeSlots, SurveyorCompositeSpan98[] spans, Dictionary<string, Vector3[]> archiveKnots)
@@ -72,7 +74,7 @@ internal static class SurveyorCompositeShapes98
         return new ReadOnlyDictionary<string, SurveyorCompositeShape98>(shapes);
     }
 
-    private static SurveyorCompositeShape98 ReadShape(JsonElement row)
+    internal static SurveyorCompositeShape98 ReadShape(JsonElement row)
     {
         var slots = row.GetProperty("localSlots").EnumerateArray().Select(value => value.GetUInt32()).ToArray();
         var names = row.GetProperty("orderedNodes").EnumerateArray()

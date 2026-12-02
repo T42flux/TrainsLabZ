@@ -7,16 +7,24 @@ namespace TrainzLab.Assets;
 public static partial class AssetLoader
 {
     private static Dictionary<string, SplineAssetInfo> ClassicCarriedSplineAliases98(
-        IReadOnlyDictionary<string, SplineAssetInfo> splines, ExternalRouteSplineLods98? lods)
+        IReadOnlyDictionary<string, SplineAssetInfo> splines, ExternalRouteSplineLods98? lods, LocalKuidAddons98 addons)
     {
         var aliases = new Dictionary<string, SplineAssetInfo>(StringComparer.Ordinal);
         var requests = splines.Values.Select(spline => spline.LocalBridge98)
             .OfType<LocalBridgeDefinition98>().Where(bridge => bridge.Offsets.Length != 0)
-            .Select(bridge => bridge.Carried).Distinct();
-        foreach (var request in requests)
+            .Select(bridge => bridge.Carried);
+#if TRAINZLAB_SURVEYOR_90S1
+        var fixedRails = addons.FixedTrack98.Values.SelectMany(entry => entry.Shape.Spans98)
+            .Select(span => span.Resource).ToHashSet();
+#else
+        var fixedRails = new HashSet<SurveyorNativeKuid>();
+#endif
+        var bridgeRequests = requests.ToHashSet();
+        foreach (var request in bridgeRequests.Concat(fixedRails).Distinct())
         {
             string wire = LocalBridgeDefinition98.Wire(request);
-            if (!splines.ContainsKey(wire) && ResolveClassicCarriedSpline98(splines, request, lods) is { } provider)
+            if (!splines.ContainsKey(wire) && ResolveClassicCarriedSpline98(splines, request, lods) is { } provider &&
+                (bridgeRequests.Contains(request) || provider.Class == "rail"))
                 aliases.Add(wire, provider);
         }
         return aliases;

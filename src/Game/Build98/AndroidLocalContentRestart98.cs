@@ -176,7 +176,7 @@ public static partial class AssetLoader
             }
         }
         string kind = row["kind"]?.GetValue<string>() ?? "";
-        if (kind is not ("scenery" or "track" or "trackside" or "groundtexture" or "consist" or "traincar"))
+        if (kind is not ("scenery" or "track" or "trackside" or "groundtexture" or "consist" or "traincar" or "fixedtrack"))
             throw new InvalidDataException("This asset kind does not use the portable add-on store.");
         if (kind == "traincar" && !IndexedPortableTraincars98(index).Contains(key))
             throw new InvalidDataException("This traincar does not use the portable add-on store.");
@@ -252,7 +252,7 @@ public static partial class AssetLoader
                     ("traincar", _) when name == Path.GetFileName(NativeVehiclePopulation93.LocalSessionMember98) =>
                         TrainsUse(member, session: true, localSession: true),
                     ("groundtexture", ".gnd") => GroundUses(member),
-                    ("scenery" or "trackside", ".obs") => ObjectsUse(member),
+                    ("scenery" or "trackside" or "fixedtrack", ".obs") => ObjectsUse(member),
                     ("track", ".trk") => TrackUses(member),
                     _ => false
                 };

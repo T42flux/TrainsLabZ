@@ -15,7 +15,8 @@ internal static class SurveyorCompositeObs98
     private const uint Industry = 0x6d494e44;
     private static readonly byte[] IndustryTail = Convert.FromHexString("010000000000803f0200000000000000010100");
 
-    internal static bool IsSupportedTag(uint tag) => tag is 0x6f624372 or 0x74744f62 or Industry;
+    internal static bool IsSupportedTag(uint tag) => tag is 0x6f624372 or 0x74744f62 or Industry or
+        TrainzLab.Assets.LocalFixedTrack98.ActorTag;
 
     internal static string Name(byte[] record)
     {

@@ -52,10 +52,16 @@ public static partial class ClassicSourceGroundTextures98
                 if (Metadata.Contains(field) || LocalizedMetadata.IsMatch(field) || field == "trackside" ||
                     ClassicRightsText98.IsFlag(field) && CheckUnrestrictedField("Classic Track Object", field, value) ||
                     hasSpeed && field == "speedlimit" || buffer && field == "buffer-speed" ||
-                    (!isSignal && !isJunction || buffer) && field == "surveyor-only" ||
+                    !isJunction && field == "surveyor-only" ||
                     isJunction && field is ("mode0" or "mode1" or "soundscript") ||
                     isSignal && (field is "signals" or "lights" or "overlap" || SignalFlags.Contains(field) || IsSignalLabelField98(field)))
                     continue;
+                // The legacy author's version is retained in the original config. KUID identity carries its own revision.
+                if (isJunction && field == "version")
+                {
+                    _ = Number(value, field);
+                    continue;
+                }
                 // Legacy CDP no-limit boards may carry a single zero-payload separator.
                 // Keep it in the original config. Explicit crossing triggers have a separate runtime owner.
                 if (isSpeedboard && !hasSpeed && field == "___" && binary is not null && value is "" or byte[] { Length: 0 } &&
@@ -104,12 +110,33 @@ public static partial class ClassicSourceGroundTextures98
 
         internal static string[] ReadLegacyJunctionModes(Dictionary<string, object> config)
         {
-            if (config.ContainsKey("mesh-table"))
-                throw new InvalidDataException("A Classic junction mesh table needs its own mode reader.");
-            string[] modes = [Mode("mode0"), Mode("mode1")];
+            string[] modes;
+            if (config.TryGetValue("mesh-table", out var table))
+            {
+                if (config.ContainsKey("mode0") || config.ContainsKey("mode1") ||
+                    table is not Dictionary<string, object> { Count: 2 } slots)
+                    throw new InvalidDataException("A Classic junction mesh table needs two independent named modes.");
+
+                // The original MOJunction state selector (ANG1 0x363014) uses these modes by index.
+                modes = [MeshMode(slots, "mode0", 1), MeshMode(slots, "mode1", 0)];
+            }
+            else
+            {
+                modes = [Mode("mode0"), Mode("mode1")];
+            }
             if (modes[0].Equals(modes[1], StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("Classic junction modes must have distinct authored members.");
             return modes;
+
+            static string MeshMode(Dictionary<string, object> slots, string role, int active)
+            {
+                if (slots.GetValueOrDefault(role) is not Dictionary<string, object> slot ||
+                    slot.Keys.Any(key => key is not ("mesh" or "auto-create")) ||
+                    Text(slot, "mesh") is not { } member || string.IsNullOrWhiteSpace(member) ||
+                    Number(slot.GetValueOrDefault("auto-create", 0), "auto-create") != active)
+                    throw new InvalidDataException("A Classic junction needs a rigid authored mesh-table mode: " + role);
+                return ResolveRelative(member, "");
+            }
 
             string Mode(string field)
             {

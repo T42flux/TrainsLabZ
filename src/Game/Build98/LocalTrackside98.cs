@@ -71,10 +71,9 @@ public static partial class AssetLoader
         bool surveyorOnly = false;
         if (row.TryGetProperty("surveyorOnly", out var declaredVisibility))
         {
-            // ANG1 reads visual eligibility independently of the rail-end blocking threshold.
-            if (declaredVisibility.ValueKind is not (JsonValueKind.True or JsonValueKind.False) ||
-                signal is not null && bufferSpeed is null)
-                throw new InvalidDataException("A local Track Object visibility flag requires a Boolean and a passive object or rail buffer.");
+            // ANG1 MapObject visibility controls the drawable, independently of signal traversal.
+            if (declaredVisibility.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                throw new InvalidDataException("A local Track Object visibility flag requires a Boolean.");
             surveyorOnly = declaredVisibility.GetBoolean();
         }
         var declaredFiles = row.GetProperty("meshFiles");

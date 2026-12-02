@@ -250,7 +250,11 @@ public static partial class ClassicSourceGroundTextures98
             // The original TrackSpec reader (ANG1 native 0x5bb2f0) maps zero to one.
             if (config.TryGetValue("repeats", out var repeats) && Number(repeats, "repeats") is not (0f or 1f))
                 throw new InvalidDataException("Classic spline field requires its own runtime support: repeats");
-            foreach (string field in new[] { "carrate", "casts_shadows", "shadows", "endlength",
+            // The legacy TrackSpec reader does not use the endlength tag consumed by BridgeSpec.
+            if (config.TryGetValue("endlength", out var endLength) && Number(endLength, "endlength") != 0f &&
+                config.ContainsKey("track"))
+                throw new InvalidDataException("Classic spline field requires its own runtime support: endlength");
+            foreach (string field in new[] { "carrate", "casts_shadows", "shadows",
                          "hidden", "secret", "isfreeway", "numlanes" })
                 Default(field, 0);
             if (Integer(config, "uncached_alphas") is not (0 or 1))

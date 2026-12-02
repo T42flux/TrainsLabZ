@@ -19,7 +19,7 @@ public sealed partial class NativeObsSceneProjection93
 
     internal IReadOnlyDictionary<int, NativeDomainKey93> DriverCompoundSpinners98 { get; private set; } =
         new Dictionary<int, NativeDomainKey93>();
-    internal IReadOnlyList<NativeRouteResourceAcquisition.SceneOwner> DriverIndustryOwners98 { get; private set; } =
+    internal IReadOnlyList<NativeRouteResourceAcquisition.SceneOwner> DriverOtherCompoundOwners98 { get; private set; } =
         System.Array.Empty<NativeRouteResourceAcquisition.SceneOwner>();
     internal sealed record CrossingPart98(NativeDomainKey93 Owner, string Kuid, string Name, string? Bone,
         DriverCompoundModels98.CrossingAnimation Animation);
@@ -52,17 +52,19 @@ public sealed partial class NativeObsSceneProjection93
             if (!NativeObsPopulation93.OwnsCompositeTracks98(actor.Tag) ||
                 bundle.Obs.TryOriginalLayerMergeActor98(actor, out _)) continue;
             bool industry = actor.Tag == 0x6d494e44;
-            var specs = industry ? (industrySpecs ??= LoadDriverCompoundSpecs98(mapDirectory, true)) :
-                (crossingSpecs ??= LoadDriverCompoundSpecs98(mapDirectory));
+            bool fixedTrack = actor.Tag == LocalFixedTrack98.ActorTag;
             models ??= DriverCompoundModels98.Read(assets);
             string key = actor.Resource.ToString();
-            if (!specs.TryGetValue(key, out var spec) || !models.TryGetValue(key, out var model) || model.Kind != spec.Kind)
+            var spec = fixedTrack ? LocalFixedTrackSpec98(assets, actor.Resource) : industry
+                ? (industrySpecs ??= LoadDriverCompoundSpecs98(mapDirectory, true)).GetValueOrDefault(key)
+                : (crossingSpecs ??= LoadDriverCompoundSpecs98(mapDirectory)).GetValueOrDefault(key);
+            if (spec is null || !models.TryGetValue(key, out var model) || model.Kind != spec.Kind)
                 throw new InvalidDataException("Fresh compound actor has no installed source shape: " + key);
             var handles = NativeObsPopulation93.CompositeMergeTrackIds98(actor);
             if (handles.Count != spec.Spans.Length || handles.Distinct().Count() != handles.Count ||
                 handles.Any(handle => !bundle.TrackLayers.TryGetValue(handle, out byte layer) || layer != actor.Layer))
                 throw new InvalidDataException("Fresh compound shape does not own its native tracks: " + actor.Key);
-            string tag = actor.Tag == 0x74744f62 ? "bOtt" : industry ? "DNIm" : "rCbo";
+            string tag = fixedTrack ? "TXFm" : actor.Tag == 0x74744f62 ? "bOtt" : industry ? "DNIm" : "rCbo";
             result.Add(new(tag, actor.IdOffset + 4, NativeDomainBytes93.Kuid(actor.Resource), handles, System.Array.Empty<int>())
             {
                 Bank98 = Bank(actor.Key),
@@ -132,6 +134,14 @@ public sealed partial class NativeObsSceneProjection93
         throw new FileNotFoundException("Original compound asset table is unavailable.");
     }
 
+    private static CompoundSpec98? LocalFixedTrackSpec98(SceneAssets? assets, SurveyorNativeKuid key)
+    {
+        if (assets is null || !assets.LocalAddons98.FixedTrack98.TryGetValue(key, out var entry) || !entry.HasTrack(assets))
+            return null;
+        return new("fixedtrack", entry.Shape.Name, entry.Shape.Spans98.Select(span => new CompoundSpan98(
+            span.Resource.PackedUser, span.Resource.Content, span.Flags, true)).ToArray());
+    }
+
     private static CompoundOwner98 ProjectDriverCompound98(NativeObsActor93 actor, CompoundSpec98 spec,
         NativeDomainBundle93 bundle, NativeAuthoredRouteBinding binding, IReadOnlyList<SceneryPlacementData> originalPlacements,
         IReadOnlyDictionary<NativeDomainKey93, JsonObject> sourceRecords, List<SceneryPlacementData> placements,
@@ -142,6 +152,7 @@ public sealed partial class NativeObsSceneProjection93
             "turntable" => ("bOtt", 0x74744f62u),
             "mocrossing" => ("rCbo", 0x6f624372u),
             "industry" => ("DNIm", 0x6d494e44u),
+            "fixedtrack" => ("TXFm", LocalFixedTrack98.ActorTag),
             _ => throw new InvalidDataException("Unknown original compound owner class.")
         };
         if (actor.Tag != nativeTag)
@@ -232,11 +243,13 @@ public sealed partial class NativeObsSceneProjection93
             if (isHidden) hidden.Add(placement);
         }
         var projection = new NativeObsProjected93(actor, position, yaw, null, indices.AsReadOnly(), isHidden);
-        rows.Add(new JsonObject
+        var row = new JsonObject
         {
             ["bank"] = Bank(actor.Key), ["recordOffset"] = actor.IdOffset + 4, ["recordId"] = actor.Key.Id,
             ["tag"] = tag, ["kuid"] = kuid, ["placementIndices"] = Array(indices)
-        });
+        };
+        if (actor.Tag == LocalFixedTrack98.ActorTag) row["native_fixed_track_fresh98"] = true;
+        rows.Add(row);
         return new(projection, spec, links.AsReadOnly(), attachments, references, spinnerPlacements.AsReadOnly(), installedModel);
     }
 

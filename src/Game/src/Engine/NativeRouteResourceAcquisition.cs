@@ -91,6 +91,7 @@ public static class NativeRouteResourceAcquisition
                 ? "session" : "route";
         var records = scenery.RootElement.GetProperty("records").EnumerateArray()
             .Where(r => (r.GetProperty("tag").GetString() is "rCbo" or "bOtt" or "TXFm") &&
+                !(r.TryGetProperty("native_fixed_track_fresh98", out var fresh) && fresh.ValueKind == JsonValueKind.True) &&
                 !HighlandCompoundDriver98.IsDormantTable(assets,r,sceneryBytes))
             .ToDictionary(r => (Bank(r), r.GetProperty("tag").GetString()!, r.GetProperty("recordOffset").GetInt32()));
         var result = new List<SceneOwner>();
@@ -149,7 +150,7 @@ public static class NativeRouteResourceAcquisition
             throw new InvalidDataException("An authored scenery-track owner was not initialized.");
 #if TRAINZLAB_SURVEYOR_90S1
         if (assets.NativeRemainingPlan93 is { } added)
-            result.AddRange(added.Scenery.DriverIndustryOwners98);
+            result.AddRange(added.Scenery.DriverOtherCompoundOwners98);
 #endif
         return result;
 

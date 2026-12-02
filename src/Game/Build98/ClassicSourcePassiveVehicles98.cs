@@ -253,16 +253,15 @@ public static partial class ClassicSourceGroundTextures98
                         row.Keys.Any(field => field is not ("bogey" or "reversed")) ||
                         RawSpline.Integer(row, "reversed") is not (0 or 1))
                         throw new InvalidDataException("Expected an ordinal raw Classic bogey declaration and optional binary reversed flag: " + key);
-                    requests[i] = Kuid(row.GetValueOrDefault("bogey"));
+                    requests[i] = ReadReference(row.GetValueOrDefault("bogey"), $"bogeys.{i}.bogey");
                 }
                 return requests.Length == 1 ? [requests[0], requests[0]] : requests;
             }
-            var first = ReadLegacy("bogey");
-            return [first, config.ContainsKey("bogey-1") ? ReadLegacy("bogey-1") : first];
+            var first = ReadReference(config.GetValueOrDefault("bogey"), "bogey");
+            return [first, config.TryGetValue("bogey-1", out var second) ? ReadReference(second, "bogey-1") : first];
 
-            SurveyorNativeKuid ReadLegacy(string field)
+            SurveyorNativeKuid ReadReference(object? reference, string field)
             {
-                var reference = config.GetValueOrDefault(field);
                 if (reference is not int content) return Kuid(reference);
                 if (content >= 0 && config.GetValueOrDefault("kuid-table") is Dictionary<string, object> table)
                 {
