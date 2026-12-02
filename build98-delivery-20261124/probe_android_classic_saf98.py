@@ -33,6 +33,7 @@ def main():
     parser.add_argument("--board-font-fixtures", type=Path, nargs=3, metavar=("BOARDS", "FONTS", "MIXED"))
     parser.add_argument("--route-pair-fixture", type=Path, nargs=2, metavar=("FIXTURE", "STATE"))
     parser.add_argument("--route-archive-baseline", action="store_true")
+    parser.add_argument("--route-cache-refusals", action="store_true")
     parser.add_argument("--powered-signal-route-plan", type=Path)
     parser.add_argument("--timeout-seconds", type=int, default=120)
     args = parser.parse_args()
@@ -54,7 +55,9 @@ def main():
         parser.error("Integer Owner checks need --stock.")
     if (args.trackside_compat_fixture or args.text_consist_fixture or args.passive_wagon_fixture or args.board_font_fixtures) and not args.stock:
         parser.error("Trackside compatibility, text consist and passive wagon checks need --stock.")
-    if (args.route_pair_fixture or args.route_archive_baseline) and not (args.route_pair_fixture and args.stock):
+    if args.route_cache_refusals and args.route_archive_baseline:
+        parser.error("Cached folder and archive checks require both scene transports.")
+    if (args.route_pair_fixture or args.route_archive_baseline or args.route_cache_refusals) and not (args.route_pair_fixture and args.stock):
         parser.error("Route pair checks need --route-pair-fixture and --stock.")
     source_out = args.out.with_name(args.out.name + "-source")
     if args.out.exists() or source_out.exists():
@@ -176,9 +179,11 @@ def main():
     if args.route_pair_fixture:
         fixture, state = (str(path.resolve()) for path in args.route_pair_fixture)
         env.update(B98_CLASSIC_ROUTE_PAIR_FIXTURE=fixture, B98_CLASSIC_ROUTE_PAIR_STATE=state,
-                   B98_CLASSIC_ROUTE_ARCHIVE_BASELINE=str(int(args.route_archive_baseline)))
+                   B98_CLASSIC_ROUTE_ARCHIVE_BASELINE=str(int(args.route_archive_baseline)),
+                   B98_CLASSIC_ROUTE_CACHE_REFUSALS=str(int(args.route_cache_refusals)))
         receipt["routePairFixture"] = fixture
         receipt["routePairFixtureSha256"] = hashlib.sha256((Path(fixture) / "fixture.json").read_bytes()).hexdigest()
+        receipt["routeCacheRefusals"] = args.route_cache_refusals
     if args.powered_signal_route_plan:
         env["B98_CLASSIC_POWERED_SIGNAL_ROUTE"] = str(args.powered_signal_route_plan.resolve())
         receipt.update(poweredSignalRoutePlan=env["B98_CLASSIC_POWERED_SIGNAL_ROUTE"],

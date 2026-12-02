@@ -42,15 +42,13 @@ def explicit_resolutions(data):
     return {key: next(iter(rows)) for key, rows in choices.items() if len(rows) == 1}
 
 
-def actor_usage(data):
+def actor_records(data):
     if data.startswith(HEADER):
-        usage = defaultdict(Counter)
         for actor in read_legacy_obs(data):
-            usage[packed_kuid(actor.content, actor.packed_user)][actor.tag.decode("ascii")] += 1
-        return usage
+            yield actor.id, actor.tag, actor.content, actor.packed_user
+        return
     if not data.startswith(HEADER9) or not data.endswith(TRAILER9):
         raise ValueError("Expected a complete monolithic OBS9 source")
-    usage = defaultdict(Counter)
     ids = set()
     at = len(HEADER9)
     end = len(data) - len(TRAILER9)
@@ -60,9 +58,15 @@ def actor_usage(data):
         if identity in ids or at > end or size < 1:
             raise ValueError(f"Invalid OBS9 actor extent or repeated ID {identity}")
         ids.add(identity)
-        usage[packed_kuid(content, packed_user)][tag.decode("ascii")] += 1
+        yield identity, tag, content, packed_user
     if at != end:
         raise ValueError("Unconsumed OBS9 actor bytes")
+
+
+def actor_usage(data):
+    usage = defaultdict(Counter)
+    for _, tag, content, packed_user in actor_records(data):
+        usage[packed_kuid(content, packed_user)][tag.decode("ascii")] += 1
     return usage
 
 

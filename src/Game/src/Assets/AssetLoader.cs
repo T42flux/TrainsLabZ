@@ -391,6 +391,38 @@ public static partial class AssetLoader
         TrackData? other = mapMan.TryGetProperty("other", out _)
             ? LoadTrack(MapFile("other")) : null;
 
+
+        TrackMaterialIds trackMaterials = LoadTrackMaterials(mapMan, materials);
+        StructureMaterialIds? structures = LoadStructures(mapMan, materials);
+        // Authored spline bridges use their own mesh catalogue and span bank.
+        // The structures panel supplies fallback bridge and portal materials.
+        bool hasBridgeSpans = structures is not null || mapMan.TryGetProperty("bridges2", out _);
+        List<BridgeSpan2> bridges2 = hasBridgeSpans
+            ? LoadBridges2(MapFile("bridges2"), track.VertexCount) : new();
+        List<BridgeSpan> legacyBridges = structures is null
+            ? new List<BridgeSpan>() : LoadBridges(MapFile("bridges"));
+        List<PortalPlacement> portals = structures is null
+            ? new List<PortalPlacement>() : LoadPortals(MapFile("portals"));
+        if (hasBridgeSpans)
+            Snapshot(Contract.Bridges2, bridges2.Count, "contract bridges2 spans");
+        if (structures is not null)
+        {
+            Snapshot(Contract.LegacyBridges, legacyBridges.Count, "contract legacy bridges");
+            Snapshot(Contract.Portals, portals.Count, "contract portals");
+        }
+        Dictionary<string, TextureImage> textures = textureJobs?.Result ?? LoadTextures(catalogDir,
+            externalSplineImages98 is null ? materials : materials.GetRange(0, textureMaterialCount98));
+        if (externalSplineImages98 is not null)
+            foreach (var (key, image) in externalSplineImages98) textures.TryAdd(key, image);
+        Snapshot(Contract.Textures, textures.Count, "contract textures");
+        GroundData? ground = LoadExternalRouteGround98(Path.Combine(mapDir, "external-ground-catalogue"),
+            mapMan, terrain.VertexCount, materials, textures)
+            ?? (mapMan.TryGetProperty("ground", out JsonElement groundEl)
+                ? LoadGround(mapDir, groundEl, terrain.VertexCount, textures, groundSourcePin is not null)
+                : null);
+        Snapshot(Contract.GroundVertices, ground?.Indices.Length ?? 0,
+            "contract ground vertices");
+        LoadOriginalSplineSupplement98(catalogDir, materials, meshes, textures, splineAssets);
         if (!mapMan.TryGetProperty("splineClasses", out JsonElement splineClasses))
             throw new InvalidDataException(
                 "map manifest has no splineClasses block (report 19 data missing)");
@@ -436,33 +468,6 @@ public static partial class AssetLoader
         if (highlandStyleKeys is { } highlandOther) otherStyleKuids.UnionWith(highlandOther.Other);
         List<SplineStyleRun> otherStyles = other is null ? new() : LoadStyles(
             MapPath(StyleFile(splineClasses, "other")), other.VertexCount, otherStyleKuids);
-        TrackMaterialIds trackMaterials = LoadTrackMaterials(mapMan, materials);
-        StructureMaterialIds? structures = LoadStructures(mapMan, materials);
-        List<BridgeSpan2> bridges2 = structures is null
-            ? new List<BridgeSpan2>() : LoadBridges2(MapFile("bridges2"), track.VertexCount);
-        List<BridgeSpan> legacyBridges = structures is null
-            ? new List<BridgeSpan>() : LoadBridges(MapFile("bridges"));
-        List<PortalPlacement> portals = structures is null
-            ? new List<PortalPlacement>() : LoadPortals(MapFile("portals"));
-        if (structures is not null)
-        {
-            Snapshot(Contract.Bridges2, bridges2.Count, "contract bridges2 spans");
-            Snapshot(Contract.LegacyBridges, legacyBridges.Count, "contract legacy bridges");
-            Snapshot(Contract.Portals, portals.Count, "contract portals");
-        }
-        Dictionary<string, TextureImage> textures = textureJobs?.Result ?? LoadTextures(catalogDir,
-            externalSplineImages98 is null ? materials : materials.GetRange(0, textureMaterialCount98));
-        if (externalSplineImages98 is not null)
-            foreach (var (key, image) in externalSplineImages98) textures.TryAdd(key, image);
-        Snapshot(Contract.Textures, textures.Count, "contract textures");
-        GroundData? ground = LoadExternalRouteGround98(Path.Combine(mapDir, "external-ground-catalogue"),
-            mapMan, terrain.VertexCount, materials, textures)
-            ?? (mapMan.TryGetProperty("ground", out JsonElement groundEl)
-                ? LoadGround(mapDir, groundEl, terrain.VertexCount, textures, groundSourcePin is not null)
-                : null);
-        Snapshot(Contract.GroundVertices, ground?.Indices.Length ?? 0,
-            "contract ground vertices");
-        LoadOriginalSplineSupplement98(catalogDir, materials, meshes, textures, splineAssets);
         var localAddons98 = LoadLocalAddons98(assetsDir, addonStateDir, materials, meshes, textures, splineAssets, ground);
         localAddons98.BuiltInMeshCount98 = builtInMeshCount98;
 #if TRAINZLAB_SURVEYOR_90S1

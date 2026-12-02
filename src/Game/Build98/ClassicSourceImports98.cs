@@ -99,8 +99,8 @@ public static partial class ClassicSourceImports98
             var vehicle = RawVehicle.IsKind(kind) ? RawVehicle.ReadOwner(kind, configName, config, expected) : null;
             var key = vehicle?.Key ?? ValidateCompanionOwner(kind, configName, config, expected);
             ClassicSourceConsists98.RequireConfigPathIdentity(provenance, key);
-            if (kind == "engine" && filesByName.Count != 1)
-                throw new InvalidDataException("A raw passive Classic Engine must contain only its original config.chump.");
+            if (RawVehicle.IsConfigOnlyKind(kind) && filesByName.Count != 1)
+                throw new InvalidDataException($"A raw Classic {kind} must contain only its original config.chump.");
             var source = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase) { [configName] = config };
             foreach (var (name, open) in filesByName)
             {
@@ -289,12 +289,7 @@ public static partial class ClassicSourceImports98
             if (declared is not null && !declared.SetEquals(available))
                 throw new InvalidDataException("The Classic CDP contents table differs from the included configs.");
             available.UnionWith(rows.SelectMany(row => row.Dependencies).Select(AssetLoader.ImportedContentKey98));
-            foreach (var source in vehicleSources.Values)
-            {
-                if (source.Owner.Engine is not { } engine) continue;
-                available.Add(engine);
-                available.UnionWith(source.Owner.Bogeys);
-            }
+            foreach (var source in vehicleSources.Values) available.UnionWith(source.Owner.Dependencies());
             if (!references.IsSubsetOf(available))
                 throw new InvalidDataException("The Classic CDP declares package-only dependencies outside the asset configs.");
         }

@@ -119,9 +119,10 @@ public static partial class ClassicSourceImports98
         var vehicle = RawVehicle.IsKind(kind) ? RawVehicle.ReadOwner(kind, name, bytes, expected) : null;
         var key = vehicle?.Key ?? ValidateCompanionOwner(kind, name, bytes, expected);
         ClassicSourceConsists98.RequireArchiveIdentity(owner, key);
-        if (kind == "engine" && !files.IsEmpty)
-            throw new InvalidDataException("A raw passive Classic Engine must contain only its original config.chump.");
-        if (kind != "engine" && (files.IsEmpty || !compressed))
+        bool configOnly = RawVehicle.IsConfigOnlyKind(kind);
+        if (configOnly && !files.IsEmpty)
+            throw new InvalidDataException($"A raw Classic {kind} must contain only its original config.chump.");
+        if (!configOnly && (files.IsEmpty || !compressed))
             throw new InvalidDataException($"Classic CDP {kind} requires an LZSS file bank.");
         var input = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase) { [name] = bytes };
         ReadFiles(files, "", input, budget, cancellation);

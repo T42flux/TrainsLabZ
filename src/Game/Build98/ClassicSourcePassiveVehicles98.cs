@@ -20,7 +20,7 @@ public static partial class ClassicSourceGroundTextures98
         };
         private static readonly HashSet<string> CarFields = new(StringComparer.Ordinal)
         {
-            "engine", "real-engine", "mass", "enginespec", "bogeys", "bogey", "bogey-1", "asset-filename", "mesh-table",
+            "engine", "real-engine", "mass", "enginespec", "bogeys", "bogey", "bogey-1", "asset-filename", "mesh-table", "queues",
             "max-coupler-gap", "max-coupler-compression-stress", "max-coupler-expansion-stress", "max-couple-velocity",
         };
         private static readonly HashSet<string> BogeyFields = new(StringComparer.Ordinal)
@@ -32,8 +32,24 @@ public static partial class ClassicSourceGroundTextures98
             "motor", "mass", "pressure", "volume", "flowsize", "throttle-power", "dynamic-brake", "throttle-adjustment-rate",
         };
 
+        private static readonly HashSet<string> ProductFields = new(StringComparer.Ordinal)
+        {
+            "mass", "instance-type", "product-category", "mesh-table",
+        };
+        private static readonly HashSet<string> CategoryFields = new(StringComparer.Ordinal);
+
         internal sealed record Owner(string Kind, SurveyorNativeKuid Key, string Name, Dictionary<string, object> Config,
-            SurveyorNativeKuid? Engine, SurveyorNativeKuid[] Bogeys, bool Powered = false);
+            SurveyorNativeKuid? Engine, SurveyorNativeKuid[] Bogeys, bool Powered = false,
+            ClassicSourceResourceQueues98.Queue[]? Queues = null, SurveyorNativeKuid? Category = null)
+        {
+            internal IEnumerable<SurveyorNativeKuid> Dependencies()
+            {
+                if (Engine is { } engine) yield return engine;
+                foreach (var bogey in Bogeys) yield return bogey;
+                foreach (var queue in Queues ?? []) yield return queue.Product;
+                if (Category is { } category) yield return category;
+            }
+        }
 
         internal sealed record Source(Owner Owner, Dictionary<string, byte[]> Members, string? Dsid);
 
@@ -43,7 +59,9 @@ public static partial class ClassicSourceGroundTextures98
         private readonly record struct MaterialKey(string Name, string Texture, Vector4 Color, bool DoubleSided,
             string? SourceBindings, ClassicSourceSceneryMaterials98.VehicleFinish? Finish, string? NormalTexture);
 
-        internal static bool IsKind(string kind) => kind is "traincar" or "bogey" or "engine";
+        internal static bool IsKind(string kind) => kind is "traincar" or "bogey" || IsConfigOnlyKind(kind);
+
+        internal static bool IsConfigOnlyKind(string kind) => kind is "engine" or "product" or "product-category";
 
         internal static Owner ReadOwner(string kind, string configName, byte[] bytes, SurveyorNativeKuid? expected)
         {
@@ -60,6 +78,8 @@ public static partial class ClassicSourceGroundTextures98
                 "traincar" => CarFields,
                 "bogey" => BogeyFields,
                 "engine" => EngineFields,
+                "product" => ProductFields,
+                "product-category" => CategoryFields,
                 _ => throw new InvalidDataException("Unsupported raw Classic vehicle kind: " + kind),
             };
             foreach (var (field, value) in config)
@@ -67,12 +87,17 @@ public static partial class ClassicSourceGroundTextures98
                     !Metadata.Contains(field) && !fields.Contains(field))
                     throw new InvalidDataException($"Raw Classic {kind} {key} field requires another receiver: {field}.");
 
-            float build = PreparedElectricVehicle98.Number(native, "trainz-build");
-            if (build <= 0 || build > 3.8f)
-                throw new InvalidDataException("Raw Classic vehicle needs a source build through Trainz 12: " + key);
+            if (kind is not ("product" or "product-category") || config.ContainsKey("trainz-build"))
+            {
+                float build = PreparedElectricVehicle98.Number(native, "trainz-build");
+                if (build <= 0 || build > 3.8f)
+                    throw new InvalidDataException("Raw Classic vehicle source exceeds its supported build through Trainz 12: " + key);
+            }
             string name = Text(config, "username") ?? Text(config, "name") ?? key.ToString();
             if (name.Length is < 1 or > 512 || name.Contains('\0'))
                 throw new InvalidDataException("Invalid authored Classic vehicle name: " + key);
+            if (kind is "product" or "product-category")
+                return ReadResource(kind, config, native, key, name);
             if (kind == "engine")
             {
                 _ = PreparedPassiveEngine98.ReadOriginal(bytes, key, key);
@@ -100,11 +125,45 @@ public static partial class ClassicSourceGroundTextures98
 
             var engine = native.ReadKuid("enginespec");
             var bogeys = ReadBogeys(config, key);
-            var declared = Dependencies(config, "kuid-table");
-            var expectedDeps = bogeys.Append(engine).Select(value => value.ToString()).ToHashSet(StringComparer.Ordinal);
-            if (declared.Concat(Dependencies(config, "optional-kuid-table")).Any(dependency => !expectedDeps.Contains(dependency)))
-                throw new InvalidDataException("Raw Classic traincar has dependencies outside its exact engine and bogeys: " + key);
-            return new(kind, key, name, config, engine, bogeys, powered);
+            var queues = ClassicSourceResourceQueues98.ReadTraincar(native, key);
+            if (powered && queues.Length != 0)
+                throw new InvalidDataException("Raw Classic resource queues require a passive original TrainCar: " + key);
+            var owner = new Owner(kind, key, name, config, engine, bogeys, powered, queues);
+            RequireDeclaredDependencies(owner);
+            return owner;
+        }
+
+        private static Owner ReadResource(string kind, Dictionary<string, object> config,
+            SurveyorNativeConfig native, SurveyorNativeKuid key, string name)
+        {
+            if (config.GetValueOrDefault("kuid") is not SurveyorNativeKuid exact || exact != key)
+                throw new InvalidDataException("Raw Classic resource requires its full original KUID in config: " + key);
+            SurveyorNativeKuid? category = null;
+            if (kind == "product")
+            {
+                if (Text(config, "instance-type") != "resource" || config.TryGetValue("mesh-table", out var table) &&
+                    table is not Dictionary<string, object> { Count: 0 })
+                    throw new InvalidDataException("Raw Classic Product requires a resource-only source without item-mesh geometry: " + key);
+                if (PreparedElectricVehicle98.Number(native, "mass") < 0)
+                    throw new InvalidDataException("Raw Classic Product has a negative authored unit mass: " + key);
+                if (config.ContainsKey("product-category"))
+                {
+                    category = native.ReadKuid("product-category");
+                    if (category.Value.IsNullResource97f11)
+                        throw new InvalidDataException("Raw Classic Product has an empty original category reference: " + key);
+                }
+            }
+            var owner = new Owner(kind, key, name, config, null, [], Category: category);
+            RequireDeclaredDependencies(owner);
+            return owner;
+        }
+
+        private static void RequireDeclaredDependencies(Owner owner)
+        {
+            var declared = Dependencies(owner.Config, "kuid-table").Concat(Dependencies(owner.Config, "optional-kuid-table"));
+            var exact = owner.Dependencies().Select(key => key.ToString()).ToHashSet(StringComparer.Ordinal);
+            if (declared.Any(dependency => !exact.Contains(dependency)))
+                throw new InvalidDataException("Raw Classic vehicle source declares an unsupported dependency: " + owner.Key);
         }
 
         private static SurveyorNativeKuid[] ReadBogeys(Dictionary<string, object> config, SurveyorNativeKuid key)
@@ -150,11 +209,26 @@ public static partial class ClassicSourceGroundTextures98
                 if (source.Owner.Engine is not { } engine) continue;
                 Require(engine, "engine");
                 foreach (var request in source.Owner.Bogeys) Require(request, "bogey");
-
-                void Require(SurveyorNativeKuid key, string kind)
+                foreach (var queue in source.Owner.Queues ?? [])
                 {
-                    if (sources.TryGetValue(key, out var provider) && provider.Owner.Kind == kind) used.Add(key);
-                    else missing.Add($"{source.Owner.Key} needs exact {kind} {key}");
+                    if (Require(queue.Product, "product") is not { } product) continue;
+                    if (product.Owner.Category is { } category)
+                    {
+                        if (queue.InitialCount != 0 || sources.ContainsKey(category)) Require(category, "product-category");
+                    }
+                    else if (queue.InitialCount != 0)
+                        missing.Add($"{source.Owner.Key}/{queue.Name} initial Product {queue.Product} needs an authored category");
+                }
+
+                Source? Require(SurveyorNativeKuid key, string kind)
+                {
+                    if (sources.TryGetValue(key, out var provider) && provider.Owner.Kind == kind)
+                    {
+                        used.Add(key);
+                        return provider;
+                    }
+                    missing.Add($"{source.Owner.Key} needs exact {kind} {key}");
+                    return null;
                 }
             }
             if (missing.Count != 0)
@@ -205,6 +279,18 @@ public static partial class ClassicSourceGroundTextures98
             float front = Frame(bodyModel, "a.limfront").Position[2], rear = -Frame(bodyModel, "a.limback").Position[2];
             if (front <= 0 || rear <= 0)
                 throw new InvalidDataException("Original Classic coupler positions must straddle the body origin: " + key);
+            var productQueues = new List<Dictionary<string, object>>();
+            foreach (var queue in owner.Queues ?? [])
+            {
+                if (queue.AttachmentPoints?.Any(name => !bodyModel.Frames.ContainsKey(name)) == true)
+                    throw new InvalidDataException($"Raw Classic traincar {key} lacks an original attachment point for {queue.Name}.");
+                var product = source[queue.Product];
+                int ordinal = productQueues.Count;
+                Retain("product-" + ordinal, product);
+                if (product.Owner.Category is { } category && source.TryGetValue(category, out var categorySource))
+                    Retain("product-category-" + ordinal, categorySource);
+                productQueues.Add(queue.Describe(product.Owner.Category));
+            }
             var firstSeat = Frame(bodyModel, "a.bog0");
             var secondSeat = Frame(bodyModel, "a.bog1");
             if (firstSeat.Position[2] <= secondSeat.Position[2] || firstSeat.Position[2] > front || secondSeat.Position[2] < -rear)
@@ -248,6 +334,7 @@ public static partial class ClassicSourceGroundTextures98
             };
             if (owner.Powered) manifest.Add("powered", true);
             else manifest.Add("engineProvider", Wire(engine.Owner.Key));
+            if (productQueues.Count != 0) manifest.Add("productQueues", productQueues);
             if (bumpBank.Length != 0)
             {
                 byte[] tangents = bumpBank.ToArray();

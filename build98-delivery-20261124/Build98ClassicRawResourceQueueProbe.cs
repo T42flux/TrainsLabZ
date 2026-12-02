@@ -1,0 +1,164 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Reflection;
+using System.Security.Cryptography;
+using System.Text.Json;
+using TrainzLab.Assets;
+using TrainzLab.Engine;
+using TrainzLab.Engine.Surveyor.TrainAuthoring;
+
+string fixture = Path.GetFullPath(args[0]), output = Path.GetFullPath(args[1]), assets = Path.GetFullPath(args[2]);
+bool baseline = args.Contains("--baseline");
+using var specification = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(fixture, "fixture.json")));
+var spec = specification.RootElement;
+string wagon = spec.GetProperty("wagon").GetString()!, product = spec.GetProperty("product").GetString()!,
+    category = spec.GetProperty("category").GetString()!;
+string leaf = wagon.Replace(':', '-');
+float mass = spec.GetProperty("unitMass").GetSingle();
+const BindingFlags PrivateStatic = BindingFlags.Static | BindingFlags.NonPublic;
+const BindingFlags AnyInstance = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+var startup = typeof(AssetLoader).GetMethod("ApplyDesktopLocalContentAtStartup98", PrivateStatic)!;
+var loader = typeof(AssetLoader).GetMethod("LoadPreparedVehicles98", PrivateStatic)!;
+var results = new List<object>();
+TrainPhysicsCatalog.Load(assets);
+
+foreach (var test in spec.GetProperty("cases").EnumerateObject())
+foreach (bool archive in new[] { false, true })
+{
+    string transport = archive ? "cdp2" : "folder";
+    string input = Path.Combine(fixture, test.Name);
+    string state = Path.Combine(output, test.Name + "-" + transport, "UserData");
+    string? expected = test.Name switch
+    {
+        "missing-category" => "needs exact product-category " + category,
+        "wrong-product-revision" => "needs exact product " + product,
+        "invalid-attachment" => "lacks an original attachment point for TransferTank",
+        "overflow" => "an initial count within capacity",
+        "multiple-filter" => "one ordinal allowed Product",
+        "instance-product" => "resource-only source",
+        "powered-queue" => "queues require a passive original TrainCar",
+        _ => null,
+    };
+    string? detail = null;
+    try
+    {
+        if (archive)
+        {
+            using var stream = File.OpenRead(Path.Combine(input, "owners.cdp2"));
+            Require(ClassicSourceImports98.TryQueue(state, stream), "The CDP2 was unrecognized.");
+        }
+        else
+        {
+            string root = Path.Combine(input, "owners");
+            ClassicSourceImports98.QueueFolder(state, "owners", Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
+                .Select(path => (Path.GetRelativePath(root, path), (Func<Stream>)(() => File.OpenRead(path)))));
+        }
+    }
+    catch (InvalidDataException error) { detail = error.Message; }
+    string[] queued = Directory.Exists(state) ? Directory.GetFiles(state, "*.tlkuid", SearchOption.AllDirectories) : [];
+    if (baseline || expected is not null)
+    {
+        bool valid = baseline ? detail?.Contains("Unsupported authored Classic kind", StringComparison.Ordinal) == true ||
+            detail?.Contains("field requires another receiver: queues", StringComparison.Ordinal) == true
+            : detail?.Contains(expected!, StringComparison.Ordinal) == true;
+        Require(valid && queued.Length == 0, $"{test.Name}/{transport}: {detail}");
+        results.Add(new { test = test.Name, transport, detail, queued = 0 });
+        continue;
+    }
+    Require(detail is null && queued.Length == 1, $"{test.Name}/{transport}: {detail}");
+    string expectedFolder = Path.Combine(fixture, test.Value.GetProperty("host").GetString()!, "vehicles", leaf);
+    using (var zip = ZipFile.OpenRead(queued.Single()))
+    {
+        byte[] Read(string member)
+        {
+            using var entry = zip.GetEntry("vehicles/" + leaf + "/" + member)!.Open();
+            using var data = new MemoryStream();
+            entry.CopyTo(data);
+            return data.ToArray();
+        }
+        using var prepared = JsonDocument.Parse(Read("vehicle.json"));
+        using var host = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(expectedFolder, "vehicle.json")));
+        Require(Same(prepared.RootElement.GetProperty("productQueues"), host.RootElement.GetProperty("productQueues")),
+            "Queue order, authored configuration or portable fields differ from the host.");
+        Require(Read("meshes.bin").AsSpan().SequenceEqual(File.ReadAllBytes(Path.Combine(expectedFolder, "meshes.bin"))),
+            "Vehicle mesh bytes differ from the independent host bytes.");
+        foreach (string path in Directory.EnumerateFiles(Path.Combine(expectedFolder, "original"), "*", SearchOption.AllDirectories))
+            Require(Read(Path.GetRelativePath(expectedFolder, path).Replace('\\', '/')).AsSpan().SequenceEqual(File.ReadAllBytes(path)),
+                "Original Product, Category or TrainCar member differs from its source.");
+        using var envelope = JsonDocument.Parse(ReadArchiveMember(zip, "package.json"));
+        Require(envelope.RootElement.GetProperty("assets").GetArrayLength() == 1,
+            "A dependency was published as an independent imported asset.");
+    }
+
+    for (int restart = 0; restart < 2; restart++)
+    {
+        startup.Invoke(null, [assets, state]);
+        Require(ImportedContentInventory98.Read(assets, state).Rows.Select(row => row.Kuid).SequenceEqual([wagon]),
+            "The real prepared receiver did not admit the exact passive wagon after startup.");
+    }
+    string actual = Directory.GetFiles(Path.Combine(state, "local", "vehicles"), "vehicle.json", SearchOption.AllDirectories)
+        .Select(path => Path.GetDirectoryName(path)!).Single(path => Path.GetFileName(path) == leaf);
+    var (prototype, inventory) = ReadVehicle(actual);
+    var (oracle, _) = ReadVehicle(expectedFolder);
+    Require(prototype.NativeBytes.AsSpan().SequenceEqual(oracle.NativeBytes), "Prototype train bank, including Queue100 bytes, differs.");
+    var queues = test.Value.GetProperty("queues").EnumerateArray().ToArray();
+    Require(inventory.Valid() && inventory.Queues.Count == queues.Length, "Invalid normal receiver inventory.");
+    for (int i = 0; i < queues.Length; i++)
+    {
+        var queue = inventory.Queues[i];
+        var authored = queues[i];
+        string[] points = authored.GetProperty("points").ValueKind == JsonValueKind.Null ? [] :
+            authored.GetProperty("points").EnumerateArray().Select(point => point.GetString()!).ToArray();
+        Require(queue.Name == authored.GetProperty("name").GetString() &&
+            queue.Capacity == authored.GetProperty("capacity").GetUInt32() &&
+            queue.Quantity == authored.GetProperty("initialCount").GetUInt32() &&
+            queue.ProductKuid == product[..product.LastIndexOf(':')] && queue.MassPerUnit == mass &&
+            (queue.AttachmentPoints ?? []).SequenceEqual(points) && queue.InstanceVariants is null,
+            "Normal inventory differs from the authored resource queue and ordered attachments.");
+    }
+    results.Add(new { test = test.Name, transport, installed = true, nativeSha256 = Digest(prototype.NativeBytes),
+        queues = inventory.Queues.Select(queue => new { queue.Name, queue.Capacity, queue.Quantity, queue.ProductKuid, queue.MassPerUnit }) });
+}
+
+string runtime = typeof(AssetLoader).Assembly.Location;
+File.WriteAllText(Path.Combine(output, "result.json"), JsonSerializer.Serialize(new
+{
+    passed = true, cases = results.Count, baseline, runtime, runtimeSha256 = Digest(File.ReadAllBytes(runtime)),
+    producer = typeof(ClassicSourceImports98).Assembly.Location, results,
+}, new JsonSerializerOptions { WriteIndented = true }));
+Console.WriteLine($"PASS {results.Count} raw Classic resource queue cases");
+
+(NativeTrainStockSource93, NativeProductInventory.Snapshot) ReadVehicle(string folder)
+{
+    var vehicle = ((System.Collections.IEnumerable)loader.Invoke(null, [null, assets, new List<MeshData>(), new List<MaterialData>(),
+        new Dictionary<string, TextureImage>(StringComparer.Ordinal), folder])!).Cast<object>().Single();
+    object Get(string property) => vehicle.GetType().GetProperty(property, AnyInstance)!.GetValue(vehicle)!;
+    return ((NativeTrainStockSource93)Get("Donor"), (NativeProductInventory.Snapshot)Get("PreparedProducts98"));
+}
+
+static byte[] ReadArchiveMember(ZipArchive zip, string path)
+{
+    using var entry = zip.GetEntry(path)!.Open();
+    using var data = new MemoryStream();
+    entry.CopyTo(data);
+    return data.ToArray();
+}
+
+static bool Same(JsonElement a, JsonElement b) => a.ValueKind == b.ValueKind && a.ValueKind switch
+{
+    JsonValueKind.Number => a.GetInt64() == b.GetInt64(),
+    JsonValueKind.Array => a.GetArrayLength() == b.GetArrayLength() && a.EnumerateArray().Zip(b.EnumerateArray())
+        .All(pair => Same(pair.First, pair.Second)),
+    JsonValueKind.Object => a.EnumerateObject().Count() == b.EnumerateObject().Count() &&
+        a.EnumerateObject().All(property => b.TryGetProperty(property.Name, out var other) && Same(property.Value, other)),
+    _ => a.GetRawText() == b.GetRawText(),
+};
+
+static string Digest(byte[] data) => Convert.ToHexString(SHA256.HashData(data)).ToLowerInvariant();
+static void Require(bool condition, string message)
+{
+    if (!condition) throw new InvalidDataException(message);
+}

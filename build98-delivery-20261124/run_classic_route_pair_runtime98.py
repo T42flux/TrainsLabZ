@@ -34,7 +34,8 @@ def main():
     package = prepared if direct else prepared / "scene"
     if direct:
         queue = state / "authored-state/UserData/editing/kuid-inbox/prepared-scenes"
-        if not package.is_dir() or (options.already_queued and package.parent != queue):
+        selected = options.already_queued and package.parent == queue / ".queued"
+        if not package.is_dir() or (options.already_queued and package.parent != queue and not selected):
             raise ValueError("Use the actual prepared scene folder from the isolated CLI state")
         scene = json.loads((package / "scene.json").read_bytes())
         route = package / "maps" / scene["map"]
@@ -43,6 +44,9 @@ def main():
         receipt = dict(map=scene["map"], routeKuid=scene["routeKuid"], profileKuid=native["kuid"],
                        session=native["id"], datSha256=native["sourceSha256"], sourceLinks=len(handles["links"]),
                        sceneSha256=sha256((package / "scene.json").read_bytes()).hexdigest())
+        if selected and (package.name != receipt["sceneSha256"] or
+                         (queue / ".active" / receipt["map"]).read_text(encoding="utf-8") != receipt["sceneSha256"]):
+            raise ValueError("The prepared cache must have the matching explicit scene selection")
     else:
         receipt = json.loads((prepared / "result.json").read_bytes())
     route = package / "maps" / receipt["map"]

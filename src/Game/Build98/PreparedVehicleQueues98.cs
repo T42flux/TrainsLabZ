@@ -251,7 +251,7 @@ internal static class PreparedVehicleQueues98
         return new(sourceMesh, sha, parts);
     }
 
-    private static uint ReadQuantity(SurveyorNativeConfig config, string name, bool optional = false)
+    internal static uint ReadQuantity(SurveyorNativeConfig config, string name, bool optional = false)
     {
         var field = config.Fields.SingleOrDefault(field => field.Name == name);
         if (field is null && optional) return 0;

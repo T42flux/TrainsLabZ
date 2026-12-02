@@ -19,7 +19,13 @@ internal static partial class Build98AndroidClassicSafProbe
         foreach (var row in plan["cases"]!.AsArray())
         {
             string map = row!["map"]!.GetValue<string>();
-            check("Android picker admits, removes and recovers authored route and session " + map, () =>
+            bool startDocument = !baseline && map != "miniature-import-yard";
+            string transport = startDocument ? "ZIP" : "folder";
+            bool verifyCache = Environment.GetEnvironmentVariable("B98_CLASSIC_ROUTE_CACHE_REFUSALS") == "1";
+            string lifecycle = verifyCache
+                ? $"Android {transport} picker installs, removes, refuses a changed cached receipt, and reimports "
+                : "Android picker admits, removes and recovers authored route and session ";
+            check(lifecycle + map, () =>
             {
                 string root = Path.Combine(stateRoot, map);
                 string state = Path.Combine(root, "UserData");
@@ -31,7 +37,6 @@ internal static partial class Build98AndroidClassicSafProbe
                 Require(FileHash(Path.Combine(folder, "scene.json")) == digest &&
                     FileHash(document) == row["documentSha256"]!.GetValue<string>(), "The sealed route transports changed.");
                 string[] original = BakedSnapshot(folder);
-                bool startDocument = !baseline && map != "miniature-import-yard";
                 if (startDocument) picker.Document(document); else picker.Folder(folder);
                 Require(!new TrainzLab.Engine.ShellMenuModel(stock).Routes.Any(route => route.Id == map),
                     "The picker changed the shipped Routes manifest.");
@@ -57,7 +62,12 @@ internal static partial class Build98AndroidClassicSafProbe
                 Require(removal.StartsWith("Route removal queued.", StringComparison.Ordinal), removal);
                 VerifyAuthoredPair(view, row, true);
                 RouteColdPhase(output, stock, state, row, saved, "after-removal", present: false);
-                if (baseline)
+                if (verifyCache)
+                {
+                    VerifyWithdrawnPickerCache(picker, startDocument, folder, document, view, stock,
+                        state, row, saved, output);
+                }
+                else if (baseline)
                 {
                     Refuses(() => picker.Document(document), "package");
                     Require(!Directory.EnumerateFiles(Path.Combine(state, "editing", "kuid-inbox"), "*.copying").Any(),
@@ -98,6 +108,69 @@ internal static partial class Build98AndroidClassicSafProbe
                     "A rejected scene archive changed its source or left a selectable package.");
             });
         }
+    }
+
+    private static void VerifyWithdrawnPickerCache(PickerActivity picker, bool useDocument, string folder,
+        string document, string cachedView, string stock, string state, JsonNode row,
+        Dictionary<string, string> saved, string output)
+    {
+        string map = row["map"]!.GetValue<string>();
+        string digest = row["sceneSha256"]!.GetValue<string>();
+        string inbox = Path.Combine(state, "editing", "kuid-inbox", "prepared-scenes");
+        string queued = Path.Combine(inbox, ".queued", digest);
+        string installed = Path.Combine(state, "local", "routes", "prepared-runtime98", "packages", digest);
+        string cachedMap = Path.Combine(cachedView, "maps", map);
+        string selector = Path.Combine(inbox, ".active", map);
+        Require(FileHash(Path.Combine(queued, "scene.json")) == digest &&
+            FileHash(Path.Combine(installed, "scene.json")) == digest && !File.Exists(selector),
+            "The withdrawn exact package and cache are required for this regression.");
+        string[] queuedBefore = BakedSnapshot(queued);
+        string[] installedBefore = BakedSnapshot(installed);
+        string[] viewBefore = BakedSnapshot(cachedMap);
+        string viewRegistry = Path.Combine(cachedView, "manifest.json");
+        string registryBefore = FileHash(viewRegistry);
+        string[] InboxNames() => Directory.EnumerateFileSystemEntries(Path.GetDirectoryName(inbox)!, "*", SearchOption.AllDirectories)
+            .Order(StringComparer.Ordinal).ToArray();
+        string[] inboxBefore = InboxNames();
+        string changedFolder = Path.Combine(output, map + "-changed");
+        CopyTree(folder, changedFolder);
+        string relative = "maps/" + map + "/manifest.json";
+        string member = Path.Combine(changedFolder, relative);
+        byte[] body = File.ReadAllBytes(member);
+        body[0] ^= 1;
+        File.WriteAllBytes(member, body);
+        string memberHash = FileHash(member);
+        Require(memberHash != FileHash(Path.Combine(folder, relative)) &&
+            FileHash(Path.Combine(changedFolder, "scene.json")) == digest,
+            "The changed fixture must retain its exact original receipt and change one member.");
+        string changedSource = changedFolder;
+        if (useDocument)
+        {
+            changedSource = changedFolder + ".zip";
+            ZipFile.CreateFromDirectory(changedFolder, changedSource);
+        }
+        string[] rejectedInput = BakedSnapshot(changedSource);
+        string diagnostic = "Prepared scene file differs from its receipt: " + relative;
+        if (useDocument) Refuses(() => picker.Document(changedSource), diagnostic);
+        else Refuses(() => picker.Folder(changedSource), diagnostic);
+        Require(!File.Exists(selector) && InboxNames().SequenceEqual(inboxBefore) &&
+            BakedSnapshot(changedSource).SequenceEqual(rejectedInput) &&
+            BakedSnapshot(queued).SequenceEqual(queuedBefore) &&
+            BakedSnapshot(installed).SequenceEqual(installedBefore) &&
+            BakedSnapshot(cachedMap).SequenceEqual(viewBefore) && FileHash(viewRegistry) == registryBefore,
+            "Refusing a changed selection altered the input, inbox, cache, or its active selection.");
+        VerifyAuthoredSave(state, row, saved);
+        RouteColdPhase(output, stock, state, row, saved, "after-cache-refusal", present: false);
+        if (useDocument) picker.Document(document);
+        else picker.Folder(folder);
+        File.WriteAllText(Path.Combine(output, map + "-cache-verification.json"), JsonSerializer.Serialize(new
+        {
+            map, receiptSha256 = digest, transport = useDocument ? "ZIP" : "folder", changedMember = relative,
+            changedMemberSha256 = memberHash, refusedSource = changedSource,
+            unchangedSelectedInput = true, unchangedInbox = true, savedFiles = saved.Count,
+            queuedCacheFiles = queuedBefore.Length, installedCacheFiles = installedBefore.Length,
+            cachedMapFiles = viewBefore.Length, cachedRegistrySha256 = registryBefore, diagnostic,
+        }, new JsonSerializerOptions { WriteIndented = true }));
     }
 
     private static void VerifyAuthoredPair(string view, JsonNode row, bool present)

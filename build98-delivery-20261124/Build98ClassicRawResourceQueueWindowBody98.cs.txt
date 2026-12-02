@@ -1,0 +1,69 @@
+            Require(!car.Spec.Powered && car.Spec.MassKg == hostVehicle.GetProperty("massKg").GetSingle() &&
+                car.AuthoredInitialCoordinate == written.Coordinate && geometry.Coordinate.Edge == written.Coordinate.Edge &&
+                geometry.Coordinate.Flipped == written.Coordinate.Flipped, "The F2 recipient has the wrong wagon mass, coordinate or facing.");
+            Require(QueueWire(bank, false).AsSpan().SequenceEqual(authoredQueueWire), "Normal Save changed the host-derived Queue100 bytes.");
+            var products = car.Dynamics.Products ?? throw new InvalidOperationException("The F2 wagon has no attached native product inventory.");
+            var initial = products.Capture();
+            var expectedQueues = test.GetProperty("queues").EnumerateArray().ToArray();
+            Require(initial.Valid() && initial.Queues.Count == expectedQueues.Length, "The native wagon inventory is malformed.");
+            foreach (var (actual, expected) in initial.Queues.Zip(expectedQueues))
+            {
+                string[] points = expected.GetProperty("points").ValueKind == JsonValueKind.Null ? [] :
+                    expected.GetProperty("points").EnumerateArray().Select(point => point.GetString()!).ToArray();
+                Require(actual.Name == expected.GetProperty("name").GetString() && actual.ProductKuid == productFamily &&
+                    actual.Quantity == expected.GetProperty("initialCount").GetUInt32() && actual.Capacity == expected.GetProperty("capacity").GetUInt32() &&
+                    actual.MassPerUnit == unitMass && (actual.AttachmentPoints ?? []).SequenceEqual(points) && actual.InstanceVariants is null,
+                    "F2 did not hydrate the source queue order, filter, capacity, initial amount, unit mass or attachment order.");
+            }
+            double startingMass = products.Mass();
+            double GrossMass() => world.MotionSample(car).MassKg;
+            double startingGross = GrossMass();
+            Require(startingMass == 170d && Math.Abs(startingGross - 24920d) < .001d,
+                "The initial native physics mass differs from the empty car and four authored units.");
+            Pass("F2 hydrates both native queues, ordered attachment points and initial physical resource mass", new
+            {
+                car.NativeIdentity, wagonMassKg = car.Spec.MassKg, cargoMassKg = startingMass, grossMassKg = startingGross, unitMassKg = unitMass,
+                product, category, initial, nativeQueueSha256 = Digest(authoredQueueWire),
+            });
+            RenderWagon("Driver", site);
+
+            var changes = new List<(string Name, uint Quantity)>();
+            foreach (var queue in products.Queues) queue.QuantityChanged += changed => changes.Add((changed.Name, changed.Quantity));
+            var hostService = Get(window, "_gslHost") ?? throw new InvalidOperationException("The running Driver has no native script service.");
+            uint Apply(string queue, string operation, string product, uint amount = 0)
+            {
+                var arguments = JsonSerializer.SerializeToElement(new { vehicle = car.SourceKey, queue, operation, product, amount });
+                return (uint)Get(Call(hostService, "ObserveNativeProductQueues78", arguments)!, "value")!;
+            }
+            const string Main = "MainTank", Transfer = "TransferTank";
+            Require(Apply(Main, "CountProductMatching", productFamily) == 4 && Apply(Transfer, "GetQueueSize", productFamily) == 2 &&
+                Apply(Transfer, "CountProductMatching", productFamily) == 0, "The live vehicle service returned the wrong initial count or capacity.");
+            Require(Apply(Main, "CreateProduct", "-3:10002", 1) == 0 && Apply(Transfer, "CreateProduct", "-3:10002", 1) == 0 && changes.Count == 0,
+                "A singleton Product filter accepted an unrelated Product or emitted a spurious event.");
+            Require(Apply(Main, "DestroyProductMatching", productFamily, 2) == 2 && products.Mass() == 85d &&
+                Apply(Main, "CreateProduct", productFamily, 3) == 3 && products.Mass() == 212.5d &&
+                Apply(Transfer, "CreateProduct", productFamily, 3) == 2 && products.Mass() == 297.5d &&
+                Apply(Transfer, "CreateProduct", productFamily, 1) == 0 &&
+                Apply(Transfer, "DestroyProductMatching", productFamily, 1) == 1 && products.Mass() == 255d &&
+                Apply(Transfer, "CreateProduct", productFamily, 1) == 1 && products.Mass() == 297.5d,
+                "The normal live transfer operations returned a wrong applied quantity or physical mass.");
+            Require(changes.SequenceEqual([(Main, 2u), (Main, 5u), (Transfer, 2u), (Transfer, 1u), (Transfer, 2u)]),
+                "There was a missing, duplicated or spurious physical queue notification.");
+            var final = products.Capture();
+            Call(window, "AdvanceCargoScenarioFrames", 2);
+            double finalGross = GrossMass();
+            Require(final.Valid() && final.Queues.Select(queue => queue.Quantity).SequenceEqual([5u, 2u]) &&
+                final.Queues.All(queue => queue.InstanceVariants is null) && Math.Abs(finalGross - 25047.5d) < .001d,
+                "Live resource transfer changed queue shape, produced instance state or failed to update native physics mass.");
+            Pass("The live Driver vehicle service applies filtered transfers, capacity and physical mass updates", new
+            {
+                end = final, finalMassKg = products.Mass(), finalGrossMassKg = finalGross,
+                interveningMassKg = new[] { 85d, 212.5d, 297.5d, 255d },
+                quantityChanges = changes.Select(change => new { change.Name, change.Quantity }),
+            });
+            Require(Hash(originalArchive) == archiveHash && Hash(retained) == archiveHash && Hash(installedManifest) == manifestHash &&
+                ImportedContentInventory98.Read(assets, userData).Find(identity).Count == 1 &&
+                File.ReadAllBytes(Path.Combine(envelope, "native", Trc)).AsSpan().SequenceEqual(bank),
+                "Driver transfers mutated the raw import, installed manifest, or manually authored route save.");
+            Pass("Runtime transfers preserve raw authoring input, the installed wagon and the Surveyor save", new { archiveHash, manifestHash, trcSha256 = Digest(bank) });
+

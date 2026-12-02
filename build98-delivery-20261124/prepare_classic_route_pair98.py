@@ -7,6 +7,7 @@ from decimal import Decimal, InvalidOperation
 import json
 from pathlib import Path
 import re
+import struct
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 
@@ -17,6 +18,7 @@ from classic_route_bridge_lanes98 import bind_bridge_lanes, verify_bridge_projec
 from build_route_catalogues98 import main as build_catalogues
 from import_local_kuid98 import config_key, label, read_config, reparse, scalar, scan_cdp, scan_folder
 from normalize_local_route_track98 import normalize_track
+from plan_official_route_bindings98 import actor_records
 from prepare_classic_route_ground98 import prepare as prepare_terrain
 from classic_route_water98 import has_water_header, prepare_water
 from prepare_external_route_geometry98 import native_inputs
@@ -118,6 +120,21 @@ def profile_inputs(path):
     native = decode_session(path / "profile.dat", include_evidence=True, require_editor_trailer=True)
     semantics = session_inventory(path)
     return native, semantics
+
+
+def source_identity_ceiling(frames, route_obs, profile_dat, profile, semantics):
+    track = max((frame[2] for frame in frames), default=0)
+    route_actors = max((row[0] for row in actor_records(route_obs)), default=0)
+    profile_actors = max((row["recordId"] for row in semantics["objects"]), default=0)
+    profile_rules = max((row["recordId"] for row in semantics["rules"]), default=0)
+    managers = max((struct.unpack_from("<I", profile_dat, train["sourceTrainOffset"] - 4)[0]
+                    for train in profile["trains"]), default=0)
+    # Prepared profile metadata stores the largest source ID. The runtime
+    # allocator starts at the next ID and persists that exclusive cursor.
+    ceiling = max(track, route_actors, profile_actors, profile_rules, managers)
+    if ceiling >= 0xfffffffe:
+        raise ValueError("Classic authored source identities leave no room for runtime allocation")
+    return ceiling
 
 
 def authored_banks(assets, route, map_id, route_key, profile_key, profile_id, config, bundle, ceiling, semantics,
@@ -303,8 +320,10 @@ def prepare(options):
             externalGroundCatalogue98=dict(manifestSha256=sha(paint_dir / "manifest.json"),
                                            sourceGndSha256=digest(route_bank["mapfile.gnd"]))))
         _, frames = validate_trk(raw)
+        ceiling = source_identity_ceiling(frames, route_bank["mapfile.obs"], session_bank["profile.dat"],
+                                          profile, semantics)
         catalogues, dat_sha = authored_banks(assets, route, map_id, route_kuid, profile_kuid, profile_id,
-                                             profile_config, bundle, max(frame[2] for frame in frames), semantics,
+                                             profile_config, bundle, ceiling, semantics,
                                              contacts, bound_rules)
         configs = Path(scratch) / "explicit-configs"
         configs.mkdir()
