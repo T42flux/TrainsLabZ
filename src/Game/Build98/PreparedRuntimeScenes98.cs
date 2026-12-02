@@ -100,8 +100,13 @@ public static partial class PreparedRuntimeScenes98
     {
         var withdrawals = ApplyLibraryRemovals98(inbox);
         var folders = Directory.EnumerateDirectories(inbox).Where(path => !Path.GetFileName(path).StartsWith('.'));
-        var sources = folders.Concat(SelectedFolders(inbox)).Order(StringComparer.Ordinal).ToArray();
-        if (sources.Length == 0) return stock;
+        var previous = LastAdmissions98(store);
+        var sources = PrioritizeInputs98(SelectedFolders(inbox), folders, previous);
+        if (sources.Length == 0)
+        {
+            RememberAdmissions98(store, previous, []);
+            return stock;
+        }
         stock = Path.TrimEndingDirectorySeparator(Path.GetFullPath(stock));
         if (UserSessionRegistry93.Within(stock, store))
             throw new InvalidDataException("Prepared runtime scene storage must be outside installed assets.");
@@ -116,7 +121,7 @@ public static partial class PreparedRuntimeScenes98
         var edits = new Dictionary<string, JsonObject>(StringComparer.OrdinalIgnoreCase);
         foreach (string source in sources)
         {
-            if (packages.Count == 64)
+            if (packages.Count == RouteLimit98)
             {
                 DebugLog.Add(DebugSeverity.Warning, "prepared-runtime-scene",
                     "64 prepared routes are active. Further inbox entries are deferred until a slot is available.");
@@ -151,7 +156,11 @@ public static partial class PreparedRuntimeScenes98
                 DebugLog.Add(DebugSeverity.Warning, "prepared-runtime-scene", Path.GetFileName(source) + ": " + error.Message);
             }
         }
-        if (packages.Count == 0) return stock;
+        if (packages.Count == 0)
+        {
+            RememberAdmissions98(store, previous, packages);
+            return stock;
+        }
 
         var members = StockMembers(stock).OrderBy(file => file.Relative, StringComparer.Ordinal).ToArray();
         var stamp = new StringBuilder(stock).Append('\n');
@@ -203,6 +212,7 @@ public static partial class PreparedRuntimeScenes98
             overlay.Any(file => HashFile(Member(target, file.Key)) != file.Value.Digest) ||
             reboundEditors.Any(file => HashFile(Member(target, file.Key)) != Hash(file.Value)))
             throw new InvalidDataException("The prepared scene view differs from its release inputs.");
+        RememberAdmissions98(store, previous, packages);
         return target;
     }
 

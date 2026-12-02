@@ -45,6 +45,7 @@ from check_vehicle_import98 import (  # noqa: E402
 )
 from import_local_kuid98 import SOURCE_ERRORS, checked_key, label, rights_restricted, safe_member, scalar, write_json  # noqa: E402
 from classic_vehicle_materials98 import ClassicVehicleConversion  # noqa: E402
+from classic_engine_sound98 import ramping_samples  # noqa: E402
 from prepare_local_vehicle98 import gl, levels  # noqa: E402
 from prepare_powered_vehicle98 import PreparedSource  # noqa: E402
 
@@ -245,8 +246,6 @@ def prepare(vehicle, output, stock_physics=STOCK_PHYSICS, product_bindings=None,
             saved = saved_states.get(name)
             if saved is not None and len(instance_meshes) < 2:
                 raise ValueError(f"{name} saved Queue100 input requires a multi-variant rigid Product")
-            if saved is None and len(instance_meshes) > 1 and quantity:
-                raise ValueError(f"{name} requires a saved original Queue100 frame for exact initial variant choices")
             effective_count = quantity
             category = None
             if saved is not None:
@@ -296,6 +295,16 @@ def prepare(vehicle, output, stock_physics=STOCK_PHYSICS, product_bindings=None,
                 not isinstance(aliases, dict) or engine_ref not in {kuid_of(value) for value in aliases.values()}):
             raise ValueError(f"Enginespec {label(engine_key)} omits the authored obsolete binding for {label(engine_ref)}")
         prepared_engine = engine_key != engine_ref or stock_engine is None or stock_engine.get("sha256") != engine_sha
+        sound_ref = None
+        diesel_sound = None
+        if diesel and "enginesound" in cfg:
+            sound_ref = kuid_of(cfg["enginesound"])
+            if sound_ref is None:
+                raise ValueError("The authored enginesound is not an exact KUID")
+            sound, sound_cfg, sound_key, sound_prepared = source("enginesound", sound_ref, "enginesound")
+            if sound_key != sound_ref:
+                raise ValueError("Basic diesel admission requires the exact authored enginesound")
+            diesel_sound = {"kuid": list(sound_key), "samples": ramping_samples(sound_cfg, sound_prepared.files, sound.read)}
 
         entries = bogey_entries(cfg)
         if not entries:
@@ -307,6 +316,7 @@ def prepare(vehicle, output, stock_physics=STOCK_PHYSICS, product_bindings=None,
         icons = {kuid_of(value) for field, value in cfg.items()
                  if field.startswith("icon") and field[4:].isdigit()} - {None}
         declared_extra = declared - {key for key, _ in entries} - {engine_ref} - queue_references - icons
+        declared_extra.discard(sound_ref)
         if declared_extra:
             raise ValueError("The traincar declares dependencies beyond its bogeys and enginespec: " +
                              ", ".join(label(key) for key in sorted(declared_extra)))
@@ -321,6 +331,8 @@ def prepare(vehicle, output, stock_physics=STOCK_PHYSICS, product_bindings=None,
                 (frames / f"{ordinal}.bin").write_bytes(frame)
         body.unpack(raw / "body")
         engine.unpack(raw / "engine")
+        if diesel_sound is not None:
+            sound.unpack(raw / "enginesound")
         for role, (product, _) in queue_sources.items():
             if role in queue_models:
                 product.read("config.chump")
@@ -443,6 +455,8 @@ def prepare(vehicle, output, stock_physics=STOCK_PHYSICS, product_bindings=None,
         for name, image in cv.images.items():
             (stage / "textures" / name).write_bytes(image)
         sources = {"body": body_prepared.provenance(), "engine": engine_prepared.provenance()}
+        if diesel_sound is not None:
+            sources["enginesound"] = sound_prepared.provenance()
         for point, index in enumerate(mounts):
             sources[f"bogey-{point}"] = bogey_sources[index][3].provenance()
         for role, (product, owner) in queue_sources.items():
@@ -463,6 +477,8 @@ def prepare(vehicle, output, stock_physics=STOCK_PHYSICS, product_bindings=None,
                 "resolutions": receipt["resolutions"]}
         if diesel:
             spec["powered"] = True
+            if diesel_sound is not None:
+                spec["engineSound"] = diesel_sound
         elif prepared_engine:
             spec["engineProvider"] = list(engine_key)
         if cv.bump_bank:

@@ -10,7 +10,6 @@ import os
 import re
 import struct
 import tempfile
-import wave
 
 from import_local_kuid98 import (MIB, SOURCE_ERRORS, Source, checked_key, chunks, config_key, data_root, make_source,
                                  reparse, safe_member, same_tree, scalar, scan_inputs, write_json)
@@ -20,6 +19,7 @@ from prepare_local_vehicle98 import WagonConversion, asset_label, digest, gl, le
 from build55_crossing_anim import Kin
 from build_vehicle_animation_resources74 import skeleton
 from chump_read import decode_kuid
+from classic_engine_sound98 import pcm_sample
 
 
 SCHEMA = "trainzlab-local-vehicle-preparation/3"
@@ -189,15 +189,7 @@ def animation_rows(asset, model, clip, parts):
 
 
 def read_audio_sample(asset, member, directory):
-    raw = asset.read(member)
-    with asset.files[member].open("rb") as source, wave.open(source) as wav:
-        encoding = wav.getparams()
-        if encoding.comptype != "NONE" or encoding.nchannels not in (1, 2) or encoding.sampwidth != 2:
-            raise ValueError(f"Unsupported authored WAV encoding {member}")
-        if len(wav.readframes(encoding.nframes)) != encoding.nframes * encoding.nchannels * encoding.sampwidth:
-            raise ValueError(f"Truncated authored WAV sample {member}")
-    return {"file": f"original/{directory}/{member}", "sha256": digest(raw), "frames": encoding.nframes,
-            "channels": encoding.nchannels, "sampleRate": encoding.framerate}
+    return pcm_sample(asset.read(member), member, directory)
 
 
 def audio_rows(raw, horn_requested, engine_requested):
