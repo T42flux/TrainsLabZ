@@ -1397,13 +1397,14 @@ public static partial class SplineBuilder
                     nextAt = MathF.Max(nextAt, dist);
                     continue;
                 }
+                bool rigidCatenary = UsesClassicRigidCatenary98(asset);
                 if (importedDirections is not null && UsesClassicImportedRoles98(asset) &&
-                    !carriedRoadPairs.Contains((chain[k], chain[k + 1])) && !carriedRoadPairs.Contains((chain[k + 1], chain[k])))
+                    (rigidCatenary || !carriedRoadPairs.Contains((chain[k], chain[k + 1])) && !carriedRoadPairs.Contains((chain[k + 1], chain[k]))))
                 {
                     int end = k + 1;
                     while (end + 1 < cn && drawRun[chain[end]] == runIndex &&
                         !IsRailConnector(clazz, chainPts[end], chainPts[end + 1], connectors) &&
-                        !carriedRoadPairs.Contains((chain[end], chain[end + 1])) && !carriedRoadPairs.Contains((chain[end + 1], chain[end])) &&
+                        (rigidCatenary || !carriedRoadPairs.Contains((chain[end], chain[end + 1])) && !carriedRoadPairs.Contains((chain[end + 1], chain[end]))) &&
                         (authored ? importedDirections.TryGetValue((chain[end], chain[end + 1]), out var following) && following == directed
                                   : !importedDirections.ContainsKey((chain[end], chain[end + 1]))))
                         end++;
@@ -1414,7 +1415,8 @@ public static partial class SplineBuilder
                         section.Reverse();
                         if (preserve is not null) Array.Reverse(preserve);
                     }
-                    bool conform = fix23 && clazz == "road" && (authored || RunClassEquals(assets, styles, runAt[chain[k]], clazz));
+                    bool conform = fix23 && clazz == "road" && !rigidCatenary &&
+                        (authored || RunClassEquals(assets, styles, runAt[chain[k]], clazz));
                     EmitImportedClassSpline98(assets, stats, asset, section, preserve, lift, conform, corridor, network);
                     if (conform && assets.Terrain is { Sections.Count: > 0 })
                     {

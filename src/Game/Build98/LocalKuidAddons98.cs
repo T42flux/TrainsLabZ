@@ -383,7 +383,9 @@ public static partial class AssetLoader
             throw new InvalidDataException("Classic rigid road source config SHA-256 mismatch.");
         var owner = ClassicSourceGroundTextures98.RawSpline.ReadOwner(configName, bytes, key);
         if (!owner.RigidLegacyRoad || asset.Class != owner.Class || asset.SegmentLengthM != owner.Length ||
-            asset.GroundedOffsetM != owner.Grounded || asset.Upright != owner.Upright || asset.Roles.Count != 1)
+            !asset.SourceType.Equals(owner.Type, StringComparison.OrdinalIgnoreCase) ||
+            asset.GroundedOffsetM != owner.Grounded || asset.Upright != owner.Upright ||
+            asset.Roles.Count != 1 || !asset.Roles.ContainsKey("body"))
             throw new InvalidDataException("Prepared Classic rigid road disagrees with its authored body or config.");
         var files = OriginalMembers(original).Distinct(StringComparer.OrdinalIgnoreCase)
             .ToDictionary(member => member, _ => Array.Empty<byte>(), StringComparer.OrdinalIgnoreCase);

@@ -47,12 +47,17 @@ internal sealed record PreparedVehicleNumbers98(
     internal static PreparedVehicleNumbers98? Read(string directory, JsonElement row, SurveyorNativeConfig config,
         List<MeshData> meshes, int meshBase)
     {
-        if (!config.Fields.Any(field => field.Name is "fonts" or "fonts-path")) return null;
-        float declared = PreparedElectricVehicle98.Number(config, "fonts");
+        float declared = PreparedElectricVehicle98.Number(config, "fonts", -1f);
+        if (declared is -1 or 0) return null;
         if (declared is < 1 or > 5 || declared != (int)declared)
             throw new InvalidDataException("Invalid Classic TrainCar font count.");
         int count = (int)declared;
-        string prefix = ClassicSourceGroundTextures98.ResolveRelative(config.ReadText("fonts-path"), "");
+        string? fontPath = config.Fields.Any(field => field.Name == "fonts-path") ? config.ReadText("fonts-path") : null;
+        if (string.IsNullOrEmpty(fontPath) && PreparedElectricVehicle98.Number(config, "trainz-build", 0f) < 2.5f)
+            fontPath = config.ReadText("asset-filename").ToLowerInvariant();
+        if (string.IsNullOrEmpty(fontPath))
+            throw new InvalidDataException("Classic TrainCar fonts lack an authored path.");
+        string prefix = ClassicSourceGroundTextures98.ResolveRelative(fontPath, "");
         var glyphs = new TextureImage?[count][];
         var members = row.GetProperty("sources").GetProperty("body").GetProperty("members");
         long decodedBytes = 0;

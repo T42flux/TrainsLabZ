@@ -17,11 +17,18 @@ def main():
     parser.add_argument("stock", type=Path)
     parser.add_argument("fixture", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--state-root", type=Path, help="Fresh isolated state root on the stock assets' volume")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--baseline", action="store_true")
     mode.add_argument("--windows-only", action="store_true")
+    mode.add_argument("--seed-windows", action="store_true", help="Seed a fresh Windows game state with just the authored CDP2")
     args = parser.parse_args()
+    if args.seed_windows and args.state_root is None:
+        parser.error("--seed-windows requires a fresh --state-root game state")
     args.output.mkdir()
+    states = args.state_root or args.output
+    if args.state_root is not None:
+        states.mkdir(parents=args.seed_windows)
     activity = args.activity.read_text(encoding="utf-8-sig")
     dispatch = extract(activity, "    private void CopyPreparedKuidFolder98(", "    private void ShowLocalKuidPickerFailure98(")
     if not args.windows_only and args.baseline == ("TrainzLab.ClassicRouteImport.Stock98" in dispatch):
@@ -54,13 +61,16 @@ def main():
     phases = ("baseline",) if args.baseline else ("queue", "cold")
     if args.windows_only:
         phases = ("queue-windows", "cold-windows")
+    if args.seed_windows:
+        phases = ("seed-windows",)
     for phase in phases:
-        run([*command, phase, args.stock, args.fixture, args.output], args.output / f"{phase}.log", 240)
+        run([*command, phase, args.stock, args.fixture, args.output, states], args.output / f"{phase}.log", 240)
     (args.output / "binding.json").write_text(json.dumps(dict(
         activity=str(args.activity.resolve()), activitySha256=sha256(args.activity.read_bytes()).hexdigest(),
         runtime=str(runtime), runtimeSha256=sha256((runtime / "TrainzLab.dll").read_bytes()).hexdigest(),
         fixtureSha256=sha256((args.fixture / "fixture.json").read_bytes()).hexdigest(),
-        baseline=args.baseline, windowsOnly=args.windows_only), indent=2) + "\n", encoding="utf-8")
+        baseline=args.baseline, windowsOnly=args.windows_only, seedWindows=args.seed_windows, stateRoot=str(states.resolve())),
+        indent=2) + "\n", encoding="utf-8")
 
 
 def run(command, log, limit):

@@ -9,6 +9,9 @@ public static partial class SplineBuilder
         asset.UsesImportedSplineRoles98 && (asset.RigidLegacyRoad98 || asset.Roles.Count > 1) &&
         asset.Class is "road" or "fence" or "rail";
 
+    private static bool UsesClassicRigidCatenary98(SplineAssetInfo asset) =>
+        asset.RigidLegacyRoad98 && asset.SourceType.Trim().Equals("Catenary", StringComparison.OrdinalIgnoreCase);
+
     private sealed record ImportedSplineModule98(List<SplineAssetMeshInfo> Meshes, float Origin, float Width);
 
     private static ImportedSplineModule98 ImportedSplineModule(SceneAssets assets, SplineAssetInfo asset, string role)
@@ -116,7 +119,8 @@ public static partial class SplineBuilder
                         vertices.Add(words[at + 6]); vertices.Add(words[at + 7]);
                     }
                     foreach (uint index in source.Indices) indices.Add(first + index);
-                    stats.RoadPieces++;
+                    if (UsesClassicRigidCatenary98(asset)) stats.WirePieces++;
+                    else stats.RoadPieces++;
                 }
             }
             position = next;

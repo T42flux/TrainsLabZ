@@ -67,8 +67,9 @@ internal static class PreparedElectricCabControls98
             {
                 if (!attachments.TryGetValue(attachment, out var frame))
                     throw new InvalidDataException("Prepared legacy cab slot has no original attachment: " + name);
-                local = VehicleBoneCatalogue.ToRenderMatrix(new Vector3(frame.Position[0], frame.Position[1],
-                    frame.Position[2]), frame.Orientation);
+                // ClassicStaticIm98 supplies the attachment position in renderer axes.
+                local = VehicleBoneCatalogue.ToRenderMatrix(Vector3.Zero, frame.Orientation);
+                local.Row3 = new Vector4(frame.Position[0], frame.Position[1], frame.Position[2], 1f);
             }
             byte[] original = PreparedElectricVehicle98.ReadMember(directory, row, "interior", member, ClassicStaticIm98.MaximumMemberBytes);
             if (PreparedLocalVehicleStore98.Hash(original) != PreparedLocalVehicleStore98.Text(projected, "sourceMeshSha256"))

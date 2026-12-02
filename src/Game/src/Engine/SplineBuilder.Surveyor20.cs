@@ -45,7 +45,9 @@ public static partial class SplineBuilder
         foreach(var mesh in asset.Meshes)
             if(mesh.MeshId<0||mesh.MeshId>=view.Meshes.Count)throw new InvalidDataException("Original spline has an unresolved actual mesh.");
         var placements=new List<SplinePlacement>();var stats=new SplineBuildStats();float length=PolylineLength(actualCurrentPath);
-        if (asset.SourceType.Equals("Catenary", StringComparison.OrdinalIgnoreCase) || asset.Kuid == "-12:220")
+        if (UsesClassicRigidCatenary98(asset))
+            EmitImportedClassSpline98(view, stats, asset, actualCurrentPath, null, 0f, false, null, null);
+        else if (asset.SourceType.Equals("Catenary", StringComparison.OrdinalIgnoreCase) || asset.Kuid == "-12:220")
             EmitCatenary98(view, stats, placements, asset, actualCurrentPath, length, link.Kind == "rBkt");
         else if(link.Kind=="rBkt")EmitSurveyorBridge20(view,stats,asset,actualCurrentPath,length,carriedRoad??link.Children.Any(c=>view.AuthoredRoute is {} source&&source.Links.TryGetValue(c.Link,out var live)&&view.SplineAssets.TryGetValue(live.Kuid,out var child)&&child.Class=="road"));
         else if(asset.Class=="rail")

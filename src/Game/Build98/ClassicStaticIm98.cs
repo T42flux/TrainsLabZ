@@ -15,6 +15,7 @@ internal static class ClassicStaticIm98
     {
         internal float[]? Tangents { get; init; }
         internal string? Parent { get; init; }
+        internal bool RigidInfluence { get; init; }
     }
 
     internal sealed record Attachment(string Name, float[] Orientation, float[] Position);
@@ -38,7 +39,7 @@ internal static class ClassicStaticIm98
         if (remaining.Span.StartsWith("IDXM"u8)) remaining = remaining[4..];
 
         var parts = new List<Part>();
-        bool infoRead = false, lampsRead = false, emptyInfluences98 = false;
+        bool infoRead = false, lampsRead = false, emptyInfluences98 = false, rigidInfo = false;
         long packedGeometryBytes = 0;
         while (!remaining.IsEmpty)
         {
@@ -47,11 +48,12 @@ internal static class ClassicStaticIm98
             switch (section.Tag)
             {
                 case "INFO" when !infoRead:
-                    ReadInfo(section.Body.Span, memberName);
+                    rigidInfo = ReadInfo(section.Body.Span, memberName, legacyInfluences is not null);
                     infoRead = true;
                     break;
                 case "CHNK" when parts.Count < MaximumParts:
-                    parts.Add(ReadPart(section.Body, memberName, ref packedGeometryBytes, meshBudget, cancellation, allowTangents, bones is not null));
+                    parts.Add(ReadPart(section.Body, memberName, ref packedGeometryBytes, meshBudget, cancellation,
+                        allowTangents, bones is not null, legacyInfluences is not null));
                     break;
                 case "ATCH" when lampAttachments is not null && !lampsRead:
                     ReadLampAttachments(section.Body.Span, memberName, lampAttachments);
@@ -80,12 +82,14 @@ internal static class ClassicStaticIm98
                     throw Invalid(memberName, $"Unexpected or repeated IM section {section.Tag}");
             }
         }
+        if (legacyInfluences is not null && rigidInfo != (legacyInfluences.Count == 1))
+            throw Invalid(memberName, "INFO rigid declaration and INFL bank disagree");
         if (parts.Count == 0) throw Invalid(memberName, "No drawable IM parts");
         return parts.ToArray();
     }
 
     private static Part ReadPart(ReadOnlyMemory<byte> part, string name, ref long packedBytes, int meshBudget,
-        CancellationToken cancellation, bool allowTangents, bool allowParent)
+        CancellationToken cancellation, bool allowTangents, bool allowParent, bool allowRigidInfluences)
     {
         var header = part.Span;
         if (header.Length < 8) throw Invalid(name, "Truncated CHNK header");
@@ -109,9 +113,10 @@ internal static class ClassicStaticIm98
             }
         }
         if (material.IsEmpty || geometry.IsEmpty) throw Invalid(name, "CHNK requires one MATL and one GEOM section");
-        var (vertices, indices, tangents, parent) = ReadGeometry(geometry.Span, name, ref packedBytes, meshBudget, cancellation, allowTangents, allowParent);
+        var (vertices, indices, tangents, parent, rigidInfluence) = ReadGeometry(geometry.Span, name, ref packedBytes,
+            meshBudget, cancellation, allowTangents, allowParent, allowRigidInfluences);
         if (!neighbors.IsEmpty) CheckNeighborTable(neighbors.Span, indices.Length, name);
-        return new(id, material, vertices, indices) { Tangents = tangents, Parent = parent };
+        return new(id, material, vertices, indices) { Tangents = tangents, Parent = parent, RigidInfluence = rigidInfluence };
     }
 
     private static void CheckNeighborTable(ReadOnlySpan<byte> data, int cornerCount, string name)
@@ -124,8 +129,9 @@ internal static class ClassicStaticIm98
             throw Invalid(name, "Populated NINF triangle neighbors require their own receiver");
     }
 
-    private static (float[] Vertices, uint[] Indices, float[]? Tangents, string? Parent) ReadGeometry(ReadOnlySpan<byte> data, string name,
-        ref long packedBytes, int meshBudget, CancellationToken cancellation, bool allowTangents, bool allowParent)
+    private static (float[] Vertices, uint[] Indices, float[]? Tangents, string? Parent, bool RigidInfluence) ReadGeometry(
+        ReadOnlySpan<byte> data, string name, ref long packedBytes, int meshBudget, CancellationToken cancellation,
+        bool allowTangents, bool allowParent, bool allowRigidInfluences)
     {
         var reader = new Words(data, name);
         uint version = reader.Word();
@@ -145,7 +151,9 @@ internal static class ClassicStaticIm98
         long indexCount = version == 100 ? triangleIndices : reader.Word();
         uint faceNormals = version == 100 ? vertexCount : reader.Word();
         if (version == 103 && reader.Word() != 1) throw Invalid(name, "Only one GEOM texture-coordinate bank is supported");
-        if (version >= 102 && reader.Word() != 0) throw Invalid(name, "GEOM vertex influences require their own receiver");
+        uint influenceCount = version >= 102 ? reader.Word() : 0;
+        if (influenceCount != 0 && (!allowRigidInfluences || influenceCount != 1))
+            throw Invalid(name, "GEOM vertex influences require their own receiver");
         string? parent = null;
         uint parentBytes = version >= 200 ? reader.Word() : 0;
         if (parentBytes != 0)
@@ -200,7 +208,7 @@ internal static class ClassicStaticIm98
                 tangents[i + 1] = z;
                 tangents[i + 2] = -y;
             }
-        return (vertices, indices, tangents, parent);
+        return (vertices, indices, tangents, parent, influenceCount == 1);
     }
 
     private static void ReadLampAttachments(ReadOnlySpan<byte> data, string name, List<Attachment> target)
@@ -222,21 +230,26 @@ internal static class ClassicStaticIm98
         if (reader.Remaining != 0) throw Invalid(name, "Unexpected trailing signal lamp ATCH bytes");
     }
 
-    private static void ReadInfo(ReadOnlySpan<byte> data, string name)
+    private static bool ReadInfo(ReadOnlySpan<byte> data, string name, bool allowRigidInfluences)
     {
         var reader = new Words(data, name);
         uint version = reader.Word();
         if (version is < 100 or > 104) throw Invalid(name, $"Unsupported INFO version {version}");
         for (int i = 0; i < 7; i++) _ = reader.FiniteFloat(); // Source placement metadata, as in the host parser.
         _ = reader.Word();
+        bool rigidInfluences = false;
         if (version >= 102)
         {
-            if (reader.Word() != 0 || reader.Word() != 0)
+            uint first = reader.Word(), second = reader.Word();
+            // ANG1 LoadChunk_INFO copies these two declarations separately to +0x50 and +0x54.
+            rigidInfluences = allowRigidInfluences && first == 1 && second == 1;
+            if (!rigidInfluences && (first != 0 || second != 0))
                 throw Invalid(name, "INFO declares skeletal influences");
         }
         if (version == 104)
             for (int i = 0; i < 6; i++) _ = reader.FiniteFloat();
         if (reader.Remaining != 0) throw Invalid(name, "Unsupported trailing INFO fields");
+        return rigidInfluences;
     }
 
     private static (string Tag, ReadOnlyMemory<byte> Body) TakeSection(ref ReadOnlyMemory<byte> remaining, string name)
