@@ -1468,16 +1468,14 @@ public sealed partial class Scene : IDisposable
         var localPointMotors98 = AddLocalUkPointMotorBatches98(assets, yaws, fix22, stream);
         bool useStockMotorMounts98 = UseStockPointMotorMounts98(assets, stockRailGeometry);
 
-        // ANG1 0x4dd9e4 checks visibility before attaching the actor's drawable.
-        // Keep the source placement available to native track and checkpoint readers.
-        bool surveyor = EditorLoad94;
-        bool SkipSceneryPlacement(int index) => gateIndices.Contains(index) ||
-            !surveyor && assets.Placements[index].SurveyorOnly98;
+        // ANG1 0x4dd9e4 checks Surveyor mode independently of track traversal.
+        // The scene still registers each source occurrence for editor and save readback.
+        bool driver = !EditorLoad94;
         var counts = new int[assets.Meshes.Count];
         var assembly = LoadSceneryAssembly(assets, assemblySource);
         for (int i = 0; i < assets.Placements.Count; i++)
         {
-            if (SkipSceneryPlacement(i) || NightPlacement(i))
+            if (gateIndices.Contains(i) || NightPlacement(i))
                 continue;
             counts[assets.Placements[i].MeshId]++;
         }
@@ -1505,7 +1503,7 @@ public sealed partial class Scene : IDisposable
 
         for (int i = 0; i < assets.Placements.Count; i++)
         {
-            if (SkipSceneryPlacement(i) || NightPlacement(i))
+            if (gateIndices.Contains(i) || NightPlacement(i))
                 continue;
             SceneryPlacementData p = assets.Placements[i];
             MeshData src = assets.Meshes[p.MeshId];
@@ -1551,7 +1549,7 @@ public sealed partial class Scene : IDisposable
             }
             batch.Models[slot] = model;
             BindJunctionVisual89(assets,i,p,batch,slot,model);
-            if (localPointMotors98?.Contains(i) == true)
+            if (driver && p.SurveyorOnly98 || localPointMotors98?.Contains(i) == true)
             {
                 batch.HiddenSlots89 ??= new bool[batch.Count];
                 batch.HiddenSlots89[slot] = true;
@@ -1580,7 +1578,7 @@ public sealed partial class Scene : IDisposable
         var nightCounts = new int[assets.Meshes.Count];
         for (int i = 0; i < assets.Placements.Count; i++)
         {
-            if (SkipSceneryPlacement(i) || !NightPlacement(i))
+            if (gateIndices.Contains(i) || !NightPlacement(i))
                 continue;
             nightCounts[assets.Placements[i].MeshId]++;
             NightSceneryPlacementCount++;
@@ -1606,11 +1604,16 @@ public sealed partial class Scene : IDisposable
         for (int i = 0; i < assets.Placements.Count; i++)
         {
             SceneryPlacementData p = assets.Placements[i];
-            if (SkipSceneryPlacement(i) || !NightPlacement(i))
+            if (gateIndices.Contains(i) || !NightPlacement(i))
                 continue;
             MeshData src = assets.Meshes[p.MeshId];
             SceneryBatch batch = nightBatchById[p.MeshId]!;
             int slot = nightFill[p.MeshId]++;
+            if (driver && p.SurveyorOnly98)
+            {
+                batch.HiddenSlots89 ??= new bool[batch.Count];
+                batch.HiddenSlots89[slot] = true;
+            }
             float yaw = MathHelper.DegreesToRadians(
                 crossingYaw.TryGetValue(i, out float cy) ? cy : yaws[i]);
             float scale = p.Scale == 0f ? 1f : p.Scale;

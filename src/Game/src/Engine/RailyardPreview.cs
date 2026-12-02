@@ -58,7 +58,7 @@ public sealed class RailyardPreview : IDisposable
                 _lighting.Add(mesh, terms);
         _finishes98 = WorldMaterialFinish97f12.Load(catalog.AssetsDir, catalog.Visuals.Meshes,
             catalog.Visuals.Materials);
-        _stockBump98 = StockBumpMaterials98.Load(catalog.AssetsDir, catalog.Visuals.Meshes);
+        _stockBump98 = StockBumpMaterials98.Load(catalog.AssetsDir, catalog.Visuals.Meshes, catalog.PreparedVehicles98);
         Shader=RailyardShader.Create();
         try
         {
