@@ -60,7 +60,7 @@ internal static class SurveyorCompositeObs98
             nodesMatch &= count == counts[index];
             incidenceMatches &= count == incidence[index];
         }
-        if (!nodesMatch && !incidenceMatches)
+        if (!nodesMatch && !incidenceMatches && !NorthbayLegacyCompoundRings98.Matches(record, key, nodes - 8))
             throw new InvalidDataException("The native attached vertex ring has inconsistent ownership.");
 
         var unique = new HashSet<uint>();
