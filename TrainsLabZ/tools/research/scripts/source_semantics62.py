@@ -95,18 +95,38 @@ def special_inventory(source,links):
     return out
 
 
-def session_inventory(source,resolver=None):
+SIZED_RULE_MANAGER_OFFSET = {5: 9, 6: 11}
+
+
+def session_inventory(source,resolver=None,*,rule_extent=None):
     source=Path(source);data=(source/'profile.dat').read_bytes();p=20;rules=[]
-    while data[p:p+4]==b'RVHB':
-        if p+16>len(data):raise ValueError('Truncated RVHB header')
+    limit=len(data)
+    trailer=bytes.fromhex('ffffffff10000000ebceedfe0500000000000000ffffffff')
+    if rule_extent is not None:
+        start,limit=rule_extent
+        if (start!=8 or limit>len(data) or start+8+len(trailer)>limit or
+                data[start:start+8]!=struct.pack('<II',5,0)):
+            raise ValueError('Unsupported native authored rule-bank header')
+    while p+4<=limit and data[p:p+4]==b'RVHB':
+        if p+16>limit:raise ValueError('Truncated RVHB header')
         cid,author_word,size=struct.unpack_from('<III',data,p+4);end=p+16+size
         # RVHB stores the same packed KUID author/revision word as type-13
         # Chump references, with the content word first. The top seven bits
         # are revision, not author ID (e.g. 0x0200edb2 is 60850, revision 1).
         from chump_read import decode_kuid
         user,cid,revision=decode_kuid(struct.pack('<II',author_word,cid))
-        if end+4>len(data):raise ValueError('Truncated RVHB rule')
-        body=data[p+16:end];i=body.find(b'ACS$')
+        if end+4>limit:raise ValueError('Truncated RVHB rule')
+        body=data[p+16:end]
+        version=struct.unpack_from('<I',body)[0] if len(body)>=4 else None
+        if (manager:=SIZED_RULE_MANAGER_OFFSET.get(version)) is not None:
+            name_at=manager+13
+            if len(body)<name_at:
+                raise ValueError(f'Truncated ScenarioBehavior{version} body framing')
+            i=name_at+4+struct.unpack_from('<I',body,name_at-4)[0]
+            if i>len(body)-16 or body[i:i+4]!=b'ACS$':
+                raise ValueError(f'Invalid ScenarioBehavior{version} property boundary')
+        else:
+            i=body.find(b'ACS$')
         if i<0:raise ValueError('RVHB instance chump absent')
         prefix=body[:i]
         if len(prefix)<21:raise ValueError('Truncated ScenarioBehavior prefix')
@@ -123,12 +143,25 @@ def session_inventory(source,resolver=None):
             prefix_flags=struct.unpack_from('<I',prefix,8)[0];prefix_byte12=prefix[16]
             prefix_extra=struct.unpack_from('<I',prefix,12)[0]
             length=struct.unpack_from('<I',prefix,17)[0];name_at=21;q=21+length
+        elif manager is not None:
+            # TS12 monolithic DAT4 uses a sized rule body. Its root-only
+            # layout stores the manager index independently from record ID.
+            if (len(prefix)<name_at+5 or serialized_id!=len(body)-8 or
+                    prefix[8:manager-1]!=bytes(manager-9) or prefix[manager-1]!=1 or prefix[manager+8]!=0 or
+                    i+16>len(body) or i+16+struct.unpack_from('<I',body,i+12)[0]!=len(body)):
+                raise ValueError(f'Unsupported ScenarioBehavior{version} body framing')
+            serialized_id=None
+            prefix_flags,prefix_extra=struct.unpack_from('<II',prefix,manager)
+            prefix_byte12=prefix[manager+8]
+            length=struct.unpack_from('<I',prefix,name_at-4)[0];q=name_at+length
         else:
             raise ValueError('Unsupported ScenarioBehavior serialization')
         if len(prefix)!=q+4 or length<1 or prefix[q-1]!=0:
             raise ValueError('Unsupported ScenarioBehavior serialization')
         authored_name=prefix[name_at:q-1].decode('utf-8')
         indent=struct.unpack_from('<I',prefix,q)[0]
+        if manager is not None and indent:
+            raise ValueError(f'Nested ScenarioBehavior{version} requires a verified native rule hierarchy')
         # A record's ID is the word preceding its tag, not the following ID.
         record_id=struct.unpack_from('<I',data,p-4)[0]
         tree=parse_chump(body[i:]);entity=resolver.resolve((user,cid,revision),referrer=f'RVHB {p}') if resolver else None
@@ -141,10 +174,12 @@ def session_inventory(source,resolver=None):
                           indent=indent,prefixFlags=prefix_flags,
                           prefixByte12=prefix_byte12,
                           serializationVersion=version,
-                          serializedExtra=prefix_extra if version==4 else 0,
-                          nativeManagerIndex=prefix_flags if version==4 else len(rules),
+                          serializedExtra=prefix_extra if version>=4 else 0,
+                          nativeManagerIndex=prefix_flags if version>=4 else len(rules),
                           prefixHex=prefix.hex()))
         p=end+4
+    if rule_extent is not None and data[p-4:limit]!=trailer:
+        raise ValueError('Unrecognized authored rule-bank trailer')
     ids=set()
     tree_version=max((r['serializationVersion'] for r in rules),default=3)
     # Native version4 loader2f1f9c stores prefixword8 in+b0; version3
@@ -201,5 +236,5 @@ def session_inventory(source,resolver=None):
     return dict(rules=rules,rulesExecuted=False,
                 roots=sorted((i for i,r in enumerate(rules) if r['parent'] is None),key=lambda i:rules[i]['nativeManagerIndex']),
                 scenarioTreeVersion=tree_version,
-                scenarioTreeSupported=tree_version in (3,4),objects=objects,
+                scenarioTreeSupported=tree_version in (3,4,5,6),objects=objects,
                 profileObsSha256=hashlib.sha256(obsfile.read_bytes()).hexdigest() if obsfile.exists() else None)

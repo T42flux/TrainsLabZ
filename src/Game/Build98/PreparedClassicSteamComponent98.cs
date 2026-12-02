@@ -10,6 +10,49 @@ namespace TrainzLab.Assets;
 internal static class PreparedClassicSteamComponent98
 {
     internal const string Schema = "trainzlab-classic-steam-component/1";
+    internal const string VehicleSchema = "trainzlab-classic-steam-vehicle/1";
+
+    internal static bool HasSteamGeometry(string schema) => schema is Schema or VehicleSchema;
+
+    internal static NativeEditorVehicle93 ReadPlacement(string directory, JsonElement row, SurveyorNativeKuid resource)
+    {
+        // A retained TrainControls9 record can prove a complete selected vehicle frame
+        // for fresh Driver placement even when its original formation is read-only in Surveyor.
+        var proof = row.GetProperty("sourcePlacement");
+        byte[] bytes = PreparedLocalVehicleStore98.Read(Path.Combine(directory, "original", "placement.trc"), 8 * 1024 * 1024,
+            PreparedLocalVehicleStore98.Text(proof, "bankSha256"));
+        var bank = new NativeTrainAuthoringBank93(bytes, false);
+        uint trainId = proof.GetProperty("train").GetUInt32();
+        int ordinal = proof.GetProperty("ordinal").GetInt32();
+        var manager = bank.Read().SingleOrDefault(train => train.Key.Id == trainId);
+        if (manager is null || (uint)ordinal >= manager.Vehicles.Count || manager.Vehicles[ordinal].Resource != resource)
+            throw new InvalidDataException("Classic steam placement names a different native vehicle.");
+        var vehicle = manager.Vehicles[ordinal];
+        byte[] record = bank.Record(trainId);
+        if (NativeTrainAuthoringBank93.U(record, 24) != 9 || manager.Vehicles[0].PrefixOffset != 48)
+            throw new InvalidDataException("Classic steam placement requires its original TrainControls9 frame.");
+        var state = new NativeTrainTrailer93(record[manager.TailOffset..], manager.Vehicles.Count).VehicleStatePass();
+        int start = 0;
+        for (int i = 0; i <= ordinal; ++i)
+        {
+            int size = NativeTrainStockBroker93.VehicleStateSize98(state.AsSpan(start));
+            if (size == 0) throw new InvalidDataException("Classic steam placement has no complete selected Vehicle102 state.");
+            if (i == ordinal)
+            {
+                byte[] secondary = state.AsSpan(start, size).ToArray();
+                var primary = record.AsSpan(vehicle.PrefixOffset, vehicle.BodyOffset + vehicle.BodyLength - vehicle.PrefixOffset);
+                byte[] frame = new byte[primary.Length + size];
+                primary.CopyTo(frame);
+                secondary.CopyTo(frame, primary.Length);
+                if (!NativeTrainStockBroker93.HasEmptyProductPass98(secondary) ||
+                    PreparedLocalVehicleStore98.Hash(frame) != PreparedLocalVehicleStore98.Text(proof, "frameSha256"))
+                    throw new InvalidDataException("Classic steam placement differs from the complete original vehicle span.");
+                return vehicle;
+            }
+            start += size;
+        }
+        throw new InvalidDataException("Classic steam placement has no selected native vehicle.");
+    }
 
     internal static EngineData Engine(string directory, JsonElement row, SurveyorNativeKuid request)
     {

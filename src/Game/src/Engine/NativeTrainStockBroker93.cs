@@ -208,7 +208,7 @@ public sealed class NativeTrainStockBroker93
 
     private static bool IsBaggageCar(NativeEditorVehicle93 car) => car.Resource.User == -1 && car.Resource.Content == 100159;
 
-    private static int VehicleStateSize98(ReadOnlySpan<byte> state)
+    internal static int VehicleStateSize98(ReadOnlySpan<byte> state)
     {
         // ANG1 Vehicle writer 0x4dcb44 -> virtual 0x7554f8 -> string writer
         // 0x86918c. The optional ACS$ state precedes the component count.

@@ -41,9 +41,7 @@ namespace TrainzLab.Engine
 
         private static (int Offset,int Length) Section(byte[] dat)
         {
-            if (U(dat,0)!=3) throw new NotSupportedException("Unknown native profile version for junction points.");
-            int lengthAt=checked(8+(int)U(dat,4));
-            int offset=checked(lengthAt+4),length=checked((int)U(dat,lengthAt));
+            var (offset,length)=NativeProfileDat98.EditablePrefix(dat,2)[1];
             if (offset>dat.Length-length || length<16 || U(dat,offset)!=(uint)(length-4) ||
                 U(dat,offset+4)!=0xfeedceeb || U(dat,offset+8)!=1 || U(dat,offset+length-4)!=uint.MaxValue)
                 throw new InvalidDataException("Unsupported native profile junction point block.");

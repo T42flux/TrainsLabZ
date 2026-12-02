@@ -70,7 +70,9 @@ public static partial class ClassicSourceGroundTextures98
                 var first = tokens[cursor++];
                 string token = first.Value;
                 object value = token == "{" ? Read(depth + 1) : Unquote(token);
-                if (depth == 0 && name is ("trackoffsets" or "trackdirections") && value is string list && token[0] != '"')
+                if (depth == 0 && name == "kuid" && int.TryParse(token, NumberStyles.None, CultureInfo.InvariantCulture, out int compactKuid))
+                    value = compactKuid;
+                if (depth == 0 && name is ("trackoffsets" or "trackdirections" or "chunky_info") && value is string list && token[0] != '"')
                 {
                     var previous = first;
                     while (cursor < tokens.Count && (list.EndsWith(',') || tokens[cursor].Value.StartsWith(',')))

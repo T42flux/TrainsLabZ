@@ -36,6 +36,7 @@ SCHEMA = "trainzlab-local-addons/1"
 KUID_FOLDER = re.compile(r"kuid(2?)\s+([-_]?\d+)\s+(\d+)(?:\s+(\d+))?$", re.I)
 KUID_TAG = re.compile(r"<kuid(2?):(-?\d+):(\d+)(?::(\d+))?>$", re.I)
 TOKEN = re.compile(r'//[^\r\n]*|"(?:\\.|[^"\\])*"|<[^>\r\n]+>|[{}]|[^\s{}"]+')
+OPTIONAL_TEXT_FIELDS = {"author", "contact-email", "contact-website", "description", "license", "organisation"}
 SOURCE_ERRORS = (ValueError, OSError, KeyError, IndexError, TypeError, UnicodeError,
                  struct.error, AssertionError, ChumpError, JaError, MeshParseError, StopIteration)
 MIB = 1024 * 1024
@@ -118,14 +119,13 @@ def parse_text_config(blob):
             name = raw.strip('"').lower()
             next_token = tokens[cursor] if cursor < len(tokens) else None
             value = next_token[0] if next_token is not None else None
-            # Authored profiles can leave description blank before a named container or closing brace.
-            if name == "description":
-                if next_token is None:
+            # Trainz can emit empty, unquoted metadata fields on their own line.
+            if name in OPTIONAL_TEXT_FIELDS:
+                if next_token is None or value == "}":
                     value = ""
                 elif re.search(r"[\r\n]", text[field.end():next_token.start()]):
-                    following_container = (value not in ("{", "}") and not value.startswith(('"', '<')) and
-                                           cursor + 1 < len(tokens) and tokens[cursor + 1][0] == "{")
-                    if value == "}" or following_container:
+                    following_field = re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_-]*", value)
+                    if following_field:
                         value = ""
             if value is not None and value != "":
                 cursor += 1
@@ -135,14 +135,14 @@ def parse_text_config(blob):
                 value = read(depth + 1)
             elif value.startswith('"'):
                 value = re.sub(r'\\(["\\])', r'\1', value[1:-1])
-            elif not depth and name in ("trackoffsets", "trackdirections"):
+            elif not depth and name in ("trackoffsets", "trackdirections", "chunky_info"):
                 previous = next_token
                 while cursor < len(tokens) and (value.endswith(",") or tokens[cursor][0].startswith(",")):
                     following = tokens[cursor]
                     if following[0] in ("{", "}") or re.search(r"[\r\n]", text[previous.end():following.start()]):
                         break
                     if len(value) + len(following[0]) > 8192:
-                        raise ValueError("Classic bridge lane declaration exceeds 8192 characters")
+                        raise ValueError(f"Classic {name} declaration exceeds 8192 characters")
                     value += following[0]
                     previous = following
                     cursor += 1
@@ -241,7 +241,10 @@ class Source:
 
 def make_source(origin, expected, config, extract):
     value = config.get("kuid")
-    if expected is not None and isinstance(value, list) and value == [expected[1]]:
+    content_only = expected is not None and (
+        isinstance(value, list) and value == [expected[1]] or
+        expected[0] == -1 and isinstance(value, str) and value == str(expected[1]))
+    if content_only:
         # The legacy CDP adapter validates content-only configs against the
         # typed package member identity. The containing KUID supplies its author.
         key = expected
@@ -281,7 +284,15 @@ def scan_folder(path, *, skip_directory=None):
                         yield file.relative_to(path).as_posix(), file.read_bytes
         put_members(dest, members())
     raw = files[cfg].read_bytes()
-    source = make_source(str(path), folder_key(path.name), read_config(cfg, raw), extract)
+    config = read_config(cfg, raw)
+    expected = folder_key(path.name)
+    content = config.get("kuid")
+    if expected is None and cfg == "config.txt" and isinstance(content, str) and content.isascii() and content.isdecimal():
+        # Open for Edit appends the asset name after the built-in KUID directory prefix.
+        legacy = re.fullmatch(r"kuid\s+(-1)\s+(\d+)\s+\S.*", path.name, re.I)
+        if legacy and int(legacy[2]) == int(content):
+            expected = checked_key(-1, int(content), 127)
+    source = make_source(str(path), expected, config, extract)
     source.config_bytes = raw
     source.config_member = files[cfg].name
     return source
@@ -491,7 +502,13 @@ def single_mesh_track(cfg):
 
 
 def rights_restricted(cfg):
-    return any(re.search(r'\bpayware\b|\bpaid content\b|\brequires purchase\b', str(value), re.I)
+    def indicates_paid_content(name, value):
+        if name == "license" and re.fullmatch(
+                r"\s*To include as a payware or fee item, you must have permission to use\.\s*", str(value), re.I):
+            return False
+        return re.search(r'\bpayware\b|\bpaid content\b|\brequires purchase\b', str(value), re.I) is not None
+
+    return any(indicates_paid_content(name, value)
                for name, value in cfg.items() if name in ("license", "description", "username")) or any(
                    str(scalar(cfg, name, "0")).lower() not in ("", "0", "false")
                    for name in ("payware", "is-payware", "payware-status", "privileges", "drm"))
@@ -502,7 +519,7 @@ def unsupported(source):
     if rights_restricted(cfg):
         return "Payware or rights-restricted metadata"
     if source.kind in ("map", "profile"):
-        return "Supply the matching map and profile together with --route-environment and --route-track-materials"
+        return "Supply the matching map and profile together with --route-track-materials and an authored environment if needed"
     if source.kind == "traincar" and str(scalar(cfg, "engine", 0)) == "1" and cfg.get("pantograph"):
         return "For a supported powered traincar, use --powered-vehicle with its original binary-config sources"
     if any(scalar(cfg, name, "") for name in ("script", "class")):
@@ -671,6 +688,7 @@ def authored_scenery_lighting(terms, name, material_type):
 
 class Conversion:
     def __init__(self, payload):
+        self.payload = payload
         self.files = {path.relative_to(payload).as_posix().lower(): path for path in payload.rglob("*") if path.is_file()}
         self.materials = []
         self.meshes = []
@@ -1180,6 +1198,51 @@ def convert_consist(source, payload, output):
     return {}, row
 
 
+def authored_chunky_track(source, conversion, spline, ordinary_legacy_rail):
+    config = source.config
+    if not {"chunky_mesh", "chunky_info"} & config.keys():
+        return
+    profile = config.get("chunky_info")
+    atlas = scalar(config, "chunky_mesh")
+    if not ordinary_legacy_rail or set(spline["roles"]) != {"body"} or not isinstance(atlas, str) or not atlas:
+        raise ValueError("Classic ChunkyTrack requires a legacy rail, a preview body and its authored atlas")
+    original = source.config_bytes
+    if not original or not source.config_member:
+        raise ValueError("Classic ChunkyTrack requires its original config member")
+    if original.startswith(b"ACS$"):
+        fields = [(kind, payload) for name, kind, payload, _ in chunks(original[16:]) if name.lower() == "chunky_info"]
+        if len(fields) != 1 or fields[0][0] != 2 or len(fields[0][1]) != 28:
+            raise ValueError("Classic ChunkyTrack needs seven authored binary32 profile words")
+        profile = struct.unpack("<7f", fields[0][1])
+    elif isinstance(profile, str):
+        profile = [float(word) for word in profile.split(",", 7)]
+    else:
+        raise ValueError("Classic ChunkyTrack needs seven comma-separated profile numbers")
+    if len(profile) != 7 or any(not math.isfinite(word) for word in profile):
+        raise ValueError("Classic ChunkyTrack must use seven finite profile numbers")
+    try:
+        words = struct.unpack("<7f", struct.pack("<7f", *profile))
+        width = 2 * words[1]
+        rise, run = words[3] - words[0], words[1] - words[2]
+        if not width:
+            raise ValueError("Classic ChunkyTrack cannot have a zero width")
+        struct.pack("<4f", width, rise * rise + run * run, words[2] ** 2, words[2] / width)
+    except OverflowError as error:
+        raise ValueError("Classic ChunkyTrack profile cannot produce finite authored section vertices") from error
+    atlas = safe_member(atlas.replace("\\", "/")).as_posix()
+    texture = f"{atlas}/{posixpath.basename(atlas)}.texture"
+    member = conversion.texture_path(texture)
+    if member.casefold() not in (texture.casefold(), texture.casefold() + ".txt"):
+        raise ValueError("Classic ChunkyTrack atlas must be present at its authored source path")
+    prepared = conversion.texture(member)
+    ballast = conversion.add_material(source.name + "/ballast", prepared, [1, 1, 1, 1])
+    rail = conversion.add_material(source.name + "/rails", prepared, [1, 1, 1, 1])
+    source_atlas = conversion.files[member].relative_to(conversion.payload).as_posix()
+    config_leaf = posixpath.basename(source.config_member.replace("\\", "/"))
+    spline["chunkyTrack"] = dict(config=config_leaf, configSha256=hashlib.sha256(original).hexdigest(),
+                                atlas=source_atlas, ballastMaterialId=ballast, railMaterialId=rail)
+
+
 def convert(source, payload, output):
     if source.kind == "consist":
         return convert_consist(source, payload, output)
@@ -1271,6 +1334,7 @@ def convert(source, payload, output):
             row["spline"] = {"class": clazz, "type": str(scalar(cfg, "type", "")), "length": length,
                              "upright": int(scalar(cfg, "upright", 0)), "silent": bool(int(scalar(cfg, "is_silent", 0))),
                              "grounded": grounded, "roles": roles}
+            authored_chunky_track(source, c, row["spline"], bridge is None and simple_track is None and clazz == "rail")
             if bridge is not None:
                 row["spline"]["bridge"] = bridge
     except TextureError as error:
@@ -1984,10 +2048,13 @@ def main():
     vehicle.add_argument("--vehicle", help="Prepare a supported locomotive or unpowered traincar by exact user:content:revision")
     vehicle.add_argument("--prepared-traincar", action="store_true", help="Package one existing native prepared traincar directory")
     parser.add_argument("--red-corona-archive", type=Path, help="Local original ts12h.ja for the legacy red corona")
-    parser.add_argument("--route-environment", type=Path, help="Authored Classic route environment JSON for a map and profile pair")
+    parser.add_argument("--route-environment", type=Path,
+                        help="Use an explicit Classic route environment JSON and map ID instead of the native source")
     parser.add_argument("--route-track-materials", type=Path, help="Installed renderer material assignments for that Classic route")
     parser.add_argument("--vehicle-package", type=Path, action="append", default=[], metavar="FILE.tlkuid",
                         help="Exact prepared traincar package for a Classic route's authored profile; repeat as needed")
+    parser.add_argument("--spline-package", type=Path, action="append", default=[], metavar="FILE.tlkuid",
+                        help="Exact prepared ordinary spline package for a Classic route or profile; repeat as needed")
     parser.add_argument("sources", nargs="+", type=Path, help="Local folders, .cdp/.cdp2 files or .ja archives")
     args = parser.parse_args()
     destination = args.package or args.package_folder
@@ -1997,9 +2064,11 @@ def main():
     route_requested = args.route_environment is not None or args.route_track_materials is not None
     if args.vehicle_package and not route_requested:
         parser.error("--vehicle-package requires a Classic route import")
+    if args.spline_package and not route_requested:
+        parser.error("--spline-package requires a Classic route import")
     if route_requested:
-        if args.route_environment is None or args.route_track_materials is None:
-            parser.error("Classic route import requires --route-environment and --route-track-materials")
+        if args.route_track_materials is None:
+            parser.error("Classic route import requires --route-track-materials")
         if selected_vehicle or args.prepared_traincar:
             parser.error("Classic route import accepts a map and profile pair")
         if args.package and args.package.suffix.casefold() != ".zip":
@@ -2020,7 +2089,7 @@ def main():
             from import_classic_route_pair98 import import_pair
             rows = [import_pair(paths, state, assets, args.route_environment, args.route_track_materials,
                                 destination.absolute() if destination else None, archive=args.package is not None,
-                                vehicle_package=args.vehicle_package)]
+                                vehicle_package=args.vehicle_package, spline_package=args.spline_package)]
         elif args.prepared_traincar:
             rows = [package_prepared_traincar(paths[0], destination.absolute(), directory=args.package_folder is not None)]
         elif selected_vehicle:

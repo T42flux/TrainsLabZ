@@ -39,12 +39,7 @@ public sealed class NativeVehiclePopulation93
         SourceSha256=NativeDomainBytes93.Hash(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new{route=NativeDomainBytes93.Hash(route),profile=NativeDomainBytes93.Hash(profile),members=Vehicles.Select(v=>new{v.Member,v.TrainId,v.Ordinal,v.BodySha256})}));
     }
     public static IReadOnlyList<(int Offset,int Length)> ProfileBlocks(byte[] profile)
-    {
-        if(NativeDomainBytes93.U(profile,0)!=3)throw new NotSupportedException("Native edited profile needs the actual profile3 envelope.");
-        var result=new List<(int,int)>();int p=4;
-        for(int i=0;i<3;i++){int length=NativeDomainBytes93.Extent(profile,p);p=checked(p+4);if(p>profile.Length-length)throw new InvalidDataException("Profile block exceeds its owning DAT extent.");result.Add((p,length));p=checked(p+length);}
-        return result;
-    }
+        => NativeProfileDat98.EditablePrefix(profile,3);
     private static void Decode(string member,byte[] bytes,int offset,int length,IReadOnlyList<SurveyorTrainLayers20.Member> members,List<NativeTrainSource93> result)
     {
         byte[] block=bytes.AsSpan(offset,length).ToArray();var container=new SurveyorNativeRecords(block);if(container.EndOffset!=block.Length)throw new InvalidDataException("Unconsumed train-bank suffix.");

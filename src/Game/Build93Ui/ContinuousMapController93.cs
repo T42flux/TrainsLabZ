@@ -58,8 +58,21 @@ internal sealed class ContinuousMapController93
         WriteRequest();
     }
     public void BeginZoom(){if(Active&&!_blockedUntilRelease){OwnsGesture=true;_native.AllowLargeDollyRange=true;_native.StopTravel();}}
-    public void ReadNativeRequest(){if(Active){_requested=Math.Clamp(_native.DesiredDollyDistance,NativeRoamingCamera.MinimumDollyDistance,
-        _native.AllowLargeDollyRange?NativeRoamingCamera.LargeMaximumDollyDistance:NativeRoamingCamera.NormalMaximumDollyDistance);OwnsGesture=true;}}
+    public void ReadNativeRequest() => ReadNativeRequest(userGesture: true);
+    
+    public void AdoptWorldPose()
+    {
+        ReadNativeRequest(userGesture: false);
+        PreferredAngle(_native.Pitch);
+    }
+
+    private void ReadNativeRequest(bool userGesture)
+    {
+        if (!Active) return;
+        _requested = Math.Clamp(_native.DesiredDollyDistance, NativeRoamingCamera.MinimumDollyDistance,
+            _native.AllowLargeDollyRange ? NativeRoamingCamera.LargeMaximumDollyDistance : NativeRoamingCamera.NormalMaximumDollyDistance);
+        if (userGesture) OwnsGesture = true;
+    }
     public void PreferredAngle(float pitch){if(Active&&Radius<MapTransitionMath93.TopDownRadius&&float.IsFinite(pitch))PreferredPitch=Math.Clamp(pitch,-MathF.PI*.5f,0);}
     public void RequestFullMap()=>RequestRadius(MapTransitionMath93.PortMapRadius);
     public void RequireAdmission(){AwaitingAdmission=true;AdmissionFailed=false;CoverOpacity=1;_coverAge=0;}

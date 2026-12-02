@@ -22,15 +22,24 @@ public sealed class OriginalCabSoundPlayer : IDisposable
     public string SourceSha256 {get;}
     public int ActiveLoops=>loops.Count;
     public OriginalCabSoundPlayer(AudioEngine audio,CabSoundSources sources,CabControlRuntime owner,Func<bool> eligible)
+        : this(audio, sources.Interiors.TryGetValue(owner.Source.Kuid, out var interior) ? interior :
+            throw new InvalidDataException("Original cab has no local sound table."), sources.Sha256, owner, eligible, null) { }
+
+    internal OriginalCabSoundPlayer(AudioEngine audio, PreparedClassicCabAudio98 prepared,
+        CabControlRuntime owner, Func<bool> eligible)
+        : this(audio, prepared.Source, prepared.Digest, owner, eligible, prepared.Waves) { }
+
+    private OriginalCabSoundPlayer(AudioEngine audio, CabSoundSources.Interior source, string digest,
+        CabControlRuntime owner, Func<bool> eligible, IReadOnlyDictionary<string, byte[]>? localWaves)
     {
-        this.audio=audio;this.owner=owner;this.eligible=eligible;SourceSha256=sources.Sha256;
-        source=sources.Interiors.TryGetValue(owner.Source.Kuid,out var interior)?interior:
-            throw new InvalidDataException("Original cab has no local sound table.");
-        if(source.ConfigSha256!=owner.Source.ConfigSha256)
+        this.audio=audio; this.owner=owner; this.eligible=eligible; SourceSha256=digest;
+        this.source=source;
+        if(source.Kuid != owner.Source.Kuid || source.ConfigSha256!=owner.Source.ConfigSha256)
             throw new InvalidDataException("Cab control and sound tables differ in original interior identity.");
+        if (localWaves is not null) audio.BindPreparedClassicCabAudio98(localWaves);
         foreach(var sample in source.Samples.Values)
             if(sample.Missing)audio.OriginalSampleMissing(sample.Id);
-            else audio.RegisterOriginalSample(sample.Id,sample.Path!,sample.Sha256!);
+            else if (localWaves is null) audio.RegisterOriginalSample(sample.Id,sample.Path!,sample.Sha256!);
         owner.SoundRequested+=Apply;
     }
     private void Remember(CabControlRuntime.SoundEvent request,string? sample,bool played)
