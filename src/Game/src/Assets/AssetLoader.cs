@@ -523,7 +523,7 @@ public static partial class AssetLoader
         {
             if (highlandPlacementBase98) throw new InvalidDataException("A supplemental Trackside catalogue needs the ordinary base scenery owner.");
             AppendClassicInstalledTrackside98(assetsDir, mapDir, mapId, authoredRoute, installedTrackside98,
-                localAddons98.FreshSignalMeshOffset98, meshes, placements);
+                localAddons98, meshes, placements);
             LoadNativeAttachments(mapDir, placements);
         }
         AppendNorthbayScenery98(mapDir, catalogDir, mapMan, authoredTerrain, materials, meshes, textures, placements);

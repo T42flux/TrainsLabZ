@@ -600,8 +600,8 @@ public static class Program
             DebugLog.StartFile(logDir);
             if (shellMode)
             {
-                Assets.AssetLoader.ApplyDesktopLocalContentAtStartup98(assetsDir, stateDir);
                 assetsDir = PreparedRuntimeScenes98.Resolve(assetsDir, stateDir);
+                Assets.AssetLoader.ApplyDesktopLocalContentAtStartup98(assetsDir, stateDir);
             }
             using var window = new TrainzLabWindow(new EngineOptions
             {

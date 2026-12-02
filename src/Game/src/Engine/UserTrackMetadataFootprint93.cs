@@ -44,6 +44,20 @@ public sealed class UserTrackMetadataFootprint93
         }
         string index = NativeRouteContent111.EditorPlacementIndex97f11(map);
         string prefix = "maps/" + map + "/";
+        string bridge = "catalog/source_bridge_specs.json";
+        string? bridgeHash = null;
+        if (routeOnly98)
+        {
+            using var manifest = Read(prefix + "manifest.json");
+            if (manifest.RootElement.TryGetProperty("externalBridgeSpecs98", out var declaration))
+            {
+                if (manifest.RootElement.GetProperty("id").GetString() != map)
+                    throw new InvalidDataException("The bridge declaration belongs to another route.");
+                bridge = prefix + "source_bridge_specs.json";
+                bridgeHash = declaration.GetProperty("manifestSha256").GetString() ??
+                    throw new InvalidDataException("The route-local bridge source has no identity.");
+            }
+        }
         if (!collectCurveOwners)
         {
             // The remaining-domain projection consumes actual current
@@ -52,7 +66,7 @@ public sealed class UserTrackMetadataFootprint93
             foreach (string name in new[] { "source_scenery.json", "speedboards.json", "curve_geometry.json", "link_handles.json",
                 "source_attachments.json", "trackside_scripts.json", "crossing_data.json", "special_records.json" })
                 Verify(prefix + name);
-            Verify("catalog/source_bridge_specs.json");
+            Verify(bridge, bridgeHash);
             if (routeOnly98) return;
             using var sessions = Read(index);
             if (sessions.RootElement.GetProperty("schema").GetString() != "original-authored-session-placements/1")
@@ -66,7 +80,7 @@ public sealed class UserTrackMetadataFootprint93
             return;
         }
         foreach(string name in new[]{"source_scenery.json","speedboards.json","curve_geometry.json","link_handles.json"})using(Read(prefix+name)){}
-        using(Read("catalog/source_bridge_specs.json")){}
+        using(Read(bridge, bridgeHash)){}
         using(var attached=Read(prefix+"source_attachments.json"))
         {
             if(attached.RootElement.GetProperty("schema").GetString()!="native-source-attachments/1")throw new InvalidDataException("Unknown original attachment-coordinate schema.");

@@ -225,15 +225,20 @@ public sealed partial class TrainzLabWindow
             Button("railyard", "Open in Railyard",
                 new(footer.X + footer.W - 193 * d, footer.Y + (footer.H - 41 * d) / 2, 193 * d, 41 * d),
                 () => OpenImportedRailyard98(vehicle));
+        else if (_importedSelected98 is { RuntimeRoute: { } route })
+            RemoveButton(() => PreparedRuntimeScenes98.QueueLibraryRemoval98(_options.AssetsDir, _options.StateDir,
+                route.Map, route.Digest));
         else if (_options.PickLocalKuidPackage98 is not null &&
             _importedSelected98 is { Kind: "scenery" or "track" or "trackside" or "groundtexture" or "consist" } portable)
-            Button("remove", "Remove on Restart",
-                new(footer.X + footer.W - 193 * d, footer.Y + (footer.H - 41 * d) / 2, 193 * d, 41 * d),
-                () =>
-                {
-                    _importedStatus98 = "Checking whether this asset can be removed...";
-                    _importedRemoval98 = Task.Run(() => AssetLoader.QueueAndroidLocalRemovalFromAssets98(_options.AssetsDir, _options.StateDir, portable.Kuid));
-                }, enabled: _importedRemoval98 is null);
+            RemoveButton(() => AssetLoader.QueueAndroidLocalRemovalFromAssets98(_options.AssetsDir, _options.StateDir, portable.Kuid));
+
+        void RemoveButton(Func<string> queue) => Button("remove", "Remove on Restart",
+            new(footer.X + footer.W - 193 * d, footer.Y + (footer.H - 41 * d) / 2, 193 * d, 41 * d),
+            () =>
+            {
+                _importedStatus98 = "Checking whether this asset can be removed...";
+                _importedRemoval98 = Task.Run(queue);
+            }, enabled: _importedRemoval98 is null);
 
         void SortButton(string id, string label, ImportedSort98 sort, float x, float width) =>
             Button(id, label, new(x, list.Y, width, row), () => SortImportedContent98(sort),

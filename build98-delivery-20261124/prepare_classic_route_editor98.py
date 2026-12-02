@@ -11,6 +11,7 @@ import struct
 from import_local_kuid98 import config_key, label, parse_chump
 from prepare_fresh_session_bundles98 import draft_config, original_wire_inputs
 from stage_inherited_candidate98 import walk_stage
+from stage_prepared_classic_playtest98 import member as scene_member
 
 
 ROUTE_MEMBERS = ("config.chump", "mapfile.bmk", "mapfile.gnd", "mapfile.lyr", "mapfile.obs",
@@ -78,6 +79,8 @@ def prepare(input_plan, originals, layer_template, destination):
     input_plan = input_plan.resolve()
     plan = json.loads(input_plan.read_bytes())
     assets = (input_plan.parent / plan["assets"]).resolve()
+    require(plan["schema"] == "trainzlab-classic-playtest-input/1" and
+            not destination.resolve().is_relative_to(assets), "Use a verified input and a fresh output outside its asset tree")
     map_id, route_kuid = plan["map"], plan["kuid"]
     require(re.fullmatch(r"[a-z0-9][a-z0-9-]*", map_id), "Invalid Classic map identifier")
     route = Path("maps") / map_id
@@ -95,8 +98,10 @@ def prepare(input_plan, originals, layer_template, destination):
     original_cfg = parse_chump(route_data["config.chump"])
     require(original_cfg["kind"] == "map" and label(config_key(original_cfg["kuid"])) == route_kuid,
             "The original config does not match the registered map")
+    shared = {Path(item): sha for item, sha in declaration["playtestSources"].items()
+              if not Path(item).is_relative_to(route)}
     for item, sha in declaration["playtestSources"].items():
-        checked(assets / item, sha)
+        checked(scene_member(assets, item), sha)
     track = (base / "authored_route.trk").read_bytes()
     require(track == route_data["mapfile.trk"], "The runtime track differs from the retained Classic TRK")
     projection = json.loads((base / "source_scenery.json").read_bytes())
@@ -123,10 +128,11 @@ def prepare(input_plan, originals, layer_template, destination):
         output.mkdir(parents=True, exist_ok=True)
         for name in files:
             os.link(parent / name, output / name)
-    for member, expected in plan.get("sidecars", {}).items():
-        checked(assets / member, expected)
+    for member, expected in {**shared, **{Path(name): sha for name, sha in plan["sidecars"].items()}}.items():
+        source = scene_member(assets, member.as_posix())
+        checked(source, expected)
         (target / member).parent.mkdir(parents=True, exist_ok=True)
-        os.link(assets / member, target / member)
+        os.link(source, target / member)
 
     runtime_id = "route-editor-" + map_id
     editor = route / "surveyor"
@@ -166,8 +172,11 @@ def prepare(input_plan, originals, layer_template, destination):
         "assembly": to_text(route / "scenery_assembly.json"), "resources": to_text(resources),
         "files": [{"path": to_text(path), "sha256": digest((target / path).read_bytes())} for path in descriptor_paths],
     })
-    staged_plan = dict(plan, assets="TrainzResources", editorDescriptors={
+    staged_plan = dict(plan, assets="TrainzResources", editorDescriptors={**plan.get("editorDescriptors", {}),
         to_text(descriptor): digest((target / descriptor).read_bytes())})
+    if "kuidPackages" in plan:
+        staged_plan["kuidPackages"] = {str((input_plan.parent / name).resolve(strict=True)): sha
+                                       for name, sha in plan["kuidPackages"].items()}
     write_json(destination / "playtest-input.json", staged_plan)
     receipt = {"mapId": map_id, "routeKuid": route_kuid, "actors": len(mapping["records"]), "placements": occurrences,
                "sourceMembersExact": len(ROUTE_MEMBERS), "profileDatWritten": False, "descriptor": to_text(descriptor),

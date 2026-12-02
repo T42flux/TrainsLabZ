@@ -9,6 +9,7 @@ import struct
 
 from build_route_catalogues98 import DEFAULT_CONFIGS, actor_rows, compact_bytes, packed_kuid, resolve_configs
 from build57_attachments import read_tlsp
+from classic_external_scenery98 import KIND as EXTERNAL_KIND, RELATIVE as EXTERNAL_DECLARATION, prepare_external_scene
 from classic_installed_trackside98 import append_passive_trackside
 from prepare_classic_scene_models98 import ASSEMBLY, ATTACHMENTS, PLACEMENTS, SOURCE, prepare_static_scene, shift_placement_indices
 from stage_prepared_classic_playtest98 import iter_members, link_route_member, member, pinned, read
@@ -59,7 +60,7 @@ def editor_mapping(path, editor_obs, original, added, prefix, count):
     return compact_bytes(document)
 
 
-def prepare(input_plan, output, configs, projections=(), stock_assets=None):
+def prepare(input_plan, output, configs, projections=(), stock_assets=None, external=None):
     input_plan = input_plan.resolve(strict=True)
     plan = read(input_plan)
     source = (input_plan.parent / plan["assets"]).resolve(strict=True)
@@ -74,7 +75,24 @@ def prepare(input_plan, output, configs, projections=(), stock_assets=None):
     original_obs = directory / "native-source/route/mapfile.obs"
     actors = list(actor_rows(original_obs.read_bytes()))
     input_scenery = {row["recordId"]: row for row in read(directory / SOURCE)["records"]}
-    if projections:
+    if external:
+        counts = set()
+        for name, expected in plan.get("editorDescriptors", {}).items():
+            path = member(source, name)
+            pinned(path, expected)
+            descriptor = read(path)
+            mapping = descriptor["mapping"]
+            pin, = (row["sha256"] for row in descriptor["files"] if row["path"] == mapping)
+            path = member(source, mapping)
+            pinned(path, pin)
+            occurrences = sorted(index for row in read(path)["records"] for index in row["placementIndices"])
+            if occurrences != list(range(len(occurrences))):
+                raise ValueError("The editor scene does not own every previous occurrence exactly once")
+            counts.add(len(occurrences))
+        prefix, = counts
+        edits, prefix, count = prepare_external_scene(map_id, plan["kuid"], directory, input_scenery, actors,
+                                                       external, prefix, compact_bytes)
+    elif projections:
         edits, prefix, count = append_passive_trackside(directory, map_id, stock_assets or source, actors,
                                                        [read(path) for path in projections], configs, resolve_configs)
     else:
@@ -102,6 +120,11 @@ def prepare(input_plan, output, configs, projections=(), stock_assets=None):
         if name in edits or after != before:
             edits[name] = compact_bytes(after)
             item["sha256"] = hash_bytes(edits[name])
+    if external:
+        if EXTERNAL_KIND in declaration["catalogues"]:
+            raise ValueError("A Classic scenery supplement is already declared")
+        declaration["catalogues"][EXTERNAL_KIND] = dict(file=EXTERNAL_DECLARATION,
+                                                        sha256=hash_bytes(edits[EXTERNAL_DECLARATION]))
     pins = declaration.get("playtestSources", {})
     for name in tuple(pins):
         path = Path(name)
@@ -141,6 +164,7 @@ def prepare(input_plan, output, configs, projections=(), stock_assets=None):
             link_route_member(original, target)
     for name, raw in edits.items():
         target = root / route / name
+        target.parent.mkdir(parents=True, exist_ok=True)
         with target.open("xb") as stream:
             stream.write(raw)
     shared = {name: pin for name, pin in (declaration.get("playtestSources", {}) | plan["sidecars"]).items()
@@ -159,7 +183,8 @@ def prepare(input_plan, output, configs, projections=(), stock_assets=None):
     receipt = dict(map=map_id, sourcePlan=str(input_plan), sourceObsSha256=hash_bytes(original_obs.read_bytes()),
                    addedActors=added, meshParts=count, editedMembers={name: hash_bytes(raw) for name, raw in edits.items()},
                    preexistingEditorPinDrift=drifted_editor_pins)
-    receipt["installedTracksidePrefix" if projections else "tlspPrefix"] = prefix
+    prefix_name = "externalSceneryPrefix" if external else "installedTracksidePrefix" if projections else "tlspPrefix"
+    receipt[prefix_name] = prefix
     (output / "receipt.json").write_bytes(compact_bytes(receipt))
     return receipt
 
@@ -169,8 +194,10 @@ if __name__ == "__main__":
     parser.add_argument("input", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--configs", nargs="+", type=Path, default=DEFAULT_CONFIGS)
-    parser.add_argument("--attachment-projection", action="append", type=Path, default=[])
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--attachment-projection", action="append", type=Path, default=[])
+    mode.add_argument("--external-scenery", type=Path, help="Prepared external stationary scenery bank")
     parser.add_argument("--stock-assets", type=Path, help="Stock provider for passive mounted mesh catalogue entries")
     args = parser.parse_args()
-    result = prepare(args.input, args.output, args.configs, args.attachment_projection, args.stock_assets)
+    result = prepare(args.input, args.output, args.configs, args.attachment_projection, args.stock_assets, args.external_scenery)
     print(f"{result['map']}: {len(result['addedActors'])} exact scenery owners and {result['meshParts']} added parts")

@@ -23,6 +23,7 @@ public sealed record ImportedContentRow98(string Kuid, string Name, string Kind,
     public string? DownloadStationId { get; init; }
     public string? CategoryArt { get; init; }
     public string? RailyardManifestSha256 { get; init; }
+    internal PreparedRuntimeScenes98.LibraryRoute? RuntimeRoute { get; init; }
 }
 
 public sealed class ImportedContentInventory98
@@ -39,6 +40,7 @@ public sealed class ImportedContentInventory98
         internal SurveyorNativeKuid? ExactProfileMap { get; init; }
         internal bool Powered { get; init; }
         internal string? RailyardManifestSha256 { get; init; }
+        internal PreparedRuntimeScenes98.LibraryRoute? RuntimeRoute { get; init; }
         internal HashSet<SurveyorNativeKuid> EmbeddedReferences { get; init; } = [];
     }
 
@@ -114,6 +116,30 @@ public sealed class ImportedContentInventory98
             .Where(group => group.Count() == 1)
             .Select(group => AssetLoader.ImportedContentKey98(group.Key)).ToHashSet());
 
+        TryRead(() =>
+        {
+            foreach (var route in PreparedRuntimeScenes98.Library98(assetsDirectory, stateDirectory))
+            {
+                var key = AssetLoader.ImportedContentKey98(route.Kuid);
+                Dictionary<SurveyorNativeKuid, SurveyorNativeKuid> references = [];
+                string author = "";
+                if (route.Config is { } path && route.ConfigSha is { } sha)
+                    TryRead(() =>
+                    {
+                        var config = new SurveyorNativeConfig(PreparedLocalVehicleStore98.Read(path, 1024 * 1024, sha));
+                        if (config.ReadKuid("kuid") != key)
+                            throw new InvalidDataException("Prepared runtime route config names a different KUID.");
+                        references = ConfigReferences(config, key);
+                        author = Creator98(config);
+                    });
+                items[key] = new(key, route.Name, "map", route.Bytes, null, null, references)
+                {
+                    RuntimeRoute = route, InstalledUtc = route.InstalledUtc, Author = author,
+                    Description = "Installed prepared runtime route."
+                };
+            }
+        });
+
         IReadOnlyList<PreparedLegacyMapInventory98.Map> preparedMaps = [];
         TryRead(() => preparedMaps = PreparedLegacyMapInventory98.Read(userData));
         var displayItems = items.Values.Concat(preparedMaps.Where(map => !items.ContainsKey(map.Key))
@@ -135,7 +161,7 @@ public sealed class ImportedContentInventory98
                 Description = item.Description, RailyardManifestSha256 = item.RailyardManifestSha256,
                 Author = item.Author.Length > 0 ? item.Author : item.Key.User > 0 ? $"#{item.Key.User}" : "Unknown",
                 InstalledUtc = item.InstalledUtc, PreparedMap = item.PreparedMap, DownloadStationId = item.DownloadStationId,
-                CategoryArt = item.CategoryArt
+                CategoryArt = item.CategoryArt, RuntimeRoute = item.RuntimeRoute
             })
             .OrderBy(row => row.Name, StringComparer.OrdinalIgnoreCase).ThenBy(row => row.Kuid, StringComparer.Ordinal).ToArray();
         return new(rows);

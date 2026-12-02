@@ -9,7 +9,7 @@ using TrainzLab.Assets;
 
 namespace TrainzLab.Engine;
 
-public static class PreparedRuntimeScenes98
+public static partial class PreparedRuntimeScenes98
 {
     public const string ReceiptName = "scene.json";
     private const string Registry = "manifest.json";
@@ -18,7 +18,7 @@ public static class PreparedRuntimeScenes98
     private const int ReceiptLimit = 8 * 1024 * 1024;
     private const long MemberLimit = 2L * 1024 * 1024 * 1024;
     private sealed record Package(string Folder, string Map, string Kuid, string Digest,
-        Dictionary<string, string> Files, string[] Editors, string? SourceRegistry);
+        Dictionary<string, string> Files, string[] Editors, string? SourceRegistry, HashSet<string> Companions);
 
     private static string Inbox(string? state) => Path.Combine(PlayerDataLayout98.Editing(state), "kuid-inbox", "prepared-scenes");
 
@@ -69,16 +69,11 @@ public static class PreparedRuntimeScenes98
         if (queued.Digest != digest || queued.Files.Any(file => HashFile(Member(target, file.Key)) != file.Value))
             throw new InvalidDataException("Queued prepared scene differs from its original receipt.");
         cancellation.ThrowIfCancellationRequested();
-        string selection = Path.Combine(inbox, ".active", queued.Map);
-        UserSessionRegistry93.NoLinks(selection);
-        Directory.CreateDirectory(Path.GetDirectoryName(selection)!);
-        string pendingSelection = selection + ".pending-" + Guid.NewGuid().ToString("N");
-        try
-        {
-            File.WriteAllText(pendingSelection, digest);
-            File.Move(pendingSelection, selection, overwrite: true);
-        }
-        finally { if (File.Exists(pendingSelection)) File.Delete(pendingSelection); }
+        using var gate = OpenStartupLock98(Store98(state), cancellation);
+        string withdrawal = Withdrawal98(inbox, queued.Map, digest);
+        UserSessionRegistry93.NoLinks(withdrawal);
+        PublishSelector98(Member(inbox, ".active/" + queued.Map), digest);
+        if (File.Exists(withdrawal)) File.Delete(withdrawal);
         return true;
     }
 
@@ -90,12 +85,8 @@ public static class PreparedRuntimeScenes98
         try
         {
             UserSessionRegistry93.NoLinks(inbox);
-            string store = Path.Combine(PlayerDataLayout98.LocalRoutes(state), "prepared-runtime98");
-            UserSessionRegistry93.NoLinks(store);
-            Directory.CreateDirectory(store);
-            string guard = Path.Combine(store, "startup.lock");
-            UserSessionRegistry93.NoLinks(guard);
-            using var gate = new FileStream(guard, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            string store = Store98(state);
+            using var gate = OpenStartupLock98(store);
             return ResolveLocked(stock, inbox, store);
         }
         catch (Exception error) when (IsDataError(error))
@@ -107,6 +98,7 @@ public static class PreparedRuntimeScenes98
 
     private static string ResolveLocked(string stock, string inbox, string store)
     {
+        var withdrawals = ApplyLibraryRemovals98(inbox);
         var folders = Directory.EnumerateDirectories(inbox).Where(path => !Path.GetFileName(path).StartsWith('.'));
         string[] sources = folders.Concat(SelectedFolders(inbox)).Order(StringComparer.Ordinal).Take(65).ToArray();
         if (sources.Length == 0) return stock;
@@ -128,7 +120,8 @@ public static class PreparedRuntimeScenes98
             try
             {
                 var package = ReadPackage(source);
-                if (packages.Any(previous => previous.Digest == package.Digest)) continue;
+                if (withdrawals.Contains((package.Map, package.Digest)) ||
+                    packages.Any(previous => previous.Digest == package.Digest)) continue;
                 if (mapIds.Contains(package.Map) || kuids.Contains(package.Kuid) || Directory.Exists(Path.Combine(stock, "maps", package.Map)))
                     throw new InvalidDataException("This route ID or KUID is already admitted.");
                 CheckCollisions(stock, overlay, package);
@@ -138,7 +131,7 @@ public static class PreparedRuntimeScenes98
                 var descriptors = ReadEditors(package);
                 foreach (var file in package.Files)
                 {
-                    if (!File.Exists(Member(stock, file.Key)) && !descriptors.ContainsKey(file.Key))
+                    if (!package.Companions.Contains(file.Key) && !File.Exists(Member(stock, file.Key)) && !descriptors.ContainsKey(file.Key))
                         overlay.TryAdd(file.Key, (Member(installed, file.Key), file.Value));
                 }
                 foreach (var descriptor in descriptors) edits.Add(descriptor.Key, descriptor.Value);
@@ -198,6 +191,7 @@ public static class PreparedRuntimeScenes98
             overlay.Any(file => HashFile(Member(target, file.Key)) != file.Value.Digest) ||
             reboundEditors.Any(file => HashFile(Member(target, file.Key)) != Hash(file.Value)))
             throw new InvalidDataException("The prepared scene view differs from its release inputs.");
+        QueueCompanions98(inbox, packages);
         return target;
     }
 
@@ -302,7 +296,7 @@ public static class PreparedRuntimeScenes98
                 file.Equals(prefix + Registry, StringComparison.OrdinalIgnoreCase)) ||
             (editors.Length != 0 && !IsSha(sourceRegistry)))
             throw new InvalidDataException("Prepared editor descriptors lack their source registry binding.");
-        return new(folder, map, kuid, Hash(receipt), files, editors, sourceRegistry);
+        return new(folder, map, kuid, Hash(receipt), files, editors, sourceRegistry, CompanionMembers98(row, prefix, files));
     }
 
     private static bool OwnedSidecar(string file) => file.StartsWith("backend/", StringComparison.Ordinal) && file.EndsWith(".json", StringComparison.Ordinal) ||
@@ -391,9 +385,15 @@ public static class PreparedRuntimeScenes98
             string path = Member(stock, entry!["path"]!.GetValue<string>());
             if (!File.Exists(path)) continue;
             using var doc = JsonDocument.Parse(ReadReceipt(path));
-            if (doc.RootElement.TryGetProperty("sourceRoute", out var source) && source.ValueKind == JsonValueKind.Object &&
-                source.TryGetProperty("kuid", out var kuid) && kuid.ValueKind == JsonValueKind.String)
-                result.Add(kuid.GetString()!);
+            if (!doc.RootElement.TryGetProperty("sourceRoute", out var source)) continue;
+            if (source.ValueKind == JsonValueKind.Object && source.TryGetProperty("kuid", out var kuid))
+                source = kuid;
+            if (source.ValueKind != JsonValueKind.String) continue;
+            string text = source.GetString()!;
+            if (!text.StartsWith('<') && text.Count(character => character == ':') == 1)
+                text += ":0";
+            if (PartitionedNativeProfileImports98.InstalledRouteIdentity(text) is { } exact)
+                result.Add(exact);
         }
         return result;
     }
