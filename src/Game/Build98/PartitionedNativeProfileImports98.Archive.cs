@@ -114,9 +114,12 @@ public static partial class PartitionedNativeProfileImports98
             File.Exists(Path.Combine(source, "config.chump"))) return true;
         return Directory.EnumerateDirectories(source).Any(directory =>
         {
+            if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0) return false;
             string leaf = Path.GetFileName(directory);
             return HashBucket(leaf) || leaf.StartsWith("kuid ", StringComparison.OrdinalIgnoreCase) ||
-                leaf.StartsWith("kuid2 ", StringComparison.OrdinalIgnoreCase);
+                leaf.StartsWith("kuid2 ", StringComparison.OrdinalIgnoreCase) ||
+                File.Exists(Path.Combine(directory, "config.txt")) ||
+                File.Exists(Path.Combine(directory, "config.chump"));
         });
 
         static bool HashBucket(string name) => name.Length == 7 && name.StartsWith("hash-", StringComparison.OrdinalIgnoreCase) &&
