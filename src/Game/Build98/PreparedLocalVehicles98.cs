@@ -265,7 +265,9 @@ public static partial class AssetLoader
                 var (localMeshes, _) = LoadCatalogMeshes(directory, "meshes.bin");
                 var materialRows = row.GetProperty("materials");
                 var localMaterials = ParseMaterials(materialRows);
-                var textureOwners = localMaterials.Concat(PreparedGarrattVehicle98.ReflectionMaps(row))
+                var textureOwners = localMaterials.Where(material => !classicSteamComponent || material.Texture is not null ||
+                        !material.Name.EndsWith("m.notex", StringComparison.OrdinalIgnoreCase))
+                    .Concat(PreparedGarrattVehicle98.ReflectionMaps(row))
                     .Concat(PreparedVehicleMaterials98.NormalMaps(materialRows)).ToList();
                 if (localMeshes.Any(mesh => (uint)mesh.MaterialId >= (uint)localMaterials.Count || mesh.Vertices.Any(v => !float.IsFinite(v))) ||
                     textureOwners.Any(material => !LocalTexturePath98(material.Texture)))

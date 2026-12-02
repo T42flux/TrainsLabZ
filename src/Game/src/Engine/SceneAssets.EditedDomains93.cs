@@ -13,6 +13,8 @@ public sealed partial class SceneAssets
         // A stock sidecar is NOT a current vehicle-input proof. World startup
         // must take CreateEditedDomains93 for this view, including an empty fleet.
         view._nativeVehicleInitialInputs=null;
+        if (view.RouteQuickDrive115 is not null)
+            view.RouteQuickDrive115 = NativeRouteQuickDriveIdentity115.Create(view);
         if (AuthoredObjects.Count > 0 || plan.Scenery.AddedProfileTriggers98.Count > 0)
         {
             var current = new List<AuthoredProfileObject>(AuthoredObjects.Count + plan.Scenery.AddedProfileTriggers98.Count);
