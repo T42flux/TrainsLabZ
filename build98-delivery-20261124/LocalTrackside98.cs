@@ -1,0 +1,60 @@
+#if TRAINZLAB_SURVEYOR_90S1
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using TrainzLab.Engine;
+using TrainzLab.Engine.Surveyor.ManagedS1;
+using TrainzLab.Engine.Surveyor.Native;
+
+namespace TrainzLab.Assets;
+
+public static partial class AssetLoader
+{
+    private static InstalledSignals98.Entry ReadLocalTrackside98(JsonElement row, SurveyorNativeKuid key,
+        string name, int meshStart, int meshCount)
+    {
+        float offset = row.GetProperty("offset").GetSingle();
+        if (!float.IsFinite(offset) || string.IsNullOrWhiteSpace(name) || SurveyorTrackside97.IsMark(key))
+            throw new InvalidDataException("Invalid passive Track Object identity or lateral offset.");
+        var declaredFiles = row.GetProperty("meshFiles");
+        if (declaredFiles.GetArrayLength() != meshCount)
+            throw new InvalidDataException("Passive Track Object mesh names differ from its drawable parts.");
+        string[] files = new string[meshCount];
+        int index = 0;
+        foreach (var part in declaredFiles.EnumerateArray())
+        {
+            string file = part.GetString() ?? "";
+            if (!PortableMemberPath98(file) ||
+                !(file.EndsWith(".im", StringComparison.Ordinal) || file.EndsWith(".pm", StringComparison.Ordinal)))
+                throw new InvalidDataException("Invalid passive Track Object source mesh name.");
+            files[index++] = file;
+        }
+
+        // 0x48fd48 -> 0x457b0c -> 0x1b32b4. All 91 ordinary decoration factory
+        // records have this MapObject4 / Actor1 / MOTrackside2 shape. The existing
+        // placement writer fills the ID, pose, layer, name and track coordinate.
+        const int headerBytes = 20, actor = 29, suffix = 64, coordinate = 69;
+        byte[] frame = new byte[87];
+        NativeBytes.U32(frame, 4, SurveyorTrackside97.Trackside2);
+        NativeBytes.U32(frame, 8, key.Content);
+        NativeBytes.U32(frame, 12, key.PackedUser);
+        NativeBytes.U32(frame, 16, (uint)(frame.Length - headerBytes));
+        NativeBytes.U32(frame, 20, 4);
+        NativeBytes.U32(frame, 24, 0xff000000);
+        frame[actor] = 1;
+        NativeBytes.U32(frame, actor + 30, 1);
+        NativeBytes.U32(frame, suffix, 2);
+        NativeBytes.U32(frame, coordinate + 12, 1);
+        var template = new SurveyorTracksideTemplate97(key, SurveyorTrackside97.Trackside2, name, false,
+            frame, new(actor, 1, suffix, -1, coordinate))
+        {
+            InstalledOffset98 = offset, InstalledMeshes98 = Enumerable.Range(meshStart, meshCount).ToArray()
+        };
+        var attachment = new JsonObject
+        {
+            ["kuid"] = SurveyorTrackside97.Wire(key), ["tag"] = "2Ost", ["assetName"] = name,
+            ["positionSource"] = "track-coordinate"
+        };
+        return new(template, attachment, []) { MeshFiles98 = files };
+    }
+}
+#endif

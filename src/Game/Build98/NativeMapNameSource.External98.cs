@@ -109,6 +109,20 @@ public sealed partial class NativeMapNameSource
             if (tag == "bOmc") cameraIds.Add(id);
 #endif
         }
+        string mapId = Path.GetFileName(Path.TrimEndingDirectorySeparator(directory));
+        RouteCatalogues98.EnsureRegistered(directory);
+        if (RouteCatalogues98.DeclaredFormat(mapId, "trackDirection") == RouteCatalogues98.ClassicTrackside &&
+            RouteCatalogues98.DeclaredFile(mapId, "signalAdmission") is not null)
+        {
+            foreach (var (alias, id) in NativeDefaultSignalBindings83.Load(directory).OriginalAliases98())
+            {
+                string key = "route:" + alias;
+                if (!result._records.TryGetValue(id, out var actor) || actor.Family != NativeMapNameFamily.Trackside ||
+                    result._actors.TryGetValue(key, out var existing) && existing.Identity != id)
+                    throw new InvalidDataException("Classic signal alias does not match its original OBS actor: " + alias);
+                result._actors.TryAdd(key, actor);
+            }
+        }
         if (root.TryGetProperty("trackmarkAliases", out var trackmarkAliases))
         {
             foreach (var row in trackmarkAliases.EnumerateArray())

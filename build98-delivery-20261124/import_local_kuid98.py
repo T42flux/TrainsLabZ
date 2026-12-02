@@ -429,7 +429,10 @@ def unsupported(source):
     if any(scalar(cfg, name, "") for name in ("script", "class")):
         return "Authored script or runtime class requires its own port"
     if source.kind == "mosignal":
-        return "Track Objects need an original track-attached placement frame and runtime binding"
+        if "script" in cfg or "class" in cfg:
+            return "An authored MOSignal selector requires its own port"
+        if not {"trackside", "signals", "lights"} <= cfg.keys():
+            return "Standalone signals require an authored trackside offset and explicit signals and lights tables"
     if source.kind == "mospeedboard" and ("speedlimit" not in cfg or "trackside" not in cfg):
         return "Speedboards require authored speedlimit and trackside numbers; crossing signs need their own runtime support"
     if conversion_kind(source) == "trackside":
@@ -439,6 +442,8 @@ def unsupported(source):
                   "__chump_version", "__declared_len"}
         if source.kind == "mospeedboard":
             fields.add("speedlimit")
+        if source.kind == "mosignal":
+            fields.update({"signals", "lights", "overlap", *SIGNAL_FLAGS})
         active = sorted(field for field in cfg if field not in fields and
                         not re.fullmatch(r"(?:username|description)-[a-z]{2,3}", field))
         if active:
@@ -448,7 +453,7 @@ def unsupported(source):
                 "for an exact native donor when its model is already installed")
     if source.kind in ("map", "profile"):
         return "Use import_local_route98.py with a complete TrainzLab New Route export, including its paired profile"
-    if source.kind not in ("groundtexture", "scenery", "track", "consist", "mospeedboard"):
+    if source.kind not in ("groundtexture", "scenery", "track", "consist", "mospeedboard", "mosignal"):
         return f"Kind {source.kind or '(unspecified)'} needs a dedicated importer"
     fields = ("track", "track-lod-tree", "bridgetrack", "nightmode", "attached-track",
               "snapgrid", "snapmode", "rotate-yz", "animation-loop-speed", "soundscript")
@@ -460,7 +465,7 @@ def unsupported(source):
 
 
 def conversion_kind(source):
-    if source.kind == "mospeedboard" or (source.kind == "scenery" and "trackside" in source.config):
+    if source.kind in ("mospeedboard", "mosignal") or (source.kind == "scenery" and "trackside" in source.config):
         return "trackside"
     return source.kind
 
@@ -583,14 +588,16 @@ class Conversion:
         raise ValueError(f"Expected one authored IM/PM mesh at {reference}")
 
     def add_mesh(self, reference, name, *, shared_texture_binding=False, typed_bumps=None, rigid_root=None,
-                 plain_trackside=False):
+                 plain_trackside=False, signal_lamps=None):
         path = self.resolve_mesh(reference)
         blob = self.files[path].read_bytes()
         if len(blob) < 8 or struct.unpack_from("<I", blob, 4)[0] != len(blob) - 8:
             raise ValueError(f"Invalid native mesh extent: {path}")
         parsed = parse_jirf(blob)
-        if plain_trackside and parsed["attachments"]:
+        if plain_trackside and signal_lamps is None and parsed["attachments"]:
             raise ValueError(f"Track Object mesh attachments require their own runtime owner: {path}")
+        if signal_lamps is not None:
+            signal_lamps.extend(parsed["attachments"])
         if any(raw["geom"].get("weights") or raw["geom"].get("influences") or
                (raw["geom"].get("parent") or None) not in (None, rigid_root) for raw in parsed["meshes"]):
             raise ValueError(f"Mesh hierarchy or skinning requires runtime support: {path}")
@@ -731,6 +738,87 @@ def trackside_number(source, field):
     return number
 
 
+SIGNAL_FLAGS = ("overlap-track-circuited", "double-blocking", "always-controlled")
+
+
+def binary_signal_aspects(raw):
+    tables = [(kind, data) for name, kind, data, _ in chunks(raw[16:]) if name == "signals"]
+    if len(tables) != 1 or tables[0][0] != 0:
+        raise ValueError("Expected one authored Chump signals table")
+    result = {}
+    for state, kind, data, _ in chunks(tables[0][1]):
+        fields = list(chunks(data)) if kind == 0 else []
+        if state in result or len(fields) != 1:
+            raise ValueError("Expected one authored Chump light mask per signal aspect")
+        name, storage, mask, _ = fields[0]
+        if name != "light" or storage not in (1, 2) or len(mask) % 4 or not 4 <= len(mask) <= 256:
+            raise ValueError("Unsupported Chump signal light mask")
+        numbers = struct.unpack(f"<{len(mask) // 4}{'i' if storage == 1 else 'f'}", mask)
+        result[state] = {"light": list(numbers)}
+    return result
+
+
+def signal_lighting(source, conversion, attachments):
+    cfg = source.config
+    authored, signals = cfg["lights"], cfg["signals"]
+    if source.config_bytes and source.config_bytes.startswith(b"ACS$"):
+        signals = binary_signal_aspects(source.config_bytes)
+    if not isinstance(authored, dict) or not 1 <= len(authored) <= 64:
+        raise ValueError("Standalone signal needs 1–64 authored lights")
+    if not isinstance(signals, dict) or not 1 <= len(signals) <= 16:
+        raise ValueError("Standalone signal needs 1–16 authored aspects")
+
+    points = {}
+    for attachment in attachments:
+        match = re.fullmatch(r"a\.light(0|[1-9][0-9]?)", attachment["name"], re.I)
+        if not match or int(match[1]) >= 64 or match[1] in points:
+            raise ValueError("Expected one mesh attachment per a.light index")
+        points[match[1]] = attachment
+
+    lamps = []
+    for index, entry in authored.items():
+        if index not in points or not isinstance(entry, dict) or entry.keys() != {"corona"}:
+            raise ValueError("Standalone signal needs a matching a.light attachment and steady corona for each light")
+        corona = scalar(entry, "corona")
+        if not isinstance(corona, str) or not corona.strip():
+            raise ValueError("Standalone signal has no authored corona image")
+        relative = conversion.relative(corona)
+        stem, extension = posixpath.splitext(relative)
+        if extension not in (".tga", ".bmp", ".png", ".texture"):
+            raise ValueError("Unsupported standalone signal corona image type")
+        packed = stem + ".texture"
+        members = {name for name in (relative, packed, packed + ".txt") if name in conversion.files}
+        if len(members) != 1:
+            raise ValueError(f"Expected one packaged source for signal corona {corona}")
+        image = conversion.texture(members.pop())
+        position, rotation = points[index]["position"], points[index]["orientation"]
+        if not all(math.isfinite(value) for value in (*position, *rotation)):
+            raise ValueError("Nonfinite authored signal lamp attachment")
+        x, y, z = position
+        lamps.append(dict(index=int(index), position=[x, z, -y], orientation=rotation, texture=image))
+
+    aspects = {}
+    for state, entry in signals.items():
+        if not re.fullmatch(r"0|[1-9]|1[0-5]", state) or not isinstance(entry, dict) or entry.keys() != {"light"}:
+            raise ValueError("Unsupported authored standalone signal aspect")
+        mask = entry["light"]
+        if isinstance(mask, str) and re.fullmatch(r"[0-9]{1,2}(?:\s*,\s*[0-9]{1,2})*", mask.strip()):
+            mask = [int(part) for part in mask.split(",")]
+        if (not isinstance(mask, list) or not mask or
+                any(type(index) not in (int, float) or not 0 <= index < 64 or
+                    index != int(index) or str(int(index)) not in authored for index in mask)):
+            raise ValueError("Standalone signal aspect needs authored light indices 0–63")
+        indices = [int(index) for index in mask]
+        if len(set(indices)) != len(indices):
+            raise ValueError("Standalone signal aspect repeats a light index")
+        aspects[state] = indices
+
+    options = {field: trackside_number(source, field) for field in ("overlap", *SIGNAL_FLAGS) if field in cfg}
+    if options.get("overlap", 0) < 0 or any(options.get(field, 0) not in (0, 1) for field in SIGNAL_FLAGS):
+        raise ValueError("Invalid authored signal overlap or flag")
+    return dict(lights=lamps, aspects=aspects, options=options)
+
+
 def consist_cars(config):
     entries = config.get("consist-list")
     if not isinstance(entries, dict) or not 1 <= len(entries) <= 4096:
@@ -791,7 +879,9 @@ def convert(source, payload, output):
             refs = scenery_meshes(cfg)
             if not refs or any(not ref for ref in refs):
                 raise ValueError("No authored scenery mesh reference")
-            parts = [part for ref in refs for part in c.add_mesh(ref, source.name, plain_trackside=trackside)]
+            lamps = [] if source.kind == "mosignal" else None
+            parts = [part for ref in refs for part in c.add_mesh(
+                ref, source.name, plain_trackside=trackside, signal_lamps=lamps)]
             if trackside:
                 row["trackside"] = {"offset": trackside_number(source, "trackside"),
                                     "meshFiles": [part["file"] for part in parts]}
@@ -800,6 +890,8 @@ def convert(source, payload, output):
                     if speed <= 0:
                         raise ValueError("Speedboard needs a positive authored speedlimit in metres per second")
                     row["trackside"]["speedMps"] = speed
+                if lamps is not None:
+                    row["trackside"]["signal"] = signal_lighting(source, c, lamps)
             else:
                 row["rotationRadians"] = math.radians(float(scalar(cfg, "rotstep", 1)))
                 if not math.isfinite(row["rotationRadians"]) or row["rotationRadians"] < 0:
@@ -1325,12 +1417,15 @@ def package_prepared_traincar(source, target, *, directory=False):
     if str(scalar(config, "kind")) != "traincar" or config_key(config["kuid"]) != key:
         raise ValueError("Prepared traincar original config differs from its manifest KUID")
     if row["schema"] == "trainzlab-local-vehicle-preparation/2":
-        donor = source / "donor.trc"
-        if reparse(donor) or not 0 < donor.stat().st_size <= 8 * MIB:
-            raise ValueError("Prepared traincar requires its native donor bank")
-        with donor.open("rb") as bank:
-            if hashlib.file_digest(bank, "sha256").hexdigest() != row["donor"]["bankSha256"]:
-                raise ValueError("Prepared traincar donor differs from its manifest")
+        if "donor" in row:
+            donor = source / "donor.trc"
+            if not donor.is_file() or reparse(donor) or not 0 < donor.stat().st_size <= 8 * MIB:
+                raise ValueError("Prepared traincar requires its native donor bank")
+            with donor.open("rb") as bank:
+                if hashlib.file_digest(bank, "sha256").hexdigest() != row["donor"]["bankSha256"]:
+                    raise ValueError("Prepared traincar donor differs from its manifest")
+        elif row.get("nativePlacement") != "queue-free/1":
+            raise ValueError("Prepared traincar requires its native donor or supported fresh placement")
 
     descriptor, files = describe_vehicle(source)
     with tempfile.TemporaryDirectory(dir=target.parent, prefix=".prepare-kuid-") as scratch:

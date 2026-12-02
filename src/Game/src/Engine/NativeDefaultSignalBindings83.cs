@@ -113,6 +113,9 @@ public sealed class NativeDefaultSignalBindings83
         }
         bound=next;
     }
+    internal IEnumerable<(string Alias, uint Actor)> OriginalAliases98() =>
+        byAlias.Select(pair => (pair.Key, pair.Value.RecordId));
+
     internal bool IsExactDefinition88(InProcessRouteRegistry83.Signal info)=>info.RecordIds.Count>0&&
         byAlias.TryGetValue(info.RecordIds[0],out var original)&&original.Kuid==info.Kuid&&
         original.Records.SequenceEqual(info.RecordIds,StringComparer.Ordinal);
