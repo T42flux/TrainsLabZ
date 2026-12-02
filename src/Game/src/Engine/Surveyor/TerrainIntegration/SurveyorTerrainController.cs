@@ -98,6 +98,7 @@ public void PaintAtRay18(SurveyorWorldRay actualRay,SurveyorNativeKuid actualMat
         try
         {
             var snapshot=_boards20 is not null?_boards20.Prepare(candidate,exactConstruction22):(_materials18 is null?_scene.Prepare(candidate):_scene.PrepareMaterial18(candidate,_materials18));
+            _materials18?.RequireGroundCapacity98(candidate, snapshot.Terrain);
             _scene.Publish(snapshot,revision);_ground=candidate;
         }
         catch{if(before is not null)_boards20!.Restore22(_ground,before);throw;}

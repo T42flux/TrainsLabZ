@@ -29,6 +29,14 @@ internal static class GroundPaletteBankBindings98
             throw new NotSupportedException($"This terrain uses {requested} distinct texture extents; this graphics context can draw {capacity} together. Installed source textures are retained.");
     }
 
+    internal static int MaximumExtent() => GL.GetInteger(GetPName.MaxTextureSize);
+
+    internal static void RequireTextureExtent(int width, int height, int maximum)
+    {
+        if (width > maximum || height > maximum)
+            throw new NotSupportedException($"The terrain needs a {width}x{height} texture; this graphics context supports up to {maximum} pixels per side.");
+    }
+
     internal static TextureUnit Unit(int bank) => bank switch
     {
         0 => TextureUnit.Texture1,

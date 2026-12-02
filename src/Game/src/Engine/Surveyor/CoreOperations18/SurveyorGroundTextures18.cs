@@ -110,6 +110,41 @@ public sealed partial class SurveyorGroundTextures18
         _textures.Keys.Union((_available97f1 ?? _sharedTextures98).Keys)
             .OrderBy(key=>key.PackedUser).ThenBy(key=>key.Content).ToArray());
 
+    private (int Banks, int MaxSide)? _groundCapacity98;
+
+    internal void BindGroundCapacity98(int banks, int maxSide)
+    {
+        var available = (_available97f1 ?? _sharedTextures98).Values.Select(row => row.Texture);
+        var extents = PaintExtents98(_assets.Ground!.Palette.Concat(available));
+        _groundCapacity98 = FitsGroundExtents98(extents, banks, maxSide) ? null : (banks, maxSide);
+    }
+
+    internal void RequireGroundCapacity98(SurveyorNativeGround candidate, TerrainData terrain)
+    {
+        if (_groundCapacity98 is not { } limit) return;
+
+        // A board palette can keep unused slots. Only the resolved candidate can
+        // rule out a full replacement that removes an old extent from use.
+        IEnumerable<string?> paths = candidate.Sections.SelectMany(section => candidate.PaletteAt(section.X, section.Y))
+            .Where(key => key.HasValue).Select(key => TexturePath94(key.GetValueOrDefault()));
+        var original = _assets.Ground!.Palette;
+        var possible = PaintExtents98(paths.Concat(_available97f1 is null ? original : original.Take(1)));
+        if (FitsGroundExtents98(possible, limit.Banks, limit.MaxSide)) return;
+
+        var required = PaintExtents98(Build(candidate, terrain).Palette);
+        GroundPaletteBankBindings98.RequireCapacity(required.Count, limit.Banks);
+        foreach (var (width, height) in required)
+            GroundPaletteBankBindings98.RequireTextureExtent(width, height, limit.MaxSide);
+    }
+
+    private HashSet<(int Width, int Height)> PaintExtents98(IEnumerable<string?> paths) => paths
+        .OfType<string>().Distinct(StringComparer.Ordinal)
+        .Select(path => _assets.Textures.GetValueOrDefault(path)).OfType<TextureImage>()
+        .Select(image => (image.Width, image.Height)).ToHashSet();
+
+    private static bool FitsGroundExtents98(HashSet<(int Width, int Height)> extents, int banks, int maxSide) =>
+        extents.Count <= banks && extents.All(size => size.Width <= maxSide && size.Height <= maxSide);
+
     public string? TexturePath94(SurveyorNativeKuid key)
     {
         if ((_available97f1 ?? _sharedTextures98).TryGetValue(key,out var asset))

@@ -289,15 +289,10 @@ def authored_product_queue(queue):
     return reference, capacity, quantity, explicit_filter, attachments
 
 
-def single_product_queue(queue):
-    reference, capacity, quantity, _, _ = authored_product_queue(queue)
-    return reference, capacity, quantity
-
-
 def validate_resource_queue_product(config, explicit_filter, attachments):
     if not explicit_filter and not attachments:
         return
-    if safe(config, "instance-type") != "resource" or config.get("mesh-table", {}) or config.get("product-texture"):
+    if safe(config, "instance-type") != "resource" or config.get("mesh-table", {}) != {} or "product-texture" in config:
         raise ValueError("requires an item-mesh or product-texture receiver for this Product")
 
 

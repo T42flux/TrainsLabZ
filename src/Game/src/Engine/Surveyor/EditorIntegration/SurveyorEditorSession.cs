@@ -258,7 +258,12 @@ private void InitializeCore18(Scene actualScene,byte[] originalTrack,byte[] orig
         StripOpenedProfileJunctions98(_baseline.OriginalFile("session/profile.dat")));
     _actualScene18=actualScene;
     _originalTrack18=(byte[])originalTrack.Clone();_originalGround18=(byte[])originalGround.Clone();
-    _groundTextures18=new(new SurveyorNativeGround(originalGround),actualScene.Assets);_terrain.BindMaterialOwner18(_groundTextures18);_groundPublication18=_owners21.Own(new SurveyorGroundPublication21(actualScene,_groundTextures18));
+    _groundTextures18 = new(new SurveyorNativeGround(originalGround), actualScene.Assets);
+    if (actualScene.GroundArray is not null)
+        _groundTextures18.BindGroundCapacity98(GroundPaletteBankBindings98.Capacity(),
+            GroundPaletteBankBindings98.MaximumExtent());
+    _terrain.BindMaterialOwner18(_groundTextures18);
+    _groundPublication18 = _owners21.Own(new SurveyorGroundPublication21(actualScene, _groundTextures18));
     _terrain.BindBoardSource20(_boards20);_terrain.BindOriginalGround20(_baseline.OriginalFile("route/mapfile.gnd"));
     _trackBanks20=new(_baseline.OriginalFile("route/mapfile.trk"),_baseline.OriginalFile("session/profile.trk"));_routeTrack18=_trackBanks20.Graph;
     var external=actualScene.Turntables.Tables.Select(t=>unchecked((uint)t.Record.DeckHandle)).ToHashSet();

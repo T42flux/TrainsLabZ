@@ -13,20 +13,21 @@ public sealed partial class Scene
             .Select(group => (Extent: group.Key, Entries: group.ToArray())).ToArray();
         if (sizes.Length == 0)
             throw new InvalidDataException("The terrain has no texture palette.");
-        if (sizes.Length == 1)
-            return UploadGroup(sizes[0].Entries.Select(row => row.Image).ToArray());
-
         // Queue the limit check before queuing any of the allocations on a cold scene load.
         GpuUploadQueue.Run(() =>
         {
-            GroundPaletteBankBindings98.RequireCapacity(sizes.Length, GroundPaletteBankBindings98.Capacity());
-            int maximum = GL.GetInteger(GetPName.MaxTextureSize);
-            if (ground.Palette.Count > maximum)
-                throw new NotSupportedException($"The terrain palette needs {ground.Palette.Count} index texels; this graphics context supports {maximum} per row.");
+            int maximum = GroundPaletteBankBindings98.MaximumExtent();
+            if (sizes.Length > 1)
+            {
+                GroundPaletteBankBindings98.RequireCapacity(sizes.Length, GroundPaletteBankBindings98.Capacity());
+                if (ground.Palette.Count > maximum)
+                    throw new NotSupportedException($"The terrain palette needs {ground.Palette.Count} index texels; this graphics context supports {maximum} per row.");
+            }
             foreach (var size in sizes)
-                if (size.Extent.Width > maximum || size.Extent.Height > maximum)
-                    throw new NotSupportedException($"The terrain needs a {size.Extent.Width}x{size.Extent.Height} texture; this graphics context supports up to {maximum} pixels per side.");
+                GroundPaletteBankBindings98.RequireTextureExtent(size.Extent.Width, size.Extent.Height, maximum);
         });
+        if (sizes.Length == 1)
+            return UploadGroup(sizes[0].Entries.Select(row => row.Image).ToArray());
 
         // Each layer remains in a native-sized array. The lookup only maps render indices;
         // the route's authored references, blend weights and UVs are independent of the bank order.
