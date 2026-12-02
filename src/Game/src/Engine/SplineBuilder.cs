@@ -1389,14 +1389,15 @@ public static partial class SplineBuilder
                 ImportedSplineDirection98 directed = default;
                 bool authored = importedDirections?.TryGetValue((chain[k], chain[k + 1]), out directed) == true;
                 SplineAssetInfo? asset = directed.Asset;
-                if (!authored && !assets.SplineAssets.TryGetValue(run.Kuid, out asset))
+                if (asset is null) assets.SplineAssets.TryGetValue(run.Kuid, out asset);
+                if (asset is null)
                 {
                     stats.Notes.Add($"{clazz} style {run.Kuid} has no asset info");
                     dist += len;
                     nextAt = MathF.Max(nextAt, dist);
                     continue;
                 }
-                if (importedDirections is not null && asset is not null && UsesClassicImportedRoles98(asset) &&
+                if (importedDirections is not null && UsesClassicImportedRoles98(asset) &&
                     !carriedRoadPairs.Contains((chain[k], chain[k + 1])) && !carriedRoadPairs.Contains((chain[k + 1], chain[k])))
                 {
                     int end = k + 1;

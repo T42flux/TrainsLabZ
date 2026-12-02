@@ -1,0 +1,54 @@
+param(
+    [Parameter(Mandatory)] [string]$Runtime,
+    [Parameter(Mandatory)] [string]$Output,
+    [ValidateSet('baseline','inbox','visible','prepared-visible')] [string]$Case = 'baseline',
+    [ValidateSet('center','left','right')] [string]$Slot = 'left',
+    [string]$Fixture = "$PSScriptRoot/raw-classic-passive-wagon-fixture98-r5",
+    [switch]$CompileOnly
+)
+
+$ErrorActionPreference = 'Stop'
+$runtimeRoot = (Resolve-Path -LiteralPath $Runtime).Path
+$assetRoot = Join-Path $runtimeRoot 'TrainzResources'
+$fixtureRoot = (Resolve-Path -LiteralPath $Fixture).Path
+if (Test-Path -LiteralPath $Output) { throw "Use a fresh wagon test directory: $Output" }
+$receipts = (New-Item -ItemType Directory -Path $Output).FullName
+$runner = Join-Path $receipts 'wagon-probe.dll'
+$source = if ($Case -in 'visible','prepared-visible') {
+    Join-Path $PSScriptRoot 'classic-passive-vehicle-intake-window.generated.cs'
+} else {
+    Join-Path $PSScriptRoot 'Build98ClassicPassiveVehicleInboxProbe.cs'
+}
+$dotnet = Join-Path $env:ProgramFiles 'dotnet/dotnet.exe'
+$compiler = Join-Path $env:ProgramFiles 'dotnet/sdk/8.0.412/Roslyn/bincore/csc.dll'
+$referencePack = Join-Path $env:ProgramFiles 'dotnet/packs/Microsoft.NETCore.App.Ref/8.0.18/ref/net8.0'
+$references = @(
+    Get-ChildItem -LiteralPath $referencePack -Filter '*.dll' | ForEach-Object { "-reference:$($_.FullName)" }
+    Get-ChildItem -LiteralPath $runtimeRoot -Filter '*.dll' | ForEach-Object { "-reference:$($_.FullName)" }
+)
+[pscustomobject]@{
+    runtime = Get-FileHash (Join-Path $runtimeRoot 'TrainzLab.dll')
+    source = Get-FileHash $source
+    fixture = Get-FileHash (Join-Path $fixtureRoot 'fixture.json')
+    assets = $assetRoot
+    case = $Case
+} | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $receipts 'candidate.json')
+& $dotnet $compiler -nologo -noconfig -target:exe -langversion:12.0 -nullable:enable "-out:$runner" $references $source *> (Join-Path $receipts 'build.log')
+if ($LASTEXITCODE -ne 0) { throw "Wagon intake test compile failed. See $receipts/build.log" }
+if ($CompileOnly) { return }
+
+$env:PATH = "$(Join-Path $runtimeRoot 'runtimes/win-x64/native');$env:PATH"
+$env:BUILD93_PAYLOAD = $runtimeRoot
+$env:B98_WAGON_ASSETS = $assetRoot
+$env:B98_WAGON_FIXTURE = $fixtureRoot
+$env:B98_WAGON_CASE = $Case
+$env:B98_SCENERY_ASSETS = $assetRoot
+$env:B98_SCENERY_FIXTURE = $fixtureRoot
+$env:B98_SCENERY_CASE = $Case
+$env:B98_SCENERY_STATE = $null
+$env:B98_FUNCTIONAL_WINDOW_SLOT = $Slot
+$env:TRAINZLAB_GAMEPLAY_BACKEND = 'csharp'
+$env:ALSOFT_DRIVERS = 'null'
+& $dotnet exec --runtimeconfig (Join-Path $runtimeRoot 'TrainzLab.runtimeconfig.json') --depsfile (Join-Path $runtimeRoot 'TrainzLab.deps.json') $runner $runtimeRoot $receipts *> (Join-Path $receipts 'run.log')
+if ($LASTEXITCODE -ne 0) { throw "Wagon test $Case failed. See $receipts/run.log" }
+Write-Output "PASS $Case"

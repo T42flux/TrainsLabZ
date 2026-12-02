@@ -289,6 +289,12 @@ public static partial class ClassicSourceImports98
             if (declared is not null && !declared.SetEquals(available))
                 throw new InvalidDataException("The Classic CDP contents table differs from the included configs.");
             available.UnionWith(rows.SelectMany(row => row.Dependencies).Select(AssetLoader.ImportedContentKey98));
+            foreach (var source in vehicleSources.Values)
+            {
+                if (source.Owner.Engine is not { } engine) continue;
+                available.Add(engine);
+                available.UnionWith(source.Owner.Bogeys);
+            }
             if (!references.IsSubsetOf(available))
                 throw new InvalidDataException("The Classic CDP declares package-only dependencies outside the asset configs.");
         }

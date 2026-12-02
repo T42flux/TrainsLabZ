@@ -73,7 +73,7 @@ public static partial class SplineBuilder
         }
     }
 
-    private readonly record struct ImportedSplineDirection98(uint Owner, bool Forward, SplineAssetInfo Asset);
+    private readonly record struct ImportedSplineDirection98(uint Owner, bool Forward, SplineAssetInfo? Asset);
 
     private static Dictionary<(int, int), ImportedSplineDirection98>? ImportedSplineDirections98(
         SceneAssets assets, string clazz, TrackData source, List<SplineStyleRun> styles, int[] runAt)
@@ -85,6 +85,8 @@ public static partial class SplineBuilder
             if (link.Class != clazz || !assets.SplineAssets.TryGetValue(link.Kuid, out var asset) ||
                 !UsesClassicImportedRoles98(asset) || !assets.SourceLinkPaths.TryGetValue(link.Handle, out var path) ||
                 path.Length < 2) continue;
+            if (path.Any(vertex => (uint)vertex >= (uint)source.VertexCount))
+                throw new InvalidDataException($"handle {link.Handle}: invalid authored source path");
             string sourceStyle = TrackNetwork.ImportedSplineBaseStyle98(link.Kuid);
             Vector3 authoredStart = new(link.A[0], link.A[1], link.A[2]);
             bool forward = (source.Vertex(path[0]) - authoredStart).Length < .01f;

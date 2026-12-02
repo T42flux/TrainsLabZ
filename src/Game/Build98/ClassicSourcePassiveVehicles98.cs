@@ -282,7 +282,7 @@ public static partial class ClassicSourceGroundTextures98
                     {
                         id = materialRows.Count;
                         materialIds.Add(materialKey, id);
-                        materialRows.Add(new { id, name = row.Name, texture = "addons/" + row.Texture,
+                        materialRows.Add(new { id, name = row.Name, texture = row.Texture,
                             baseColor = color, doubleSided = row.DoubleSided });
                     }
                     meshes.Add((part, id, name));

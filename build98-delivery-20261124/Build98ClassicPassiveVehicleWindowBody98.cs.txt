@@ -1,0 +1,192 @@
+            void OpenTab(string group, string list)
+            {
+                TapDesk("sv93-tab:" + group);
+                Until("Open " + group + " drawer", () => Get(desktop, "DrawerSettled98") is true &&
+                    Desk("sv98-palette-header:" + list) is not null);
+            }
+            void ChoosePalette(string identity)
+            {
+                string id = "sv93-list:" + identity;
+                _ = Desk(id);
+                var rows = ((IEnumerable<(string Key, string Name, Action Pick, bool Selected)>)Get(desktop, "_paletteTypeaheadRows98")!).ToArray();
+                int rowIndex = Array.FindIndex(rows, row => row.Key == identity);
+                Require(rowIndex >= 0, "Normal palette lacks " + identity);
+                if (Desk(id) is null)
+                {
+                    var scroll = Desk("sv11-scroll:assets") ?? throw new InvalidOperationException("Asset scrollbar is absent.");
+                    int current = (int)Get(desktop, "_listScroll93")!;
+                    float distance = current - Math.Clamp(rowIndex - 3, 0, Math.Max(0, rows.Length - 9));
+                    float x = (float)Get(scroll, "X")! + (float)Get(scroll, "Width")! * .5f;
+                    float y = (float)Get(scroll, "Y")! + (float)Get(scroll, "Height")! * .5f;
+                    Require(Call(desktop, "ScrollList97f11", x, y, distance) is true && Desk(id) is not null,
+                        "Normal palette scrolling did not reveal the exact selection " + identity);
+                }
+                TapDesk(id);
+            }
+            void TapTrainTool(string tool)
+            {
+                Call(window, "LayoutShellControls");
+                string prefix = "sv93:" + tool + ":";
+                string id = ((IEnumerable)Get(desktop, "_controls")!).Cast<object>().Select(row => (string)Get(row, "Id")!)
+                    .Single(value => value.StartsWith(prefix, StringComparison.Ordinal));
+                TapDesk(id);
+            }
+            OpenTab("M_TK", "TRKS");
+            var stockRails = ((IEnumerable<(string Key, string Name, Action Pick, bool Selected)>)Get(desktop, "_paletteTypeaheadRows98")!).ToArray();
+            var rail = stockRails.First(row => Desk("sv93-list:" + row.Key) is not null);
+            ChoosePalette(rail.Key);
+            WorldTap(Point(250, 360));
+            WorldTap(Point(470, 360));
+            const string Trk = "route/mapfile.trk";
+            var track = new SurveyorNativeTrack(Native(Trk));
+            Require(track.RawLinks.Count == 1, "Two pointer taps did not create a single native practice rail.");
+            uint edge = track.RawLinks.Single().Id;
+
+            OpenTab("M_TN", "XLST");
+            var stockPalette = ((IEnumerable<NativeTrainStock93>)Get(editor, "NativeStockPalette93")!).ToArray();
+            var wagon = stockPalette.Single(stock => stock.Vehicle.Resource.ToString() == identity);
+            var trainRows = ((IEnumerable<(string Key, string Name, Action Pick, bool Selected)>)Get(desktop, "_paletteTypeaheadRows98")!).ToArray();
+            Require(trainRows.Single(row => row.Key == wagon.Key.ToString()).Name == titleName,
+                "The ordinary Traincars palette did not show the authored wagon name.");
+            ChoosePalette(wagon.Key.ToString());
+            if (Get(desktop, "_trainPlacementArmed93") is not true) TapTrainTool("XADD");
+            var site = Point(360, 360);
+            WorldTap(site);
+            NativeEditorVehicle93 Live() => ((IEnumerable<NativeEditorTrain93>)Get(editor, "NativeTrains93")!)
+                .SelectMany(train => train.Vehicles).Single(car => car.Resource == wagon.Vehicle.Resource);
+            var placed = Live();
+            Require(placed.Coordinate.Edge == (int)edge && placed.Coordinate.Distance > 90f && placed.Coordinate.Distance < 130f,
+                $"Normal Train Add placed {placed.Resource} at {placed.Coordinate}; expected the middle of handle {edge}.");
+            TapTrainTool("XROT");
+            WorldTap(site + new Vector3(0, .875f, 0));
+            var turned = Live();
+            Require(turned.Reversed != placed.Reversed || turned.Coordinate.Flipped != placed.Coordinate.Flipped,
+                $"Rotate Train did not change actual wagon facing. Before {placed.Coordinate} and after {turned.Coordinate}.");
+            Require(turned.Coordinate.Edge == placed.Coordinate.Edge, "Rotate Train moved to a different track.");
+            Pass("Surveyor's ordinary Train Add and Rotate controls place the exact published wagon and change its facing",
+                new { edge, placed.Name, placed.Coordinate, placed.Reversed, after = turned.Coordinate, reversedAfter = turned.Reversed, wagon.InstalledMember });
+            step = "Drag the placed wagon along its native rail through Move Train";
+            TapTrainTool("XMOV");
+            var destination = Point(390, 360);
+            Call(window, "TeleportCamera", site, new Vector3(0, 90, 38));
+            PumpInput(4);
+            var startPixel = (Vector2?)Call(window, "ProjectSurveyorUi96", site + new Vector3(0, 1, 0))
+                ?? throw new InvalidOperationException("The wagon is outside the visible world.");
+            var endPixel = (Vector2?)Call(window, "ProjectSurveyorUi96", destination)
+                ?? throw new InvalidOperationException("The moved wagon location is outside the visible world.");
+            float pixelScale = (float)Get(Get(window, "_ui")!, "Scale")!;
+            contact++;
+            void DragPointer(PlatformPointerPhase phase, Vector2 point, int down) => pointers.Enqueue(new(phase,
+                point.X * pixelScale, point.Y * pixelScale, contact, PlatformPointerKind.Touch,
+                PlatformPointerButton.Primary, down, window.PlatformClock.Seconds));
+            DragPointer(PlatformPointerPhase.Down, startPixel, 1);
+            PumpInput(3);
+            for (int i = 1; i <= 4; i++)
+            {
+                DragPointer(PlatformPointerPhase.Move, Vector2.Lerp(startPixel, endPixel, i * .25f), 1);
+                PumpInput(2);
+            }
+            DragPointer(PlatformPointerPhase.Up, endPixel, 0);
+            PumpInput(6);
+            var moved = Live();
+            float change = Math.Abs(moved.Coordinate.Distance - turned.Coordinate.Distance);
+            Require(moved.Coordinate.Edge == turned.Coordinate.Edge && moved.Reversed == turned.Reversed && change > 25f && change < 35f,
+                $"Move Train did not publish the placed wagon on the destination rail. Before {turned.Coordinate}, after {moved.Coordinate}.");
+            Pass("Normal held Move Train drag translates the exact wagon along the native rail and retains facing",
+                new { before = turned.Coordinate, after = moved.Coordinate, metres = change });
+            site = destination;
+            RenderWagon("Surveyor", site);
+
+            const string Trc = "route/mapfile.trc";
+            Click("editor-host:sv93-menu");
+            Click("editor-host:sv93-menu:save");
+            Until("Manual Save publishes the wagon's native TRC", () => Get(window, "_svLatestManualSave98") is { } published &&
+                Get(published, "Envelope") is string path && File.Exists(Path.Combine(path, "native", Trc)));
+            var saved = Get(window, "_svLatestManualSave98")!;
+            string envelope = (string)Get(saved, "Envelope")!;
+            byte[] bank = File.ReadAllBytes(Path.Combine(envelope, "native", Trc));
+            var written = new NativeTrainAuthoringBank93(bank, false).Read().SelectMany(train => train.Vehicles)
+                .Single(car => car.Resource == wagon.Vehicle.Resource);
+            Require(written.Coordinate == moved.Coordinate && written.Reversed == moved.Reversed,
+                "Native Manual Save changed the wagon's facing or placement.");
+            Click("editor-host:sv93-driver");
+            Until("F2 opens Driver with the saved wagon", () => State() is "Driver" or "Paused");
+            var scene = (Scene)Get(window, "_scene")!;
+            var native = (NativeRemainingScenePlan93)Get(scene.Assets, "NativeRemainingPlan93")!;
+            Require(native.Source.Member(Trc).AsSpan().SequenceEqual(bank), "F2 did not read the exact manually saved TRC.");
+            Pass("Manual Save and F2 use the exact native TRC and retain the changed wagon facing", new { envelope, trcSha256 = Digest(bank) });
+
+            var world = (TrainSim)Get(window, "_sim")!;
+            var car = world.Trains.SelectMany(train => train.Vehicles).Single(vehicle => vehicle.Spec.Traincar == family);
+            var geometry = car.SourceGeometry ?? throw new InvalidOperationException("Driver wagon lacks native source geometry.");
+            var engine = car.Spec.Engine ?? throw new InvalidOperationException("Driver wagon lacks original engine data.");
+            string[] provider = authored.GetProperty("engine").GetString()!.Split(':');
+            string exactEngine = provider[0] + ":" + provider[1];
+            var motors = authored.GetProperty("engineMotor");
+            string engineSha = authored.GetProperty("hostFiles").GetProperty("original/engine/config.chump").GetString()!;
+            Require(!car.Spec.Powered && car.Spec.MassKg == authored.GetProperty("mass").GetSingle() && car.Spec.EngineKuid == exactEngine &&
+                engine.Kuid == exactEngine && engine.Sha256 == engineSha && engine.AxleCount == motors.GetProperty("axle-count").GetSingle() &&
+                engine.MaxSpeedMps == motors.GetProperty("maxspeed").GetSingle() &&
+                engine.MovingFrictionCoefficient == motors.GetProperty("moving-friction-coefficient").GetSingle() &&
+                engine.AirDragCoefficient == motors.GetProperty("air-drag-coefficient").GetSingle(),
+                "The native Driver wagon's passive engine, mass or source values differ.");
+            Pass("Driver uses the exact new passive enginespec and keeps the authored mass and axle count",
+                new { engine.Kuid, engine.Sha256, car.Spec.MassKg, engine.AxleCount, engine.MaxSpeedMps, engine.MovingFrictionCoefficient });
+            Require(car.AuthoredInitialCoordinate == written.Coordinate && geometry.Coordinate.Edge == written.Coordinate.Edge &&
+                geometry.Coordinate.Flipped == written.Coordinate.Flipped,
+                $"Driver facing or rail differs. Saved {written.Coordinate}, authored {car.AuthoredInitialCoordinate}, live {geometry.Coordinate}.");
+            var bogies = car.SourceParts.Where(part => part.IsBogey).ToArray();
+            var expectedBogies = authored.GetProperty("bodyPoints").EnumerateObject().Where(member => member.Name.StartsWith("a.bog", StringComparison.Ordinal))
+                .Select(member => member.Value.EnumerateArray().Select(word => word.GetSingle()).ToArray())
+                .Select(pos => new Vector3(pos[0], pos[2], -pos[1])).ToArray();
+            Require(bogies.Select(part => part.Offset).SequenceEqual(expectedBogies) &&
+                NativeBogieGroundTransition.LogicalBogies(car.SourceParts).Count == 2,
+                "Driver did not mount both exact authored static bogey frames.");
+            var sourceGeometry = world.AuthoredGeometry?.Geometry ?? throw new InvalidOperationException("Driver lacks an authored geometry binding.");
+            var firstBogie = sourceGeometry.Coordinate(geometry, NativeVehiclePoint.Bogie0);
+            var secondBogie = sourceGeometry.Coordinate(geometry, NativeVehiclePoint.Bogie1);
+            Require(firstBogie.Edge == secondBogie.Edge && firstBogie != secondBogie && firstBogie.Edge == (int)edge,
+                "The two authored bogies did not resolve to distinct contacts on the placed native rail.");
+            var mounted = ((IEnumerable)Get(scene.Assets, "PreparedVehicles98")!).Cast<object>()
+                .Single(vehicle => Equals(Get(vehicle, "Resource"), wagon.Vehicle.Resource));
+            var byMesh = (IReadOnlyDictionary<string, Vector3[]>)Get(mounted, "GroundAttachments")!;
+            var intendedAxles = authored.GetProperty("bogeyPoints").EnumerateObject()
+                .Select(entry => entry.Value.EnumerateArray().Select(word => word.GetSingle()).ToArray())
+                .Select(point => new Vector3(point[0], point[1], point[2])).ToArray();
+            Require(bogies.All(part => byMesh[scene.Assets.Meshes[part.MeshId].Name].SequenceEqual(intendedAxles)),
+                "Retained axle/ground positions from the original truck are missing or changed.");
+            Pass("Driver resolves both original bogeys and their axle attachments on the native rail with the saved facing",
+                new { firstBogie, secondBogie, facing = geometry.Coordinate.Flipped, offsets = bogies.Select(part =>
+                    new { part.Offset.X, part.Offset.Y, part.Offset.Z }), axlePositions = intendedAxles.Select(p => new { p.X, p.Y, p.Z }) });
+            for (int hint = 0; hint < 6; hint++)
+            {
+                if (Control("quick-tip-accept") is { } tip && Get(tip, "Enabled") is true) Click("quick-tip-accept");
+                else if (Control("quick-ok") is { } confirm && Get(confirm, "Enabled") is true) Click("quick-ok");
+                else break;
+                Pump();
+            }
+            RenderWagon("Driver", site);
+
+            void RenderWagon(string mode, Vector3 focus)
+            {
+                var camera = (Camera)Get(window, "_camera")!;
+                camera.Position = focus + new Vector3(8, 5, 11);
+                camera.LookAt(focus + new Vector3(0, 1, 0));
+                camera.Zoom = 1;
+                camera.FovDegrees = 44;
+                Call(window, "OnRenderFrame", frame);
+                string path = Path.Combine(output, mode + "-wagon.png");
+                Screenshot(window, path);
+                var image = StbImageSharp.ImageResult.FromMemory(File.ReadAllBytes(path), StbImageSharp.ColorComponents.RedGreenBlueAlpha);
+                int ochre = 0, turquoise = 0;
+                for (int y = image.Height / 4; y < 3 * image.Height / 4; y++)
+                for (int x = image.Width / 4; x < 3 * image.Width / 4; x++)
+                {
+                    int offset = (y * image.Width + x) * 4;
+                    int r = image.Data[offset], g = image.Data[offset + 1], b = image.Data[offset + 2];
+                    if (r > 110 && r > g + 20 && g > b + 45 && r > b + 95) ochre++;
+                    if (g > r + 42 && b > r + 42 && g > 75 && b > 75) turquoise++;
+                }
+                Require(ochre > 150 && turquoise > 50, $"{mode} wagon color pixels, body {ochre}, trucks {turquoise}.");
+                Pass(mode + " draws the independently colored body and trucks", new { ochre, turquoise, path });
+            }
