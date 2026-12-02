@@ -464,7 +464,8 @@ public sealed partial class TrainzLabWindow
             float dateLeft = authorLeft + authorWidth;
             ui.BeginClip(dateLeft, top, dataWidth - nameWidth - authorWidth - 8 * d, row);
             ui.AndroidText(dateLeft, top + 7 * d,
-                entry.InstalledUtc.ToLocalTime().ToString("dd/MM/yy HH:mm", System.Globalization.CultureInfo.InvariantCulture), muted, d);
+                entry.PreparedMap ? "Prepared" :
+                    entry.InstalledUtc.ToLocalTime().ToString("dd/MM/yy HH:mm", System.Globalization.CultureInfo.InvariantCulture), muted, d);
             ui.EndClip();
 
             float actionLeft = list.X + dataWidth, actionWidth = ImportedDetailsWidth98 * d;

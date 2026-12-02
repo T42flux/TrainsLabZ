@@ -70,9 +70,14 @@ public static partial class PartitionedNativeProfileImports98
             try
             {
                 if (File.Exists(source) && Path.GetExtension(source).Equals(".zip", StringComparison.OrdinalIgnoreCase))
-                    _ = TryQueueArchive(state, source, CancellationToken.None);
+                {
+                    if (!TryQueueArchive(state, source, CancellationToken.None))
+                        _ = PreparedLegacyMapImports98.TryQueueArchive(state, source, CancellationToken.None);
+                }
                 else if (Directory.Exists(source) && File.Exists(Path.Combine(source, CaptureName)))
-                    QueueWindowsFolder(state, source);
+                    QueueWindowsFolder(state, source, CaptureName);
+                else if (Directory.Exists(source) && File.Exists(Path.Combine(source, PreparedLegacyMapImports98.ReceiptName)))
+                    QueueWindowsFolder(state, source, PreparedLegacyMapImports98.ReceiptName);
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
             {
@@ -81,11 +86,14 @@ public static partial class PartitionedNativeProfileImports98
         }
     }
 
-    private static void QueueWindowsFolder(string state, string source)
+    private static void QueueWindowsFolder(string state, string source, string receiptName)
     {
         UserSessionRegistry93.NoLinks(source);
-        using var receipt = Open(CaptureName) ?? throw new InvalidDataException("The prepared folder capture receipt moved.");
-        QueueFolder(state, receipt, Open, CancellationToken.None);
+        using var receipt = Open(receiptName) ?? throw new InvalidDataException("The prepared folder receipt moved.");
+        if (receiptName == CaptureName)
+            QueueFolder(state, receipt, Open, CancellationToken.None);
+        else
+            _ = PreparedLegacyMapImports98.TryQueueFolder(state, receipt, Open, CancellationToken.None);
 
         Stream? Open(string relative)
         {

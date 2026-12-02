@@ -19,6 +19,7 @@ public sealed record ImportedContentRow98(string Kuid, string Name, string Kind,
     public string Description { get; init; } = "";
     public string Author { get; init; } = "";
     public DateTime InstalledUtc { get; init; }
+    public bool PreparedMap { get; init; }
     public string? DownloadStationId { get; init; }
     public string? CategoryArt { get; init; }
     public string? RailyardManifestSha256 { get; init; }
@@ -32,6 +33,7 @@ public sealed class ImportedContentInventory98
         internal string Description { get; init; } = "";
         internal string Author { get; init; } = "";
         internal DateTime InstalledUtc { get; init; }
+        internal bool PreparedMap { get; init; }
         internal string? DownloadStationId { get; init; }
         internal string? CategoryArt { get; init; }
         internal SurveyorNativeKuid? ExactProfileMap { get; init; }
@@ -118,7 +120,8 @@ public sealed class ImportedContentInventory98
             .Select(map => new Item(map.Key, map.Name, "map", map.Bytes, null, null, map.References)
             {
                 Description = "Source prepared. A playable route requires the route assets and runtime bindings.",
-                InstalledUtc = map.PreparedUtc
+                InstalledUtc = map.PreparedUtc,
+                PreparedMap = true
             })).ToArray();
         var baseDependencies = BaseDependencies98(displayItems, items, builtIn);
         var rows = displayItems.Select(item => new ImportedContentRow98(item.Key.ToString(), item.Name, item.Kind,
@@ -131,7 +134,7 @@ public sealed class ImportedContentInventory98
             {
                 Description = item.Description, RailyardManifestSha256 = item.RailyardManifestSha256,
                 Author = item.Author.Length > 0 ? item.Author : item.Key.User > 0 ? $"#{item.Key.User}" : "Unknown",
-                InstalledUtc = item.InstalledUtc, DownloadStationId = item.DownloadStationId,
+                InstalledUtc = item.InstalledUtc, PreparedMap = item.PreparedMap, DownloadStationId = item.DownloadStationId,
                 CategoryArt = item.CategoryArt
             })
             .OrderBy(row => row.Name, StringComparer.OrdinalIgnoreCase).ThenBy(row => row.Kuid, StringComparer.Ordinal).ToArray();

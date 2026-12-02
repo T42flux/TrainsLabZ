@@ -13,6 +13,8 @@ def apply_android_prepared_kuid_folder_host98(output, desktop):
                           for row in manifest["sources"])
     native_profile_archives = any(row["logical"].endswith("/PartitionedNativeProfileImports98.Archive.cs")
                                   for row in manifest["sources"])
+    prepared_maps = any(row["logical"].endswith("/PreparedLegacyMapImports98.cs")
+                        for row in manifest["sources"])
     path = output / "files/src/Game/Android/ShellApp/AndroidShellActivity.cs"
     text = path.read_text(encoding="utf-8-sig")
 
@@ -188,5 +190,22 @@ def apply_android_prepared_kuid_folder_host98(output, desktop):
         foreach (string component''')
         replace('            File.Move(temporary, name + TrainzLab.Assets.LocalKuidPackage98.Extension);',
                 '''            if (!TrainzLab.Engine.PartitionedNativeProfileImports98.TryQueueArchive(userData, temporary, cancellation))
+                File.Move(temporary, name + TrainzLab.Assets.LocalKuidPackage98.Extension);''')
+    if prepared_maps:
+        replace('Asset package (.tlkuid) or profile ZIP', 'Asset package (.tlkuid), map or profile ZIP')
+        replace('Prepared asset, route or session folder', 'Prepared asset, map, route or session folder')
+        replace('''            else
+                TrainzLab.Assets.AssetLoader.QueuePreparedLocalKuidFolder98(userData, OpenMember, cancellation);''',
+                '''            else
+            {
+                using var preparedMap = OpenMember(TrainzLab.Engine.PreparedLegacyMapImports98.ReceiptName);
+                if (preparedMap is null ||
+                    !TrainzLab.Engine.PreparedLegacyMapImports98.TryQueueFolder(userData, preparedMap, OpenMember, cancellation))
+                    TrainzLab.Assets.AssetLoader.QueuePreparedLocalKuidFolder98(userData, OpenMember, cancellation);
+            }''')
+        replace('''            if (!TrainzLab.Engine.PartitionedNativeProfileImports98.TryQueueArchive(userData, temporary, cancellation))
+                File.Move(temporary, name + TrainzLab.Assets.LocalKuidPackage98.Extension);''',
+                '''            if (!TrainzLab.Engine.PartitionedNativeProfileImports98.TryQueueArchive(userData, temporary, cancellation) &&
+                !TrainzLab.Engine.PreparedLegacyMapImports98.TryQueueArchive(userData, temporary, cancellation))
                 File.Move(temporary, name + TrainzLab.Assets.LocalKuidPackage98.Extension);''')
     path.write_text(text, encoding="utf-8")

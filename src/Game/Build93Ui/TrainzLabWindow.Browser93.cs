@@ -26,7 +26,7 @@ public sealed partial class TrainzLabWindow
             string inbox = Path.Combine(PlayerDataLayout98.Editing(_options.StateDir), "kuid-inbox");
             Directory.CreateDirectory(inbox);
             using var folder = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(inbox) { UseShellExecute = true });
-            _importedStatus98 = "Copy a .tlkuid package, prepared profile ZIP or prepared profile folder here. Restart TrainzLab.";
+            _importedStatus98 = "Copy a .tlkuid package or a prepared map or profile ZIP or folder here. Restart TrainzLab.";
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {
