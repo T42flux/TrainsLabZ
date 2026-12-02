@@ -40,7 +40,7 @@ public static partial class ClassicSourceGroundTextures98
         internal sealed record Owner(SurveyorNativeKuid Key, string Name, string Type, float Length, int Upright,
             bool Silent, float? Grounded, string? Body, string? Initiator, string? Divider, string? Terminator,
             string? Dsid, string[] Dependencies, LocalBridgeDefinition98 Bridge, float[] OffsetWords, float[] DirectionWords,
-            SurveyorNativeKuid? Alias, IReadOnlySet<string> AliasThumbnails);
+            SurveyorNativeKuid? Alias, IReadOnlySet<string> AliasThumbnails, bool RigidRoadDeck);
 
         internal static Owner ReadOwner(string configName, byte[] bytes, SurveyorNativeKuid? expected = null)
         {
@@ -129,8 +129,15 @@ public static partial class ClassicSourceGroundTextures98
             bool isTunnel = Flag("istunnel") == true;
             string type = Text(config, "type") ?? "";
             int upright = RawSpline.Integer(config, "upright");
-            bool legacyRailEndCells = bendy == 0f;
             string normalizedType = type.Trim().ToLowerInvariant();
+            // A childless road BridgeSpec saves as tSkt (ANG1 0x608cc4).
+            // Its rigid body chord cells reopen through the ordinary road receiver.
+            bool rigidRoadDeck = bendy == 0f && isTrack == false && RawSpline.Integer(config, "isroad") == 1 &&
+                normalizedType is ("bridge" or "bridges") && !isTunnel && alias is null && height < 0f &&
+                upright == 0 && endLength == 0f && length >= .1f && castsShadows != false &&
+                initiator is null && divider is null && terminator is null &&
+                !config.ContainsKey("bridgetrack") && offsetWords.Length == 0 && directionWords.Length == 0;
+            bool legacyRailEndCells = bendy == 0f && !rigidRoadDeck;
             // TrackBridge seats the parent deck once. Its carried rails retain their own signed offsets.
             bool supportedRailOffsets = offsets.Length == 1 || offsets.Length == 2 && offsets[0] == -offsets[1];
             if (bendy is not (0f or 1f) || legacyRailEndCells && (isTrack != true || isRoad == true || isTunnel ||
@@ -143,7 +150,7 @@ public static partial class ClassicSourceGroundTextures98
             return new(key, name, type, length, upright,
                 RawSpline.Integer(config, "is_silent") != 0, grounded,
                 body, initiator, divider, terminator, dsid, dependencies, bridge, offsetWords, directionWords,
-                alias, alias.HasValue ? ReadAliasThumbnails(config) : new HashSet<string>());
+                alias, alias.HasValue ? ReadAliasThumbnails(config) : new HashSet<string>(), rigidRoadDeck);
 
             bool? Flag(string field) => config.ContainsKey(field) ? RawSpline.Integer(config, field) != 0 : null;
 
@@ -233,6 +240,8 @@ public static partial class ClassicSourceGroundTextures98
             var owner = members.TryGetValue("config.chump", out var binary) ? ReadOwner("config.chump", binary, expected) :
                 members.TryGetValue("config.txt", out var text) ? ReadOwner("config.txt", text, expected) :
                 throw new InvalidDataException("Classic bridge has no original config.chump or config.txt.");
+            if (owner.RigidRoadDeck)
+                return RawSpline.Convert(members, expected, downloadStationId, cancellation);
             if (downloadStationId is { Length: > 0 } transport && owner.Dsid is { Length: > 0 } authored && transport != authored)
                 throw new InvalidDataException("Classic bridge config and package declare different download-station identities.");
 

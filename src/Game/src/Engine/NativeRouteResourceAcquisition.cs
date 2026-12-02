@@ -179,6 +179,33 @@ public static class NativeRouteResourceAcquisition
             row.GetProperty("kuid").GetString() != NativeDomainBytes93.Kuid(actor.Resource))
             throw new InvalidDataException("Fixed track source identity differs: " + actor.Key);
 
+        var (expectedOutlets, expectedKnots) = ReadFixedTrackOwner98(actor, links);
+        var outlets = row.GetProperty("outlets");
+        var knots = row.GetProperty("knotStates");
+        if (outlets.GetArrayLength() != expectedOutlets.Length || knots.GetArrayLength() != expectedKnots.Length)
+            throw new InvalidDataException("Fixed track compound extent or metadata differs: " + actor.Key);
+        for (int i = 0; i < expectedOutlets.Length; i++)
+        {
+            var outlet = outlets[i];
+            if (outlet.GetProperty("handle").GetUInt32() != expectedOutlets[i].Handle ||
+                !Words(outlet.GetProperty("knots")).SequenceEqual(expectedOutlets[i].Knots))
+                throw new InvalidDataException("Fixed track outlet differs from the saved TRK: " + actor.Key);
+        }
+        for (int i = 0; i < expectedKnots.Length; i++)
+            if (!Words(knots[i]).SequenceEqual(expectedKnots[i]))
+                throw new InvalidDataException("Fixed track knot-use metadata differs: " + actor.Key);
+        return expectedOutlets.Select(outlet => outlet.Handle).ToArray();
+
+        static IEnumerable<uint> Words(JsonElement array) => array.EnumerateArray().Select(word => word.GetUInt32());
+    }
+
+    internal sealed record FixedTrackOutlet98(uint Handle, uint[] Knots);
+
+    internal static (FixedTrackOutlet98[] Outlets, uint[][] KnotStates) ReadFixedTrackOwner98(
+        NativeObsActor93 actor, IReadOnlyDictionary<uint, AuthoredRouteLink> links)
+    {
+        if (actor.Tag != 0x6d465854)
+            throw new InvalidDataException("Expected an original fixed-track actor: " + actor.Key);
         byte[] frame = actor.Record.Capture();
         int nameLengthAt = checked(actor.LayerRecordOffset93 + 1);
         int nameLength = NativeBytes.Size(NativeBytes.U32(frame, nameLengthAt), frame.Length);
@@ -189,40 +216,35 @@ public static class NativeRouteResourceAcquisition
         var nodes = ArrayWords(4);
         var handles = ArrayWords(4);
         var knots = ArrayWords(8);
-        var outlets = row.GetProperty("outlets");
-        var knotStates = row.GetProperty("knotStates");
         if (cursor != frame.Length || handles.Length == 0 || handles.Distinct().Count() != handles.Length ||
-            nodes.Length != 2 * handles.Length || outlets.GetArrayLength() != handles.Length ||
-            knotStates.GetArrayLength() != knots.Length / 2)
-            throw new InvalidDataException("Fixed track compound extent or metadata differs: " + actor.Key);
+            nodes.Length != 2 * handles.Length)
+            throw new InvalidDataException("Fixed track compound extent differs: " + actor.Key);
 
         var uses = new int[knots.Length / 2];
         var distinct = new HashSet<uint>();
+        var knotStates = new uint[uses.Length][];
         for (int i = 0; i < uses.Length; i++)
         {
-            var state = knotStates[i];
-            if (state.GetArrayLength() != 2 || !distinct.Add(knots[2 * i]) ||
-                knots[2 * i] != state[0].GetUInt32() || knots[2 * i + 1] != state[1].GetUInt32())
-                throw new InvalidDataException("Fixed track knot-use metadata differs: " + actor.Key);
+            if (!distinct.Add(knots[2 * i]))
+                throw new InvalidDataException("Repeated fixed track knot: " + actor.Key);
+            knotStates[i] = [knots[2 * i], knots[2 * i + 1]];
         }
+        var outlets = new FixedTrackOutlet98[handles.Length];
         for (int i = 0; i < handles.Length; i++)
         {
-            var outlet = outlets[i];
-            var ends = outlet.GetProperty("knots");
             uint a = nodes[2 * i], b = nodes[2 * i + 1];
             uint id = handles[i];
             if (a >= uses.Length || b >= uses.Length || !links.TryGetValue(id, out var link) ||
-                link.Kind != "tSkt" || link.Start != knots[2 * a] || link.End != knots[2 * b] ||
-                outlet.GetProperty("handle").GetUInt32() != id || ends.GetArrayLength() != 2 ||
-                ends[0].GetUInt32() != link.Start || ends[1].GetUInt32() != link.End)
+                link.Kind != "tSkt" || link.Start != knots[2 * a] || link.End != knots[2 * b])
                 throw new InvalidDataException("Fixed track outlet differs from the saved TRK: " + actor.Key);
+            outlets[i] = new(id, [link.Start, link.End]);
             uses[a]++;
             uses[b]++;
         }
         for (int i = 0; i < uses.Length; i++)
             if (uses[i] == 0 || uses[i] != knots[2 * i + 1])
                 throw new InvalidDataException("Fixed track knot-use count differs: " + actor.Key);
-        return handles;
+        return (outlets, knotStates);
 
         uint[] ArrayWords(int stride)
         {

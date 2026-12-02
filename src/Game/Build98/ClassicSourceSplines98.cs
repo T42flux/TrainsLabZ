@@ -49,7 +49,17 @@ public static partial class ClassicSourceGroundTextures98
                 throw new InvalidDataException("Classic spline needs an original config within 1 MiB.");
             var config = configName.Equals("config.chump", StringComparison.OrdinalIgnoreCase)
                 ? BinaryConfig(bytes) : TextConfig(bytes);
-            if (!string.Equals(Text(config, "kind"), SplineKind, StringComparison.OrdinalIgnoreCase))
+            string? kind = Text(config, "kind");
+            if (string.Equals(kind, "bridge", StringComparison.OrdinalIgnoreCase))
+            {
+                var deck = RawBridge.ReadOwner(configName, bytes, expected);
+                if (!deck.RigidRoadDeck)
+                    throw new InvalidDataException("Classic bridge needs its compound spline receiver.");
+                return new(deck.Key, deck.Name, deck.Dependencies, "road", deck.Type, deck.Length, deck.Upright,
+                    deck.Silent, deck.Grounded ?? 0f, false, false, deck.Body!, null, null, null, deck.Dsid,
+                    null, null, false, true);
+            }
+            if (!string.Equals(kind, SplineKind, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("Native Classic spline preparation requires kind track.");
 
             foreach (var (field, value) in config)

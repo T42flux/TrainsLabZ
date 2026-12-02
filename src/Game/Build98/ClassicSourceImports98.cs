@@ -310,6 +310,7 @@ public static partial class ClassicSourceImports98
         private readonly Dictionary<SurveyorNativeKuid, (string Kind, ClassicRawRouteNative98.Owner Source)> routeSources = [];
         private readonly Dictionary<string, Dictionary<string, byte[]>> routePaint = new(StringComparer.Ordinal);
         private readonly HashSet<string> routeSplineMembers = new(StringComparer.Ordinal);
+        private readonly Dictionary<SurveyorNativeKuid, ClassicSourceGroundTextures98.Package> routeFixedTracks = [];
 
         internal void AddRouteSource(string kind, SurveyorNativeKuid key, Dictionary<string, byte[]> input)
         {
@@ -328,9 +329,11 @@ public static partial class ClassicSourceImports98
                     throw new InvalidDataException("Too many or repeated exact Classic KUIDs: " + key);
                 return;
             }
-            AddPrepared(ConvertCompanionOwner(kind, files, key, downloadStationId, cancellation));
+            var package = ConvertCompanionOwner(kind, files, key, downloadStationId, cancellation);
+            AddPrepared(package);
             if (kind == ModelLibrary.Kind) modelLibraries.Add(key, files);
             if (kind == "groundtexture") routePaint.Add(key.ToString(), files);
+            if (kind == ClassicSourceGroundTextures98.RawFixedTrack98.Kind) routeFixedTracks.Add(key, package);
         }
 
         private void PrepareLinkedScenery(string userData, CancellationToken cancellation)
@@ -474,12 +477,23 @@ public static partial class ClassicSourceImports98
             if (maps.Length != 1 || profiles.Length == 0)
                 throw new InvalidDataException("Select one Classic map with its exact linked authored profile or profiles.");
             if (vehicleSources.Count != 0 || linkedScenery.Count != 0 ||
-                rows.Any(row => row.Kind is not ("groundtexture" or "track") || routeSources.ContainsKey(Key(row))))
-                throw new InvalidDataException("A raw Classic route drop may only include its linked profiles and exact required paint or ordinary rail providers.");
+                rows.Any(row => row.Kind is not ("groundtexture" or "track" or ClassicSourceGroundTextures98.RawFixedTrack98.Kind) ||
+                    routeSources.ContainsKey(Key(row))))
+                throw new InvalidDataException("A raw Classic route drop may only include its linked profiles and exact required paint, ordinary rail or fixed-track providers.");
+            if (routeFixedTracks.Count != 0)
+            {
+                var declared = profiles.Append(maps[0]).SelectMany(owner => owner.Dependencies ?? [])
+                    .ToHashSet(StringComparer.Ordinal);
+                var undeclared = routeFixedTracks.Keys.Where(key => !declared.Contains(key.ToString())).ToArray();
+                if (undeclared.Length != 0)
+                    throw new InvalidDataException("Raw Classic route drop contains undeclared exact fixed-track providers: " +
+                        string.Join(", ", undeclared));
+            }
             try
             {
                 var scene = ClassicRawRouteNative98.Prepare(stock, maps[0], profiles,
-                    ClassicRawRouteNative98.InstalledTrackMaterials(stock), routePaint, cancellation, SplineCompanion(cancellation));
+                    ClassicRawRouteNative98.InstalledTrackMaterials(stock), routePaint, cancellation, SplineCompanion(cancellation),
+                    fixedTrackCompanions: routeFixedTracks);
                 scene.Queue(userData, cancellation);
             }
             catch (Exception error) when (error is NotSupportedException or ArgumentException or JsonException or

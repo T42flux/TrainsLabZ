@@ -87,7 +87,8 @@ public sealed partial class SurveyorS1SceneData
                     var (min, max) = SurveyorWideCatalog97.Bounds(part.Mesh, transform);
                     rows.Add(new SurveyorS1Instance(record.Id, record.Asset, part.MeshId, part.Mesh, transform,
                         min, max, layer, part.Part.Night)
-                        { Animation97f11 = part.Part.Frames is { Length: > 0 } ? part.Part : null });
+                        { Animation97f11 = part.Part.Kin98 is not null || part.Part.Frames is { Length: > 0 }
+                            ? part.Part : null });
                 }
                 return;
             }
@@ -103,7 +104,7 @@ public sealed partial class SurveyorS1SceneData
                 var piece=resource.Pieces[k];var m=locals is null?model:locals[k]*model;var (min,max)=SurveyorWideCatalog97.Bounds(piece.Mesh,m);
                 var instance = new SurveyorS1Instance(record.Id,record.Asset,piece.MeshId,piece.Mesh,m,min,max,layer,piece.Night);
 #if TRAINZLAB_SURVEYOR_90S1
-                if (resource.AnimatedParts97f11?[k] is { Frames: not null } part)
+                if (resource.AnimatedParts97f11?[k] is { } part && (part.Kin98 is not null || part.Frames is not null))
                     instance = instance with { Animation97f11 = part };
 #endif
                 rows.Add(instance);

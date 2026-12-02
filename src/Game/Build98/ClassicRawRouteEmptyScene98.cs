@@ -6,12 +6,20 @@ namespace TrainzLab.Assets;
 
 internal static partial class ClassicRawRouteNative98
 {
-    /// <summary>The empty scene is supported only when the confirmed original actor bank has no records.</summary>
+    /// <summary>Project only actor banks that have complete source-backed runtime coverage.</summary>
     internal static IReadOnlyDictionary<string, byte[]> ProjectEmptyScene(NativePair pair, GeometryMetadata98 geometry,
-        RailProjection rail, IReadOnlyDictionary<SurveyorNativeKuid, SplineRole98> roles, CancellationToken cancellation)
+        RailProjection rail, IReadOnlyDictionary<SurveyorNativeKuid, SplineRole98> roles, CancellationToken cancellation,
+        IReadOnlyDictionary<SurveyorNativeKuid, ClassicSourceGroundTextures98.Package>? fixedTrackCompanions = null)
     {
-        if (pair.RouteObjects.Records.Count != 0 || pair.Profiles.Any(profile => profile.Objects.Records.Count != 0))
-            throw new NotSupportedException("Classic scene projection requires original route and profile actor bindings.");
+        var fixedTrack = fixedTrackCompanions is { Count: > 0 }
+            ? ProjectFixedTracks(pair, fixedTrackCompanions, cancellation) : null;
+        if (pair.RouteObjects.Records.Count != (fixedTrack?.Names.Length ?? 0) ||
+            pair.Profiles.Any(profile => profile.Objects.Records.Count != 0))
+        {
+            string coverage = fixedTrack is null ? "" :
+                $" Fixed-track bindings verified for {fixedTrack.Names.Length} of {pair.RouteObjects.Records.Count} map actors.";
+            throw new NotSupportedException("Classic scene projection requires original route and profile actor bindings." + coverage);
+        }
         cancellation.ThrowIfCancellationRequested();
         string track = NativeBytes.Hash(pair.MapGraph.Data);
         string obs = NativeBytes.Hash(pair.Route.Files["mapfile.obs"]);
@@ -34,13 +42,19 @@ internal static partial class ClassicRawRouteNative98
         {
             schema = "native-source-attachments/1", instances = empty, unresolved = empty, placedPieces = 0, nullRecords = 0
         });
-        Emit("source_scenery.json", new { schema = "source-scenery/1", extractionSkipped = empty, records = empty });
+        if (fixedTrack is null)
+            Emit("source_scenery.json", new { schema = "source-scenery/1", extractionSkipped = empty, records = empty });
+        else
+        {
+            foreach (var (path, bytes) in fixedTrack.Members)
+                files.Add(path, bytes);
+        }
         Emit("scenery_assembly.json", new { schema = "source-scenery-assembly/1", assets = none, instances = empty, unresolved = empty });
         Emit("source_bridge_specs.json", new { schema = "source-bridge-specs/1", routes = MapValue(track), specs = none });
         Emit("external-map-names.json", new
         {
             schema = "trainzlab-external-map-names/1", routeKuid = kuid, trackSha256 = track, sourceObsSha256 = obs,
-            actors = empty, cameras = empty
+            actors = (object[]?)fixedTrack?.Names ?? empty, cameras = empty
         });
         Emit("trackside_scripts.json", new
         {
@@ -56,7 +70,8 @@ internal static partial class ClassicRawRouteNative98
             schema = "trainzlab-crossing-data/1", routeKuid = kuid, sourceObsSha256 = obs,
             originalActorCount = 0, crossingSources = 0, assets = none, instances = empty
         });
-        Emit("special_records.json", empty);
+        if (fixedTrack is null)
+            Emit("special_records.json", empty);
         Emit("source_style_classes.json", roles.ToDictionary(row => FormattableString.Invariant($"{unchecked((int)row.Key.PackedUser)}:{row.Key.Content}"),
             row => new
             {
@@ -66,6 +81,8 @@ internal static partial class ClassicRawRouteNative98
             }, StringComparer.Ordinal));
 
         var declared = new Dictionary<string, object>(StringComparer.Ordinal);
+        if (fixedTrack is not null)
+            Declare("classicFixedTrackShapes", FixedTrackCatalogue);
         Catalogue("trackDirection", "track-direction.json", new
         {
             schema = "original-track-direction-assets/1",
