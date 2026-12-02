@@ -50,14 +50,26 @@ public sealed partial class GslHost
     private InProcessDriverEffect83 ApplyInProcessRunaround83(DriverAssignment driver,string phase)
     {
         if(phase=="end"){inProcessRunarounds83.Remove(driver.IdentityKey);return new(InProcessDriverEffectState83.Completed);}
+        InProcessDriverEffect83 Decline(string messageKey)
+        {
+            WindowInProcess83("driver-notify83",ArgumentsInProcess83(new
+            {
+                driver=driver.IdentityKey,text=CommandStringInProcess83("-3:10083",messageKey)
+            }));
+            return new(InProcessDriverEffectState83.NotStarted);
+        }
+
         var world=NativeServiceWorld!;
+        if(phase=="begin" && (driver.VehicleKey is not { } vehicle || !world.TryCurrentQuickDriveVehicle(vehicle,out _,out _)))
+            return Decline("interface_handle_command0");
         var manager=world.DirectDriverManager83(driver);
         if(phase=="begin")
         {
-            var loco=manager.Members.SingleOrDefault(c=>c.SourceKey==driver.VehicleKey)
-                ??throw new InvalidDataException("Original Runaround requires the driver's actual Vehicle location.");
+            var loco=manager.Members.SingleOrDefault(c=>c.SourceKey==driver.VehicleKey);
+            if(loco is null)return Decline("interface_handle_command1");
+            if(manager.Members.Count<2)return Decline("interface_handle_command2");
             int end=DirectDecoupleEnd83(manager.Members,loco);
-            if(end==0)throw new InvalidOperationException("Original Runaround requires the locomotive group at an end of a multi-vehicle train.");
+            if(end==0)return Decline("interface_handle_command3");
             var target=end==1?manager.Members[^1]:manager.Members[0];
             bool relative=world.DirectDriverDirectionRelative83(target);
             inProcessRunarounds83.Add(driver.IdentityKey,new(1,loco.SourceKey,target.SourceKey,end==1?!relative:relative));

@@ -17,9 +17,10 @@ internal struct SpatialMotion93
 
     internal Vector3 Advance(Vector3 position,float seconds)
     {
-        if(!_ready||!Finite(position)||!float.IsFinite(seconds)||seconds<=0)
+        if(!_ready||!Finite(position)||!float.IsFinite(seconds))
         {Reset(position);return Velocity;}
-        Velocity=Filter(Velocity,_position,position,seconds);
+        // The original setters sample the position even when time has not advanced.
+        if(seconds>0f)Velocity=Filter(Velocity,_position,position,seconds);
         _position=position;
         return Velocity;
     }

@@ -56,6 +56,7 @@ public sealed partial class TrainzLabWindow
         bool shift=KeyboardState.IsKeyDown(Keys.LeftShift)||KeyboardState.IsKeyDown(Keys.RightShift);
 #if TRAINZLAB_SURVEYOR_90S1
         if(HandleSurveyorKey90(args.Key,control,shift))return;
+        if(HandleSurveyorDialogShortcut98(args.Key,args.IsRepeat))return;
 #endif
         if(HandleSourceHelpKey78(args.Key,control,shift))return;
         if (HandleImportedContentKey98(args.Key, control, shift)) return;

@@ -69,10 +69,14 @@ public sealed partial class GslHost
         {EnsureDirectIndustryActors83();directIndustryTriggers83!.Replay(source.RecordOffset,current.Members.Select(c=>c.NativeIdentity),true);}
     }
     internal DirectIndustryNavigation83 ResolveDirectIndustryNavigation83(string industryName,string trackName)
+        => FindDirectIndustryNavigation98(industryName,trackName)
+            ??throw new InvalidDataException("No unique original industry named "+industryName);
+
+    private DirectIndustryNavigation83? FindDirectIndustryNavigation98(string industryName,string trackName)
     {
         var world=NativeServiceWorld??throw new InvalidOperationException("Industry navigation has no current world.");
-        var owner=IndustryNavigationSources99(world).SingleOrDefault(i=>i.Name==industryName)
-            ??throw new InvalidDataException("No unique original industry named "+industryName);
+        var owner=IndustryNavigationSources99(world).SingleOrDefault(i=>i.Name==industryName);
+        if(owner is null)return null;
         if(trackName.Length!=0&&!owner.HasTrack(trackName))throw new InvalidDataException("Industry has no original attached track named "+trackName);
         var track=owner.Track(trackName);
         uint identity=(owner.ClassName=="PortalTunnel"?EnsureDirectPortalActors83():EnsureDirectIndustryActors83())[owner.RecordOffset];

@@ -120,7 +120,8 @@ public sealed partial class GslHost
                 var driver = drivers.SingleOrDefault(d => d.IdentityKey == pair.Key && d.SourceVmOwned);
                 if (active.ContainsKey(pair.Key) || driver is not { Running: true } ||
                     driver.Commands.Count == 0 || pair.Value is not { Kuid: string kuid } ||
-                    (kuid is not ("-3:10081" or "-3:10082") && !IsTrackmarkNavigation98(kuid)) ||
+                    (kuid is not ("-3:10058" or "-3:11058" or "-3:10081" or "-3:10082" or "-3:10083") &&
+                     !IsTrackmarkNavigation98(kuid)) ||
                     driver.Commands[0].Kuid != pair.Value.Kuid ||
                     !SameExecutingCommandProperties83(driver.Commands[0].Properties, pair.Value.Properties))
                     throw new InvalidDataException("Unstarted command differs from its candidate canonical queue head.");

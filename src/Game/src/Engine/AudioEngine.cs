@@ -89,12 +89,8 @@ public sealed partial class AudioEngine : IDisposable
     {
         // build97-fix9: velocities over the time the world (sources) / the listener actually moved; 0 = hold, not reset.
         float listenerSeconds97f9=ListenerSeconds97f9(seconds),sourceSeconds97f9=SourceMotionSeconds97f9(seconds);
-        if(listenerSeconds97f9>0f)
-        {
-            var listener=_listenerMotion93.Advance(_listenerPosition,listenerSeconds97f9);
-            ApplyListenerVelocity93(SpatialSoundEnabled?listener:Vector3.Zero);
-        }
-        if(!(sourceSeconds97f9>0f))return;
+        var listener=_listenerMotion93.Advance(_listenerPosition,listenerSeconds97f9);
+        ApplyListenerVelocity93(SpatialSoundEnabled?listener:Vector3.Zero);
         for(int i=0;i<_sources.Length;i++)
         {
             if(_sourceTag[i] is null)continue;

@@ -185,6 +185,17 @@ public sealed partial class TrainzLabWindow
         return true;
     }
 
+    private bool HandleSurveyorDialogShortcut98(Keys key, bool repeat)
+    {
+        // Origin.txt binds std_ok to OKAY. Its numeric edits have noreturn.
+        if (repeat || key is not (Keys.Enter or Keys.KeyPadEnter) ||
+            _shellState != ShellStateKind.Surveyor || SurveyorOverlayOwnsInput98 || _surveyorDiscard90 || SurveyorDriverLoading98 ||
+            _svDialog96 is not { Def.Name: "Origin", Focus: null } dialog ||
+            !dialog.Commands.TryGetValue("OKAY", out var confirm)) return false;
+        confirm();
+        return true;
+    }
+
     // ---- layout + input (called from LayoutSurveyorOriginalHost93) ---------------------------------------------------
     private static int SurveyorDialogCaretIndex98(NativeSettingsEditor editor,float local,Func<string,float> measure)
     {
@@ -1615,7 +1626,14 @@ public sealed partial class TrainzLabWindow
         for (int i = 0; i < fields.Length; i++) SetText96(d, fields[i].Field, original[i]);
         var displayed = fields.Select(field => Text96(d, field.Field)).ToArray();
         d.On.Add(Get("ns", "N") == "N" ? "NRTH" : "SOTH"); d.On.Add(Get("ew", "E") == "E" ? "EAST" : "WEST");
-        d.Commands["RSET"] = () => { foreach (var field in fields) SetText96(d, field.Field, "0"); };
+        d.Commands["RSET"] = () =>
+        {
+            foreach (var field in fields) SetText96(d, field.Field, "0");
+            d.On.Remove("SOTH");
+            d.On.Remove("WEST");
+            d.On.Add("NRTH");
+            d.On.Add("EAST");
+        };
         d.Commands["OKAY"] = () => CloseSurveyorDialog96(true);
         d.Commands["CNCL"] = () => CloseSurveyorDialog96(false);
         d.Ok = () =>

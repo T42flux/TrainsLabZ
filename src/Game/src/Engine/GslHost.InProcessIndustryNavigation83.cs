@@ -7,7 +7,10 @@ public sealed partial class GslHost
         var world=NativeServiceWorld!;
         if(phase=="begin")
         {
-            var target=ResolveDirectIndustryNavigation83(PropertyStringInProcess83(command.Properties,"industryName"),PropertyStringInProcess83(command.Properties,"trackName"));
+            if(driver.VehicleKey is not { } vehicle || !world.TryCurrentQuickDriveVehicle(vehicle,out _,out _))
+                return new(InProcessDriverEffectState83.NotStarted);
+            var target=FindDirectIndustryNavigation98(PropertyStringInProcess83(command.Properties,"industryName"),PropertyStringInProcess83(command.Properties,"trackName"));
+            if(target is null)return new(InProcessDriverEffectState83.NotStarted);
             var manager=world.DirectDriverManager83(driver);uint identity=manager.Clone?.ManagerIdentity??manager.Train.NativeIdentity;
             var ai=EnsureCompiledAi()??throw new InvalidOperationException("The source industry planner is not attached.");
             ulong request=checked(++inProcessDriverRequest83);
