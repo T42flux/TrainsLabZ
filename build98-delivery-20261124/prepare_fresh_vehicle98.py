@@ -1,4 +1,4 @@
-"""Prepare an imported passive traincar as a donor-free local vehicle package (nativePlacement "queue-free/1").
+"""Prepare a passive traincar or basic diesel as a donor-free local vehicle package (nativePlacement "queue-free/1").
 
 The package has the prepare_local_vehicle98.py layout (meshes.bin, textures/, original/<role>/, vehicle.json schema
 /2) with two differences:
@@ -16,9 +16,10 @@ numbered "bogeys" entries in that order. A single entry goes on every a.bogN poi
 declare one "bogey" tag and the port's stock catalogue; otherwise entry i goes on a.bog<i>. Reversed entries and any
 other count are refused until traced.
 
-Scope: unpowered traincars with an original Classic enginespec, static or animated trucks, and no additional scripted,
-cab, sound or mesh-slot receivers. The preparer supports empty and initially loaded queues with one accepted Product each and records
-approved substitutions. Each refusal identifies the unsupported source data.
+Scope: unpowered traincars or basic diesels with original Classic enginespecs, static or animated trucks, and no
+additional scripted, cab, sound or mesh-slot receivers. Passive cars support empty and initially loaded queues
+with one accepted Product each. A basic diesel uses the exact powered Engine and its nine-notch traction table.
+Each refusal identifies the unsupported source data.
 
   python -B prepare_fresh_vehicle98.py --vehicle 58422:10107:5 --out <UserData>/local/vehicles/58422-10107-5
 """
@@ -31,6 +32,7 @@ import math
 from pathlib import Path, PurePosixPath
 import re
 import shutil
+import struct
 import sys
 import tempfile
 
@@ -38,8 +40,8 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 from check_vehicle_import98 import (  # noqa: E402
-    CLASSIC_MAX_BUILD, Locator, authored_product_queue, kuid_of, parse_full_kuid, queue_instance_mesh,
-    safe, truthy, validate_queue_product,
+    CLASSIC_MAX_BUILD, Locator, authored_product_queue, basic_diesel_body_gaps, basic_diesel_engine_gaps,
+    kuid_of, parse_full_kuid, queue_instance_meshes, safe, truthy, validate_queue_product,
 )
 from import_local_kuid98 import SOURCE_ERRORS, checked_key, label, rights_restricted, safe_member, scalar, write_json  # noqa: E402
 from classic_vehicle_materials98 import ClassicVehicleConversion  # noqa: E402
@@ -138,7 +140,33 @@ def bogey_entries(cfg):
         index += 1
 
 
-def prepare(vehicle, output, stock_physics=STOCK_PHYSICS, product_bindings=None, engine_providers=()):
+def saved_queue_variants(raw, capacity, product, category, mesh_count):
+    """Validate the original v100 singleton instance inventory wire, including its occupied slot choices."""
+    if not 56 <= len(raw) <= 72 + capacity:
+        raise ValueError("saved Queue100 frame has an invalid byte extent")
+    quantity, = struct.unpack_from("<I", raw, 12)
+    if quantity > capacity:
+        raise ValueError("saved Queue100 quantity exceeds its authored attachment capacity")
+
+    def key(value):
+        user, content, revision = value
+        return content, (revision << 25) | (user & 0x1FFFFFF)
+
+    wire = struct.pack("<5I", 100, 0, capacity, quantity, int(quantity != 0))
+    if quantity:
+        wire += struct.pack("<4I", *key(product), quantity, 0)
+    offset = len(wire) + 4
+    choices = raw[offset:offset + quantity]
+    if len(choices) != quantity or any(not 1 <= choice <= mesh_count for choice in choices):
+        raise ValueError("saved Queue100 has a variant outside its authored item-mesh table")
+    wire += struct.pack("<I", quantity) + choices
+    wire += struct.pack("<8I", 0, *(key(category) if quantity else (0xffffffff, 0xffffffff)), 0, 1, *key(product), 0)
+    if wire != raw:
+        raise ValueError("saved Queue100 differs from the authored Product, category, attachment offsets or filters")
+    return choices
+
+
+def prepare(vehicle, output, stock_physics=STOCK_PHYSICS, product_bindings=None, engine_providers=(), queue_states=None):
     from build55_crossing_anim import Kin
     from build_vehicle_animation_resources74 import skeleton
 
@@ -169,18 +197,24 @@ def prepare(vehicle, output, stock_physics=STOCK_PHYSICS, product_bindings=None,
         body, cfg, body_key, body_prepared = source("body", vehicle, "traincar")
         if body_key != vehicle:
             raise ValueError(f"The traincar resolved to {label(body_key)}, not the requested {label(vehicle)}")
-        if int(float(scalar(cfg, "engine", 0) or 0)) != 0:
-            raise ValueError("Powered traincars need the powered vehicle path (engine, sounds and cab)")
-        refused = [field for field in PASSIVE_REFUSALS if truthy(safe(cfg, field, ""))]
-        if truthy(safe(cfg, "pantograph", 0)):
-            refused.append("pantograph")
-        if refused:
-            raise ValueError("Needs support beyond a passive car: " + ", ".join(refused))
+        diesel = float(scalar(cfg, "engine", 0) or 0) != 0
+        if diesel:
+            if gaps := basic_diesel_body_gaps(cfg):
+                raise ValueError("Basic diesel admission: " + "; ".join(gaps))
+        else:
+            refused = [field for field in PASSIVE_REFUSALS if truthy(safe(cfg, field, ""))]
+            if truthy(safe(cfg, "pantograph", 0)):
+                refused.append("pantograph")
+            if refused:
+                raise ValueError("Needs support beyond a passive car: " + ", ".join(refused))
         source_queues = cfg.get("queues", {})
         if "queues" in cfg and (not isinstance(source_queues, dict) or not source_queues):
             raise ValueError("Original train queues are not a nonempty typed configuration container")
+        saved_states = queue_states or {}
+        if unknown := set(saved_states) - source_queues.keys():
+            raise ValueError("Saved Queue100 frame does not name an original queue: " + ", ".join(sorted(unknown)))
         choices = product_bindings or {}
-        queue_rows, queue_sources, queue_models, queue_references = [], {}, {}, set()
+        queue_rows, queue_sources, queue_models, queue_references, queue_frames = [], {}, {}, set(), {}
         for name, queue in source_queues.items():
             try:
                 reference, capacity, quantity, explicit_filter, attachments = authored_product_queue(queue)
@@ -196,17 +230,32 @@ def prepare(vehicle, output, stock_physics=STOCK_PHYSICS, product_bindings=None,
                 raise ValueError("A vehicle queue provider changed its original Product without a binding")
             try:
                 validate_queue_product(product_cfg, reference, physical)
-                instance_mesh = queue_instance_mesh(product_cfg, explicit_filter, attachments, capacity)
+                instance_meshes = queue_instance_meshes(product_cfg, explicit_filter, attachments, capacity)
             except ValueError as error:
                 raise ValueError(f"{name} {label(physical)}: {error}") from error
             queue_sources[role] = product, owner
-            if instance_mesh is not None:
-                queue_models[role] = instance_mesh
+            if instance_meshes:
+                queue_models[role] = instance_meshes
             queue_references.add(reference)
             prepared_queue = dict(name=name, capacity=capacity, requested=list(reference), provider=list(physical))
             if attachments:
                 prepared_queue["attachmentPoints"] = attachments
             if quantity:
+                prepared_queue["initialCount"] = quantity
+            saved = saved_states.get(name)
+            if saved is not None and len(instance_meshes) < 2:
+                raise ValueError(f"{name} saved Queue100 input requires a multi-variant rigid Product")
+            if saved is None and len(instance_meshes) > 1:
+                raise ValueError(f"{name} requires a saved original Queue100 frame for exact variant choices")
+            effective_count = quantity
+            category = None
+            if saved is not None:
+                with saved.open("rb") as stream:
+                    frame = stream.read(73 + capacity)
+                if not 56 <= len(frame) <= 72 + capacity:
+                    raise ValueError(f"{name} saved Queue100 frame has an invalid byte extent")
+                effective_count, = struct.unpack_from("<I", frame, 12)
+            if effective_count:
                 category = kuid_of(product_cfg.get("product-category"))
                 if category is None:
                     raise ValueError(f"{name} initial Product omits its authored category")
@@ -215,7 +264,14 @@ def prepare(vehicle, output, stock_physics=STOCK_PHYSICS, product_bindings=None,
                 if category_key != category:
                     raise ValueError(f"{name} requires the exact original Product category {label(category)}")
                 queue_sources[category_role] = category_asset, category_owner
-                prepared_queue.update(initialCount=quantity, activeCategory=list(category))
+                prepared_queue["activeCategory"] = list(category)
+            if saved is not None:
+                try:
+                    saved_queue_variants(frame, capacity, physical, category, len(instance_meshes))
+                except ValueError as error:
+                    raise ValueError(f"{name} {error}") from error
+                queue_frames[len(queue_rows)] = frame
+                prepared_queue["savedQueueSha256"] = digest(frame)
             queue_rows.append(prepared_queue)
         slots = mesh_slots(cfg, body_prepared)
         if set(slots) - {"default", "shadow"} or int(float(scalar(slots.get("default", {}), "auto-create", 0) or 0)) != 1:
@@ -228,6 +284,11 @@ def prepare(vehicle, output, stock_physics=STOCK_PHYSICS, product_bindings=None,
         if engine_ref is None:
             raise ValueError("The traincar names no enginespec")
         engine, engine_cfg, engine_key, engine_prepared = source("engine", engine_ref, "engine")
+        if diesel:
+            if engine_key != engine_ref:
+                raise ValueError("Basic diesel admission requires the exact authored enginespec")
+            if gaps := basic_diesel_engine_gaps(engine_cfg):
+                raise ValueError("Basic diesel admission: " + "; ".join(gaps))
         stock_engine = engines.get(f"{engine_key[0]}:{engine_key[1]}")
         engine_sha = digest(engine.read("config.chump"))
         aliases = engine_cfg.get("obsolete-table", {})
@@ -253,6 +314,10 @@ def prepare(vehicle, output, stock_physics=STOCK_PHYSICS, product_bindings=None,
         stage = scratch / "prepared"
         raw = stage / "original"
         stage.mkdir()
+        if queue_frames:
+            (stage / "queue-state").mkdir()
+            for ordinal, frame in queue_frames.items():
+                (stage / "queue-state" / f"{ordinal}.bin").write_bytes(frame)
         body.unpack(raw / "body")
         engine.unpack(raw / "engine")
         for role, (product, _) in queue_sources.items():
@@ -359,13 +424,19 @@ def prepare(vehicle, output, stock_physics=STOCK_PHYSICS, product_bindings=None,
             if role not in queue_models:
                 continue
             product, _ = queue_sources[role]
-            mesh = queue_models[role]
-            if mesh not in product.prepared.files or skeleton(product.read(mesh)):
-                raise ValueError(f"{queue['name']} requires an existing rigid Product mesh without a skeleton")
-            parts, model, source_sha = cv.mesh(product, PurePosixPath(role), mesh, f"{label(vehicle)}/{role}/{mesh}", False)
-            if not parts or model["attachments"] or any(part["parent"] is not None for part in parts):
-                raise ValueError(f"{queue['name']} requires a rigid Product mesh without nested model owners")
-            queue["instanceMesh"] = {"source": mesh, "sourceMeshSha256": source_sha, "parts": parts}
+            meshes = []
+            for slot, mesh in queue_models[role]:
+                if mesh not in product.prepared.files or skeleton(product.read(mesh)):
+                    raise ValueError(f"{queue['name']} item-mesh {slot} requires an existing rigid Product mesh without a skeleton")
+                parts, model, source_sha = cv.mesh(product, PurePosixPath(role), mesh, f"{label(vehicle)}/{role}/{slot}", False)
+                if not parts or model["attachments"] or any(part["parent"] is not None for part in parts):
+                    raise ValueError(f"{queue['name']} item-mesh {slot} requires a rigid Product mesh without nested model owners")
+                meshes.append(dict(slot=slot, source=mesh, sourceMeshSha256=source_sha, parts=parts))
+            if len(meshes) == 1:
+                del meshes[0]["slot"]
+                queue["instanceMesh"] = meshes[0]
+            else:
+                queue["instanceMeshes"] = meshes
         cv.mesh_file(stage / "meshes.bin")
         (stage / "textures").mkdir()
         for name, image in cv.images.items():
@@ -389,7 +460,9 @@ def prepare(vehicle, output, stock_physics=STOCK_PHYSICS, product_bindings=None,
                 "bogeyMounts": {"entries": len(entries), "points": count, "rule": "single entry on every point"
                                 if len(entries) == 1 else "entry i on a.bog<i>"},
                 "resolutions": receipt["resolutions"]}
-        if prepared_engine:
+        if diesel:
+            spec["powered"] = True
+        elif prepared_engine:
             spec["engineProvider"] = list(engine_key)
         if cv.bump_bank:
             (stage / "bump_tangents.bin").write_bytes(cv.bump_bank)
@@ -409,13 +482,22 @@ def main(argv=None):
     parser.add_argument("--product-bindings", type=Path, help="original Product resolver selections with config hashes")
     parser.add_argument("--engine-provider", action="append", type=parse_full_kuid, default=[],
                         help="exact Classic Engine source with the authored obsolete-table")
+    parser.add_argument("--queue-state", action="append", default=[], metavar="QUEUE=FILE",
+                        help="exact saved Queue100 frame for an authored multi-variant rigid Product queue")
     args = parser.parse_args(argv)
     key = checked_key(*map(int, args.vehicle.split(":")))
     if args.out.name != "-".join(map(str, key)):
         parser.error("The package folder must be named user-content-revision")
+    queue_states = {}
+    for value in args.queue_state:
+        name, sep, path = value.partition("=")
+        if not sep or not name or not path or name in queue_states:
+            parser.error("Each --queue-state must name a different original queue and a frame file")
+        queue_states[name] = Path(path)
     try:
         choices = json.loads(args.product_bindings.read_bytes())["providers"] if args.product_bindings else None
-        spec = prepare(key, args.out, product_bindings=choices, engine_providers=args.engine_provider)
+        spec = prepare(key, args.out, product_bindings=choices, engine_providers=args.engine_provider,
+                       queue_states=queue_states)
     except SOURCE_ERRORS as error:
         print(json.dumps({"vehicle": args.vehicle, "refused": str(error)}))
         return 2

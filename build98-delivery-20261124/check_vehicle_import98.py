@@ -51,15 +51,15 @@ BOGEY_FIELD = re.compile(r"^bogey(?:-\d+)?$")
 FORMATS = {
     "body": ("generic", "prepare_local_vehicle98.py body mesh, LOD levels and textures"),
     "bogeys": ("generic", "prepare_fresh_vehicle98.py static or animated default-slot bogeys"),
-    "nativePlacement": ("generic", "PreparedFreshNativeStock98 passive config placement; powered, scripted and other feature receivers are listed separately"),
+    "nativePlacement": ("generic", "PreparedFreshNativeStock98 passive and basic diesel placement from original configs"),
     "extraMeshSlots": ("one-off", "only the private older Highland Daylight stagers"),
     "animatedSlots": ("one-off", "only the private older Highland Daylight stagers (doors)"),
     "mountedAssets": ("one-off", "only the private Daylight chair mounts (stage_older_highland_daylight_chair_mounts98.py)"),
     "enginespecStock": ("generic", "enginespec already in the stock physics_catalog.json"),
-    "enginespecNew": ("one-off", "a ledger row per engine (GS-4 private operating fixture)"),
+    "enginespecNew": ("one-off", "basic diesel Engine admission is reported separately; other powered engines require their specific receiver"),
     "steam": ("one-off", "PreparedGarrattVehicle98 /4, pinned to the Garratt manifest"),
     "electric": ("format", "PreparedElectricVehicle98 /3 (--powered-vehicle)"),
-    "diesel": ("none", "no prepared diesel format"),
+    "diesel": ("generic", "prepare_fresh_vehicle98.py donor-free /2 with a supported Classic enginespec"),
     "hornsound": ("one-off", "Garratt, C-41 and electric audio types"),
     "enginesound": ("one-off", "Garratt, C-41 and electric audio types"),
     "interior": ("one-off", "Garratt cab source only"),
@@ -82,6 +82,70 @@ def incompatible_build(config, maximum):
     if build > maximum:
         return f"Trainz build {build} exceeds {maximum}"
     return None
+
+
+DIESEL_BODY_COMPONENTS = {
+    "class", "engine-sound", "enginesound", "hornsound", "interior", "light", "pantograph",
+    "queue", "queues", "script", "smoke-kuid", "soundscript", "soundscript-kuid",
+}
+
+
+def basic_diesel_body_gaps(config):
+    try:
+        engine = float(scalar(config, "engine", 0) or 0)
+    except (TypeError, ValueError):
+        engine = None
+    gaps = [] if engine == 1 else ["original engine flag must be 1"]
+    for field in sorted(config):
+        if field in DIESEL_BODY_COMPONENTS or field.startswith("smoke"):
+            gaps.append(f"authored {field} requires its own receiver")
+    return gaps
+
+
+def basic_diesel_engine_gaps(config):
+    if str(scalar(config, "kind", "")).lower() != "engine":
+        return ["the exact enginespec must be a non-steam Engine"]
+    build = incompatible_build(config, CLASSIC_MAX_BUILD)
+    if "trainz-build" not in config or build:
+        return [build or "the enginespec omits its Trainz build"]
+    motor = config.get("motor")
+    if not isinstance(motor, dict):
+        return ["the enginespec omits its typed motor section"]
+
+    def number(value):
+        try:
+            value = float(value)
+        except (TypeError, ValueError, OverflowError):
+            return math.nan
+        return value if math.isfinite(value) and abs(value) <= 3.4028234663852886e38 else math.nan
+
+    gaps = []
+    for field in ("maxspeed", "max-accel", "max-decel"):
+        if not number(scalar(motor, field)) > 0:
+            gaps.append(f"motor {field} requires a positive authored value")
+    if number(scalar(motor, "throttle-notches", 8)) != 8:
+        gaps.append("the enginespec must use the nine-position throttle receiver")
+    curves = config.get("throttle-power")
+    if not isinstance(curves, dict) or set(curves) != {str(notch) for notch in range(9)}:
+        gaps.append("throttle-power must define all nine authored notches")
+        return gaps
+    active = False
+    for notch, curve in sorted(curves.items()):
+        speeds = set()
+        if not isinstance(curve, dict) or not curve:
+            gaps.append(f"throttle-power notch {notch} must have authored speed/force samples")
+            continue
+        for speed, field in curve.items():
+            speed = number(speed)
+            force = number(scalar({"force": field}, "force"))
+            if not speed >= 0 or speed in speeds or not force >= 0:
+                gaps.append(f"throttle-power notch {notch} has invalid or duplicate speed/force samples")
+                break
+            speeds.add(speed)
+            active |= notch != "0" and force > 0
+    if not active:
+        gaps.append("throttle-power has no positive force in a driving notch")
+    return gaps
 
 
 class Locator:
@@ -289,27 +353,30 @@ def authored_product_queue(queue):
     return reference, capacity, quantity, explicit_filter, attachments
 
 
-def queue_instance_mesh(config, explicit_filter, attachments, capacity):
+def queue_instance_meshes(config, explicit_filter, attachments, capacity):
     if not explicit_filter and not attachments:
-        return None
+        return []
     kind = safe(config, "instance-type")
     table = config.get("mesh-table", {})
     if kind == "resource" and table == {} and "product-texture" not in config:
-        return None
+        return []
     if kind != "instance" or "product-texture" in config:
         raise ValueError("requires an item-mesh or product-texture receiver for this Product")
     if len(attachments) != capacity or capacity > 256:
         raise ValueError("instance cargo requires one unique authored attachment point per unit and at most 256 units")
-    if not isinstance(table, dict) or set(table) != {"default"}:
-        raise ValueError("requires a multi-variant or another item-mesh receiver for this Product")
-    mesh = table["default"]
-    if (not isinstance(mesh, dict) or set(mesh) - {"mesh", "auto-create"} or safe(mesh, "auto-create") != 1 or
-            any(name in config for name in ("script", "class"))):
+    if not isinstance(table, dict) or not 1 <= len(table) <= 255 or (len(table) == 1 and "default" not in table):
+        raise ValueError("requires a supported ordered item-mesh table for this Product")
+    if any(name in config for name in ("script", "class")):
         raise ValueError("requires a scripted or animated item-mesh receiver for this Product")
-    path = safe(mesh, "mesh")
-    if not isinstance(path, str) or not path.casefold().endswith(".im"):
-        raise ValueError("requires an instance Product with one authored IM mesh")
-    return safe_member(path).as_posix().casefold()
+    meshes = []
+    for name, mesh in table.items():
+        if not isinstance(mesh, dict) or set(mesh) - {"mesh", "auto-create"} or safe(mesh, "auto-create") != 1:
+            raise ValueError(f"item-mesh {name} requires an authored automatically created rigid slot")
+        path = safe(mesh, "mesh")
+        if not isinstance(path, str) or not path.casefold().endswith(".im"):
+            raise ValueError(f"item-mesh {name} requires an authored IM mesh")
+        meshes.append((name, safe_member(path).as_posix().casefold()))
+    return meshes
 
 
 def validate_queue_product(config, requested, physical):
@@ -346,9 +413,12 @@ def queue_inventory(locator, queues, product_sources, dependencies):
             continue
         try:
             validate_queue_product(product.config, reference, product.key)
-            mesh = queue_instance_mesh(product.config, explicit_filter, attachments, capacity)
-            if mesh is not None:
-                row["instanceMesh"] = mesh
+            meshes = queue_instance_meshes(product.config, explicit_filter, attachments, capacity)
+            if len(meshes) == 1:
+                row["instanceMesh"] = meshes[0][1]
+            elif meshes:
+                row["instanceMeshes"] = [dict(slot=slot, source=path) for slot, path in meshes]
+                row.update(status="source-data", reason="requires a saved original Queue100 frame for exact variant choices")
         except ValueError as error:
             row.update(status="unsupported", reason=str(error))
             continue
@@ -453,6 +523,7 @@ def inspect(locator, key, stock_engines, obsolete_bindings=None):
     cfg = source.config
     row.update(provider=label(source.key), name=source.name, kind=source.kind)
     dependencies, kinds, product_sources = [], {}, {}
+    diesel_engine = None
     material_sources = {source.key: source}
     for field, ref in references(cfg):
         dep, dep_how, dep_where = locator.resolve_dependency(ref, obsolete_bindings or {})
@@ -460,6 +531,8 @@ def inspect(locator, key, stock_engines, obsolete_bindings=None):
         if dep is not None:
             entry.update(provider=label(dep.key), kind=dep.kind, name=dep.name)
             kinds[field] = dep.kind
+            if field == "enginespec":
+                diesel_engine = dep, ref
             if field.startswith("queues.") and (field.endswith(".product-kuid") or field.endswith(".allowed-products.0")):
                 product_sources[field] = dep
             if dep.kind in ("bogey", "mesh", "mesh-library"):
@@ -471,6 +544,16 @@ def inspect(locator, key, stock_engines, obsolete_bindings=None):
     row["features"] = features(cfg, kinds, stock_engines)
     row["blocking"] = sorted(name for name in row["features"]
                              if FORMATS.get(name, ("none",))[0] not in ("generic",))
+    if "diesel" in row["features"]:
+        gaps = basic_diesel_body_gaps(cfg)
+        if diesel_engine is None or diesel_engine[0].key != diesel_engine[1]:
+            gaps.append("requires the exact authored enginespec")
+        else:
+            gaps.extend(basic_diesel_engine_gaps(diesel_engine[0].config))
+        row["dieselAdmission"] = {"status": "unsupported" if gaps else "supported", "gaps": gaps}
+        row["blocking"].extend("diesel: " + gap for gap in gaps)
+        if not gaps and "enginespecNew" in row["blocking"]:
+            row["blocking"].remove("enginespecNew")
     if "queues" in cfg:
         reported = row["queueAdmission"] = queue_inventory(locator, cfg["queues"], product_sources, dependencies)
         row["blocking"].extend(f"queue {name}: {result['reason']}" for name, result in reported.items()

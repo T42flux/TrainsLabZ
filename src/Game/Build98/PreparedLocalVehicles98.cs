@@ -333,7 +333,9 @@ public static partial class AssetLoader
         bool electric = schema == PreparedElectricVehicle98.Schema;
         bool garratt = schema == PreparedGarrattVehicle98.Schema;
         bool classicSteam = schema == PreparedClassicSteamComponent98.Schema;
-        bool powered = electric || garratt || classicSteam;
+        bool diesel = PreparedPassiveEngine98.IsBasicDiesel(row);
+        bool powered = electric || garratt || classicSteam || diesel;
+        if (diesel) PreparedPassiveEngine98.ValidateDieselBody(row, config);
         if (config.ReadText("kind") != "traincar" ||
             !PreparedFreshNativeStock98.OwnKuid(config, resource))
             throw new InvalidDataException("Prepared traincar differs from its exact original identity.");
@@ -355,8 +357,8 @@ public static partial class AssetLoader
         if (hasProvider && (powered || !row.TryGetProperty("nativePlacement", out var enginePlacement) ||
             enginePlacement.GetString() != PreparedFreshNativeStock98.Placement || row.TryGetProperty("donor", out _)))
             throw new InvalidDataException("Prepared passive Engine requires donor-free passive placement.");
-        var engine = hasProvider ? PreparedPassiveEngine98.Read(directory, row, engineResource,
-            PreparedLocalVehicleStore98.Kuid(engineProvider)) :
+        var engine = diesel ? PreparedPassiveEngine98.Read(directory, row, engineResource, engineResource, diesel: true) :
+            hasProvider ? PreparedPassiveEngine98.Read(directory, row, engineResource, PreparedLocalVehicleStore98.Kuid(engineProvider)) :
             steam?.Engine ?? (classicSteam ? PreparedClassicSteamComponent98.Engine(directory, row, engineResource) :
                 electric ? PreparedElectricVehicle98.Engine(directory, row, engineResource) : TrainPhysicsCatalog.Engine(engineKey));
         float mass = PreparedLocalVehicleStore98.Number(row.GetProperty("massKg"));
@@ -365,7 +367,7 @@ public static partial class AssetLoader
             throw new InvalidDataException("Prepared vehicle requires its exact authored enginespec and mass.");
         var spec = new VehiclePhysicsSpec { Name = name, Traincar = key, EngineKuid = engineKey,
             Engine = engine, PreparedSteam98 = steam, MassKg = mass, Powered = powered, Source = "prepared-local-vehicle",
-            OriginalDccDisabledByte = garratt || classicSteam
+            OriginalDccDisabledByte = garratt || classicSteam || diesel
                 ? NativeDccVehicleSpecification.DisabledFromEngineTag(checked((int)PreparedElectricVehicle98.Number(config, "engine")))
                 : null,
             OriginalRealEngineByte = powered ? (byte)(PreparedElectricVehicle98.Number(config, "real-engine", 1) != 0 ? 1 : 0) : null,

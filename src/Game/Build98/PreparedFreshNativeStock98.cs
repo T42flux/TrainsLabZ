@@ -51,6 +51,13 @@ internal static class PreparedFreshNativeStock98
         if (engineFlag is not (0 or 1) || hasProvider && engineFlag != 0)
             throw new InvalidDataException("Fresh placement requires a valid engine flag and a passive prepared provider.");
         bool powered = engineFlag == 1;
+        if (PreparedPassiveEngine98.IsBasicDiesel(row))
+        {
+            PreparedPassiveEngine98.ValidateDieselBody(row, body);
+            var diesel = PreparedPassiveEngine98.Read(directory, row, engineResource, engineResource, diesel: true);
+            if (diesel.Sha256 != PreparedLocalVehicleStore98.Text(row, "engineConfigSha256"))
+                throw new InvalidDataException("Basic diesel requires its exact authored Engine digest.");
+        }
         string name = PreparedLocalVehicleStore98.Text(row, "name");
         if (name.Length is 0 or > 512 || name.Contains('\0') ||
             (body.Fields.Any(field => field.Name == "username") && name != body.ReadText("username")))
