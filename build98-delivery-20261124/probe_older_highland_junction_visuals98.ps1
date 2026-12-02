@@ -6,9 +6,14 @@ param(
     [switch] $Verify,
     [string] $MapId = 'highland-valley-industries-legacy',
     [string] $ResourceKuid,
-    [switch] $Project
+    [switch] $Project,
+    [ValidateSet('bOnj', 'bOgs', '2Ost')][string] $AttachmentTag = 'bOnj',
+    [ValidatePattern('^[0-9a-f]{64}$')][string] $ConfigSha256
 )
 $ErrorActionPreference = 'Stop'
+if ($AttachmentTag -ne 'bOnj' -and (-not $Project -or -not $ConfigSha256)) {
+    throw 'Physical attachments require a source config digest and projection mode.'
+}
 $dll = (Resolve-Path -LiteralPath $PortDll).Path
 $assets = (Resolve-Path -LiteralPath $AssetRoot).Path
 $id = $MapId
@@ -21,7 +26,7 @@ $scene = $load.Invoke($null, [object[]] @("$assets", "$id", $false, "$state"))
 $scenery = (Get-Content -LiteralPath (Join-Path $map 'source_scenery.json') -Raw | ConvertFrom-Json).records
 $attachments = (Get-Content -LiteralPath (Join-Path $map 'source_attachments.json') -Raw | ConvertFrom-Json).instances
 $levers = @{}
-foreach ($row in ($attachments | Where-Object tag -eq 'bOnj')) { $levers[[int] $row.recordOffset] = $row }
+foreach ($row in ($attachments | Where-Object tag -eq $AttachmentTag)) { $levers[[int] $row.recordOffset] = $row }
 $acquisition = $assembly.GetType('TrainzLab.Engine.NativeRouteResourceAcquisition', $true)
 $resources = [Activator]::CreateInstance($assembly.GetType('TrainzLab.Engine.NativeRouteResourceOwner', $true),
     [object[]] (,$scene.AuthoredRoute))
@@ -59,11 +64,16 @@ if ($Verify) {
 } else {
     if ($Project) {
         if (-not $ResourceKuid) { throw 'Project requires the exact source resource KUID' }
-        $result['schema'] = 'trainzlab-classic-junction-projection/1'
+        $result['schema'] = if ($AttachmentTag -eq 'bOnj') { 'trainzlab-classic-junction-projection/1' }
+                            else { 'trainzlab-classic-attachment-projection/1' }
         $result['trackSha256'] = (Get-FileHash -LiteralPath (Join-Path $map 'authored_route.trk')).Hash.ToLowerInvariant()
         $result['obsSha256'] = (Get-FileHash -LiteralPath (Join-Path $map 'native-source/route/mapfile.obs')).Hash.ToLowerInvariant()
         $result['kuid'] = $ResourceKuid
         $result['trackside'] = $StockOffset
+        if ($AttachmentTag -ne 'bOnj') {
+            $result['tag'] = $AttachmentTag
+            $result['configSha256'] = $ConfigSha256
+        }
     } else {
         $type = $assembly.GetType('TrainzLab.Engine.NativeJunctionVisualCatalogue89', $true)
         try { $null = $type.GetMethod('Load', [type[]] (,$scene.GetType())).Invoke($null, (,$scene)) }
@@ -86,17 +96,22 @@ if ($Verify) {
     $factory = $assembly.GetType('TrainzLab.Engine.NativeAuthoredRouteBinding', $true)
     $binding = $factory.GetMethod('FromLiveScene').Invoke($null, @($scene, $mapTrack, $resources, $sectors, $preferred, $observe))
     $route = $binding.Route
-    $traversal = $assembly.GetType('TrainzLab.Engine.NativeTrackTraversal', $true).GetMethod('Advance')
+    $traversalType = $assembly.GetType('TrainzLab.Engine.NativeTrackTraversal', $true)
+    $traversal = $traversalType.GetMethod('Advance')
+    $clamp = $traversalType.GetMethod('ClampAttachmentSectionEnd98', [System.Reflection.BindingFlags] 'NonPublic,Static')
     $coordinateType = $assembly.GetType('TrainzLab.Engine.NativeTrackCoordinate', $true)
     $rows = @()
-    foreach ($entry in ($scenery | Where-Object { $_.tag -eq 'bOnj' -and $_.placementIndices.Count -eq 0 })) {
+    foreach ($entry in ($scenery | Where-Object { $_.tag -eq $AttachmentTag -and $_.placementIndices.Count -eq 0 })) {
         $row = $levers[[int] $entry.recordOffset]
         if ($Project -and $row.sourceKuid -ne $ResourceKuid) { continue }
         $source = [Activator]::CreateInstance($coordinateType,
             [object[]] @([int] $row.handle, [single] $row.distance, [bool] $row.forward))
+        if ($AttachmentTag -ne 'bOnj') {
+            $source = $clamp.Invoke($null, @($route, $source))
+        }
         $advance = $traversal.Invoke($null, @($route, $source, [single] 0))
         if (-not $advance.Completed -or (-not $Project -and $advance.Coordinate.Edge -eq $row.handle)) {
-            throw "The native route could not continue original junction contact $($entry.recordId)"
+            throw "The native route could not continue original attachment contact $($entry.recordId)"
         }
         $centre = $route.Position($advance.Coordinate)
         $tangent = $route.Tangent($advance.Coordinate)
@@ -114,6 +129,7 @@ if ($Verify) {
         }
     }
     if (-not $Project -and ($rows.Count -ne 2 -or ($rows.actor -join ',') -ne '57,3706')) { throw 'Unexpected unplaced lever population' }
+    if ($Project -and $rows.Count -eq 0) { throw 'No unplaced attachment uses the selected original resource.' }
     $result['mounts'] = $rows
 }
 $result | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $Output

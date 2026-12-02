@@ -225,6 +225,7 @@ public sealed partial class TrainzLabWindow
     private string? _shellPendingCapture;
     private string _shellMessage = "";
     private bool _shellFocus = true;
+    private bool _surveyorFocusCancellationPending90;
     private float _shellDpi = 1f;
     /// <summary>Scenario pins set the UI scale explicitly (dpi fixtures); once pinned
     /// the live monitor content scale must not move the pinned value.</summary>
@@ -509,6 +510,7 @@ public sealed partial class TrainzLabWindow
         if(!focused)CancelUiPointerCaptures98();
         if(!focused)
         {
+            if (_shellState == ShellStateKind.Surveyor) _surveyorFocusCancellationPending90 = true;
             _hornHeldActive=false;HornUp(immediate:true);
             _railyardPreview?.StopHorn(true);
         }
@@ -884,6 +886,13 @@ public sealed partial class TrainzLabWindow
             MouseState.IsButtonReleased(MouseButton.Right),
             IsFocused));
         _pointerRouter.Poll(now);
+        if (_surveyorFocusCancellationPending90)
+        {
+            _surveyorFocusCancellationPending90 = false;
+            // Poll resets frame flags. Preserve a host focus loss until Surveyor's
+            // input owners can cancel any stroke, even if focus returned first.
+            if (_shellState == ShellStateKind.Surveyor) _pointerRouter.Cancel("focus-loss");
+        }
     }
 
     // --------------------------------------------------------------- loading

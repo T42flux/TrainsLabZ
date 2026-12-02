@@ -98,6 +98,7 @@ public sealed class NativeRemainingSourceInput93
         var vehicles = new NativeVehicleSceneProjection93(Source, templates, currentBinding);
         Source.RequireHydration97f11(Hydration93);
         Hydration93.RequireNormalFactory93(vehicles);
+        vehicles.ReportUnavailableOriginalConsists98("local-playtest-train-catalogue");
         var plan=new NativeRemainingScenePlan93(Source,scenery,vehicles);
         if (profilePoints98.Length!=0)
         {

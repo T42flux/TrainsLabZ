@@ -36,7 +36,7 @@ public sealed partial class TrainzLabWindow
         // Same current shell sound policy as Driver, without starting Driver.
         _audio?.SetMasterVolume(_shellSettings.SoundVolume);_audio?.SetSpatialSound(_shellSettings.Sound3D);
         var context=new SurveyorEnvironmentContent28(_options.AssetsDir,content.SceneAssetsRoot,content.Resources,
-            content.SceneObs,content.Mapping,content.Assembly,dormant26,editor.JunctionRecovery28);
+            content.SceneObs,content.Mapping,content.Assembly,content.Pins[content.Mapping],dormant26,editor.JunctionRecovery28);
         _surveyorBorrowedClock93=new(_environment.TimeOfDayHours,_environment.Rate,_environment.AuthoredRateIndex,_environment.WorldDate,_environment.Source);
         try
         {

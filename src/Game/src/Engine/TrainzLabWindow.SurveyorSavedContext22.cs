@@ -21,7 +21,7 @@ public sealed partial class TrainzLabWindow
         ResolveSurveyorSavedContextWithCheckpoint98(directory, sessionScope, expectedManifest, highlandCheckpoint: false);
 
     private SurveyorSavedContext22 ResolveSurveyorSavedContextWithCheckpoint98(string directory, bool? sessionScope,
-        string? expectedManifest, bool highlandCheckpoint, string? expectedClassicMap = null)
+        string? expectedManifest, bool highlandCheckpoint, string? expectedClassicMap = null, string? expectedClassicSession = null)
     {
         string nativeDirectory93=Path.GetFullPath(directory);
         SurveyorAuthoringDocument93? authoring93=null;
@@ -36,6 +36,11 @@ public sealed partial class TrainzLabWindow
             }
         }
         bool routeOnly98=authoring93 is not null && !File.Exists(Path.Combine(nativeDirectory93,"session","profile.dat"));
+        string? localSession = authoring93?.ClassicLocalSessionId98;
+        if (localSession is not null) ClassicLocalSession98.RequireId(localSession);
+        if (expectedClassicSession is not null && (expectedManifest is null || expectedClassicMap is null ||
+                localSession != expectedClassicSession || !routeOnly98 || sessionScope != true))
+            throw new InvalidDataException("The local session locator points to a different editor document.");
         if (highlandCheckpoint)
         {
             if (expectedManifest is null || sessionScope is not bool highlandScope || recovery93 is not null ||
@@ -43,7 +48,7 @@ public sealed partial class TrainzLabWindow
                 throw new InvalidDataException("The Highland editor checkpoint identifies a different editor document.");
         }
         else if (expectedManifest is not null &&
-            (recovery93 is not null || (sessionScope == true
+            (recovery93 is not null || (sessionScope == true && expectedClassicSession is null
                 ? !NorthbayFirstSaveEditor98.Matches(authoring93)
                 : !routeOnly98)))
             throw new InvalidDataException("The editor locator points to a different editor document.");
@@ -79,7 +84,7 @@ public sealed partial class TrainzLabWindow
         {
             var classic = TryClassicRouteEditor98(context[0]);
             if (classic is null || !classic.Matches(authoring93) || context[1] != ClassicRouteEditorSource98.Context ||
-                context[2] != classic.EvidenceSha || sessionScope == true ||
+                context[2] != classic.EvidenceSha || (sessionScope is bool scopeRequested && scopeRequested != (localSession is not null)) ||
                 (expectedClassicMap is not null && expectedClassicMap != classic.Map))
                 throw new InvalidDataException("Saved map-only context differs from its route and working layers.");
             candidates = [classic.Create()];
@@ -141,11 +146,11 @@ public sealed partial class TrainzLabWindow
                 NativeProfileJunctions98.RequireAndStrip(sourceProfile,desiredProfile,profilePoints98));
         }
         _=new SurveyorTrackBanks20(files["route/mapfile.trk"],files["session/profile.trk"]);
-        bool scope=northbayFirstSave98 || (!routeOnly98 && (sessionScope??_surveyorCurrentContent90?.SessionScope??false));
+        bool scope=localSession is not null || northbayFirstSave98 || (!routeOnly98 && (sessionScope??_surveyorCurrentContent90?.SessionScope??false));
         var layers=new SurveyorLayerDocument(files["route/mapfile.lyr"],files["session/profile.lyr"]);var rows=layers.Rows(scope?2:1);
         byte layer=(rows.FirstOrDefault(l=>(layers.EffectiveFlags(l.Slot)&6)==0)??rows.FirstOrDefault())?.Slot
             ??throw new InvalidOperationException("The saved native bank has no actual layer; the current editor has not been discarded.");
-        var content=original with{Bundle=Path.GetFullPath(nativeDirectory93),SessionScope=scope,Layer=layer,VerifiedPackagedOriginal22=null,Authoring93=authoring93,AuthoringEnvelope93=authoring93 is null?null:Path.GetFullPath(directory),Recovery93=recovery93,OriginalBundle28=original.OriginalBundle28??original.Bundle,HighlandCheckpoint98=highlandCheckpoint};
+        var content=original with{Bundle=Path.GetFullPath(nativeDirectory93),SessionScope=scope,Layer=layer,VerifiedPackagedOriginal22=null,Authoring93=authoring93,AuthoringEnvelope93=authoring93 is null?null:Path.GetFullPath(directory),Recovery93=recovery93,OriginalBundle28=original.OriginalBundle28??original.Bundle,HighlandCheckpoint98=highlandCheckpoint,ClassicLocalSessionId98=localSession};
         bool sameContext=_surveyorSceneSession90 is{}active&&active.RouteId==session.RouteId&&active.SourceIdentity==session.SourceIdentity;
         if(sameContext&&_scene is{}scene&&_surveyorResources90 is{}resources)
         {

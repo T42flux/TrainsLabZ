@@ -218,7 +218,11 @@ public sealed partial class TrainzLabWindow
     private static bool BrowserProfilePlayable98(ShellSession? session)=>session is { State:not "unavailable" };
     private void BeginPlayableBrowserSession98(ShellSession? session)
     {
-        if(session is { State:not "unavailable" })BeginShellLoad(session);
+        if (session is not { State: not "unavailable" }) return;
+#if TRAINZLAB_SURVEYOR_90S1
+        if (TryLaunchClassicLocalSession98(session)) return;
+#endif
+        BeginShellLoad(session);
     }
     private void BeginSelectedBrowserQuickDrive98()
     {
@@ -328,11 +332,13 @@ public sealed partial class TrainzLabWindow
                 { Kind: PartitionedNativeProfileImports98.SessionKind, State: "unavailable" };
             bool northbayFirstSave = !routes && NorthbayFirstSaveEditor98.Matches(_browserSession);
             bool canOpenPackaged93 = !userRoute97f1 && (!retainedNativeProfile || northbayFirstSave) && CanOpenSurveyor90(routes);
+            bool localSession98 = !routes && !_browserTutorials121 && ClassicLocalSession98.IsLocal(_browserSession);
             bool canEdit93 = SelectedInlineSave93 is { } saveToEdit98
                 ? CanEditInlineSavedSession98(saveToEdit98)
-                : publishedSession98 || canOpenPackaged93 || (userRoute97f1 && routes);
+                : localSession98 || publishedSession98 || canOpenPackaged93 || (userRoute97f1 && routes);
             bool canCreateSession93 = userRoute97f1 ? _shellRoute is { SessionCount:>0 } : canOpenPackaged93 && !northbayFirstSave;
-            bool canCreateFromRoute98 = !userRoute97f1 && !routes && _shellRoute is { } createRoute && HasPackagedFreshSession98(createRoute.Id);
+            bool canCreateFromRoute98 = !userRoute97f1 && !routes && _shellRoute is { } createRoute &&
+                (HasPackagedFreshSession98(createRoute.Id) || ClassicSessionSourceForBrowser98(createRoute.Id) is not null);
             if(!routes)
                 BrowserButton("browser-create","Create Session","browser_newsession.png",39*s,h*.192f,300*s,size,()=>QueueBrowserSurveyorEntry98("create-session", ()=>
                 {if(userRoute97f1)EditUserRoute97f1(_shellRoute!,null,true);else BeginSurveyorCreateSession93();}),(canCreateFromRoute98||canCreateSession93)&&!_browserTutorials121,_surveyorIntakeMessage90);
@@ -344,7 +350,8 @@ public sealed partial class TrainzLabWindow
                 _surveyorCreateRoute94=false;
                 if(!routes&&SelectedInlineSave93 is { } saved)
                 {EditInlineSavedSession98(saved);return;}
-                if(!routes&&!_browserTutorials121&&_browserSession is { } published&&UserSessionSourceCoordinator93.IsUser(published))
+                if (localSession98 && _browserSession is { } local) EditClassicLocalSession98(local);
+                else if(!routes&&!_browserTutorials121&&_browserSession is { } published&&UserSessionSourceCoordinator93.IsUser(published))
                     EditPublishedSurveyorSession98(published);
                 else if (userRoute97f1) EditUserRoute97f1(_shellRoute!, routes ? null : _browserSession, false);
                 else BeginSurveyorSourceWithIntent98(routes, null, editSession: !routes);
@@ -355,7 +362,11 @@ public sealed partial class TrainzLabWindow
 #endif
             if(!routes&&SelectedInlineSave93 is not null)
                 BrowserButton("browser-delete",BrowserSessionsText.DeleteSession,"browser_delete.png",39*s,h*.635f,300*s,size,RequestBrowserSaveDelete98);
-            else if(!routes&&!_browserTutorials121&&UserSessionSourceCoordinator93.IsUser(_browserSession))
+            else if(!routes&&!_browserTutorials121&&(UserSessionSourceCoordinator93.IsUser(_browserSession)
+#if TRAINZLAB_SURVEYOR_90S1
+                || localSession98
+#endif
+                ))
                 BrowserButton("browser-delete",BrowserSessionsText.DeleteSession,"browser_delete.png",39*s,h*.635f,300*s,size,()=>{_deleteUserSession93=_browserSession;_browserDeleteConfirm=true;});
             else
             if(routes&&IsUserRoute97f1(_shellRoute))

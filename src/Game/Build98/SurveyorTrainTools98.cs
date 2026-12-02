@@ -203,6 +203,8 @@ public sealed partial class SurveyorEditorSession
     private NativeEditorTrain93 CurrentTrainVehicle98(NativeEditorTrainKey93 train, int ordinal)
     {
         RequireTrainRoute93();
+        if (IsRetainedOriginalConsist98(train))
+            throw new InvalidOperationException("Install the original traincars before editing this consist.");
         var selected = NativeTrains93.Single(t => t.Key == train);
         if ((uint)ordinal >= selected.Vehicles.Count)
             throw new ArgumentOutOfRangeException(nameof(ordinal));

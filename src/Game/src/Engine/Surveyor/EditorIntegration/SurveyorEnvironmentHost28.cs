@@ -11,7 +11,7 @@ using TrainzLab.Engine.Surveyor.Native;
 namespace TrainzLab.Engine.Surveyor.EditorIntegration;
 
 internal sealed record SurveyorEnvironmentContent28(string AssetsRoot,string SceneAssetsRoot,string Resources,
-    string SceneObs,string Mapping,string Assembly,SurveyorDormantSceneryScope26? Dormant26=null,SurveyorJunctionRecovery28? Junction28=null);
+    string SceneObs,string Mapping,string Assembly,string MappingSha256,SurveyorDormantSceneryScope26? Dormant26=null,SurveyorJunctionRecovery28? Junction28=null);
 
 /// <summary>Concrete actual-app host, not an unbound collection of callbacks.
 /// All lifetime resources are borrowed; environment owns its sounds/particles.
@@ -26,6 +26,7 @@ internal sealed class SurveyorEnvironmentHost28 : ISurveyorEnvironmentHost28
     private readonly SurveyorAuthoring93 _authoring93;
     private readonly SurveyorDormantSceneryScope26? _dormant26;
     private readonly SurveyorJunctionRecovery28? _junction28;
+    private readonly string _mappingSha256;
     private readonly NativeWorldSettings.WeatherSnapshot _baseWeather93;
     private readonly double _baseHours93,_baseRate93;
     private readonly double? _baseAuthoredRate93;
@@ -52,6 +53,7 @@ internal sealed class SurveyorEnvironmentHost28 : ISurveyorEnvironmentHost28
         _lightingCycle97f11 = lightingCycle97f11;
         _assetsRoot=Path.GetFullPath(content.AssetsRoot);_animationSeconds=animationSeconds;_dormant26=content.Dormant26;_junction28=content.Junction28;
         OriginalObs=File.ReadAllBytes(content.SceneObs);Mapping=File.ReadAllBytes(content.Mapping);
+        _mappingSha256 = content.MappingSha256;
         byte[] catalog=File.ReadAllBytes(Member(_assetsRoot,CatalogRelative));
         // This is the genuine EXISTING driver texture loader, not a vehicle
         // actor/proxy. Both published/development resource layouts are supported.
@@ -217,7 +219,7 @@ internal sealed class SurveyorEnvironmentHost28 : ISurveyorEnvironmentHost28
             int adopted = _scene.Assets.MapId switch
             {
                 HighlandProfile4Placement98.Map => sounds.AdoptHighlandEditorSidecar98(Mapping, OriginalObs),
-                NorthbayFreeDrive98.MapId => sounds.AdoptNorthbayEditorSidecar98(Mapping),
+                NorthbayFreeDrive98.MapId => sounds.AdoptNorthbayEditorSidecar98(Mapping, _mappingSha256),
                 _ => sounds.AdoptEditorSidecar26(Mapping),
             };
             if(adopted!=0)FixTrace20261103.Once("surveyor-sidecar",$"editor sound owners renumbered from the editor sidecar: {adopted}");

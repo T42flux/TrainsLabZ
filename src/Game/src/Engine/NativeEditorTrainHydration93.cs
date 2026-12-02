@@ -32,16 +32,25 @@ public sealed class NativeEditorTrainHydration93
     public void RequireNormalFactory93(NativeVehicleSceneProjection93 actual)
     {
         var inputs=new Dictionary<(string,uint,int),NativeEditorVehicle93>();foreach(var bank in new[]{new NativeTrainAuthoringBank93(route,false),new NativeTrainAuthoringBank93(profile,true,routeOnly98)})foreach(var train in bank.Read())foreach(var v in train.Vehicles)inputs.Add((train.Key.Session?"session/profile.dat":"route/mapfile.trc",train.Key.Id,v.Ordinal),v);
-        if(actual.Members.Count!=inputs.Count)throw new InvalidDataException("Normal factory did not consume the actual authored native fleet.");
+        if (!routeOnly98 && actual.UnavailableOriginalConsists98.Count != 0)
+            throw new InvalidDataException("Authored sessions require the complete installed native fleet.");
         var consumed=new HashSet<(string,uint,int)>();
+        NativeEditorVehicle93 RequireSource(NativeVehicleSource93 source)
+        {
+            var key=(source.Member,source.TrainId,source.Ordinal);
+            if(!consumed.Add(key)||!inputs.TryGetValue(key,out var v)||v.Resource!=source.Resource||v.Layer!=source.Layer||v.Reversed!=source.Reversed||v.Name!=source.Name||v.Coordinate!=source.Coordinate)throw new InvalidDataException("Normal vehicle factory lost or duplicated an authored field or actual source identity.");
+            return v;
+        }
+        foreach (var inactive in actual.UnavailableOriginalConsists98)
+            foreach (var car in inactive.Source.Vehicles) _=RequireSource(car);
         foreach(var member in actual.Members)
         {
-            var source=member.Source;var key=(source.Member,source.TrainId,source.Ordinal);if(!consumed.Add(key)||!inputs.TryGetValue(key,out var v)||v.Resource!=source.Resource||v.Layer!=source.Layer||v.Reversed!=source.Reversed||v.Name!=source.Name||v.Coordinate!=source.Coordinate)throw new InvalidDataException("Normal vehicle factory lost or duplicated an authored field or actual source identity.");
+            var v=RequireSource(member.Source);
             if(member.Consist<0||member.Consist>=actual.Consists.Count||member.Vehicle<0||member.Vehicle>=actual.Consists[member.Consist].Vehicles.Count)throw new InvalidDataException("Normal vehicle factory member does not own its actual roster slot.");
             var vehicle=actual.Consists[member.Consist].Vehicles[member.Vehicle];
             if(vehicle.Name!=v.Name||vehicle.TraincarKuid!=member.Model.Kuid||!Equals(vehicle.AuthoredSeed,member.Seed)||member.Model.Spec.Source=="fallback")throw new InvalidDataException("Normal model factory published a different vehicle/name/seed than its verified native member.");
             member.Seed.Validate();
         }
-        if(consumed.Count!=inputs.Count||actual.Consists.Sum(c=>c.Vehicles.Count)!=inputs.Count)throw new InvalidDataException("Normal vehicle roster is not the complete one-to-one authored native fleet.");
+        if(consumed.Count!=inputs.Count||actual.Consists.Sum(c=>c.Vehicles.Count)!=actual.Members.Count)throw new InvalidDataException("The active and retained native vehicle cohorts do not cover the complete source fleet.");
     }
 }

@@ -139,24 +139,25 @@ public sealed class NativeEditorHydrationContract93
         =>RequireNormalFactory93(actual);
     public void RequireNormalFactory93(NativeVehicleSceneProjection93 actual)
     {
+        if (!routeOnly98 && actual.UnavailableOriginalConsists98.Count != 0)
+            throw new InvalidDataException("Authored sessions require the complete installed native fleet.");
+        var sourceVehicles = actual.SourceVehicles98.ToDictionary(v => (v.Member, v.TrainId, v.Ordinal));
         if(trainConstruction is not null)
         {
             if(actual.SourceSha256!=constructedSourceHash)throw new InvalidDataException("Constructed train model projection belongs to different native bank bytes.");
             trainConstruction.RequireNormalFactory93(actual);
             var expectedCurrent=constructedVehicles.ToDictionary(v=>(v.Member,v.TrainId,v.Ordinal));
-            if(actual.Members.Count!=expectedCurrent.Count)throw new InvalidDataException("Constructed native fleet differs from its proven current population.");
-            foreach(var member in actual.Members)
+            if(sourceVehicles.Count!=expectedCurrent.Count)throw new InvalidDataException("Constructed native fleet differs from its proven current population.");
+            foreach(var v in sourceVehicles.Values)
             {
-                var v=member.Source;
                 if(!expectedCurrent.TryGetValue((v.Member,v.TrainId,v.Ordinal),out var provedFrame)||provedFrame.Resource!=v.Resource||provedFrame.Reversed!=v.Reversed||provedFrame.Name!=v.Name||provedFrame.Layer!=v.Layer||provedFrame.BodyOffset!=v.BodyOffset||provedFrame.BodyLength!=v.BodyLength||provedFrame.BodySha256!=v.BodySha256||provedFrame.CoordinateOffset!=v.CoordinateOffset||provedFrame.Position!=v.Position||provedFrame.YawBits!=v.YawBits||provedFrame.Coordinate!=v.Coordinate||provedFrame.Legacy!=v.Legacy||provedFrame.FrontConnected!=v.FrontConnected||provedFrame.RearConnected!=v.RearConnected)throw new InvalidDataException("Constructed train factory did not consume the exact proven current physical/native frame.");
             }
             return;
         }
         var expected=Vehicles.ToDictionary(v=>(v.Member,v.TrainId,v.Ordinal));
-        if(actual.Members.Count!=expected.Count)throw new InvalidDataException("Current model-backed scene omitted authorable native vehicle layers.");
-        foreach(var member in actual.Members)
+        if(sourceVehicles.Count!=expected.Count)throw new InvalidDataException("Current model-backed scene omitted authorable native vehicle layers.");
+        foreach(var v in sourceVehicles.Values)
         {
-            var v=member.Source;
             if(!expected.TryGetValue((v.Member,v.TrainId,v.Ordinal),out var layer)||layer.Resource!=v.Resource||layer.CurrentLayer!=v.Layer||layer.CurrentBodyOffset!=v.BodyOffset||layer.CurrentBodyLength!=v.BodyLength||layer.CurrentBodySha256!=v.BodySha256)throw new InvalidDataException("Vehicle layer hydration consumer is not the exact current native frame.");
         }
     }

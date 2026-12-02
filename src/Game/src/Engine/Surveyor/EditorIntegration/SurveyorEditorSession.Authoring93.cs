@@ -11,13 +11,14 @@ public sealed partial class SurveyorEditorSession
     public SurveyorAuthoring93 Authoring93 {get;private set;}=null!;
     public SurveyorPreferences93? Preferences93 {get;private set;}
     public bool RecoveryNeedsManualSave93 {get;private set;}
-    private bool _highlandCheckpointPublicationPending98;
-    internal void SetHighlandCheckpointPublicationPending98(bool pending)
-    { Ready(); _highlandCheckpointPublicationPending98 = pending; }
+    private readonly string? _classicLocalSessionId98;
+    private bool _checkpointPublicationPending98;
+    internal void SetCheckpointPublicationPending98(bool pending)
+    { Ready(); _checkpointPublicationPending98 = pending; }
     public long ManualSaveGeneration93 {get;private set;}
     public void MarkRecoveredUnsaved93(){Ready();RecoveryNeedsManualSave93=true;}
     public SurveyorRecoveryState93 CaptureRecoveryState93()
-    {Ready();return new(RecoveryNeedsManualSave93||_highlandCheckpointPublicationPending98||_expected.Fingerprint!=_savedStateFingerprint,SurveyorAutosave93.Fingerprint(_expected.Fingerprint));}
+    {Ready();return new(RecoveryNeedsManualSave93||_checkpointPublicationPending98||_expected.Fingerprint!=_savedStateFingerprint,SurveyorAutosave93.Fingerprint(_expected.Fingerprint));}
     private string? _splineClassificationSha93;
     private System.Collections.Generic.HashSet<uint> _railPoints93=new();
     private System.Collections.Generic.Dictionary<uint,int> _incidentLinks93=new();
@@ -144,15 +145,17 @@ public sealed partial class SurveyorEditorSession
             var origin = new SurveyorAuthoringDocument93(SurveyorAuthoring93.Schema,
                 _baseline.RouteId.ToString(), _baseline.SessionId.ToString(), _routeOnlySourceSha98!,
                 new(_baseline.RouteConfig.ReadText("username"), ""),
-                new(_baseline.SessionConfig.ReadText("username"), ""), null, null, [], []);
+                new(_classicLocalSessionId98 is null ? _baseline.SessionConfig.ReadText("username") : "New Session", ""),
+                null, null, [], [], ClassicLocalSessionId98: _classicLocalSessionId98);
             if (saved is not null)
             {
-                if (!ClassicRouteEditorSource98.Matches(saved, origin.RouteId, origin.SessionId, origin.SourceSha256))
-                    throw new InvalidDataException("A route-only save cannot introduce profile rule or junction ownership.");
+                if (!ClassicRouteEditorSource98.Matches(saved, origin.RouteId, origin.SessionId, origin.SourceSha256) ||
+                    saved.ClassicLocalSessionId98 != _classicLocalSessionId98)
+                    throw new InvalidDataException("The saved local ownership differs from the open Classic source.");
                 SurveyorAuthoring93.ValidateSourceRules(saved, origin);
             }
             _sourceAuthoringFingerprint93 = SurveyorAuthoring93.Hash(JsonSerializer.SerializeToUtf8Bytes(origin, SurveyorAuthoring93.Json));
-            Authoring93 = new(saved ?? origin, allowRoute: true, allowSession: false) { GlobalHistoryAttached = true };
+            Authoring93 = new(saved ?? origin, allowRoute: _allowRoute, allowSession: _allowSession) { GlobalHistoryAttached = true };
             BindAuthoringWorld93(scene, origin.SourceSha256);
             return;
         }

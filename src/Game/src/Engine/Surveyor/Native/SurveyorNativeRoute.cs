@@ -83,8 +83,8 @@ public sealed class SurveyorNativeRoute
         if (routeOnly98)
         {
             if (SessionId != new SurveyorNativeKuid(RouteId.Content, 970000) ||
-                _files.ContainsKey("session/profile.dat") || SessionObjects.Records.Count != 0 || SessionTrack.RawLinks.Count != 0)
-                throw new InvalidDataException("Map-only source requires its own empty working profile and no profile DAT.");
+                _files.ContainsKey("session/profile.dat"))
+                throw new InvalidDataException("The Classic working profile requires the exact map and no profile DAT.");
             _=FileAt("session/profile.rlr");
         }
         else _=FileAt("session/profile.dat"); // Retain opaque rule/type/ID bytes.

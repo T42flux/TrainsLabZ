@@ -15,6 +15,7 @@ public sealed class NativeDomainBundle93
     public string Fingerprint {get;}
     public NativeObsPopulation93 Obs {get;}
     public NativeVehiclePopulation93 Vehicles {get;}
+    internal NativeVehiclePopulation93? OriginalMapVehicles98 {get;}
     public NativeLayerPopulation93 Layers {get;}
     public IReadOnlyDictionary<uint,byte> TrackLayers {get;}
     private byte[] combinedTrack; // build97-fix10: may take the live editor order of the identical records
@@ -32,6 +33,9 @@ public sealed class NativeDomainBundle93
         OriginalHashes=new ReadOnlyDictionary<string,string>(original.ToDictionary(p=>p.Key,p=>NativeDomainBytes93.Hash(p.Value),StringComparer.Ordinal));
         Fingerprint=NativeDomainBytes93.Hash(JsonSerializer.SerializeToUtf8Bytes(Hashes.OrderBy(p=>p.Key,StringComparer.Ordinal).ToArray()));
         Obs=new(original,files);Vehicles=new(files,routeOnly98);
+        if (routeOnly98)
+            OriginalMapVehicles98 = OriginalHashes["route/mapfile.trc"] == Hashes["route/mapfile.trc"]
+                ? Vehicles : new NativeVehiclePopulation93(original, routeOnly98: true);
         // This is the ACTUAL current authoring composition owner, supporting
         // reciprocal cross-bank links and the native even/odd allocation law.
         var tracks=new SurveyorTrackBanks20(files["route/mapfile.trk"],files["session/profile.trk"]);combinedTrack=tracks.SnapshotCombined();

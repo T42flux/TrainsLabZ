@@ -7,6 +7,9 @@ public sealed partial class SceneAssets
 {
     public NativeRemainingScenePlan93? NativeRemainingPlan93 {get;private set;}
     internal RouteOnlyPlaytestSave98? RoutePlaytest98 {get;set;}
+#if TRAINZLAB_SURVEYOR_90S1
+    internal TrainzLab.Engine.Surveyor.EditorIntegration.SurveyorAuthoringDocument93? ClassicLocalAuthoring98 { get; set; }
+#endif
 
     internal bool HasVerifiedRouteOnlyPopulation98 => NativeRemainingPlan93 is { } plan &&
         !plan.Source.Hashes.ContainsKey("session/profile.dat") && plan.Vehicles.Consists.Count == Consists.Count;

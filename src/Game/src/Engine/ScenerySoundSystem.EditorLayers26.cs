@@ -52,11 +52,11 @@ public sealed partial class ScenerySoundSystem
         return AdoptEditorSidecar26(actualSidecar, owners.Records.ToDictionary(owner => owner.Id));
     }
 
-    internal int AdoptNorthbayEditorSidecar98(byte[] actualSidecar)
+    internal int AdoptNorthbayEditorSidecar98(byte[] actualSidecar, string mappingSha256)
     {
         if (_sourceAssets is not { MapId: NorthbayFreeDrive98.MapId } source ||
-            NativeBytes.Hash(actualSidecar) != "013b30f6cef41ad5496c9651d3a9b3ca56e88857ff53bdb816d424f17140a08f")
-            throw new InvalidDataException("Northbay sounds require the exact migrated editor mapping.");
+            !NativeBytes.Hash(actualSidecar).Equals(mappingSha256, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Northbay sounds require the editor mapping pinned by the admitted descriptor.");
         string map = Path.Combine(source.AssetsDir, "maps", source.MapId);
         string originalMap = Path.Combine(map, "source_scenery.json");
         UserSessionRegistry93.NoLinks(originalMap);

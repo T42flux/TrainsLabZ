@@ -113,7 +113,7 @@ public sealed partial class SurveyorEditorSession
         (NativeEditorTrainKey93 Key, bool Head)? attach = null;
         foreach (var train in NativeTrains93)
         {
-            if (train.Key.Session != (layer >= 128) || train.Vehicles.Count == 0 ||
+            if (train.Key.Session != (layer >= 128) || train.Vehicles.Count == 0 || IsRetainedOriginalConsist98(train.Key) ||
                 train.Vehicles.Any(vehicle => (_layers.EffectiveFlags(vehicle.Layer) & 6) != 0)) continue;
             Consider(train, false);
             Consider(train, true);

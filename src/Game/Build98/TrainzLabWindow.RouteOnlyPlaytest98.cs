@@ -17,10 +17,17 @@ public sealed partial class TrainzLabWindow
             throw new InvalidDataException("Surveyor cannot identify the original map-only source.");
         string? envelope = SaveSurveyorCopy98();
         if (envelope is null) return;
-        var locator = NorthbayRouteEditorResume98.Read(_options.StateDir, map: classic.Map);
-        if (locator is not { } saved || !StringComparer.OrdinalIgnoreCase.Equals(saved.Path, envelope))
-            throw new InvalidDataException("The map-only editor did not publish the requested save.");
-        var identity = new RouteOnlyPlaytestSave98(Path.GetFileName(saved.Path), saved.ManifestSha256);
+        RouteOnlyPlaytestSave98 identity;
+        if (_surveyorCurrentContent90.ClassicLocalSessionId98 is { } id)
+            identity = ClassicLocalSession98.Read(_options.StateDir, classic, id).Save;
+        else
+        {
+            var saved = NorthbayRouteEditorResume98.Read(_options.StateDir, map: classic.Map) ??
+                throw new InvalidDataException("The map-only editor did not publish the requested save.");
+            identity = new(Path.GetFileName(saved.Path), saved.ManifestSha256);
+        }
+        if (!StringComparer.Ordinal.Equals(identity.Folder, Path.GetFileName(envelope)))
+            throw new InvalidDataException("The editor publication differs from the requested save.");
         var prepare = PrepareRouteOnlyLaunch98(source, identity);
         _surveyorDiscardAuthorized90 = true;
         BeginShellLoadWithReview98(source, null, null, null, prepare);
@@ -35,8 +42,13 @@ public sealed partial class TrainzLabWindow
         if (original.ClassicSource98 is not { } classic || originalBundle is null)
             throw new InvalidDataException("The original map-only bundle is unavailable.");
         var (document, currentPath) = SurveyorAuthoringStore93.OpenEnvelope98(envelope, identity.ManifestSha256);
-        if (!classic.Matches(document))
-            throw new InvalidDataException("A map-only playtest cannot launch an authored session.");
+        if (!classic.Matches(document) || document.ClassicLocalSessionId98 != identity.LocalSessionId98)
+            throw new InvalidDataException("The Driver save belongs to a different Classic editor document.");
+        if (identity.LocalSessionId98 is { } id)
+        {
+            ClassicLocalSession98.RequireId(id);
+            source.Name = document.SessionProperties.Name;
+        }
         var current = SurveyorEditorContent.LoadBundle(currentPath, routeOnly98: true).Bundle.EncodeFiles();
         var baseline = originalBundle.EncodeFiles();
         var pins = new Dictionary<string, string>(original.Pins, StringComparer.OrdinalIgnoreCase);
@@ -56,6 +68,7 @@ public sealed partial class TrainzLabWindow
             }
             else prepared = new NativeTopologySceneConsumer93(native).Prepare(assets);
             prepared.RoutePlaytest98 = identity;
+            if (identity.LocalSessionId98 is not null) prepared.ClassicLocalAuthoring98 = document;
             return prepared;
         };
     }

@@ -26,6 +26,22 @@ def resolve_source(locator, key, kind):
     return source, rule, origin
 
 
+def mount_exact_directory(files, source, local):
+    source.extract(local)
+    config = (local / "config.chump").read_bytes()
+    if config != source.config_bytes:
+        raise ValueError(f"Mounted {source.key} differs from its source config")
+    folder = asset_dir(source.key[1], source.key[0], source.key[2])
+    guest = CAPTURED_USER_ROOT + "/local/" + folder
+    for member in sorted(local.rglob("*")):
+        if member.is_file():
+            path = guest + "/" + member.relative_to(local).as_posix()
+            files.mount_readonly_file(path, member)
+            files.directories.update(map(str, PurePosixPath(path).parents))
+    files.add_directory_alias(guest, GUEST + "/UserData/local/" + folder)
+    return guest, sha256(config).hexdigest()
+
+
 def replay(vehicle, fields, fixture):
     if sha256(BINARY.read_bytes()).hexdigest() != ELF_SHA or \
             sha256((CAPTURE / "manifest.json").read_bytes()).hexdigest() != CAPTURE_SHA:
@@ -43,21 +59,9 @@ def replay(vehicle, fields, fixture):
                 raise ValueError(f"{field} is not an authored full KUID")
             request = decode_kuid(value)
             source, rule, provider_origin = resolve_source(locator, request, field)
-            local = Path(inputs, field)
-            source.extract(local)
-            config = source.config_bytes
-            if (local / "config.chump").read_bytes() != config:
-                raise ValueError(f"Extracted {field} differs from its source config")
-            folder = asset_dir(source.key[1], source.key[0], source.key[2])
-            guest = CAPTURED_USER_ROOT + "/local/" + folder
-            for member in sorted(local.rglob("*")):
-                if member.is_file():
-                    path = guest + "/" + member.relative_to(local).as_posix()
-                    files.mount_readonly_file(path, member)
-                    files.directories.update(map(str, PurePosixPath(path).parents))
-            files.add_directory_alias(guest, GUEST + "/UserData/local/" + folder)
+            guest, config_sha = mount_exact_directory(files, source, Path(inputs, field))
             rows.append(dict(field=field, requested=request, wireHex=value.hex(), physical=source.key,
-                configSha256=sha256(config).hexdigest(), providerOrigin=provider_origin, locatorRule=rule, guest=guest))
+                configSha256=config_sha, providerOrigin=provider_origin, locatorRule=rule, guest=guest))
 
     lower_priority()
     native, _, _, _ = initialize_snapshot(files)

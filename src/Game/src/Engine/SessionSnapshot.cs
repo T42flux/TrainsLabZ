@@ -460,7 +460,8 @@ public sealed class SnapshotIdentity
     public string? PreparedRuntimeSceneSha256 { get; set; }
 }
 
-public sealed record RouteOnlyPlaytestSave98(string Folder, string ManifestSha256);
+public sealed record RouteOnlyPlaytestSave98(string Folder, string ManifestSha256,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] string? LocalSessionId98 = null);
 
 public sealed class SessionSnapshotDoc
 {

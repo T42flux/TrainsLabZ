@@ -73,7 +73,9 @@ public sealed record SurveyorAuthoringDocument93(string Schema,string RouteId,st
     [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
     TrainzLab.Assets.SurveyorHighlandEndpointMove98[]? HighlandEndpoints98=null,
     [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
-    bool? HighlandEditorSessionScope98=null);
+    bool? HighlandEditorSessionScope98=null,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    string? ClassicLocalSessionId98=null);
 
 /// <summary>Single-thread, copy-on-write authoring state. Unknown rule properties
 /// remain intact; preview state is deliberately absent from the persistent DTO.

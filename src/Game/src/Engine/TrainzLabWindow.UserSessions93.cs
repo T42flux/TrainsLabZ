@@ -25,7 +25,7 @@ public sealed partial class TrainzLabWindow
     private ShellLoad? _activeUserLoadOwner93;
     private bool _userEnvironmentApplied93;
     private SessionNavigationDocument93? _userObjectiveDefinitions93;
-    private Task<IReadOnlyList<UserSessionPublishedRow93>>? _userRowsTask93;
+    private Task<(IReadOnlyList<UserSessionPublishedRow93> Published, IReadOnlyList<ShellSession> Local)>? _userRowsTask93;
     private string? _userRowsRoute93;
     private Task<UserSessionPublishedRow93>? _userResumeRowTask93;
     private string? _userResumePath93;
@@ -48,7 +48,18 @@ public sealed partial class TrainzLabWindow
     private void RefreshUserSessionRows93(string routeId)
     {
         string state=UserSessionSourceCoordinator93.StateRoot(_options.StateDir),assets=_options.AssetsDir;
-        _userRowsRoute93=routeId;_userRowsTask93=Task.Run(()=>UserSessionSourceCoordinator93.Discover(state,assets,routeId));
+#if TRAINZLAB_SURVEYOR_90S1
+        var classic = ClassicSessionSourceForBrowser98(routeId);
+#endif
+        _userRowsRoute93=routeId;
+        _userRowsTask93=Task.Run(() =>
+        {
+            IReadOnlyList<ShellSession> local = [];
+#if TRAINZLAB_SURVEYOR_90S1
+            if (classic is not null) local = ClassicLocalSession98.Discover(state, classic);
+#endif
+            return (UserSessionSourceCoordinator93.Discover(state,assets,routeId), local);
+        });
     }
     // Saved-browser owner passes its already decoded optional member. No stock
     // selection/launch occurs while the user GUID row is being resolved.
@@ -290,12 +301,16 @@ public sealed partial class TrainzLabWindow
             _initialInlineRosterPending98=false;
             try
             {
-                var values=rows.GetAwaiter().GetResult();
+                var (values, local) = rows.GetAwaiter().GetResult();
                 // Route selection starts this scan before the player opens Sessions.
                 if (_shellState is ShellStateKind.Routes or ShellStateKind.Sessions &&
                     !_browserTutorials121 && _shellRoute is { } currentRoute && currentRoute.Id == _userRowsRoute93)
                 {
-                    var installed = _shellSessions.Where(s => !UserSessionSourceCoordinator93.IsUser(s)).ToList();
+                    var installed = _shellSessions.Where(s => !UserSessionSourceCoordinator93.IsUser(s)
+#if TRAINZLAB_SURVEYOR_90S1
+                        && !ClassicLocalSession98.IsLocal(s)
+#endif
+                    ).ToList();
                     foreach (var publication in values)
                     {
                         // F2 and Save publish settings/edits over the selected source.
@@ -314,7 +329,7 @@ public sealed partial class TrainzLabWindow
                              publication.Session.Name == "Default")))
                             publication.Session.BrowserOrigin98 = BrowserAssetOrigin98.BuiltInOrPayware;
                     }
-                    PublishRefreshedSessionRows98(installed.Concat(values.Select(publication => publication.Session)).ToList());
+                    PublishRefreshedSessionRows98(installed.Concat(values.Select(publication => publication.Session)).Concat(local).ToList());
                     currentRoute.SessionCount=_shellSessions.Count;
                 }
             }

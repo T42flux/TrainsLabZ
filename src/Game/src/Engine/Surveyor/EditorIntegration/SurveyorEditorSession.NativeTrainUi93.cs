@@ -39,6 +39,7 @@ public sealed partial class SurveyorEditorSession
             BindNativeTrainAuthoring93(_trainRoute93!,_trainModels93,_savedTrainAuthority93,_installedTrainStockUi93);
             PublishNativeTrainPreview93=PublishNativeTrainUi93;
             PublishNativeTrainUi93(_nativeTrains93!.CaptureAuthority(),_trainLayers19.Encode(),_profileTrains20.Encode());
+            _trainVehiclesUi93?.ReportUnavailableOriginalConsists98("surveyor-train-catalogue");
         }
         PublicationCompleted90+=RefreshNativeTrainPreviewSafe96;
     }
@@ -72,7 +73,10 @@ public sealed partial class SurveyorEditorSession
         var proof=reusedProof ?? new NativeEditorTrainHydration93(_originalTrainRoute93,_originalTrainProfile93,
             authority ?? throw new InvalidOperationException("Missing native train construction authority."),
             route,profile,_installedTrainStockUi93,null,_baseline.RouteOnly98);
-        var original=_baseline.EncodeFiles();var current=CurrentFiles();current["route/mapfile.trc"]=route;
+        var original=_baseline.EncodeFiles();
+        if (_baseline.RouteOnly98)
+            original = new Dictionary<string, byte[]>(original, StringComparer.Ordinal) { ["route/mapfile.trc"] = _originalTrainRoute93 };
+        var current=CurrentFiles();current["route/mapfile.trc"]=route;
         if (!_baseline.RouteOnly98) current["session/profile.dat"]=profile;
         var source=new NativeDomainBundle93(original,current,_canCreateBookmarkBank98,_baseline.RouteOnly98)
             .WithLiveTrack97f10(_trackBanks20.SnapshotCombined());
@@ -140,8 +144,17 @@ public sealed partial class SurveyorEditorSession
         if(!_trainLayersUi93.TryGetValue((consist,vehicle),out byte layer))throw new InvalidDataException("Rendered vehicle has no current native preview owner.");
         return (LayerFlagsCached97f10(layer)&4)==0; // build97-fix10
     }
+    private bool IsRetainedOriginalConsist98(NativeEditorTrainKey93 key) => !key.Session &&
+        _trainVehiclesUi93?.UnavailableOriginalConsists98.Any(row => row.Source.Key.Id == key.Id) == true;
+
     private void NativeTrainEditableUi93(NativeEditorTrainKey93 key)
-    {Bank(key.Session);foreach(var car in NativeTrains93.Single(t=>t.Key==key).Vehicles)if((_layers.EffectiveFlags(car.Layer)&6)!=0)throw new InvalidOperationException("The selected native train is on a hidden or locked layer.");}
+    {
+        Bank(key.Session);
+        if (IsRetainedOriginalConsist98(key))
+            throw new InvalidOperationException("Install the original traincars before editing this consist.");
+        foreach(var car in NativeTrains93.Single(t=>t.Key==key).Vehicles)
+            if((_layers.EffectiveFlags(car.Layer)&6)!=0)throw new InvalidOperationException("The selected native train is on a hidden or locked layer.");
+    }
     private NativeEditorTrainHydration93? CaptureNativeTrainSaveProofUi93(byte[] route,byte[] profile)
     {
         var authority=_nativeTrains93?.CaptureAuthority()??_savedTrainAuthority93;

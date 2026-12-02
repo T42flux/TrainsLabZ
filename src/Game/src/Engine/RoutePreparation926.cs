@@ -230,6 +230,9 @@ public sealed partial class TrainzLabWindow
                 if(_browserPendingRestore is null||_gslHost is not{IsInProcess83:true}||assets.RouteQuickDrive115 is not null)
                     using(new LoadTiming("world start session profile")){RegisterSelectedAuthoredProfile();}
                 ApplyUserOverlayAfterRegistration93();
+#if TRAINZLAB_SURVEYOR_90S1
+                ApplyClassicLocalSessionEnvironment98();
+#endif
                 _gslHost?.AdoptGameplayAchievements83();using(new LoadTiming("world start settings")){ApplyShellSettings();}
                 if (_browserPendingRestore is null && _driverCameraMode == "Chase view")
                 {

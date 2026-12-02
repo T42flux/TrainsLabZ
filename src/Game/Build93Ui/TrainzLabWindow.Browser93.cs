@@ -106,6 +106,9 @@ public sealed partial class TrainzLabWindow
     /// original installed content is never touched).</summary>
     private bool RetireUserSessionRow93(ShellSession row)
     {
+#if TRAINZLAB_SURVEYOR_90S1
+        if (ClassicLocalSession98.IsLocal(row)) return RetireClassicLocalSession98(row);
+#endif
         try
         {
             if(!UserSessionSourceCoordinator93.IsUser(row))throw new InvalidOperationException("Only your own sessions can be deleted.");
@@ -199,6 +202,7 @@ public sealed partial class TrainzLabWindow
                 BeginSurveyorSource98(false, source);
                 return;
             }
+            if (_shellRoute is { } classicRoute && BeginClassicLocalSession98(classicRoute.Id)) return;
         }
         catch (Exception error) when (SurveyorInputFailure90(error))
         {

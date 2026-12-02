@@ -38,7 +38,7 @@ public sealed partial class TrainzLabWindow
     private string? _surveyorReopen90;
     private readonly Dictionary<string,(long Stamp,long Length,SurveyorContent90? Content,string? Error)> _surveyorDescriptors90=new(StringComparer.Ordinal);
     private sealed record SurveyorContent90(string Bundle,string Resources,string SceneObs,string SceneGround,string SceneTrack,
-        string Mapping,string Assembly,string SceneProfile,string SceneAssetsRoot,int User,IReadOnlyDictionary<string,string> Pins,bool SessionScope=false,byte Layer=0,string? VerifiedPackagedOriginal22=null,SurveyorAuthoringDocument93? Authoring93=null,string? AuthoringEnvelope93=null,SurveyorRecoveryMetadata93? Recovery93=null,string? OriginalBundle28=null,bool RouteOnly98=false,bool HighlandCheckpoint98=false,ClassicRouteEditorSource98? ClassicSource98=null);
+        string Mapping,string Assembly,string SceneProfile,string SceneAssetsRoot,int User,IReadOnlyDictionary<string,string> Pins,bool SessionScope=false,byte Layer=0,string? VerifiedPackagedOriginal22=null,SurveyorAuthoringDocument93? Authoring93=null,string? AuthoringEnvelope93=null,SurveyorRecoveryMetadata93? Recovery93=null,string? OriginalBundle28=null,bool RouteOnly98=false,bool HighlandCheckpoint98=false,ClassicRouteEditorSource98? ClassicSource98=null,string? ClassicLocalSessionId98=null);
     private sealed class SurveyorDiscardOwner90 : IDisposable
     {
         private SurveyorEditorSession? _editor;
@@ -263,8 +263,10 @@ public sealed partial class TrainzLabWindow
             using var timing = new LoadTiming("Surveyor browser native bundle admission");
             var decoded = SurveyorEditorContent.LoadBundle(bundle,routeOnly98).Bundle;
             if (classic is not null && (decoded.RouteId.ToString() != classic.RouteKuid ||
-                decoded.SessionId.ToString() != classic.WorkingIdentity + ":0"))
-                throw new InvalidDataException("The native map-only bundle belongs to a different Classic route.");
+                decoded.SessionId.ToString() != classic.WorkingIdentity + ":0" ||
+                decoded.SessionObjects.Records.Count != 0 || decoded.SessionTrack.RawLinks.Count != 0 ||
+                decoded.SessionTrack.RawKnots.Count != 0))
+                throw new InvalidDataException("The packaged Classic source differs from its empty working profile.");
             var original22 = decoded.EncodeFiles();
             if(original22.ContainsKey(SurveyorBoardConstruction22.RelativeFile))throw new InvalidDataException("A saved construction handoff is not a packaged-original bundle.");
             var verifiedDigests = new Dictionary<string, byte[]>(original22.Count, StringComparer.Ordinal);
@@ -298,7 +300,7 @@ public sealed partial class TrainzLabWindow
     private void BeginSurveyorSource98(bool routes, ShellSession? explicitSource) =>
         BeginSurveyorSourceWithIntent98(routes, explicitSource, editSession: false);
 
-    private void BeginSurveyorSourceWithIntent98(bool routes, ShellSession? explicitSource, bool editSession)
+    private void BeginSurveyorSourceWithIntent98(bool routes, ShellSession? explicitSource, bool editSession, string? localSessionId98 = null)
     {
         try
         {
@@ -336,7 +338,8 @@ public sealed partial class TrainzLabWindow
                 ??throw new InvalidOperationException("The selected native bank has no actual layer.");
             // The ordinary loader builds the selected content's actual meshes and
             // terrain. Editor adoption occurs before any Driver host is started.
-            _surveyorPending90=content with{SessionScope=scope,Layer=layer,HighlandCheckpoint98=highlandEdit};
+            _surveyorPending90=content with{SessionScope=scope,Layer=layer,HighlandCheckpoint98=highlandEdit,
+                ClassicLocalSessionId98=localSessionId98};
             try{BeginShellLoad(session);}catch{_surveyorPending90=null;throw;}
         }
         catch(Exception error)when(SurveyorInputFailure90(error)){_shellMessage="Editor entry refused: "+error.Message;}
@@ -469,10 +472,11 @@ public sealed partial class TrainzLabWindow
                         ()=>_scene is{}actual28&&ReferenceEquals(actual28.Assets,actualEditorAssets26)&&_sim is null&&_gslHost is null&&_nativeSession is null&&(constructingJunction28||editor is{JunctionFactoryOwnerActive27:true}));
                 }
                 catch(NotSupportedException actualProviderGap28){unavailableJunction28=actualProviderGap28.Message;}
-            editor=new(_scene,loaded.Bundle,loaded.Catalog,intake.Catalog,bindings,obs,File.ReadAllBytes(content.SceneGround),File.ReadAllBytes(content.SceneTrack),!content.SessionScope,!content.RouteOnly98,content.VerifiedPackagedOriginal22,content.Authoring93,junction28,File.ReadAllBytes(SurveyorMember90(content.OriginalBundle28??content.Bundle,"session/profile.obs")),File.ReadAllBytes(SurveyorMember90(content.OriginalBundle28??content.Bundle,"route/mapfile.trc")),content.RouteOnly98 ? null : File.ReadAllBytes(SurveyorMember90(content.OriginalBundle28??content.Bundle,"session/profile.dat")),
+            editor=new(_scene,loaded.Bundle,loaded.Catalog,intake.Catalog,bindings,obs,File.ReadAllBytes(content.SceneGround),File.ReadAllBytes(content.SceneTrack),!content.SessionScope,!content.RouteOnly98 || content.ClassicLocalSessionId98 is not null,content.VerifiedPackagedOriginal22,content.Authoring93,junction28,File.ReadAllBytes(SurveyorMember90(content.OriginalBundle28??content.Bundle,"session/profile.obs")),File.ReadAllBytes(SurveyorMember90(content.OriginalBundle28??content.Bundle,"route/mapfile.trc")),content.RouteOnly98 ? null : File.ReadAllBytes(SurveyorMember90(content.OriginalBundle28??content.Bundle,"session/profile.dat")),
                 originalProfileObsDirectory98: loaded.Bundle.Track.IsPartitioned
                     ? SurveyorMember90(content.OriginalBundle28 ?? content.Bundle, "source/session") : null,
-                routeOnlySourceSha98: content.ClassicSource98?.EvidenceSha);
+                routeOnlySourceSha98: content.ClassicSource98?.EvidenceSha,
+                classicLocalSessionId98: content.ClassicLocalSessionId98);
             }
             finally{constructingJunction28=false;}
             if(unavailableJunction28 is not null)editor.SetJunctionProviderUnavailable27(unavailableJunction28);
@@ -510,7 +514,9 @@ public sealed partial class TrainzLabWindow
             else PlaceSurveyorStartCamera94();
             foreach (var missing in intake.UnsupportedResources)
                 DebugLog.Add(DebugSeverity.Warning, "surveyor-catalog", $"{missing.Key}: {missing.Reason}");
-            _shellMessage=intake.UnsupportedResources.Count==0?"":intake.UnsupportedResources.Count+" advanced scenery resources remain read-only; existing placements are retained.";
+            _shellMessage=editor.SurveyorTrainProjection98?.UnavailableOriginalConsists98.Count > 0
+                ? "Original consists with unavailable traincars are retained. See the Debug Log for exact KUIDs."
+                : intake.UnsupportedResources.Count==0?"":intake.UnsupportedResources.Count+" advanced scenery resources remain read-only; existing placements are retained.";
             ApplySurveyorCreateRoute94();
             ApplyBlankRoute97f1(); // build97-fix1
             return true;
@@ -586,9 +592,9 @@ public sealed partial class TrainzLabWindow
         ReopenSurveyorBundleWithCheckpoint98(directory, sessionScope, expectedManifest, highlandCheckpoint: false);
 
     private void ReopenSurveyorBundleWithCheckpoint98(string directory, bool? sessionScope, string? expectedManifest,
-        bool highlandCheckpoint, string? expectedClassicMap = null)
+        bool highlandCheckpoint, string? expectedClassicMap = null, string? expectedClassicSession = null)
     {
-        var resolved=ResolveSurveyorSavedContextWithCheckpoint98(directory, sessionScope, expectedManifest, highlandCheckpoint, expectedClassicMap);
+        var resolved=ResolveSurveyorSavedContextWithCheckpoint98(directory, sessionScope, expectedManifest, highlandCheckpoint, expectedClassicMap, expectedClassicSession);
         _surveyorDiscardAuthorized90=true;
         if (resolved.SourceSession.RouteId == NativeRouteContent111.Rosworth && _scene is { } scene &&
             _surveyorSceneSession90 is { } current && current.RouteId == resolved.SourceSession.RouteId &&
@@ -637,7 +643,7 @@ public sealed partial class TrainzLabWindow
     private string PublishHighlandCheckpoint98(PendingHighlandCheckpoint98 pending, bool retry)
     {
         HighlandEditorCheckpoint98.WriteScoped(_options.StateDir, pending.Envelope, pending.Manifest, retry, pending.SessionScope);
-        _surveyorEditor90!.SetHighlandCheckpointPublicationPending98(false);
+        _surveyorEditor90!.SetCheckpointPublicationPending98(false);
         _pendingHighlandCheckpoint98 = null;
         _svLatestManualSave98 = null;
         _shellMessage = pending.SessionScope ? "Steaming Chips editor session saved." : "Highland Valley Industries route saved.";
@@ -654,12 +660,24 @@ public sealed partial class TrainzLabWindow
             if (highland && _pendingHighlandCheckpoint98 is { } pending && pending.SessionScope == sessionScope &&
                 desktop.CanReuseManualSave98(pending.Generation))
                 return PublishHighlandCheckpoint98(pending, retry: true);
+            if (_surveyorCurrentContent90 is { ClassicSource98: { } localSource, ClassicLocalSessionId98: { } localId } &&
+                _localSessionPublication98 is { } localSave && localSave.Save.LocalSessionId98 == localId &&
+                desktop.CanReuseManualSave98(localSave.Generation))
+                return PublishClassicLocalSession98(localSource, localSave);
             RefreshSurveyorMinimaps96(); // build96
             string parent=Path.Combine(PlayerDataLayout98.LocalRoutes(_options.StateDir), "surveyor");Directory.CreateDirectory(parent);
             string destination=Path.Combine(parent,DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fffffff",System.Globalization.CultureInfo.InvariantCulture));
             var receipt=desktop.SaveNewDirectory(destination);_shellMessage="Editor bundle written: "+receipt.Destination;
             if (_surveyorCurrentContent90?.ClassicSource98 is { } classic)
             {
+                if (_surveyorCurrentContent90.ClassicLocalSessionId98 is { } id)
+                {
+                    var save = new RouteOnlyPlaytestSave98(Path.GetFileName(receipt.Destination), receipt.EnvelopeManifestSha25698!, id);
+                    var publication = new LocalSessionPublication98(receipt.Destination, save, _surveyorEditor90!.ManualSaveGeneration93);
+                    _localSessionPublication98 = publication;
+                    _surveyorEditor90.SetCheckpointPublicationPending98(true);
+                    return PublishClassicLocalSession98(classic, publication);
+                }
                 NorthbayRouteEditorResume98.Write(parent, receipt.Destination, receipt.EnvelopeManifestSha25698!, map: classic.Map);
                 _svLatestManualSave98 = null;
                 _shellMessage = classic.Name + " route saved.";
@@ -677,7 +695,7 @@ public sealed partial class TrainzLabWindow
                 var checkpoint = new PendingHighlandCheckpoint98(receipt.Destination, receipt.EnvelopeManifestSha25698!,
                     _surveyorEditor90!.ManualSaveGeneration93, sessionScope);
                 _pendingHighlandCheckpoint98 = checkpoint;
-                _surveyorEditor90.SetHighlandCheckpointPublicationPending98(true);
+                _surveyorEditor90.SetCheckpointPublicationPending98(true);
                 return PublishHighlandCheckpoint98(checkpoint, retry: false);
             }
             OnManualSurveyorEnvelopeSaved93(receipt.Destination,receipt.EnvelopeManifestSha25698!);
@@ -768,7 +786,7 @@ public sealed partial class TrainzLabWindow
             _svBound96 = null;
             _surveyorPointer90=_surveyorCamera90=_surveyorDiscard90=_surveyorDiscardAuthorized90=false;
             _surveyorHostCapture90=null;_surveyorRuleTapDialog98=null;_surveyorOrderDrag98=null;_surveyorOrderScroll98=null;_surveyorPending90=null;_surveyorWindowClose90=false;
-            _surveyorCurrentContent90=null;_surveyorSceneSession90=null;_surveyorReopen90=null;
+            _localSessionPublication98=null;_surveyorCurrentContent90=null;_surveyorSceneSession90=null;_surveyorReopen90=null;
             ClearSurveyorDriverRequest98();
             _svLatestManualSave98=null;
             _pendingHighlandCheckpoint98=null;

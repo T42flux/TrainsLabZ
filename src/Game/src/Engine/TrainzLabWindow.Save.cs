@@ -6,7 +6,12 @@ namespace TrainzLab.Engine;
 public sealed partial class TrainzLabWindow
 {
     private string ShellSavePath => _browserSaveOverride ?? UserQuickSavePath93() ?? Path.Combine(PlayerDataLayout98.Saves(_options.StateDir), _scene!.Assets.MapId,
-        _scene.Assets.RoutePlaytest98 is null ? "quick.json" : "route-playtest-quick.json");
+        _scene.Assets.RoutePlaytest98 switch
+        {
+            { LocalSessionId98: { } id } => "local-session-" + id + "-quick.json",
+            not null => "route-playtest-quick.json",
+            _ => "quick.json"
+        });
     /// <summary>The one save writer. Returns false and leaves the existing file untouched
     /// when capture or the atomic write refuses; the player-facing message never contains
     /// the raw exception (the full detail stays in the run log).</summary>
