@@ -56,7 +56,7 @@ public sealed partial class TrainzLabWindow
         Hit("railyard-sort-favorite",g.X+g.W*.55f,g.Y,g.W*.06f,24*d,()=>SetRailyardSort(RailyardSort.Favorite));
         Hit("railyard-sort-origin",g.X+g.W*.70f,g.Y,g.W*.08f,24*d,()=>SetRailyardSort(RailyardSort.Origin));
         Hit("railyard-sort-company",g.X+g.W*.79f,g.Y,g.W*.13f,24*d,()=>SetRailyardSort(RailyardSort.Company));
-        _railyardScroll=Math.Clamp(_railyardScroll,0,Math.Max(0,_railyardRows.Count-g.Count));
+        SetRailyardScrollOffset98(Math.Clamp(_railyardScroll,0,Math.Max(0,_railyardRows.Count-g.Count)));
         for(int i=0;i<g.Count&&i+_railyardScroll<_railyardRows.Count;i++)
         {
             var entry=_railyardRows[i+_railyardScroll];float y=top+i*g.Row;

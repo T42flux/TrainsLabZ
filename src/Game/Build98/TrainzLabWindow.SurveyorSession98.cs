@@ -571,12 +571,14 @@ public sealed partial class TrainzLabWindow
         foreach(string name in RuleMoveArt98.SelectMany(control=>RuleMoveStates98.Select(state=>control+"_"+state))
             .Concat(["radiobutton-off","radiobutton-on","checkbox-off","checkbox-on"]))
             EnsureSurveyorRuleImage98("profile-rules/"+name+".png");
-        desktop.BindAuthoringRuleMetadata93();
+        var retainedRules = editor.HighlandRetainedRuleRows98;
+        if (retainedRules is null) desktop.BindAuthoringRuleMetadata93();
         var owner = editor.Authoring93;
         long revision = owner.Revision;
         var draft = owner.OpenSessionDraft98();
         var properties = draft.Snapshot().SessionProperties;
         var profile = NewSurveyorDialog96("ProfileEdit");
+        if (retainedRules is not null) profile.Hidden.UnionWith(["BADD", "BEDT", "BDEL", "BMLT", "BMRT", "BMUP", "BMDN"]);
         SetText96(profile,"NAME",properties.Name);
         SetText96(profile,"DESC",properties.Description);
         var art=SessionRuleArt98();
@@ -602,6 +604,11 @@ public sealed partial class TrainzLabWindow
                 visible.AddRange(Enumerable.Range(0,document.Rules.Length).Select(i => (i,0)));
             RuleRow98 Describe((int Index,int Depth) row)
             {
+                if (retainedRules is not null)
+                {
+                    var retained = retainedRules[row.Index];
+                    return new(retained.Title, retained.Detail, null, 0);
+                }
                 var rule=document.Rules[row.Index];
                 int depth=Math.Min(row.Depth,12);
                 if(document.RuleGraph is { } ruleGraph &&

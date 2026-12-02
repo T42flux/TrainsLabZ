@@ -119,6 +119,7 @@ public sealed partial class SurveyorEditorSession
         _splineControls93=controls.AsReadOnly();_splineControlLayerRevision98=_layerRevision;_splineControlDetail93=detail;return _splineControls93;
     }
     public string RuleMetadataStatus93 {get;private set;}="Original rule metadata not bound.";
+    internal System.Collections.Generic.IReadOnlyList<(string Title, string Detail)>? HighlandRetainedRuleRows98 { get; private set; }
     private byte[]? _ruleCatalogueBytes93,_ruleSourceBytes93;
     private string _ruleRuntimeSession93="";
     public void BindAuthoringRuleMetadata93()
@@ -153,8 +154,9 @@ public sealed partial class SurveyorEditorSession
             BindAuthoringWorld93(scene, SurveyorNorthbayRouteOnly98.EvidenceSha);
             return;
         }
-        byte[] sourceBytes = scene.Assets.AuthoredSession is { } profile &&
-            HighlandProfile4Session98.Matches(scene.Assets.MapId, profile.Id)
+        bool highlandProfile = scene.Assets.AuthoredSession is { } profile &&
+            HighlandProfile4Session98.Matches(scene.Assets.MapId, profile.Id);
+        byte[] sourceBytes = highlandProfile
             ? TrainzLab.Assets.PreparedLocalVehicleStore98.Read(
                 Path.Combine(scene.Assets.AssetsDir, "maps", scene.Assets.MapId, HighlandProfile4Session98.Bank, HighlandAuthoredRules98.EditorSourceFile),
                 256 * 1024, HighlandAuthoredRules98.EditorSourceSha)
@@ -189,6 +191,20 @@ public sealed partial class SurveyorEditorSession
         }
         using var source=JsonDocument.Parse(sourceBytes);
         if(source.RootElement.GetProperty("sourceSha256").GetString()!=sourceHash)throw new InvalidDataException("Editor rule source differs from the selected profile.");
+        if (highlandProfile && admittedGraph is null)
+        {
+            // These labels describe the immutable, hash-pinned profile4 records.
+            // Presentation alone does not supply a structural or executable rule graph.
+            HighlandRetainedRuleRows98 = source.RootElement.GetProperty("semantics").GetProperty("rules").EnumerateArray()
+                .Select(row =>
+                {
+                    string title = row.GetProperty("label").GetString()!;
+                    string detail = row.GetProperty("scriptClass").GetString() + "  <kuid:" + row.GetProperty("kuid").GetString() + ">";
+                    if (row.GetProperty("authority").GetProperty("mode").GetString() == "blocked")
+                        detail += "  Original program unavailable.";
+                    return (title, detail);
+                }).ToArray();
+        }
         var original=SurveyorAuthoring93.FromSource(_baseline.RouteId.ToString(),_baseline.SessionId.ToString(),sourceHash,
             _baseline.RouteConfig.ReadText("username"),_baseline.SessionConfig.ReadText("username"),source.RootElement);
         if(catalogueBytes is not null&&admittedGraph is{}graph)

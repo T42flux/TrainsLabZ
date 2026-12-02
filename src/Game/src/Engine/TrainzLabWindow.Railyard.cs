@@ -198,7 +198,16 @@ public sealed partial class TrainzLabWindow
     {
         if(_railyardCatalog is null||_railyardPreferences is null)return;
         _railyardRows=_railyardCatalog.Sort(_railyardPreferences).ToList();
-        _railyardScroll=Math.Clamp(_railyardScroll,0,Math.Max(0,_railyardRows.Count-RailyardVisibleRows));
+        SetRailyardScrollOffset98(Math.Clamp(_railyardScroll,0,Math.Max(0,_railyardRows.Count-RailyardVisibleRows)));
+    }
+    private void SetRailyardScrollOffset98(int scroll)
+    {
+        if (scroll == _railyardScroll) return;
+        // A recycled row ID now names another vehicle.
+        if (_railyardListCapture87 || _uiPressedControl?.StartsWith("railyard-row-", StringComparison.Ordinal) == true ||
+            _uiPressedControl?.StartsWith("railyard-favorite-", StringComparison.Ordinal) == true)
+            ResetRailyardInput93();
+        _railyardScroll = scroll;
     }
     private static int RailyardRestoredScroll98(int selectedIndex,int visibleRows)
         =>Math.Max(0,selectedIndex-Math.Max(1,visibleRows)+1);
@@ -303,18 +312,7 @@ public sealed partial class TrainzLabWindow
         if(_railyardInfo)
             _railyardInfoScroll=Math.Clamp(_railyardInfoScroll+rows,0,RailyardThumbGeometry88(ShellUiW,ShellUiH).Max);
         else
-        {
-            int scroll=Math.Clamp(_railyardScroll+rows,0,Math.Max(0,_railyardRows.Count-RailyardVisibleRows));
-            if(scroll!=_railyardScroll)
-            {
-                // A recycled row ID now names another vehicle. Retire a tap
-                // or list drag tied to the rows before moving the inventory.
-                if (_railyardListCapture87 || _uiPressedControl?.StartsWith("railyard-row-", StringComparison.Ordinal) == true ||
-                    _uiPressedControl?.StartsWith("railyard-favorite-", StringComparison.Ordinal) == true)
-                    ResetRailyardInput93();
-                _railyardScroll=scroll;
-            }
-        }
+            SetRailyardScrollOffset98(Math.Clamp(_railyardScroll+rows,0,Math.Max(0,_railyardRows.Count-RailyardVisibleRows)));
     }
     private bool RailyardWheelOverPanel98(Vector2 point,float w,float h)
     {
@@ -402,7 +400,7 @@ public sealed partial class TrainzLabWindow
         Hit("railyard-sort-origin",2150,180,135,57,()=>SetRailyardSort(RailyardSort.Origin));
         Hit("railyard-sort-company",2285,180,250,57,()=>SetRailyardSort(RailyardSort.Company));
         int visibleRows=DesktopRailyardVisibleRows98(w,h);
-        _railyardScroll=Math.Clamp(_railyardScroll,0,Math.Max(0,_railyardRows.Count-visibleRows));
+        SetRailyardScrollOffset98(Math.Clamp(_railyardScroll,0,Math.Max(0,_railyardRows.Count-visibleRows)));
         for(int i=0;i<visibleRows&&i+_railyardScroll<_railyardRows.Count;i++)
         {
             int index=i+_railyardScroll;var entry=_railyardRows[index];
