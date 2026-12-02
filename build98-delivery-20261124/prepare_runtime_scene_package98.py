@@ -3,6 +3,7 @@
 import argparse
 import json
 from pathlib import Path
+import re
 from shutil import copyfile
 from tempfile import TemporaryDirectory
 
@@ -30,6 +31,18 @@ def prepare(plan_path, output):
         pinned(original, expected)
         originals[relative] = original
 
+    companions = {}
+    for archive, digest in plan.get("kuidPackages", {}).items():
+        source = (plan_path.parent / archive).resolve(strict=True)
+        if source.suffix.lower() != ".tlkuid" or not re.fullmatch("[a-f0-9]{64}", digest):
+            raise ValueError(f"Invalid companion package declaration: {archive}")
+        pinned(source, digest)
+        relative = (map_dir / "companion-packages" / f"{digest}.tlkuid").as_posix()
+        if relative in originals:
+            pinned(originals[relative], digest)
+        originals[relative] = source
+        companions[relative] = digest
+
     parent = output.parent.resolve(strict=True)
     output = parent / output.name
     if output.exists() or output.is_relative_to(assets):
@@ -55,6 +68,10 @@ def prepare(plan_path, output):
             marker.write_text(json.dumps(wanted) + "\n", encoding="utf-8")
             files[relative] = sha(marker)
         receipt = dict(schema="trainzlab-prepared-runtime-scene/1", map=map_id, routeKuid=plan["kuid"], files=files)
+        if companions:
+            if any(files[path] != digest for path, digest in companions.items()):
+                raise ValueError("Companion package changed during preparation")
+            receipt["companionPackages"] = sorted(companions)
         if editors:
             receipt.update(editors=sorted(editors), sourceRegistrySha256=sha(member(assets, "manifest.json")))
         (pending / "scene.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")

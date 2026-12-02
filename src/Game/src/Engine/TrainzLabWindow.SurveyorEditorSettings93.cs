@@ -12,7 +12,7 @@ public sealed partial class TrainzLabWindow
     private long _surveyorAutosaveStatus93;
     private void InitializeSurveyorRecovery93(SurveyorEditorSession editor,SurveyorEditorDesktop desktop,SurveyorContent90 content)
     {
-        var document=editor.Authoring93.Snapshot();var context=new SurveyorRecoveryContext93(document.RouteId,document.SessionId,document.SourceSha256);
+        var document=editor.Authoring93.Snapshot();var context=new SurveyorRecoveryContext93(document.RouteId,document.SessionId,document.SourceSha256,document.ClassicLocalSessionId98);
         var owner=new SurveyorAutosave93(Path.Combine(PlayerDataLayout98.Editing(_options.StateDir), "autosaves"),
             context, PlayerDataLayout98.UnmigratedAutosaves(_options.StateDir));
         if(content.Recovery93 is{}metadata)

@@ -256,8 +256,14 @@ public static partial class AssetLoader
 
             // Validate every destination before the first move. Any orphan from an interrupted publication
             // is reused only if every path and byte agrees with this exact package.
-            var textureMembers = previewMaterials.Select(material => material.Texture)
-                .Where(LocalTexturePath98).Select(texture => texture!["addons/".Length..])
+            var textureReferences = previewMaterials.Select(material => material.Texture);
+#if TRAINZLAB_SURVEYOR_90S1
+            textureReferences = textureReferences.Concat(preview.Trackside.Values
+                .SelectMany(entry => entry.LocalSignal98?.Lamps ?? [])
+                .Select(lamp => lamp.Texture));
+#endif
+            var textureMembers = textureReferences.Where(LocalTexturePath98)
+                .Select(texture => texture!["addons/".Length..])
                 .Where(members.ContainsKey).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal);
             var paths = incoming.SelectMany(row => new[] { row.Original, row.Converted })
                 .Concat(textureMembers).ToArray();

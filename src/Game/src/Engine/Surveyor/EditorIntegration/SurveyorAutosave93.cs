@@ -7,12 +7,16 @@ using System.Text.Json;
 
 namespace TrainzLab.Engine.Surveyor.EditorIntegration;
 
-public sealed record SurveyorRecoveryContext93(string RouteId,string SessionId,string SourceSha256)
+public sealed record SurveyorRecoveryContext93(string RouteId,string SessionId,string SourceSha256,
+    [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string? ClassicLocalSessionId98=null)
 {
     [System.Text.Json.Serialization.JsonIgnore]
-    public string Key=>SurveyorAuthoring93.Hash(JsonSerializer.SerializeToUtf8Bytes(new[]{RouteId,SessionId,SourceSha256}));
+    public string Key=>SurveyorAuthoring93.Hash(JsonSerializer.SerializeToUtf8Bytes(
+        ClassicLocalSessionId98 is { } id ? new[]{RouteId,SessionId,SourceSha256,id} : new[]{RouteId,SessionId,SourceSha256}));
     public void Require(SurveyorAuthoringDocument93 document)
-    {if(document.RouteId!=RouteId||document.SessionId!=SessionId||document.SourceSha256!=SourceSha256)throw new InvalidDataException("Recovery belongs to a different original route/session/source.");}
+    {if(document.RouteId!=RouteId||document.SessionId!=SessionId||document.SourceSha256!=SourceSha256||
+        document.ClassicLocalSessionId98!=ClassicLocalSessionId98)throw new InvalidDataException("Recovery belongs to a different route or session.");}
 }
 public sealed record SurveyorRecoveryMetadata93(string Schema,SurveyorRecoveryContext93 Context,string FingerprintHash,DateTimeOffset Utc);
 public sealed record SurveyorRecoveryRow93(string Path,DateTimeOffset Utc,string? Error);

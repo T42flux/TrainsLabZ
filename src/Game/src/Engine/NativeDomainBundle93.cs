@@ -45,12 +45,15 @@ public sealed class NativeDomainBundle93
         Layers=new(original,files,Obs,Vehicles,tracks);
         TrackLayers=new ReadOnlyDictionary<uint,byte>(tracks.LayerReferences().ToDictionary(t=>t.Id,t=>t.Layer));
     }
+    internal bool HasUnchangedRouteTrackBanks98 => !files.ContainsKey("session/profile.dat") &&
+        OriginalHashes["route/mapfile.trk"] == Hashes["route/mapfile.trk"] &&
+        OriginalHashes["session/profile.trk"] == Hashes["session/profile.trk"];
+
     internal void UseUnchangedRouteTrack98()
     {
         const string route = "route/mapfile.trk", profile = "session/profile.trk";
         var session = new Surveyor.Native.SurveyorNativeTrack(files[profile]);
-        if (files.ContainsKey("session/profile.dat") || OriginalHashes[route] != Hashes[route] ||
-            OriginalHashes[profile] != Hashes[profile] || session.RawLinks.Count != 0 || session.RawKnots.Count != 0)
+        if (!HasUnchangedRouteTrackBanks98 || session.RawLinks.Count != 0 || session.RawKnots.Count != 0)
             throw new InvalidDataException("The original route track cannot represent a changed or nonempty session network.");
         combinedTrack = (byte[])files[route].Clone();
     }

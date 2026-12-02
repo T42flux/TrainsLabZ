@@ -58,8 +58,9 @@ public sealed partial class TrainzLabWindow
         {
             RequireRouteOnlyBoardSource98(assets, native, baseline, current, document.SourceSha256);
             SceneAssets prepared;
-            if (native.Remaining93 is { } remaining && native.Snapshot.ChangedMembers.All(member =>
-                    member == "route/mapfile.trc" || native.Snapshot.LayerMetadata?.CurrentSha256.ContainsKey(member) == true))
+            if (native.Remaining93 is { } remaining && remaining.Source.HasUnchangedRouteTrackBanks98 &&
+                native.Snapshot.ChangedMembers.All(member => member is "route/mapfile.trc" or SurveyorNativeBookmarks98.File ||
+                    native.Snapshot.LayerMetadata?.CurrentSha256.ContainsKey(member) == true))
             {
                 remaining.Source.UseUnchangedRouteTrack98();
                 var binding = NativeSourceSplineGeometry.RequireCurrentSourceBinding93(assets);

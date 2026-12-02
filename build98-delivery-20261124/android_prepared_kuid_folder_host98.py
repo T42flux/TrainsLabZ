@@ -223,4 +223,9 @@ def apply_android_prepared_kuid_folder_host98(output, desktop):
             string runtimeAssets = await Task.Run(() => TrainzLab.Engine.PreparedRuntimeScenes98.Resolve(deployment.AssetRoot, userData), token);
             if (_destroyed''')
         replace('AssetsDir=deployment.AssetRoot,', 'AssetsDir=runtimeAssets,')
+        if any(row["logical"].endswith("/PreparedRuntimeSceneCompanions98.cs") for row in manifest["sources"]):
+            replace('''            await Task.Run(() => TrainzLab.Assets.AssetLoader.ApplyAndroidLocalContentAtStartup98(deployment.AssetRoot, userData), token);
+            string runtimeAssets = await Task.Run(() => TrainzLab.Engine.PreparedRuntimeScenes98.Resolve(deployment.AssetRoot, userData), token);''',
+                    '''            string runtimeAssets = await Task.Run(() => TrainzLab.Engine.PreparedRuntimeScenes98.Resolve(deployment.AssetRoot, userData), token);
+            await Task.Run(() => TrainzLab.Assets.AssetLoader.ApplyAndroidLocalContentAtStartup98(runtimeAssets, userData), token);''')
     path.write_text(text, encoding="utf-8")

@@ -1,4 +1,4 @@
-"""Prepare a checked copy of a Classic scene plan with new static placements."""
+"""Prepare a checked copy of a Classic scene plan with new exact placements."""
 
 import argparse
 from hashlib import sha256
@@ -9,6 +9,7 @@ import struct
 
 from build_route_catalogues98 import DEFAULT_CONFIGS, actor_rows, compact_bytes, packed_kuid, resolve_configs
 from build57_attachments import read_tlsp
+from classic_installed_trackside98 import append_passive_trackside
 from prepare_classic_scene_models98 import ASSEMBLY, ATTACHMENTS, PLACEMENTS, SOURCE, prepare_static_scene, shift_placement_indices
 from stage_prepared_classic_playtest98 import iter_members, link_route_member, member, pinned, read
 
@@ -58,7 +59,7 @@ def editor_mapping(path, editor_obs, original, added, prefix, count):
     return compact_bytes(document)
 
 
-def prepare(input_plan, output, configs):
+def prepare(input_plan, output, configs, projections=(), stock_assets=None):
     input_plan = input_plan.resolve(strict=True)
     plan = read(input_plan)
     source = (input_plan.parent / plan["assets"]).resolve(strict=True)
@@ -73,16 +74,20 @@ def prepare(input_plan, output, configs):
     original_obs = directory / "native-source/route/mapfile.obs"
     actors = list(actor_rows(original_obs.read_bytes()))
     input_scenery = {row["recordId"]: row for row in read(directory / SOURCE)["records"]}
-    prefix = len(read_tlsp((directory / PLACEMENTS).read_bytes())[0])
-    edits, coverage = prepare_static_scene(source, directory, actors, configs, resolve_configs)
+    if projections:
+        edits, prefix, count = append_passive_trackside(directory, map_id, stock_assets or source, actors,
+                                                       [read(path) for path in projections], configs, resolve_configs)
+    else:
+        prefix = len(read_tlsp((directory / PLACEMENTS).read_bytes())[0])
+        edits, coverage = prepare_static_scene(source, directory, actors, configs, resolve_configs)
+        count = coverage.get("addedParts", 0)
     if not edits:
-        raise ValueError(f"No additional installed static scenery was admitted for {map_id}")
-    count = coverage["addedParts"]
+        raise ValueError(f"No additional installed scenery was admitted for {map_id}")
     new_scenery = json.loads(edits[SOURCE])["records"]
     added = {row["recordId"]: row["placementIndices"] for row in new_scenery
              if row["placementIndices"] and not input_scenery[row["recordId"]]["placementIndices"]}
     if sorted(index for values in added.values() for index in values) != list(range(prefix, prefix + count)):
-        raise ValueError("Prepared scenery did not fill the expected TLSP insertion")
+        raise ValueError("Prepared scenery did not fill the expected placement insertion")
 
     hashes = {hash_bytes((directory / name).read_bytes()): hash_bytes(edits[name])
               for name in (SOURCE, ASSEMBLY, ATTACHMENTS) if name in edits}
@@ -93,8 +98,8 @@ def prepare(input_plan, output, configs):
         path = member(directory, name)
         pinned(path, item["sha256"])
         before = read(path)
-        after = scene_references(read(path), hashes, prefix, count)
-        if after != before:
+        after = scene_references(json.loads(edits[name]) if name in edits else read(path), hashes, prefix, count)
+        if name in edits or after != before:
             edits[name] = compact_bytes(after)
             item["sha256"] = hash_bytes(edits[name])
     pins = declaration.get("playtestSources", {})
@@ -152,8 +157,9 @@ def prepare(input_plan, output, configs):
         plan["kuidPackages"] = {os.fspath((input_plan.parent / name).resolve()): pin for name, pin in plan["kuidPackages"].items()}
     (output / "playtest-input.json").write_bytes(compact_bytes(plan))
     receipt = dict(map=map_id, sourcePlan=str(input_plan), sourceObsSha256=hash_bytes(original_obs.read_bytes()),
-                   tlspPrefix=prefix, addedActors=added, meshParts=count, editedMembers={name: hash_bytes(raw) for name, raw in edits.items()},
+                   addedActors=added, meshParts=count, editedMembers={name: hash_bytes(raw) for name, raw in edits.items()},
                    preexistingEditorPinDrift=drifted_editor_pins)
+    receipt["installedTracksidePrefix" if projections else "tlspPrefix"] = prefix
     (output / "receipt.json").write_bytes(compact_bytes(receipt))
     return receipt
 
@@ -163,6 +169,8 @@ if __name__ == "__main__":
     parser.add_argument("input", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--configs", nargs="+", type=Path, default=DEFAULT_CONFIGS)
+    parser.add_argument("--attachment-projection", action="append", type=Path, default=[])
+    parser.add_argument("--stock-assets", type=Path, help="Stock provider for passive mounted mesh catalogue entries")
     args = parser.parse_args()
-    result = prepare(args.input, args.output, args.configs)
+    result = prepare(args.input, args.output, args.configs, args.attachment_projection, args.stock_assets)
     print(f"{result['map']}: {len(result['addedActors'])} exact scenery owners and {result['meshParts']} added parts")

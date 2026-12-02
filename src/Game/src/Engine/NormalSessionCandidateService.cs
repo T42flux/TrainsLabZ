@@ -462,8 +462,14 @@ public static class NormalSessionCandidateService
         var cameraOffset=V(doc.Ui.CameraOffset);
         if(doc.Ui.LastDccSign is not (1 or -1) || doc.Ui.CameraMode is not ("Free roaming view" or "Chase view" or "Lineside view" or "Map view" or "Internal View" or "Cab interior view"))
             throw new InvalidDataException("Invalid driver camera/control state");
-        bool emptyRouteCamera115=assets.RouteQuickDrive115 is not null&&candidate.Trains.Count==0&&
-            doc.Ui.ConsistIndex==0&&doc.Ui.CameraMode is "Free roaming view" or "Map view";
+        bool emptyRouteCamera115 = assets.RouteQuickDrive115 is not null &&
+            doc.Ui.CameraMode is "Free roaming view" or "Map view";
+        // A freshly edited world starts with its Chase view even before the
+        // player puts a train on the map. Slot zero is its unselected sentinel.
+        bool emptyEditedUserCamera98 = verifiedEditedUserSource && doc.Ui.InteriorLook is null &&
+            CameraSaveAdmission137.UnderlyingMode(doc.Ui) is "Chase view" or "Free roaming view" or "Map view";
+        bool emptyNativeCamera98 = candidate.Trains.Count == 0 && doc.Ui.ConsistIndex == 0 &&
+            (emptyRouteCamera115 || emptyEditedUserCamera98);
         bool exactCabOwner137=CameraSaveAdmission137.InteriorOwnerMatches(doc.Ui,candidate.Trains,
             doc.Native?.Clones,candidate.NativeDrivers.Drivers,doc.Native?.Trains);
         if (!exactCabOwner137 && doc.Native is not null && doc.Ui.InteriorLook is { } selectedLook)
@@ -479,7 +485,7 @@ public static class NormalSessionCandidateService
         if(doc.Ui.CameraMode=="Map view"&&CameraSaveAdmission137.IsInteriorMode(CameraSaveAdmission137.UnderlyingMode(doc.Ui))&&doc.Ui.InteriorLook is not null&&!exactCabOwner137)
             throw new InvalidDataException("Invalid saved Map interior camera source owner.");
         float minimumFov137=CameraSaveAdmission137.MinimumFov(doc.Ui,exactCabOwner137);
-        if(!float.IsFinite(doc.Ui.CameraYaw)||!float.IsFinite(doc.Ui.CameraPitch)||doc.Ui.CameraFovDegrees<minimumFov137||doc.Ui.CameraFovDegrees>100||!float.IsFinite(doc.Ui.CameraFovDegrees)||doc.Ui.CameraNear<=0||!float.IsFinite(doc.Ui.CameraNear)||!emptyRouteCamera115&&(doc.Ui.ConsistIndex<0||doc.Ui.ConsistIndex>=candidate.Trains.Count))throw new InvalidDataException("Invalid saved camera");
+        if(!float.IsFinite(doc.Ui.CameraYaw)||!float.IsFinite(doc.Ui.CameraPitch)||doc.Ui.CameraFovDegrees<minimumFov137||doc.Ui.CameraFovDegrees>100||!float.IsFinite(doc.Ui.CameraFovDegrees)||doc.Ui.CameraNear<=0||!float.IsFinite(doc.Ui.CameraNear)||!emptyNativeCamera98&&(doc.Ui.ConsistIndex<0||doc.Ui.ConsistIndex>=candidate.Trains.Count))throw new InvalidDataException("Invalid saved camera");
         var portalKeys=new HashSet<(int,int)>();
         foreach(var p in doc.Portals)
             if(p.Train<0||p.Train>=candidate.Trains.Count||p.Portal<0||p.Portal>=assets.Portals.Count||!float.IsFinite(p.Depth)||!portalKeys.Add((p.Train,p.Portal)))
