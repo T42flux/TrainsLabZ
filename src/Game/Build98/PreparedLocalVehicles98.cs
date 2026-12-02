@@ -512,6 +512,16 @@ public static partial class AssetLoader
             // Railyard uses the full original static attachment frame.
             float yaw = garratt || classicSteam ? bogey.GetProperty("reversed").GetByte() * 180f :
                 MathHelper.RadiansToDegrees(MathF.Atan2(local.M31, local.M33));
+            if (!garratt && !classicSteam && bogey.TryGetProperty("reversed", out var declaredReversal) &&
+                declaredReversal.ValueKind != JsonValueKind.Null)
+            {
+                var table = PartitionedFirstSaveWire98.Nested(config, "bogeys");
+                var original = PartitionedFirstSaveWire98.Nested(table, FormattableString.Invariant($"{(table.Fields.Count == 1 ? 0 : i)}"));
+                byte reversed = declaredReversal.GetByte();
+                if (!fresh || reversed > 1 || PreparedElectricVehicle98.Number(original, "reversed", -1) != reversed)
+                    throw new InvalidDataException("Prepared bogey reversal differs from its authored TrainCar declaration.");
+                yaw = reversed * 180f;
+            }
             Matrix4? previewMount = garratt ? PreparedGarrattVehicle98.BogieMount(bogey, i,
                 bodyFrames.Single(frame => frame.Name == PreparedGarrattVehicle98.BogieAttachments[i]), directory, row) : null;
             var attachment = PreparedLocalVehicleStore98.Vector(bogey.GetProperty("attachmentGl"));

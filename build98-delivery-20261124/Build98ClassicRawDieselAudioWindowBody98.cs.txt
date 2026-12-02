@@ -1,0 +1,122 @@
+            var audio = (AudioEngine)Get(window, "_audio")!;
+            var playback = (TrainAudioSystem)Get(window, "_trainAudio")!;
+            var engineAudio = hostVehicle.GetProperty("engineSound").GetProperty("samples");
+            var hornAudio = hostVehicle.GetProperty("hornSound").GetProperty("samples");
+            string engineBank = test.GetProperty("engineAudio").GetString()!;
+            string hornBank = test.GetProperty("hornAudio").GetString()!;
+            string engineTag = "local_diesel_" + family.Replace(':', '_');
+            string enginePrefix = "eng_" + engineTag + "_";
+            string horn = "local_horn_source_" + hornBank.Replace(':', '_');
+            string? bell = audio.ResolveBellForTraincar83(family);
+            Require(audio.Enabled && Environment.GetEnvironmentVariable("ALSOFT_DRIVERS") == "null" &&
+                audio.ResolveEngineTagForTraincar(family) == engineTag && audio.ResolveHornForTraincar(family) == horn &&
+                audio.HornSpecFor(horn) is { NativeQueued: true, ReleaseCrossfadeSeconds: .7f } hornSpec &&
+                hornSpec.HornsoundKuid == hornBank && bell == horn + "_bell" && MathF.Abs(ReadAppliedDcc()) < .01f,
+                "F2 did not bind the exact authored audio providers to the selected diesel on the null device.");
+            var waves = (Dictionary<string, byte[]>)Get(audio, "_preparedWaves98")!;
+            var clips = (IDictionary)Get(audio, "_clips")!;
+            var sourceClip = (Array)Get(audio, "_sourceClip97f13")!;
+            void ExactWave(string voice, JsonElement descriptor)
+            {
+                Require(waves.TryGetValue(voice, out var originalPcm) &&
+                    Convert.ToHexString(SHA256.HashData(originalPcm)).ToLowerInvariant() == descriptor.GetProperty("sha256").GetString(),
+                    "The selected voice did not retain its authored WAV: " + voice);
+            }
+            foreach (var sample in engineAudio.EnumerateObject()) ExactWave(enginePrefix + sample.Name, sample.Value);
+            foreach (string role in new[] { "start", "loop", "bell" }) ExactWave(horn + "_" + role, hornAudio.GetProperty(role));
+            Require(!waves.ContainsKey(horn + "_end"), "The inactive authored horn end started a separate legacy voice.");
+            Pass("F2 binds the exact authored engine, two-part horn and optional bell to the selected diesel",
+                new { engineBank, hornBank, engineTag, horn, bell, engineSamples = engineAudio.EnumerateObject().Count() });
+
+            Call(window, "SelectDriverCamera", "Chase view");
+            AudioEngine.VoiceSnapshot[] EngineVoices() => audio.LiveVoices().Where(voice => voice.IsPlaying &&
+                voice.Class == AudioEngine.VoiceClass.Engine && voice.Gain > 0f).ToArray();
+            bool ClipOn(AudioEngine.VoiceSnapshot voice, string name) => clips[name] is { } clip &&
+                ReferenceEquals(clip, sourceClip.GetValue(voice.Channel));
+            bool SoleSteady(string clip) => EngineVoices() is { Length: 1 } voices && voices[0].Looping && ClipOn(voices[0], clip);
+            Until("A single authored steady idle is playing after the normal F2 launch", () => SoleSteady(enginePrefix + "idle_1"));
+            var nativeOwner = Get(window, "NativeAudioOwner");
+            Require(nativeOwner is null || (int)Get(nativeOwner, "EngineVoices")! == 0,
+                "The same imported diesel started a duplicate native engine_loop.wav voice.");
+            Pass("F2 plays exactly one steady idle from the authored bank", new { clip = enginePrefix + "idle_1", voice = EngineVoices().Single() });
+
+            TrainAudioEvent[] PhaseEvents(string direction) => playback.Events.Where(row => row.Kind == "engine-step" &&
+                row.Clip.StartsWith(enginePrefix + direction + "_", StringComparison.Ordinal)).ToArray();
+            string? ActiveTransition(string direction)
+            {
+                var events = PhaseEvents(direction);
+                if (events.Length == 0) return null;
+                string clip = events[^1].Clip;
+                var voices = EngineVoices().Where(voice => ClipOn(voice, clip)).ToArray();
+                Require(voices.Length <= 1, "The same authored transition occupies two live OpenAL channels: " + clip);
+                return voices.Length == 1 && !voices[0].Looping && voices[0].Tag?.EndsWith(":trans", StringComparison.Ordinal) == true
+                    ? clip : null;
+            }
+            string? rising = null, falling = null, powerIdle = null;
+            var beforeDrive = geometry.Coordinate;
+            playback.ClearEvents();
+            Call(window, "SetDriverDcc", .45f);
+            Until("The ordinary DCC command plays the authored rising ramp on one OpenAL channel",
+                () => (rising = ActiveTransition("up")) is not null);
+            Until("The selected diesel moves and settles on one authored higher-notch loop", () =>
+            {
+                powerIdle = playback.Events.LastOrDefault(row => row.Kind == "engine-loop" &&
+                    row.Clip.StartsWith(enginePrefix + "idle_", StringComparison.Ordinal)).Clip;
+                return powerIdle is not null && powerIdle != enginePrefix + "idle_1" && SoleSteady(powerIdle) &&
+                    geometry.Coordinate.Edge == beforeDrive.Edge && MathF.Abs(geometry.Coordinate.Distance - beforeDrive.Distance) >= 2.5f;
+            });
+            Require(MathF.Abs(ReadAppliedDcc() - .45f) < .01f, "The Ramp played without the normal 0.45 applied DCC demand.");
+            var underPower = geometry.Coordinate;
+            var riseEvents = PhaseEvents("up");
+
+            int priorHorn = audio.HornEvents.Count;
+            if (Call(window, "HornDownSelectedNativeRoute") is not true) Call(window, "HornDown", train);
+            string? instance = null;
+            AudioEngine.VoiceSnapshot HornVoice() => audio.LiveVoices().SingleOrDefault(voice => voice.Tag == instance + ":loop");
+            Until("The normal horn press starts one owned two-part playback", () =>
+            {
+                var down = audio.HornEvents.Skip(priorHorn).Where(row => row.Action == "down").ToArray();
+                Require(down.Length <= 1, "One horn press created multiple down events.");
+                if (down.Length == 0) return false;
+                Require(down[0].Id == horn, "The horn press selected another HornSoundSpec.");
+                instance = down[0].InstanceKey;
+                var voice = HornVoice();
+                return voice.IsPlaying && !voice.Looping && voice.Gain > 0;
+            });
+            string queueKey = "native-horn-queue:" + horn;
+            string queuedPcm = (string)Get(clips[queueKey]!, "PcmSha256")!;
+            Require(queuedPcm == test.GetProperty("hornQueuedPcmSha256").GetString() && ClipOn(HornVoice(), queueKey),
+                "The active two-part voice buffer differs from the authored attack-plus-sustain queue.");
+            for (int i = 0; i < 6; i++) Pump();
+            Require(HornVoice().IsPlaying && audio.HornEvents.Skip(priorHorn).Count(row => row.Action == "down") == 1,
+                "The held horn retriggered or lost the queued voice.");
+            Call(window, "HornUp", false);
+            string? released = null;
+            Until("Normal horn release detaches one fading tail", () =>
+            {
+                var tails = audio.LiveVoices().Where(voice => voice.IsPlaying && voice.Gain > 0 &&
+                    voice.Tag?.StartsWith(instance + ":released:", StringComparison.Ordinal) is true).ToArray();
+                if (tails.Length == 0) return false;
+                Require(tails.Length == 1 && !audio.LiveVoices().Any(voice => voice.Tag == instance + ":loop" && voice.IsPlaying),
+                    "The held and released horn play duplicate copies.");
+                Require(ClipOn(tails[0], queueKey), "The horn tail switched to a different PCM buffer.");
+                released = tails[0].Tag;
+                return true;
+            });
+            Until("The horn release retires all owned playback", () => !audio.HornPlaybackActive(instance!) &&
+                !audio.LiveVoices().Any(voice => voice.Tag?.StartsWith(instance + ":", StringComparison.Ordinal) is true));
+            Pass("One normal horn press and release plays the exact queued attack and sustain with one fading tail",
+                new { hornBank, instance, released, queuedPcm, downEvents = audio.HornEvents.Skip(priorHorn).Count(row => row.Action == "down") });
+
+            playback.ClearEvents();
+            Call(window, "SetDriverDcc", 0f);
+            Until("Releasing DCC plays the authored falling ramp on one OpenAL channel", () => (falling = ActiveTransition("down")) is not null);
+            var fallEvents = PhaseEvents("down");
+            Until("The falling sequence settles on the one authored idle voice", () => SoleSteady(enginePrefix + "idle_1"));
+            Require(MathF.Abs(ReadAppliedDcc()) < .01f && geometry.Coordinate.Edge == beforeDrive.Edge &&
+                riseEvents.Length > 0 && fallEvents.Length > 0 &&
+                (nativeOwner is null || (int)Get(nativeOwner, "EngineVoices")! == 0),
+                "Released DCC or duplicate engine state differs from the isolated fixture.");
+            Pass("Normal DCC selects live rise, higher steady notch, fall and exclusive idle from the same engine bank",
+                new { rising, powerIdle, falling, riseEvents, fallEvents, beforeDrive, underPower, after = geometry.Coordinate,
+                    movedMetres = MathF.Abs(underPower.Distance - beforeDrive.Distance), finalDcc = ReadAppliedDcc(), idleVoices = EngineVoices() });

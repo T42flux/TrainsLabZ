@@ -1,0 +1,132 @@
+internal static partial class Build98AndroidClassicSafProbe
+{
+    private const System.Reflection.BindingFlags ReceiverMember = System.Reflection.BindingFlags.Instance |
+        System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
+    private const System.Reflection.BindingFlags ReceiverMethod = System.Reflection.BindingFlags.Static |
+        System.Reflection.BindingFlags.NonPublic;
+
+    private static object? ReceiverValue(object owner, string name) =>
+        owner.GetType().GetProperty(name, ReceiverMember)!.GetValue(owner);
+
+    private static System.Collections.IEnumerable LoadReceiverVehicle(string stock, string root)
+    {
+        var load = typeof(TrainzLab.Assets.AssetLoader).GetMethod("LoadPreparedVehicles98", ReceiverMethod)!;
+        TrainzLab.Engine.TrainPhysicsCatalog.Load(stock);
+        return (System.Collections.IEnumerable)load.Invoke(null, [null, stock,
+            new List<TrainzLab.Assets.MeshData>(), new List<TrainzLab.Assets.MaterialData>(),
+            new Dictionary<string, TrainzLab.Assets.TextureImage>(StringComparer.Ordinal), root])!;
+    }
+
+    private static object VerifyDieselAudio(string stock, string state, JsonNode row)
+    {
+        string key = ProbeText(row, "kuid"), passive = ProbeText(row, "passive");
+        string root = ExactVehicle(stock, state, key, 2);
+        string passiveRoot = ExactVehicle(stock, state, passive, 2);
+        string host = ProbeText(row, "host");
+        Require(BakedSnapshot(Path.Combine(root, "original")).SequenceEqual(BakedSnapshot(Path.Combine(host, "original"))) &&
+            FileHash(Path.Combine(root, "meshes.bin")) == FileHash(Path.Combine(host, "meshes.bin")),
+            "The selected diesel changed original body, truck, engine or sound members.");
+        var loaded = LoadReceiverVehicle(stock, root).Cast<object>().Single();
+        var oracle = LoadReceiverVehicle(stock, host).Cast<object>().Single();
+        var quiet = LoadReceiverVehicle(stock, passiveRoot).Cast<object>().Single();
+        Require(((TrainzLab.Engine.QuickDriveVehicleTemplate)ReceiverValue(loaded, "Template")!).Spec.Powered &&
+            ReceiverValue(quiet, "DieselAudio") is null && ReceiverValue(quiet, "HornAudio") is null,
+            "The ordinary prepared receiver lost diesel power or gave the passive sibling diesel audio.");
+        object? engine = ReceiverValue(loaded, "DieselAudio");
+        object? horn = ReceiverValue(loaded, "HornAudio");
+        string? expectedEngine = row["engineAudio"]?.GetValue<string>(), expectedHorn = row["hornAudio"]?.GetValue<string>();
+        bool twoPart = row["twoPart"]!.GetValue<bool>();
+        Require((engine is null) == (expectedEngine is null) && (horn is null) == (expectedHorn is null),
+            "The ordinary prepared receiver added or lost an authored audio provider.");
+
+        Dictionary<string, string> CompareSamples(object bank, string property)
+        {
+            var samples = (IReadOnlyDictionary<string, byte[]>)ReceiverValue(bank, "Samples")!;
+            var expected = (IReadOnlyDictionary<string, byte[]>)ReceiverValue(ReceiverValue(oracle, property)!, "Samples")!;
+            Require(samples.Count == expected.Count && samples.All(item => expected.TryGetValue(item.Key, out var bytes) &&
+                item.Value.AsSpan().SequenceEqual(bytes)), "Decoded sample role or WAV source bytes changed for " + property);
+            return samples.ToDictionary(item => item.Key,
+                item => Convert.ToHexString(SHA256.HashData(item.Value)).ToLowerInvariant(), StringComparer.Ordinal);
+        }
+
+        Dictionary<string, string> powerSamples = [], hornSamples = [];
+        if (engine is not null)
+        {
+            object profile = ReceiverValue(engine, "Profile")!;
+            Require((string)ReceiverValue(profile, "Kuid")! == expectedEngine &&
+                Convert.ToInt32(ReceiverValue(profile, "Style")) == 0 && (bool)ReceiverValue(profile, "IsRamping")! &&
+                (bool)ReceiverValue(profile, "IsFading")! && Convert.ToSingle(ReceiverValue(profile, "Speedup")) == 1.25f,
+                "The native diesel ramp style, provider or speed-up differs.");
+            powerSamples = CompareSamples(engine, "DieselAudio");
+            Require(powerSamples.Count == 24, "The parsed diesel sound bank dropped some idle or transition samples.");
+        }
+        if (horn is not null)
+        {
+            Require((string)ReceiverValue(horn, "SourceKey")! == expectedHorn &&
+                (bool)ReceiverValue(horn, "TwoPart")! == twoPart, "The exact horn provider or phase policy moved.");
+            hornSamples = CompareSamples(horn, "HornAudio");
+            Require(hornSamples.Keys.ToHashSet(StringComparer.Ordinal).SetEquals(twoPart ? ["start", "loop", "end", "bell"] : ["main"]),
+                "The native horn lost an authored phase or bell.");
+        }
+        return new { key, passive, engine = expectedEngine, horn = expectedHorn, twoPart, powerSamples, hornSamples };
+    }
+
+    private static object VerifyAnimatedBogie(string stock, string state, JsonNode row)
+    {
+        string key = ProbeText(row, "kuid");
+        string root = ExactVehicle(stock, state, key, 1);
+        var manifest = ReadProbeJson(Path.Combine(root, "vehicle.json"));
+        foreach (var source in manifest["sources"]!.AsObject())
+        {
+            string asset = "kuid2 " + WagonManifestKey(source.Value!["kuid"]).Replace(':', ' ');
+            string original = Directory.EnumerateDirectories(ProbeText(row, "owners"), asset, SearchOption.AllDirectories).Single();
+            Require(BakedSnapshot(Path.Combine(root, "original", source.Key)).SequenceEqual(BakedSnapshot(original)),
+                "A body, engine, model or KIN member changed for " + source.Key);
+        }
+        bool explicitReverse = row["explicitReverse"]!.GetValue<bool>();
+        var rearSource = manifest["bogeys"]![1]!["reversed"];
+        Require((rearSource?.GetValue<int>() ?? 0) == (explicitReverse ? 1 : 0),
+            "The portable truck lost the distinction between authored reversal and a turned source mount.");
+
+        var list = LoadReceiverVehicle(stock, root);
+        var receiver = list.Cast<object>().Single();
+        var template = (TrainzLab.Engine.QuickDriveVehicleTemplate)ReceiverValue(receiver, "Template")!;
+        var rig = (TrainzLab.Assets.VehicleAnimationCatalogue.Vehicle)ReceiverValue(receiver, "Animation")!;
+        var include = typeof(TrainzLab.Assets.VehicleAnimationCatalogue).GetMethod("IncludePrepared98", ReceiverMethod)!;
+        var catalogue = (TrainzLab.Assets.VehicleAnimationCatalogue)include.Invoke(null, [null, list])!;
+        catalogue.BindOriginalParts(rig, template.Parts);
+        var model = new TrainzLab.Engine.NativeVehicleAnimationModel(catalogue, rig, null, template.Parts);
+        model.AdmitResources();
+        Require(rig.Bogies.Count() == 2, "The receiver did not mount both exact authored trucks.");
+        var rest = rig.Bogies.Select(truck => model.PartPose(truck.Parts.Single())!.Value.ExtractTranslation()).ToArray();
+        const float speed = 1.25f, elapsed = .375f;
+        model.PublishControls(0, 0, speed);
+        model.Advance(elapsed, elapsed);
+        var trucks = new List<object>();
+        foreach (var (expected, truck) in row["trucks"]!.AsArray().Zip(rig.Bogies))
+        {
+            var clip = model.Bogies[truck.Ordinal].Resource!;
+            float phase = model.Bogies[truck.Ordinal].Animation!.Phase;
+            var part = template.Parts[truck.Parts.Single()];
+            var shift = expected!["translation"]!.AsArray().Select(value => value!.GetValue<float>()).ToArray();
+            var mount = new OpenTK.Mathematics.Vector3(shift[0], shift[2], -shift[1]);
+            float distance = expected["distance"]!.GetValue<float>();
+            float unsignedPhase = speed * elapsed / distance;
+            float expectedPhase = truck.Ordinal == 1 ? 1 - unsignedPhase : unsignedPhase;
+            float component = expected["displacement"]!.GetValue<float>();
+            float sample = expectedPhase * (clip.FrameCount - 1);
+            float[] displacements = [0, component, -component / 2, 0];
+            int frame = (int)sample;
+            float expectedY = mount.Y + displacements[frame] + (sample - frame) * (displacements[frame + 1] - displacements[frame]);
+            float y = model.PartPose(truck.Parts.Single())!.Value.ExtractTranslation().Y;
+            Require(truck.SourceAsset == ProbeText(expected, "kuid") && truck.AnimationDistance == distance &&
+                rest[truck.Ordinal] == mount && part.BoneBinding!.Parent == ProbeText(expected, "parent") &&
+                part.YawDeg == (truck.Ordinal == 1 ? 180f : 0f) && clip.Sha256 == ProbeText(expected, "kinSha256") &&
+                clip.FrameCount == expected["frames"]!.GetValue<int>() && clip.FramesPerSecond == expected["fps"]!.GetValue<int>() &&
+                Math.Abs(phase - expectedPhase) < .0001f && Math.Abs(y - expectedY) < .0001f,
+                "The authored truck KUID, mount, KIN identity or signed phase and pose differs.");
+            trucks.Add(new { truck.SourceAsset, part.YawDeg, clip.Sha256, distance, phase, expectedPhase, y, expectedY });
+        }
+        return new { key, explicitReverse, speed, elapsed, trucks };
+    }
+}

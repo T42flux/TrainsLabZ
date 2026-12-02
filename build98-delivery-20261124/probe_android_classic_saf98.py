@@ -105,8 +105,9 @@ def main():
     board_font_probe = (delivery / "Build98ClassicBoardFontSafProbe.cs").read_text(encoding="utf-8-sig")
     route_probe = (delivery / "Build98ClassicRoutePairSafProbe.cs").read_text(encoding="utf-8-sig")
     powered_signal_route = (delivery / "Build98ClassicPoweredSignalRouteSafProbe.cs").read_text(encoding="utf-8-sig")
+    audio_bogie = (delivery / "Build98ClassicAudioBogieSafProbe.cs").read_text(encoding="utf-8-sig")
     source.write_text("\n".join((probe.replace(marker, dispatch), baked_probe, cross_probe, wagon_probe,
-                                 board_font_probe, route_probe, powered_signal_route)),
+                                 board_font_probe, route_probe, powered_signal_route, audio_bogie)),
                       encoding="utf-8")
     receipt = {
         "generatedActivity": str(args.activity.resolve()),

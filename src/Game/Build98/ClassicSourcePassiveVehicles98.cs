@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using OpenTK.Mathematics;
+using TrainzLab.Engine;
 using TrainzLab.Engine.Surveyor.Native;
 using TrainzLab.Engine.Surveyor.TrainAuthoring;
 
@@ -21,6 +22,7 @@ public static partial class ClassicSourceGroundTextures98
         private static readonly HashSet<string> CarFields = new(StringComparer.Ordinal)
         {
             "engine", "real-engine", "mass", "enginespec", "bogeys", "bogey", "bogey-1", "asset-filename", "mesh-table", "queues",
+            ClassicVehicleAudioBanks98.Engine, ClassicVehicleAudioBanks98.Horn,
             "max-coupler-gap", "max-coupler-compression-stress", "max-coupler-expansion-stress", "max-couple-velocity",
         };
         private static readonly HashSet<string> BogeyFields = new(StringComparer.Ordinal)
@@ -37,10 +39,14 @@ public static partial class ClassicSourceGroundTextures98
             "mass", "instance-type", "product-category", "mesh-table",
         };
         private static readonly HashSet<string> CategoryFields = new(StringComparer.Ordinal);
+        private static readonly HashSet<string> EngineSoundFields = new(StringComparer.Ordinal)
+            { "style", "isramping", "isfading", "speedup" };
+        private static readonly HashSet<string> HornFields = new(StringComparer.Ordinal) { "two-part", "three-part" };
 
         internal sealed record Owner(string Kind, SurveyorNativeKuid Key, string Name, Dictionary<string, object> Config,
             SurveyorNativeKuid? Engine, SurveyorNativeKuid[] Bogeys, bool Powered = false,
-            ClassicSourceResourceQueues98.Queue[]? Queues = null, SurveyorNativeKuid? Category = null)
+            ClassicSourceResourceQueues98.Queue[]? Queues = null, SurveyorNativeKuid? Category = null,
+            SurveyorNativeKuid? EngineSound = null, SurveyorNativeKuid? HornSound = null)
         {
             internal IEnumerable<SurveyorNativeKuid> Dependencies()
             {
@@ -48,18 +54,25 @@ public static partial class ClassicSourceGroundTextures98
                 foreach (var bogey in Bogeys) yield return bogey;
                 foreach (var queue in Queues ?? []) yield return queue.Product;
                 if (Category is { } category) yield return category;
+                if (EngineSound is { } engineSound) yield return engineSound;
+                if (HornSound is { } hornSound) yield return hornSound;
             }
         }
 
         internal sealed record Source(Owner Owner, Dictionary<string, byte[]> Members, string? Dsid);
 
         private sealed record Model(string Path, string Sha256, object[] Parts,
-            Dictionary<string, ClassicStaticIm98.Attachment> Frames);
+            Dictionary<string, ClassicStaticIm98.Attachment> Frames, IReadOnlyList<ClassicRigidImSkeleton98.Bone> Bones);
 
         private readonly record struct MaterialKey(string Name, string Texture, Vector4 Color, bool DoubleSided,
             string? SourceBindings, ClassicSourceSceneryMaterials98.VehicleFinish? Finish, string? NormalTexture);
 
-        internal static bool IsKind(string kind) => kind is "traincar" or "bogey" || IsConfigOnlyKind(kind);
+        internal static bool IsKind(string kind) => kind is "traincar" or "bogey" || IsConfigOnlyKind(kind) ||
+            ClassicVehicleAudioBanks98.IsRole(kind);
+
+        internal static int MemberLimit(string kind, string name) =>
+            ClassicVehicleAudioBanks98.IsRole(kind) && ClassicVehicleAudioBanks98.IsAudioMember(name)
+                ? ClassicVehicleAudioBanks98.MaximumSampleBytes : ClassicSourceImports98.MaximumMemberBytes;
 
         internal static bool IsConfigOnlyKind(string kind) => kind is "engine" or "product" or "product-category";
 
@@ -80,6 +93,8 @@ public static partial class ClassicSourceGroundTextures98
                 "engine" => EngineFields,
                 "product" => ProductFields,
                 "product-category" => CategoryFields,
+                ClassicVehicleAudioBanks98.Engine => EngineSoundFields,
+                ClassicVehicleAudioBanks98.Horn => HornFields,
                 _ => throw new InvalidDataException("Unsupported raw Classic vehicle kind: " + kind),
             };
             foreach (var (field, value) in config)
@@ -87,7 +102,8 @@ public static partial class ClassicSourceGroundTextures98
                     !Metadata.Contains(field) && !fields.Contains(field))
                     throw new InvalidDataException($"Raw Classic {kind} {key} field requires another receiver: {field}.");
 
-            if (kind is not ("product" or "product-category") || config.ContainsKey("trainz-build"))
+            if ((kind is not ("product" or "product-category") && !ClassicVehicleAudioBanks98.IsRole(kind)) ||
+                config.ContainsKey("trainz-build"))
             {
                 float build = PreparedElectricVehicle98.Number(native, "trainz-build");
                 if (build <= 0 || build > 3.8f)
@@ -96,6 +112,14 @@ public static partial class ClassicSourceGroundTextures98
             string name = Text(config, "username") ?? Text(config, "name") ?? key.ToString();
             if (name.Length is < 1 or > 512 || name.Contains('\0'))
                 throw new InvalidDataException("Invalid authored Classic vehicle name: " + key);
+            if (ClassicVehicleAudioBanks98.IsRole(kind))
+            {
+                if (kind == ClassicVehicleAudioBanks98.Engine) _ = ClassicVehicleAudioBanks98.ReadEnginePolicy(native);
+                else _ = ClassicVehicleAudioBanks98.ReadHornPolicy(native);
+                var sound = new Owner(kind, key, name, config, null, []);
+                RequireDeclaredDependencies(sound);
+                return sound;
+            }
             if (kind is "product" or "product-category")
                 return ReadResource(kind, config, native, key, name);
             if (kind == "engine")
@@ -128,9 +152,21 @@ public static partial class ClassicSourceGroundTextures98
             var queues = ClassicSourceResourceQueues98.ReadTraincar(native, key);
             if (powered && queues.Length != 0)
                 throw new InvalidDataException("Raw Classic resource queues require a passive original TrainCar: " + key);
-            var owner = new Owner(kind, key, name, config, engine, bogeys, powered, queues);
+            var engineSound = ReadSoundRequest(ClassicVehicleAudioBanks98.Engine);
+            var hornSound = ReadSoundRequest(ClassicVehicleAudioBanks98.Horn);
+            var owner = new Owner(kind, key, name, config, engine, bogeys, powered, queues,
+                EngineSound: engineSound, HornSound: hornSound);
             RequireDeclaredDependencies(owner);
             return owner;
+
+            SurveyorNativeKuid? ReadSoundRequest(string role)
+            {
+                var field = native.Fields.SingleOrDefault(field => field.Name == role);
+                if (field is null) return null;
+                if (!powered || field.Kind != 13 || field.Value.Length != 8)
+                    throw new InvalidDataException($"Raw Classic traincar {key} requires a basic powered diesel and an exact {role} KUID.");
+                return native.ReadKuid(role);
+            }
         }
 
         private static Owner ReadResource(string kind, Dictionary<string, object> config,
@@ -178,8 +214,8 @@ public static partial class ClassicSourceGroundTextures98
                 {
                     if (rows.GetValueOrDefault(i.ToString(CultureInfo.InvariantCulture)) is not Dictionary<string, object> row ||
                         row.Keys.Any(field => field is not ("bogey" or "reversed")) ||
-                        RawSpline.Integer(row, "reversed") != 0)
-                        throw new InvalidDataException("Expected an ordinal, unreversed raw Classic bogey declaration: " + key);
+                        RawSpline.Integer(row, "reversed") is not (0 or 1))
+                        throw new InvalidDataException("Expected an ordinal raw Classic bogey declaration and optional binary reversed flag: " + key);
                     requests[i] = Kuid(row.GetValueOrDefault("bogey"));
                 }
                 return requests.Length == 1 ? [requests[0], requests[0]] : requests;
@@ -208,6 +244,8 @@ public static partial class ClassicSourceGroundTextures98
             {
                 if (source.Owner.Engine is not { } engine) continue;
                 Require(engine, "engine");
+                if (source.Owner.EngineSound is { } engineSound) Require(engineSound, ClassicVehicleAudioBanks98.Engine);
+                if (source.Owner.HornSound is { } hornSound) Require(hornSound, ClassicVehicleAudioBanks98.Horn);
                 foreach (var request in source.Owner.Bogeys) Require(request, "bogey");
                 foreach (var queue in source.Owner.Queues ?? [])
                 {
@@ -299,21 +337,29 @@ public static partial class ClassicSourceGroundTextures98
             for (int i = 0; i < trucks.Length; i++)
             {
                 var truck = trucks[i];
-                var truckModel = ConvertModel(truck, MeshPath(truck), key + "/bogey/" + i);
+                var truckModel = ConvertModel(truck, MeshPath(truck), key + "/bogey/" + i, allowSkeleton: true);
+                var animation = ClassicRigidImSkeleton98.Animation(truck.Owner.Key.ToString(), truck.Owner.Config,
+                    truck.Members, truckModel.Bones);
+                int? reversed = null;
+                if (owner.Config.GetValueOrDefault("bogeys") is Dictionary<string, object> declarations &&
+                    declarations.GetValueOrDefault((declarations.Count == 1 ? 0 : i).ToString(CultureInfo.InvariantCulture)) is Dictionary<string, object> mount &&
+                    mount.ContainsKey("reversed"))
+                    reversed = RawSpline.Integer(mount, "reversed");
                 var ground = new List<float[]>();
                 while (truckModel.Frames.TryGetValue("a.ground" + ground.Count, out var point))
                     ground.Add([point.Position[0], -point.Position[2], point.Position[1]]);
                 if (ground.Count != truckModel.Frames.Count)
-                    throw new InvalidDataException("Raw Classic static bogey has a noncontiguous or unsupported attachment: " + truck.Owner.Key);
+                    throw new InvalidDataException("Raw Classic bogey has a noncontiguous or unsupported attachment: " + truck.Owner.Key);
                 var seat = i == 0 ? firstSeat : secondSeat;
                 bogeys[i] = new
                 {
                     requested = Wire(owner.Bogeys[i]), source = Wire(truck.Owner.Key), attachmentGl = seat.Position,
                     orientationTrainz = seat.Orientation, sourceMesh = truckModel.Path, sourceMeshSha256 = truckModel.Sha256,
-                    bones = Array.Empty<object>(), groundTrainz = ground, parts = truckModel.Parts,
-                    animation = (string?)null, directDrive = RawSpline.Integer(truck.Owner.Config, "direct-drive"),
-                    animationDistanceM = 0, animationFrames = 0,
-                    animationSha256 = (string?)null,
+                    bones = truckModel.Bones.Select(bone => new { name = bone.Name, parent = bone.Parent,
+                        translation = bone.Translation, quaternion = bone.Quaternion }), groundTrainz = ground, parts = truckModel.Parts,
+                    animation = animation is null ? null : "anim.kin", directDrive = RawSpline.Integer(truck.Owner.Config, "direct-drive"),
+                    animationDistanceM = animation?.Distance ?? 0, animationFrames = animation?.Frames ?? 0,
+                    animationSha256 = animation?.Sha256, reversed,
                 };
             }
             if (meshExtent + bumpBank.Length > remainingBytes)
@@ -335,6 +381,8 @@ public static partial class ClassicSourceGroundTextures98
             if (owner.Powered) manifest.Add("powered", true);
             else manifest.Add("engineProvider", Wire(engine.Owner.Key));
             if (productQueues.Count != 0) manifest.Add("productQueues", productQueues);
+            if (owner.EngineSound is { } engineSound) AddSound("engineSound", source[engineSound], true);
+            if (owner.HornSound is { } hornSound) AddSound("hornSound", source[hornSound], false);
             if (bumpBank.Length != 0)
             {
                 byte[] tangents = bumpBank.ToArray();
@@ -356,6 +404,29 @@ public static partial class ClassicSourceGroundTextures98
                 prepared.Add(folder + "/" + name, bytes);
             }
 
+            void AddSound(string property, Source sound, bool engineBank)
+            {
+                string role = sound.Owner.Kind;
+                var config = new SurveyorNativeConfig(sound.Members["config.chump"]);
+                bool twoPart = !engineBank && ClassicVehicleAudioBanks98.ReadHornPolicy(config);
+                var members = engineBank ? ClassicVehicleAudioBanks98.ReadEngineMembers(sound.Members.Keys)
+                    : ClassicVehicleAudioBanks98.ReadHornMembers(sound.Members.Keys, twoPart);
+                if (engineBank && members.Values.Sum(name => (long)sound.Members[name].Length) > ClassicVehicleAudioBanks98.MaximumEngineBytes)
+                    throw new InvalidDataException("Authored EngineSoundSpec exceeds the PCM bank size limit: " + sound.Owner.Key);
+                var samples = new Dictionary<string, object>(StringComparer.Ordinal);
+                foreach (var (clip, member) in members)
+                {
+                    cancellation.ThrowIfCancellationRequested();
+                    byte[] bytes = sound.Members[member];
+                    var (frames, channels, sampleRate) = ClassicVehicleAudioBanks98.ReadSourcePcm(bytes, member, engineBank);
+                    samples.Add(clip, new { file = $"original/{role}/{member}", sha256 = Hash(bytes), frames, channels, sampleRate });
+                }
+                if (twoPart && !AudioEngine.MatchesPreparedHornQueue98(sound.Members[members["start"]], sound.Members[members["loop"]]))
+                    throw new InvalidDataException("Authored two-part horn attack and sustain PCM formats differ.");
+                Retain(role, sound);
+                manifest.Add(property, new { kuid = Wire(sound.Owner.Key), samples });
+            }
+
             void Retain(string role, Source original)
             {
                 var pins = new Dictionary<string, object>(StringComparer.Ordinal);
@@ -368,12 +439,14 @@ public static partial class ClassicSourceGroundTextures98
                 provenance.Add(role, new { kuid = Wire(original.Owner.Key), kind = original.Owner.Kind, dsid = original.Dsid, members = pins });
             }
 
-            Model ConvertModel(Source original, string path, string prefix)
+            Model ConvertModel(Source original, string path, string prefix, bool allowSkeleton = false)
             {
                 var frames = new List<ClassicStaticIm98.Attachment>();
                 byte[] sourceMesh = original.Members[path];
                 int budget = Math.Min(remainingBytes - (int)bumpBank.Length, ClassicStaticIm98.MaximumMemberBytes) - (int)meshExtent;
-                var geometry = ClassicStaticIm98.ReadBounded(sourceMesh, path, budget, cancellation, frames, allowTangents: true);
+                List<ClassicRigidImSkeleton98.Bone>? bones = allowSkeleton ? [] : null;
+                var geometry = ClassicStaticIm98.ReadBounded(sourceMesh, path, budget, cancellation, frames, allowTangents: true, bones: bones);
+                var rest = (bones ?? []).ToDictionary(bone => bone.Name, StringComparer.Ordinal);
                 var indexed = new Dictionary<string, ClassicStaticIm98.Attachment>(StringComparer.Ordinal);
                 foreach (var frame in frames)
                     if (!indexed.TryAdd(frame.Name, frame))
@@ -387,8 +460,14 @@ public static partial class ClassicSourceGroundTextures98
                     string name = prefix + "/" + material.Name;
                     var partRow = new Dictionary<string, object?>(StringComparer.Ordinal)
                     {
-                        ["meshId"] = meshes.Count, ["mesh"] = name, ["parent"] = null, ["railyard"] = material.Terms,
+                        ["meshId"] = meshes.Count, ["mesh"] = name, ["parent"] = part.Parent, ["railyard"] = material.Terms,
                     };
+                    if (part.Parent is { } parent)
+                    {
+                        if (!rest.TryGetValue(parent, out var bone))
+                            throw new InvalidDataException("Raw Classic bogey part names an absent original SKEL bone: " + parent);
+                        partRow.Add("restTrainz", bone.RestRow());
+                    }
                     if (material.NormalTexture is not null)
                     {
                         var bump = ClassicSourceVehicleTangents98.Prepare(part, name, remainingDropRows, cancellation);
@@ -435,7 +514,9 @@ public static partial class ClassicSourceGroundTextures98
                 }
                 foreach (var (texturePath, image) in materials.Textures)
                     if (preparedTextures.Add(texturePath)) Add(texturePath, image);
-                return new(path, Hash(sourceMesh), parts, indexed);
+                if (rest.Count > 0 && !geometry.Any(part => part.Parent is not null))
+                    throw new InvalidDataException("Raw Classic bogey SKEL has no rigid GEOM parent: " + path);
+                return new(path, Hash(sourceMesh), parts, indexed, bones ?? []);
             }
         }
 
@@ -451,7 +532,8 @@ public static partial class ClassicSourceGroundTextures98
             {
                 if (value is not Dictionary<string, object> slots || slots.Count != 1 ||
                     slots.GetValueOrDefault("default") is not Dictionary<string, object> slot ||
-                    slot.Keys.Any(field => field is not ("mesh" or "auto-create")) ||
+                    slot.Keys.Any(field => field is not ("mesh" or "auto-create") &&
+                        !(source.Owner.Kind == "bogey" && field is "anim" or "animation")) ||
                     RawSpline.Integer(slot, "auto-create", 1) != 1)
                     throw new InvalidDataException("Raw Classic vehicle needs a single ordinary visible default mesh: " + source.Owner.Key);
                 path = SourcePath(Text(slot, "mesh") ?? "");
@@ -470,6 +552,7 @@ public static partial class ClassicSourceGroundTextures98
             foreach (string name in source.Members.Keys)
                 if (!name.Equals(path, StringComparison.OrdinalIgnoreCase) &&
                     !name.Equals("config.chump", StringComparison.OrdinalIgnoreCase) &&
+                    !(source.Owner.Kind == "bogey" && name == "anim.kin") &&
                     Path.GetExtension(name).ToLowerInvariant() is not (".bmp" or ".png" or ".tga" or ".texture" or ".jpg" or ".jpeg") &&
                     !name.EndsWith(".texture.txt", StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("Unsupported raw Classic vehicle payload: " + name);

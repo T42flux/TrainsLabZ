@@ -65,6 +65,37 @@ def _read_vehicle_package(path, scratch):
         raise ValueError(f"Invalid prepared vehicle package {path.name}: {error}") from error
 
 
+def prepare_profile_vehicle_packages(profile, sources, assets, scratch):
+    """Prepare selected raw rolling stock with the same converter as a standalone vehicle import."""
+    if not sources:
+        return []
+    from check_vehicle_import98 import SuppliedVehicleSources
+    from import_local_kuid98 import publish_traincar_package
+    from prepare_powered_vehicle98 import prepare
+
+    needed = {tuple(car["kuid"]) for train in profile["trains"] for car in train["vehicles"]}
+    used = set()
+    packages = []
+    locator = SuppliedVehicleSources(sources)
+    for key in sorted(needed & sources.keys()):
+        leaf = '-'.join(map(str, key))
+        work = scratch / ('vehicle-source-' + leaf)
+        local = work / 'local'
+        vehicle = local / 'vehicles' / leaf
+        vehicle.parent.mkdir(parents=True)
+        manifest = prepare([], key, vehicle, allow_passive=True, assets=assets,
+                           source_records=sources, source_locator=locator)
+        package = work / (leaf + '.tlkuid')
+        descriptor, _ = describe_vehicle(vehicle)
+        publish_traincar_package(descriptor, local, work, package, directory=False)
+        used.update(tuple(owner['kuid']) for owner in manifest['sources'].values())
+        packages.append(package)
+    if unused := sources.keys() - used:
+        names = ', '.join(f"{':'.join(map(str, key))} ({sources[key].kind})" for key in sorted(unused))
+        raise ValueError(f'Raw assets are outside the authored train roster and its vehicle dependencies: {names}')
+    return packages
+
+
 def bind_profile_vehicles(profile, packages, home, scratch):
     """Return exact contact data, scene plan pins and the complete missing-provider report."""
     needed = {tuple(car["kuid"]) for train in profile["trains"] for car in train["vehicles"]}

@@ -125,14 +125,14 @@ public static partial class ClassicSourceImports98
         if (!configOnly && (files.IsEmpty || !compressed))
             throw new InvalidDataException($"Classic CDP {kind} requires an LZSS file bank.");
         var input = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase) { [name] = bytes };
-        ReadFiles(files, "", input, budget, cancellation);
+        ReadFiles(files, "", input, kind, budget, cancellation);
         CheckFileDirectoryCollisions(input);
         if (vehicle is not null) batch.AddVehicleSource(new(vehicle, input, downloadStationId));
         else batch.AddPrepared(ConvertCompanionOwner(kind, input, key, downloadStationId, cancellation));
     }
 
     private static void ReadFiles(ReadOnlySpan<byte> remaining, string prefix, Dictionary<string, byte[]> input,
-        SourceBudget budget, CancellationToken cancellation)
+        string kind, SourceBudget budget, CancellationToken cancellation)
     {
         while (!remaining.IsEmpty)
         {
@@ -142,14 +142,14 @@ public static partial class ClassicSourceImports98
             string name = SourcePath(prefix + file.Name);
             if (file.Kind == 0)
             {
-                ReadFiles(file.Body, name + "/", input, budget, cancellation);
+                ReadFiles(file.Body, name + "/", input, kind, budget, cancellation);
                 continue;
             }
             if (file.Kind != 4 || file.Body.Length < 5 || input.ContainsKey(name) ||
                 name.Equals("config.json", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("Invalid or repeated Classic CDP file member: " + name);
             uint extent = BinaryPrimitives.ReadUInt32LittleEndian(file.Body);
-            int maximum = IsConfig(name) ? MaximumConfigBytes : MaximumMemberBytes;
+            int maximum = IsConfig(name) ? MaximumConfigBytes : RawVehicle.MemberLimit(kind, name);
             if (extent > maximum) throw new InvalidDataException("Classic CDP file exceeds its member limit: " + name);
             budget.Reserve((int)extent);
             input.Add(name, ClassicSourceGroundTextures98.DecodeFile(file.Body[4..], (int)extent, name, cancellation));

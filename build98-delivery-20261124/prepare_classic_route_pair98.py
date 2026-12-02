@@ -25,7 +25,7 @@ from prepare_external_route_geometry98 import native_inputs
 from prepare_external_route_ground98 import installed_ground, prepare as prepare_paint
 from prepare_fresh_session_bundles98 import digest, encoded
 from prepare_legacy_route_import98 import MAX_BUILD, source_members, train_usage
-from prepare_classic_profile_vehicle_inputs98 import bind_profile_vehicles
+from prepare_classic_profile_vehicle_inputs98 import bind_profile_vehicles, prepare_profile_vehicle_packages
 from prepare_route_authored_population98 import prepare_population
 from prepare_runtime_scene_package98 import prepare as seal
 from stage_prepared_classic_playtest98 import sha
@@ -262,8 +262,10 @@ def prepare(options):
                 gaps["source bridge lane owners"] = str(error)
         if trains := train_usage(route_bank["mapfile.trc"], {handle: key for handle, (_, key) in links.items()}):
             gaps["map train owners need domain-specific preparation"] = trains
-        contacts, companions, missing_vehicles = bind_profile_vehicles(
-            profile, getattr(options, "vehicle_package", ()), home, Path(scratch))
+        vehicle_packages = list(getattr(options, "vehicle_package", ()))
+        vehicle_packages.extend(prepare_profile_vehicle_packages(
+            profile, getattr(options, "vehicle_sources", {}), stock, Path(scratch)))
+        contacts, companions, missing_vehicles = bind_profile_vehicles(profile, vehicle_packages, home, Path(scratch))
         if missing_vehicles:
             gaps["missing exact prepared profile traincar KUIDs"] = missing_vehicles
         try:

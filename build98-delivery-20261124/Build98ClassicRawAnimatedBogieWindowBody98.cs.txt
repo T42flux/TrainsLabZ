@@ -1,0 +1,90 @@
+            Require(car.Spec.Powered && car.Spec.MassKg == test.GetProperty("massKg").GetSingle() &&
+                car.AuthoredInitialCoordinate == written.Coordinate && geometry.Coordinate.Flipped == written.Coordinate.Flipped,
+                "F2 changed the authored powered car or the coordinate and facing saved by Surveyor.");
+            for (int hint = 0; hint < 8; hint++)
+            {
+                if (Control("quick-tip-accept") is { } tip && Get(tip, "Enabled") is true) Click("quick-tip-accept");
+                else if (Control("quick-dcc") is { } choice && Get(choice, "Enabled") is true &&
+                    Control("quick-ok") is { } confirm && Get(confirm, "Enabled") is true)
+                {
+                    Click("quick-dcc");
+                    Click("quick-ok");
+                }
+                else break;
+                Pump();
+            }
+            Until("The live animated wagon is ready with ordinary DCC", () =>
+                world.VehicleAnimation(car) is { Ready: true } && Get(window, "PlayerDrivingInputAllowed93") is true &&
+                Control("hud-dcc") is { } dial && Get(dial, "Enabled") is true);
+            var active = (IReadOnlyList<TrainVehicle>)Call(window, "ActiveUiMembers")!;
+            Require(active.Count == 1 && ReferenceEquals(active[0], car) && Call(window, "ActiveUiDriver") is not null,
+                "DCC is assigned to another vehicle or consist.");
+            var model = world.VehicleAnimation(car)!;
+            var expected = test.GetProperty("trucks").EnumerateArray().ToArray();
+            var live = model.Bogies.OrderBy(bogie => bogie.Key).Select(bogie => bogie.Value).ToArray();
+            Require(live.Length == 2, "F2 did not publish both native animated bogie owners.");
+            var mounted = live.Select((bogie, slot) =>
+            {
+                var clip = bogie.Resource!;
+                var source = expected[slot];
+                var part = car.SourceParts[bogie.Definition.Parts.Single()];
+                var sourceHash = source.GetProperty("kinSha256").GetString();
+                string retainedClip = Path.Combine(installed, "original", "bogey-" + slot, "anim.kin");
+                Require(clip is not null && clip.Sha256 == sourceHash && Hash(retainedClip) == sourceHash &&
+                    clip.FrameCount == source.GetProperty("frames").GetInt32() && clip.FramesPerSecond == source.GetProperty("fps").GetSingle() &&
+                    bogie.Definition.SourceAsset == source.GetProperty("kuid").GetString() &&
+                    bogie.Definition.AnimationDistance == source.GetProperty("distance").GetSingle() &&
+                    part.BoneBinding?.Parent == source.GetProperty("parent").GetString() && part.YawDeg == slot * 180f,
+                    "A live bogie lost its original KIN, GEOM parent, travel period or authored reversal token.");
+                return new { bogie.Definition.SourceAsset, part.YawDeg, bogie.Definition.AnimationDistance, clip!.Sha256, clip.FrameCount, clip.FramesPerSecond };
+            }).ToArray();
+            Pass("F2 binds the exact clips, local skeletal channels and explicit rear reversal to the live car", new { mounted, car.NativeIdentity });
+            RenderWagon("Driver", site);
+
+            var train = world.Trains.Single(item => item.Vehicles.Contains(car));
+            float AppliedDcc() => Get(window, "HasSelectedNativeRouteManager") is true &&
+                Get(window, "_quickDriveNativeSelection") is NativeQuickDriveRouteTarget manager
+                ? world.QuickDriveRouteDcc(manager) : train.VmDccThrottle ?? 0f;
+            var begin = geometry.Coordinate;
+            float[] initialPhases = live.Select(bogie => bogie.Animation!.Phase).ToArray();
+            var initialPoses = live.Select(bogie => model.PartPose(bogie.Definition.Parts.Single())!.Value).ToArray();
+            Require(Math.Abs(AppliedDcc()) < .01f, "The powered bogie fixture did not start at zero throttle.");
+            Call(window, "SetDriverDcc", .45f);
+            float metres = 0, applied = 0, speed = 0;
+            for (int i = 0; i < 720 && metres < 2.5f; i++)
+            {
+                Pump();
+                applied = Math.Max(applied, AppliedDcc());
+                speed = Math.Max(speed, Math.Abs(geometry.Speed));
+                Require(geometry.Coordinate.Edge == begin.Edge, "The test car left its own native practice rail.");
+                metres = Math.Abs(geometry.Coordinate.Distance - begin.Distance);
+            }
+            var end = geometry.Coordinate;
+            var play = live.Select((bogie, slot) =>
+            {
+                var animation = bogie.Animation!;
+                var pose = model.PartPose(bogie.Definition.Parts.Single())!.Value;
+                var source = expected[slot];
+                float restY = source.GetProperty("translation")[2].GetSingle();
+                float travel = source.GetProperty("displacement").GetSingle();
+                float[] offsets = [0, travel, -travel / 2, 0];
+                float expectedY = restY + offsets[animation.FrameA] * (1 - animation.Blend) + offsets[animation.FrameB] * animation.Blend;
+                float measuredY = pose.ExtractTranslation().Y;
+                Require(Math.Abs(animation.Phase - initialPhases[slot]) > .005f && pose != initialPoses[slot] &&
+                    Math.Abs(animation.Rate) > .001f && Math.Abs(expectedY - measuredY) < .0001f,
+                    $"Bogie {slot} did not publish motion through the actual source frames. Phase={animation.Phase}, rate={animation.Rate}, Y={measuredY}, expected={expectedY}.");
+                return new { initialPhase = initialPhases[slot], animation.Phase, animation.Rate, animation.FrameA, animation.FrameB,
+                    animation.Blend, measuredY, expectedY };
+            }).ToArray();
+            Call(window, "SetDriverDcc", 0f);
+            Pump();
+            Require(metres >= 2.5f && applied > .35f && applied < .55f && speed > .1f && Math.Abs(AppliedDcc()) < .01f &&
+                Math.Abs(play[0].Rate * mounted[0].AnimationDistance!.Value + play[1].Rate * mounted[1].AnimationDistance!.Value) < .0001f &&
+                Math.Sign(play[0].Rate) == -Math.Sign(play[1].Rate), "The real powered car did not drive with opposing authored signed bogie travel clocks.");
+            Pass("Normal DCC movement advances both source animations with opposite signed rates and matching interpolated bone poses",
+                new { applied, speedMps = speed, metres, begin, end, play, model.Updates, model.PosePublications });
+            Require(Hash(sourceArchive) == archiveHash && Hash(retained) == archiveHash && Hash(manifest) == manifestHash &&
+                File.ReadAllBytes(Path.Combine(envelope, "native", Trc)).AsSpan().SequenceEqual(bank),
+                "Playback changed the original raw archive, prepared manifest or Surveyor save.");
+            Pass("Driving preserves original source and the manually saved native TRC", new { archiveHash, manifestHash, trcSha256 = Digest(bank) });
+

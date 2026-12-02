@@ -14,6 +14,7 @@ internal static class ClassicStaticIm98
     internal sealed record Part(uint ChunkId, ReadOnlyMemory<byte> Material, float[] Vertices, uint[] Indices)
     {
         internal float[]? Tangents { get; init; }
+        internal string? Parent { get; init; }
     }
 
     internal sealed record Attachment(string Name, float[] Orientation, float[] Position);
@@ -25,7 +26,7 @@ internal static class ClassicStaticIm98
         List<Attachment>? lampAttachments) => ReadBounded(original, memberName, MaximumMemberBytes, cancellation, lampAttachments);
 
     internal static Part[] ReadBounded(ReadOnlyMemory<byte> original, string memberName, int meshBudget, CancellationToken cancellation,
-        List<Attachment>? lampAttachments = null, bool allowTangents = false)
+        List<Attachment>? lampAttachments = null, bool allowTangents = false, List<ClassicRigidImSkeleton98.Bone>? bones = null)
     {
         cancellation.ThrowIfCancellationRequested();
         var header = original.Span;
@@ -49,11 +50,14 @@ internal static class ClassicStaticIm98
                     infoRead = true;
                     break;
                 case "CHNK" when parts.Count < MaximumParts:
-                    parts.Add(ReadPart(section.Body, memberName, ref packedGeometryBytes, meshBudget, cancellation, allowTangents));
+                    parts.Add(ReadPart(section.Body, memberName, ref packedGeometryBytes, meshBudget, cancellation, allowTangents, bones is not null));
                     break;
                 case "ATCH" when lampAttachments is not null && !lampsRead:
                     ReadLampAttachments(section.Body.Span, memberName, lampAttachments);
                     lampsRead = true;
+                    break;
+                case "SKEL" when bones is { Count: 0 }:
+                    ClassicRigidImSkeleton98.Read(section.Body, memberName, bones);
                     break;
                 case "SKEL": case "INFL": case "ATCH":
                     throw Invalid(memberName, $"{section.Tag} requires a separate attachment or skeletal receiver");
@@ -66,7 +70,7 @@ internal static class ClassicStaticIm98
     }
 
     private static Part ReadPart(ReadOnlyMemory<byte> part, string name, ref long packedBytes, int meshBudget,
-        CancellationToken cancellation, bool allowTangents)
+        CancellationToken cancellation, bool allowTangents, bool allowParent)
     {
         var header = part.Span;
         if (header.Length < 8) throw Invalid(name, "Truncated CHNK header");
@@ -87,12 +91,12 @@ internal static class ClassicStaticIm98
             }
         }
         if (material.IsEmpty || geometry.IsEmpty) throw Invalid(name, "CHNK requires one MATL and one GEOM section");
-        var (vertices, indices, tangents) = ReadGeometry(geometry.Span, name, ref packedBytes, meshBudget, cancellation, allowTangents);
-        return new(id, material, vertices, indices) { Tangents = tangents };
+        var (vertices, indices, tangents, parent) = ReadGeometry(geometry.Span, name, ref packedBytes, meshBudget, cancellation, allowTangents, allowParent);
+        return new(id, material, vertices, indices) { Tangents = tangents, Parent = parent };
     }
 
-    private static (float[] Vertices, uint[] Indices, float[]? Tangents) ReadGeometry(ReadOnlySpan<byte> data, string name,
-        ref long packedBytes, int meshBudget, CancellationToken cancellation, bool allowTangents)
+    private static (float[] Vertices, uint[] Indices, float[]? Tangents, string? Parent) ReadGeometry(ReadOnlySpan<byte> data, string name,
+        ref long packedBytes, int meshBudget, CancellationToken cancellation, bool allowTangents, bool allowParent)
     {
         var reader = new Words(data, name);
         uint version = reader.Word();
@@ -111,7 +115,14 @@ internal static class ClassicStaticIm98
         uint faceNormals = version == 100 ? vertexCount : reader.Word();
         if (version == 103 && reader.Word() != 1) throw Invalid(name, "Only one GEOM texture-coordinate bank is supported");
         if (version >= 102 && reader.Word() != 0) throw Invalid(name, "GEOM vertex influences require their own receiver");
-        if (version >= 200 && reader.Word() != 0) throw Invalid(name, "GEOM parent requires its own rigid or skeletal hierarchy receiver");
+        string? parent = null;
+        uint parentBytes = version >= 200 ? reader.Word() : 0;
+        if (parentBytes != 0)
+        {
+            if (!allowParent || parentBytes is < 2 or > 256)
+                throw Invalid(name, "GEOM parent requires its own rigid or skeletal hierarchy receiver");
+            parent = ClassicRigidImSkeleton98.Name(reader.Take((int)parentBytes), name);
+        }
         long tangentBytes = tangentFlag * (long)vertexCount * 12;
         if (vertexCount is 0 or > 65536 || indexCount == 0 || indexCount != triangleIndices ||
             vertexCount * 32L + indexCount * 2L + faceNormals * 12L + tangentBytes != reader.Remaining)
@@ -158,7 +169,7 @@ internal static class ClassicStaticIm98
                 tangents[i + 1] = z;
                 tangents[i + 2] = -y;
             }
-        return (vertices, indices, tangents);
+        return (vertices, indices, tangents, parent);
     }
 
     private static void ReadLampAttachments(ReadOnlySpan<byte> data, string name, List<Attachment> target)
@@ -288,7 +299,7 @@ internal static class ClassicStaticIm98
             return StrictUtf8.GetString(raw[..^1]);
         }
 
-        private ReadOnlySpan<byte> Take(int count)
+        internal ReadOnlySpan<byte> Take(int count)
         {
             if (count > rest.Length) throw Invalid(name, "Truncated IM section data");
             var value = rest[..count];

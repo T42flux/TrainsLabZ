@@ -106,7 +106,7 @@ public static partial class ClassicSourceImports98
             {
                 if (name.Equals(configName, StringComparison.OrdinalIgnoreCase)) continue;
                 using var stream = open();
-                source.Add(name, budget.Read(stream, IsConfig(name) ? MaximumConfigBytes : MaximumMemberBytes, cancellation));
+                source.Add(name, budget.Read(stream, IsConfig(name) ? MaximumConfigBytes : RawVehicle.MemberLimit(kind, name), cancellation));
             }
             if (vehicle is not null) batch.AddVehicleSource(new(vehicle, source, null));
             else batch.AddPrepared(ConvertCompanionOwner(kind, source, key, null, cancellation));

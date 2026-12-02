@@ -8,14 +8,7 @@ namespace TrainzLab.Engine;
 internal sealed record PreparedHornAudio98(string Traincar, string SourceKey, string ConfigSha256,
     bool TwoPart, IReadOnlyDictionary<string, byte[]> Samples)
 {
-    private const string Role = "hornsound";
-    private static readonly Dictionary<string, string> Members = new(StringComparer.Ordinal)
-    {
-        ["main"] = "horn.wav", ["start"] = "horn_start.wav", ["loop"] = "horn_loop.wav",
-        ["end"] = "horn_end.wav", ["bell"] = "idle 1.wav",
-    };
-    private static readonly HashSet<string> AudioExtensions = new(StringComparer.OrdinalIgnoreCase)
-        { ".wav", ".ogg", ".mp3", ".flac", ".aac", ".aiff", ".aif", ".wma" };
+    private const string Role = ClassicVehicleAudioBanks98.Horn;
 
     internal string HornId => "local_horn_source_" + SourceKey.Replace(':', '_');
     internal string Voice(string role) => role == "main" ? HornId : HornId + "_" + role;
@@ -37,24 +30,12 @@ internal sealed record PreparedHornAudio98(string Traincar, string SourceKey, st
             !PreparedFreshNativeStock98.OwnKuid(config, requested) || config.ReadText("kind") != Role)
             throw new InvalidDataException("Prepared HornSoundSpec differs from its exact authored source.");
 
-        float build = PreparedElectricVehicle98.Number(config, "trainz-build", 1f);
-        float twoPart = PreparedElectricVehicle98.Number(config, "two-part", 0f);
-        float threePart = PreparedElectricVehicle98.Number(config, "three-part", 0f);
-        if (build <= 0 || build > 3.8f || twoPart is not (0 or 1) || threePart != 0)
-            throw new InvalidDataException("Supported HornSoundSpec families are one-shot and authored two-part horns.");
-        if (config.Fields.Any(field => field.Name is "class" or "script" or "soundscript" ||
-            field.Name == "kuid-table" && (field.Kind != 0 || PreparedElectricVehicle98.Children(field).Fields.Count != 0)))
-            throw new InvalidDataException("HornSoundSpec declares additional scripted or KUID-owned sound data.");
-
-        var authoredMembers = source.GetProperty("members").EnumerateObject().Select(item => item.Name)
-            .Where(name => AudioExtensions.Contains(Path.GetExtension(name))).ToHashSet(StringComparer.Ordinal);
-        var expected = Members.Where(member => authoredMembers.Contains(member.Value))
-            .ToDictionary(member => member.Key, member => member.Value, StringComparer.Ordinal);
+        bool twoPart = ClassicVehicleAudioBanks98.ReadHornPolicy(config);
+        var expected = ClassicVehicleAudioBanks98.ReadHornMembers(source.GetProperty("members").EnumerateObject()
+            .Select(item => item.Name), twoPart);
         var descriptions = descriptor.GetProperty("samples").EnumerateObject()
             .ToDictionary(item => item.Name, item => item.Value, StringComparer.Ordinal);
-        string[] required = twoPart == 1 ? ["start", "loop"] : ["main"];
-        if (!authoredMembers.SetEquals(expected.Values) || !expected.Keys.ToHashSet(StringComparer.Ordinal).SetEquals(descriptions.Keys) ||
-            required.Any(role => !expected.ContainsKey(role)))
+        if (!expected.Keys.ToHashSet(StringComparer.Ordinal).SetEquals(descriptions.Keys))
             throw new InvalidDataException("Prepared HornSoundSpec has missing, unsupported or renamed authored members.");
 
         var samples = new Dictionary<string, byte[]>(StringComparer.Ordinal);
@@ -63,13 +44,14 @@ internal sealed record PreparedHornAudio98(string Traincar, string SourceKey, st
             var sample = descriptions[role];
             if (sample.GetProperty("sampleRate").GetInt32() is < 1 or > 192000)
                 throw new InvalidDataException("Prepared HornSoundSpec has an unsupported PCM sample rate.");
-            samples.Add(role, PreparedElectricAudio98.ReadSample98(directory, row, sample, Role, member, 16 * 1024 * 1024));
+            samples.Add(role, PreparedElectricAudio98.ReadSample98(directory, row, sample, Role, member,
+                ClassicVehicleAudioBanks98.MaximumSampleBytes));
         }
-        if (twoPart == 1 && !AudioEngine.MatchesPreparedHornQueue98(samples["start"], samples["loop"]))
+        if (twoPart && !AudioEngine.MatchesPreparedHornQueue98(samples["start"], samples["loop"]))
             throw new InvalidDataException("Authored two-part horn attack and sustain PCM formats differ.");
         var configPin = source.GetProperty("members").GetProperty("config.chump");
         return new(traincar, FormattableString.Invariant($"{requested.User}:{requested.Content}:{requested.Version}"),
-            PreparedLocalVehicleStore98.Text(configPin, "sha256"), twoPart == 1, samples);
+            PreparedLocalVehicleStore98.Text(configPin, "sha256"), twoPart, samples);
     }
 
     internal bool SameSource(PreparedHornAudio98 other) =>

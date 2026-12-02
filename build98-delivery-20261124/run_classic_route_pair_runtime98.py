@@ -24,6 +24,7 @@ def main():
     parser.add_argument("--water-proof", type=Path, help="Check the independent wet-route oracle and its GPU water batches")
     parser.add_argument("--clock-proof", type=Path, help="Check the clock set by the imported session rule in Driver")
     parser.add_argument("--train-count", type=int, help="Verify the source train count at admission, F2 and cold Resume")
+    parser.add_argument("--stock-assets", type=Path, help="An existing staged stock assets root for an isolated private DLL")
     options = parser.parse_args()
     stage, prepared, state, output = [getattr(options, field).resolve()
                                       for field in ("stage", "prepared", "state", "output")]
@@ -201,7 +202,7 @@ def main():
                         f"-out:{probe}", *refs, production_probe], check=True, timeout=45,
                        stdout=log, stderr=subprocess.STDOUT)
     env = dict(os.environ, PATH=f"{stage / 'runtimes/win-x64/native'}{os.pathsep}{os.environ['PATH']}",
-               BUILD93_PAYLOAD=str(stage), B98_AUTHORED_MINIATURE_STOCK=str(stage / "TrainzResources"),
+               BUILD93_PAYLOAD=str(stage), B98_AUTHORED_MINIATURE_STOCK=str((options.stock_assets or stage / "TrainzResources").resolve()),
                B98_AUTHORED_MINIATURE_SOURCE=str(state), B98_AUTHORED_MINIATURE_PHASE=options.phase,
                TRAINZLAB_GAMEPLAY_BACKEND="csharp", ALSOFT_DRIVERS="null")
     with (output / "run.log").open("wb") as log:

@@ -63,8 +63,9 @@ public sealed partial class NativeKinAnimation
         if(end>data.Length)throw new InvalidDataException("KIN chunk exceeds its resource.");
         at=end;return(tag,start,end);
     }
-    private static void ReadBone(ReadOnlySpan<byte> data,int start,int end,int parent,List<Bone> bones)
+    private static void ReadBone(ReadOnlySpan<byte> data,int start,int end,int parent,List<Bone> bones,int depth=0)
     {
+        if(depth>=64||bones.Count>=4096)throw new InvalidDataException("KIN hierarchy exceeds source resource bounds.");
         var body=data[start..end];int p=0;
         if(U(body,ref p)!=100)throw new InvalidDataException("Unproven KIN bone version.");
         string name=Name(body,ref p);int index=bones.Count;
@@ -74,7 +75,7 @@ public sealed partial class NativeKinAnimation
         for(int i=0;i<children;i++)
         {
             var ch=Chunk(body,ref p);if(ch.Tag!="BONE")throw new InvalidDataException("Missing KIN child bone.");
-            ReadBone(body,ch.Start,ch.End,index,bones);
+            ReadBone(body,ch.Start,ch.End,index,bones,depth+1);
         }
         if(p!=body.Length)throw new InvalidDataException("Unconsumed KIN bone fields.");
     }

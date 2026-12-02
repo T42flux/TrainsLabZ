@@ -61,18 +61,17 @@ def source_pair(paths, scope, *, skip_directory):
     route, profile = maps[0], profiles[0]
     if (route.key == profile.key or config_key(profile.config.get("map-kuid")) != route.key):
         raise ValueError(f"Profile {label(profile.key)} must link to the exact selected map revision {label(route.key)}")
-    unsupported = [f"{label(source.key)} ({source.kind})" for source in inputs
-                   if source.kind not in {"map", "profile", "groundtexture", "water2"} or source.archive_path is not None]
+    unsupported = [f"{label(source.key)} ({source.kind})" for source in inputs if source.archive_path is not None]
     if unsupported:
-        raise ValueError("Select loose Classic owners or CDP/CDP2 containing only the map, profile, paint and water providers: " +
+        raise ValueError("Select loose Classic owners or CDP/CDP2 for the map, profile and their dependencies: " +
                          ", ".join(unsupported))
     keys = set()
     for source in inputs:
         if (source.key in keys or rights_restricted(source.config) or
-                source.kind != "water2" and not source.config_member.casefold().endswith("config.chump")):
+                source.kind in ("map", "profile", "groundtexture") and not (source.config_member or '').casefold().endswith("config.chump")):
             raise ValueError(f"Expected a unique supported Classic config for {label(source.key)}")
         keys.add(source.key)
-    return route, profile, [source for source in inputs if source.kind in ("groundtexture", "water2")]
+    return route, profile, [source for source in inputs if source.kind not in ("map", "profile")]
 
 
 def require_directory(path):
@@ -205,10 +204,13 @@ def import_pair(paths, state, assets, environment, track_materials, destination,
         map_folder, profile_folder = root / "map", root / "profile"
         route.extract(map_folder)
         profile.extract(profile_folder)
-        paint_folders, water_sources = [], set()
+        paint_folders, water_sources, vehicle_sources = [], set(), {}
         for source in providers:
             if source.kind == "water2":
                 water_sources.add(Path(source.origin))
+                continue
+            if source.kind != "groundtexture":
+                vehicle_sources[source.key] = source
                 continue
             folder = root / ("paint-" + label(source.key).replace(":", "-"))
             source.extract(folder)
@@ -217,7 +219,8 @@ def import_pair(paths, state, assets, environment, track_materials, destination,
         options = SimpleNamespace(map_source=map_folder, profile_source=profile_folder, output=output,
                                   map_id=map_id, assets=assets, environment=environment,
                                   track_materials=track_materials, paint_source=paint_folders,
-                                  config_source=sorted(water_sources), vehicle_package=vehicle_package)
+                                  config_source=sorted(water_sources), vehicle_package=vehicle_package,
+                                  vehicle_sources=vehicle_sources)
         with redirect_stdout(sys.stderr):
             proof = prepare(options)
         scene = output / "scene"
