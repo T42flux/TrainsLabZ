@@ -14,6 +14,8 @@ public static partial class PartitionedNativeProfileImports98
     internal const string SessionKind = "partitioned-native-profile";
     private const int MiB = 1024 * 1024;
     private static readonly string[] Banks = ["obs", "trk", "vtx", "rlr"];
+    private static readonly byte[] EmptyVtxPartition =
+        Convert.FromHexString("0800000002000000ffffffffffffffffffffffffffffffff00000000");
     private static readonly string[] Required = ["config.txt", "profile.dat", "profile.lyr",
         "profile_index.obs", "profile_index.trk", "profile_index.vtx", "profile_index.rlr"];
     private static readonly Regex Partition = new(@"\Aprofile_(0|-?[1-9][0-9]{0,4})_(0|-?[1-9][0-9]{0,4})\.(obs|trk|vtx|rlr)\z",
@@ -364,12 +366,18 @@ public static partial class PartitionedNativeProfileImports98
         var perBank = new Dictionary<string, HashSet<(short X, short Y)>>(StringComparer.Ordinal);
         foreach (string bank in Banks)
             perBank.Add(bank, ReadIndex(Path.Combine(folder, "profile_index." + bank)));
-        if (!perBank["trk"].SetEquals(perBank["vtx"]) || perBank["rlr"].Count != 0)
+        if (!perBank["trk"].IsSubsetOf(perBank["vtx"]) || perBank["rlr"].Count != 0)
             throw new InvalidDataException("The paired TRK/VTX and empty RLR indexes are required for this native profile family.");
         var expected = perBank.SelectMany(bank => bank.Value.Select(point => FormattableString.Invariant($"profile_{point.X}_{point.Y}.{bank.Key}")))
             .ToHashSet(StringComparer.Ordinal);
         if (!expected.SetEquals(capture.Members.Where(member => Partition.IsMatch(member.File)).Select(member => member.File)))
             throw new InvalidDataException("Native partition indexes and declared bank files differ.");
+        foreach (var point in perBank["vtx"].Except(perBank["trk"]))
+        {
+            string name = FormattableString.Invariant($"profile_{point.X}_{point.Y}.vtx");
+            if (!IsExactEmptyVtxPartition(Path.Combine(folder, name)))
+                throw new InvalidDataException("Unpaired VTX is not an exact empty native partition: " + name);
+        }
         foreach (string bank in expected)
             if (FileVersion(Path.Combine(folder, bank)) != 8)
                 throw new InvalidDataException("Unsupported partition record version in " + bank);
@@ -411,6 +419,15 @@ public static partial class PartitionedNativeProfileImports98
                 throw new InvalidDataException("Unsupported or duplicate partition index row.");
         }
         return coordinates;
+    }
+
+    private static bool IsExactEmptyVtxPartition(string path)
+    {
+        using var input = File.OpenRead(path);
+        if (input.Length != EmptyVtxPartition.Length) return false;
+        Span<byte> frame = stackalloc byte[EmptyVtxPartition.Length];
+        input.ReadExactly(frame);
+        return frame.SequenceEqual(EmptyVtxPartition);
     }
 
     private static uint FileVersion(string path)

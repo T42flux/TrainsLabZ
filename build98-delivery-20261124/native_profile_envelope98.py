@@ -21,6 +21,7 @@ RECEIPT = "capture-receipt.json"
 CORE_SCHEMA = "trainzlab-user-original-profile-capture/1"
 AUX_SCHEMA = "trainzlab-user-original-profile-auxiliary-capture/1"
 BANKS = ("obs", "trk", "vtx", "rlr")
+EMPTY_VTX_PARTITION = bytes.fromhex("0800000002000000ffffffffffffffffffffffffffffffff00000000")
 REQUIRED = {"config.txt", "profile.dat", "profile.lyr", *(f"profile_index.{bank}" for bank in BANKS)}
 CORE_OPTIONAL = {"profile.amd", "profile.not"}
 AUXILIARY = {"living_railroad.dat", "thumbnail.jpg"}
@@ -135,11 +136,16 @@ def verify_files(capture, paths):
         if len(points) != count or any(flags for _, _, flags in rows):
             raise ValueError(f"Unsupported or duplicate native partition index row: {name}")
         indexes[bank] = points
-    if indexes["trk"] != indexes["vtx"] or indexes["rlr"]:
+    if not indexes["trk"] <= indexes["vtx"] or indexes["rlr"]:
         raise ValueError("This native profile family needs paired TRK/VTX and an empty RLR index")
     expected = {f"profile_{x}_{y}.{bank}" for bank, points in indexes.items() for x, y in points}
     if expected != {name for name in capture.core if PARTITION.fullmatch(name)}:
         raise ValueError("Native partition indexes and declared bank files differ")
+    for x, y in sorted(indexes["vtx"] - indexes["trk"]):
+        name = f"profile_{x}_{y}.vtx"
+        with paths[name].open("rb") as source:
+            if source.read(len(EMPTY_VTX_PARTITION) + 1) != EMPTY_VTX_PARTITION:
+                raise ValueError(f"Unpaired VTX is not an exact empty native partition: {name}")
     for name in expected:
         version(name, 8)
 

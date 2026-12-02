@@ -62,28 +62,49 @@ public sealed partial class TrainzLabWindow
         return new(w - (driver ? 38 : 42) * s, h - (driver ? 220 : 38) * s, 32 * s, 32 * s);
     }
 
-    private (ExceptionBox98 Dialog, float Scale) ExceptionDialogBox98(float w, float h)
+    // Original Data.ja Driver/exception.txt: dialogdims 500,350 with dialog-grow 500,350..1600,1200 and ismodal. Its
+    // LIST droplist (pos 0,6,488 with listinfo 260,16), TEXT editbox (0,12,488,276) and BACK/MORE/CLOS buttons (x 210,
+    // 300, 410; y 290; 80 x 28) are client-area positions. The measured modal Data.ja dialogs (Properties, Mini Map,
+    // Delete Layer) draw the inset frame around the client: frame = client + (67, 66), client origin (36.5, 47.5), at
+    // the original dialog density (2.4 per unit on the 3020-unit reference). The dialog opens at its dialogdims.
+    private const float ExceptionClientW98 = 500, ExceptionClientH98 = 350, ExceptionRow98 = 16;
+    private const int ExceptionVisibleRows98 = 16, ExceptionDetailRows98 = 16;
+    private int _exceptionDetailsMax98;
+
+    private (ExceptionBox98 Frame, ExceptionBox98 Client, float Scale) ExceptionDialogBox98(float w, float h)
     {
-        float s = MathF.Min(1f, MathF.Min(w / 500, h / 350));
-        return (new((w - 500 * s) / 2, (h - 350 * s) / 2, 500 * s, 350 * s), s);
+        float density = 2.4f * MobileUiMetricWidth87(w) / 3020f;
+        float outerW = ExceptionClientW98 + 67, outerH = ExceptionClientH98 + 66;
+        float s = MathF.Max(.5f, MathF.Min(density, MathF.Min((w - 24) / outerW, (h - 24) / outerH)));
+        var frame = new ExceptionBox98((w - outerW * s) / 2, (h - outerH * s) / 2, outerW * s, outerH * s);
+        return (frame, new(frame.X + 36.5f * s, frame.Y + 47.5f * s, ExceptionClientW98 * s, ExceptionClientH98 * s), s);
     }
 
-    private const int ExceptionVisibleRows98 = 16;
-    private static ExceptionBox98 ExceptionBody98(ExceptionBox98 box, float s, bool details)
-        => new(box.X + 6 * s, box.Y + (details ? 12 : 6) * s, 488 * s, (details ? 276 : 260) * s);
+    private static ExceptionBox98 ExceptionBody98(ExceptionBox98 client, float s, bool details)
+        => new(client.X, client.Y + (details ? 12 : 6) * s, 488 * s, (details ? 276 : 260) * s);
+    private static ExceptionBox98 ExceptionButton98(ExceptionBox98 client, float s, float left)
+        => new(client.X + left * s, client.Y + 290 * s, 80 * s, 28 * s);
+    private static ExceptionBox98 ExceptionScrollArrow98(ExceptionBox98 body, float s, bool up)
+        => new(body.X + body.W - 17 * s, up ? body.Y + s : body.Y + body.H - 17 * s, 16 * s, 16 * s);
+    private bool ExceptionScrollable98 => _exceptionDetails98
+        ? _exceptionDetailsMax98 > 0 : ExceptionHistory98.Reports.Count > ExceptionVisibleRows98;
 
     private string? HitScriptExceptions98(Vector2 point)
     {
         if (!ExceptionModal98)
             return ExceptionIconBox98(ShellUiW, ShellUiH).Contains(point) ? "EXCP" : null;
-        var (box, s) = ExceptionDialogBox98(ShellUiW, ShellUiH);
-        bool Button(float x) => new ExceptionBox98(box.X + x * s, box.Y + 290 * s, 80 * s, 28 * s).Contains(point);
-        if (Button(410)) return "CLOS";
-        if (_exceptionDetails98) return Button(210) ? "BACK" : null;
-        if (Button(300)) return "MORE";
-        var body = ExceptionBody98(box, s, false);
+        var (_, client, s) = ExceptionDialogBox98(ShellUiW, ShellUiH);
+        if (ExceptionButton98(client, s, 410).Contains(point)) return "CLOS";
+        var body = ExceptionBody98(client, s, _exceptionDetails98);
+        if (ExceptionScrollable98)
+        {
+            if (ExceptionScrollArrow98(body, s, true).Contains(point)) return "LSUP";
+            if (ExceptionScrollArrow98(body, s, false).Contains(point)) return "LSDN";
+        }
+        if (_exceptionDetails98) return ExceptionButton98(client, s, 210).Contains(point) ? "BACK" : null;
+        if (ExceptionButton98(client, s, 300).Contains(point)) return "MORE";
         if (!body.Contains(point)) return null;
-        int row = (int)((point.Y - body.Y) / (16 * s));
+        int row = (int)((point.Y - body.Y) / (ExceptionRow98 * s));
         int index = _exceptionOffset98 + row;
         return row < ExceptionVisibleRows98 && index < ExceptionHistory98.Reports.Count
             ? "LIST:" + index : null;
@@ -119,6 +140,12 @@ public sealed partial class TrainzLabWindow
             case "MORE":
                 _exceptionDetails98 = true;
                 _exceptionDetailsOffset98 = 0;
+                break;
+            case "LSUP":
+                ScrollScriptExceptions98(-1);
+                break;
+            case "LSDN":
+                ScrollScriptExceptions98(1);
                 break;
             default:
                 _exceptionSelected98 = int.Parse(button.AsSpan(5), System.Globalization.CultureInfo.InvariantCulture);
@@ -181,10 +208,10 @@ public sealed partial class TrainzLabWindow
                 {
                     _exceptionPressed98 = target;
                     _exceptionDragged98 = false;
-                    if (ExceptionModal98 && _pointerRouter.IsTouch)
+                    if (ExceptionModal98 && _pointerRouter.IsTouch && target is not ("LSUP" or "LSDN"))
                     {
-                        var (box, s) = ExceptionDialogBox98(ShellUiW, ShellUiH);
-                        if (ExceptionBody98(box, s, _exceptionDetails98).Contains(point)) _exceptionDragY98 = point.Y;
+                        var (_, client, s) = ExceptionDialogBox98(ShellUiW, ShellUiH);
+                        if (ExceptionBody98(client, s, _exceptionDetails98).Contains(point)) _exceptionDragY98 = point.Y;
                     }
                     consumed |= target is not null;
                 }
@@ -221,7 +248,7 @@ public sealed partial class TrainzLabWindow
 
     private void ScrollScriptExceptions98(int rows)
     {
-        if (_exceptionDetails98) _exceptionDetailsOffset98 = Math.Max(0, _exceptionDetailsOffset98 + rows);
+        if (_exceptionDetails98) _exceptionDetailsOffset98 = Math.Clamp(_exceptionDetailsOffset98 + rows, 0, _exceptionDetailsMax98);
         else _exceptionOffset98 = Math.Clamp(_exceptionOffset98 + rows, 0,
             Math.Max(0, ExceptionHistory98.Reports.Count - ExceptionVisibleRows98));
     }
@@ -244,43 +271,64 @@ public sealed partial class TrainzLabWindow
             _ui!.Image(art, icon.X, icon.Y, icon.W, icon.H, Vector4.One);
         if (!ExceptionModal98) return;
 
-        var (box, s) = ExceptionDialogBox98(w, h);
-        var body = ExceptionBody98(box, s, _exceptionDetails98);
-        NativeDialogFrame(box.X, box.Y, box.W, box.H, s);
+        var (frame, client, s) = ExceptionDialogBox98(w, h);
+        var body = ExceptionBody98(client, s, _exceptionDetails98);
+        var ui = _ui!;
+        ui.Rect(0, 0, w, h, new Vector4(0, 0, 0, .35f)); // ismodal: the port's modal Data.ja dialog tint
+        NativeInsetDialogFrame(frame.X, frame.Y, frame.W, frame.H, s);
         NativeWell(body.X, body.Y, body.W, body.H, s);
         var reports = ExceptionHistory98.Reports;
+        var yellow = new Vector4(.95f, .87f, .35f, 1);
+        float textWidth = body.W - 20 * s; // the right column holds the scroll arrows, as on the original lists
         if (_exceptionDetails98)
         {
-            var details = reports[_exceptionSelected98].Details.Replace("\r\n", "\n", StringComparison.Ordinal);
-            var lines = WrapNativeDriverDialog(details, body.W - 12 * s, s);
-            _exceptionDetailsOffset98 = Math.Min(_exceptionDetailsOffset98, Math.Max(0, lines.Count - 17));
-            for (int row = 0; row < 17 && row + _exceptionDetailsOffset98 < lines.Count; row++)
-                _ui!.AndroidText(body.X + 6 * s, body.Y + (4 + row * 16) * s,
-                    lines[row + _exceptionDetailsOffset98], Vector4.One, s);
+            int selected = Math.Clamp(_exceptionSelected98, 0, reports.Count - 1);
+            var details = reports[selected].Details.Replace("\r\n", "\n", StringComparison.Ordinal);
+            var lines = WrapNativeDriverDialog(details, textWidth - 6 * s, s);
+            _exceptionDetailsMax98 = Math.Max(0, lines.Count - ExceptionDetailRows98);
+            _exceptionDetailsOffset98 = Math.Clamp(_exceptionDetailsOffset98, 0, _exceptionDetailsMax98);
+            ui.BeginClip(body.X + 2 * s, body.Y + 2 * s, textWidth, body.H - 4 * s);
+            try
+            {
+                for (int row = 0; row < ExceptionDetailRows98 && row + _exceptionDetailsOffset98 < lines.Count; row++)
+                    ui.AndroidText(body.X + 6 * s, body.Y + (4 + row * ExceptionRow98) * s,
+                        lines[row + _exceptionDetailsOffset98], Vector4.One, s);
+            }
+            finally { ui.EndClip(); }
+            if (_exceptionDetailsMax98 > 0) DrawExceptionScroll98(body, s, _exceptionDetailsOffset98, _exceptionDetailsMax98);
             DrawButton("BACK", "Back", 210);
         }
         else
         {
+            int last = Math.Max(0, reports.Count - ExceptionVisibleRows98);
+            _exceptionOffset98 = Math.Clamp(_exceptionOffset98, 0, last);
             for (int row = 0; row < ExceptionVisibleRows98 && row + _exceptionOffset98 < reports.Count; row++)
             {
                 int index = row + _exceptionOffset98;
-                float y = body.Y + (row * 16) * s;
-                if (index == _exceptionSelected98)
-                    _ui!.Rect(body.X, y, body.W, 16 * s, new(.23f, .40f, .48f, 1));
-                string label = reports[index].Label;
-                while (label.Length > 1 && _ui!.AndroidTextWidth(label, s) > body.W - 12 * s)
-                    label = label[..^1];
-                _ui!.AndroidText(body.X + 6 * s, y, label, Vector4.One, s);
+                float y = body.Y + row * ExceptionRow98 * s;
+                bool chosen = index == _exceptionSelected98;
+                if (chosen) ui.Rect(body.X + 2 * s, y, textWidth, ExceptionRow98 * s, new Vector4(.17f, .35f, .43f, 1));
+                ui.BeginClip(body.X + 4 * s, y, textWidth - 2 * s, ExceptionRow98 * s);
+                try
+                {
+                    ui.AndroidText(body.X + 6 * s, y + s, ExceptionEllipsis98(reports[index].Label, textWidth - 6 * s, s),
+                        chosen ? yellow : Vector4.One, s);
+                }
+                finally { ui.EndClip(); }
             }
+            if (last > 0) DrawExceptionScroll98(body, s, _exceptionOffset98, last);
             DrawButton("MORE", "More", 300);
         }
         DrawButton("CLOS", "Close", 410);
 
         void DrawButton(string id, string title, float left)
         {
-            float x = box.X + left * s, y = box.Y + 290 * s;
-            NativePill(x, y, 80 * s, 28 * s, s, _exceptionPressed98 == id ? 2 : 1);
-            _ui!.AndroidText(x + (80 * s - _ui.AndroidTextWidth(title, s)) / 2, y + 6 * s, title, Vector4.One, s);
+            var button = ExceptionButton98(client, s, left);
+            // Texture 6291 (norm_but off/on): the on art while held, or under the desktop pointer.
+            bool lit = _exceptionPressed98 == id || !_pointerRouter.IsTouch && button.Contains(UiPointer);
+            NativePill(button.X, button.Y, button.W, button.H, s, lit ? 2 : 1);
+            float labelWidth = ui.AndroidTextWidth(title, s);
+            ui.AndroidText(button.X + (button.W - labelWidth) / 2, button.Y + (button.H - 14 * s) / 2, title, Vector4.One, s);
         }
     }
 }

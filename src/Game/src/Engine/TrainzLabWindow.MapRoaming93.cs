@@ -6,11 +6,11 @@ public sealed partial class TrainzLabWindow
 {
     /// <summary>Map and free roaming share the chosen world location. This is
     /// camera-only: never recenter on or move the formerly selected train.</summary>
-    private void EnterFreeCameraFromMap93(Vector2 location)
+    private void EnterFreeCameraFromMap93(Vector2 location, float? retainedPitch)
     {
         if(_scene is null||_camera is null)return;
         float yaw=_nativeRoamingCamera.IsAdopted?_nativeRoamingCamera.Yaw:_camera.Yaw;
-        float pitch=_nativeRoamingCamera.IsAdopted?_nativeRoamingCamera.Pitch:_camera.Pitch;
+        float pitch=retainedPitch??(_nativeRoamingCamera.IsAdopted?_nativeRoamingCamera.Pitch:_camera.Pitch);
         float distance=_nativeRoamingCamera.IsAdopted?_nativeRoamingCamera.CurrentDollyDistance:40f;
         var placement=MapRoamPlacement93.Create(location,TerrainHeightAt(location.X,location.Y),
             _scene.TerrainCentre.Y,yaw,pitch,distance,TerrainHeightAt);

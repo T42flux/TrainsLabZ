@@ -39,7 +39,8 @@ public sealed class NativeTrainAuthoring93
         foreach(var train in bank.Read())
         {
             byte[] record=bank.Record(train.Key.Id);
-            if(train.Vehicles.Count==0||NativeTrainAuthoringBank93.U(record,24)!=9||
+            if(train.Vehicles.Count==0||train.Sha256==Backend20.SurveyorTrainLayers20.RetainedVehicle13Sha98||
+                NativeTrainAuthoringBank93.U(record,24)!=9||
                 NativeTrainAuthoringBank93.U(record,record.Length-4)!=uint.MaxValue)continue;
             var key=new NativeEditorTrainKey93(train.Key.Session,2000000u+(Convert.ToUInt32(hash[..5],16)<<1)+(train.Key.Session?1u:0u));
             if(templates.ContainsKey(key))return;
@@ -82,7 +83,16 @@ public sealed class NativeTrainAuthoring93
     private void Ready(){if(Environment.CurrentManagedThreadId!=thread)throw new InvalidOperationException("Native train authoring source thread required.");}
     private NativeTrainAuthoringBank93 Bank(bool session)=>session?profile:route;
     public IReadOnlyList<NativeEditorTrain93> Trains {get{Ready();return route.Read().Concat(profile.Read()).ToArray();}}
-    public IReadOnlyList<NativeEditorTrain93> Templates {get{Ready();return templates.Values.Select(v=>v.Description).Where(v=>v.Vehicles.Count>0).ToArray();}}
+    public IReadOnlyList<NativeEditorTrain93> Templates
+    {
+        get
+        {
+            Ready();
+            return templates.Values.Select(value => value.Description)
+                .Where(train => train.Vehicles.Count > 0 &&
+                    train.Sha256 != Backend20.SurveyorTrainLayers20.RetainedVehicle13Sha98).ToArray();
+        }
+    }
     public byte[] RouteBytes(){Ready();return route.Capture();}public byte[] ProfileBytes(){Ready();return profile.Capture();}
     private State CaptureState()=>new(route.Capture(),profile.Capture(),new(edits));
     private void Restore(State s){route.Restore(s.Route);profile.Restore(s.Profile);edits=new(s.Edits);}

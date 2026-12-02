@@ -359,21 +359,11 @@ public sealed partial class TrainzLabWindow
         float titleWidth = ui.AndroidTextWidth(title, d, 0x84u);
         ui.AndroidText((w - titleWidth) / 2, (40 * d + tabs.Y - 28 * d) / 2, title, Vector4.One, d, 1, 1, 0x84u);
 
-        var panel = new Vector4(.20f, .33f, .40f, 1f);
+        // Build 98: the original Extra Content window pieces and colours (TrainzLabWindow.UiFixBatch98.cs).
         var muted = new Vector4(.80f, .86f, .90f, 1f);
-        var header = new Vector4(.32f, .48f, .56f, .50f);
         var line = new Vector4(.58f, .72f, .78f, .32f);
-        var edge = new Vector4(.37f, .52f, .59f, 1f);
-        ui.Rect(frame.X, frame.Y, frame.W, frame.H, panel);
-        ui.Rect(frame.X, frame.Y, frame.W, d, edge);
-        ui.Rect(frame.X, frame.Y + frame.H - d, frame.W, d, edge);
-        ui.Rect(frame.X, frame.Y + d, d, frame.H - 2 * d, edge);
-        ui.Rect(frame.X + frame.W - d, frame.Y + d, d, frame.H - 2 * d, edge);
-
-        float paneWidth = _importedSelected98 is null ? list.W : details.X + details.W - list.X;
-        ui.Rect(list.X, list.Y, paneWidth, list.H, new(.11f, .22f, .28f, .56f));
-        ui.Rect(list.X, list.Y, paneWidth, row, header);
-        ui.Rect(list.X, list.Y + row, paneWidth, d, line);
+        DrawImportedFrame98(frame.X, frame.Y, frame.W, frame.H,
+            tabs.X + ImportedSections98.Length * ImportedSectionWidth98(tabs.W, d), d);
         if (_importedSelected98 is not null)
             ui.Rect(details.X - 5 * d, list.Y, d, list.H, line);
 
@@ -422,15 +412,8 @@ public sealed partial class TrainzLabWindow
             if (id.StartsWith("section-", StringComparison.Ordinal))
             {
                 bool hover = interactive && UiHover(control);
-                var tab = control.Selected ? panel : down ? new Vector4(.14f, .26f, .33f, 1f)
-                    : hover ? new Vector4(.22f, .36f, .44f, 1f) : new Vector4(.16f, .27f, .34f, 1f);
-                float corner = 3 * d;
-                float join = control.Selected ? d : 0;
-                ui.Rect(control.X + corner, control.Y, control.W - 2 * corner, corner, tab);
-                ui.Rect(control.X, control.Y + corner, control.W, control.H - corner + join, tab);
-                ui.Rect(control.X + corner, control.Y, control.W - 2 * corner, d, edge);
-                ui.Rect(control.X, control.Y + corner, d, control.H - corner, edge);
-                ui.Rect(control.X + control.W - d, control.Y + corner, d, control.H - corner, edge);
+                int section98 = int.Parse(id.AsSpan("section-".Length), System.Globalization.CultureInfo.InvariantCulture);
+                DrawImportedTab98(section98, control.Selected, hover || down, tabs.X, tabs.Y, tabs.W, frame.Y, d);
                 ui.AndroidText(control.X + 12 * d, ty, control.Text, control.Selected || hover ? Vector4.One : muted, d);
                 continue;
             }
@@ -468,7 +451,7 @@ public sealed partial class TrainzLabWindow
             var entry = _importedRows98[i + _importedScroll98];
             float top = list.Y + (i + 1) * row;
             ui.Rect(list.X, top, listWidth, row,
-                entry == _importedSelected98 ? new(.27f, .48f, .59f, 1) : new(1f, 1f, 1f, i % 2 == 0 ? .055f : .015f));
+                entry == _importedSelected98 ? ImportedSelectedRow98 : ImportedStripe98(i + _importedScroll98));
             DrawImportedRowBadges98(entry, list.X + 5 * d, top + (row - 22 * d) / 2, d);
             float nameLeft = list.X + ImportedNameIndent98 * d;
             ui.BeginClip(nameLeft, top, nameWidth - (ImportedNameIndent98 + 4) * d, row);

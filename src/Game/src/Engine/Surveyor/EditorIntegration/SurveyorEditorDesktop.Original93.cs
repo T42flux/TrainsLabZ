@@ -319,6 +319,19 @@ public sealed partial class SurveyorEditorDesktop
             ? "profile-rules/surveyor-title-tools-16.png" : "hud_sv93_title_topology.png";
         Visual("image",panelLeft+8,panelTop+7,group.W-16,16,titleArt);
         Visual("text",panelLeft+12,panelTop+5,group.W-24,20,null,tool.Length>0?group.Label+" - "+tool:group.Label);
+        // Build 98 (Claude, 1 Dec): the original numeric value fields draw the background-well skin 4 units outside
+        // the field, behind the Get/Use buttons beside them (Groups.txt: "Insert after get and set to ensure it's
+        // behind"). Measured: Topology TOHT on Screenshot_2026-10-20-20-19-01-932 spans y 513-569 px around its
+        // 522-560 px field at 2.4 px per unit; the well's ends are under the buttons.
+        foreach(var e in group.Elements)
+        {
+            if(e.Kind!="droplist"||!NumericDroplist96(e.Com)||ElementHidden96(e)||_textFocus90=="value96:"+e.Com)continue;
+            bool advancedWell=e.Section>0;
+            if(advancedWell&&advancedVisible350<=0)continue;
+            if(advancedWell)Visual("list-clip",panelLeft,advancedFloor350,group.W,advancedVisible350);
+            Visual("well98",panelLeft+e.X-4,(advancedWell?advancedTop350:panelTop)+ElementY94(group,e,hu)-4,e.W+8,e.H+8);
+            if(advancedWell)Visual("list-clip-end",0,0,0,0);
+        }
         foreach(var e in group.Elements)
         {
             bool advancedEntry = e.Section > 0;
@@ -417,7 +430,7 @@ public sealed partial class SurveyorEditorDesktop
                         Visual("displacement-preview", x, y, e.W, e.H);
                     break;
                 case "static":
-                    if(e.Label.Length>0)Visual("textc",x,y,e.W,e.H,null,e.Label,false,true,0,group.Com=="M_TP"&&e.X==50f&&e.Y==260f?FieldYellow97f10:0xffffffffu); // build97-fix10
+                    if(e.Label.Length>0)Visual("labelc98",x,y,e.W,e.H,null,e.Label,false,true,0,group.Com=="M_TP"&&e.X==50f&&e.Y==260f?FieldYellow97f10:0xffffffffu); // build97-fix10; Build 98: unclipped original static
                     break;
                 case "droplist":
                     if(e.Com is "OBJS" or "TRKS" or "TXTF" or "XLST")LayoutAssetList93(e,x,y,new Visual93(Visual),new Hit93(Hit));
@@ -425,7 +438,7 @@ public sealed partial class SurveyorEditorDesktop
                     else
                     {
                         bool value=NumericDroplist96(e.Com);
-                        if(_textFocus90=="value96:"+e.Com)Visual("rect",x,y,e.W,e.H,null,"",false,true,0,0x2b5a6effu);else Well97f10(new Visual93(Visual),x,y,e.W,e.H); // build97-fix10
+                        if(_textFocus90=="value96:"+e.Com)Visual("rect",x,y,e.W,e.H,null,"",false,true,0,0x2b5a6effu);else if(!value)Well97f10(new Visual93(Visual),x,y,e.W,e.H); // build97-fix10; Build 98: numeric wells drawn first
                         Visual("textc",x,y,e.W,e.H,null,value?NumberDisplay96(e.Com):"",false,value,0,_textFocus90=="value96:"+e.Com?0xffffffffu:FieldYellow97f10);
                         // build96: touch a value box to type a new value (Enter / tap elsewhere applies).
                         if(value){string com96=e.Com;Hit("sv96-value:"+com96,x,y,e.W,e.H,()=>BeginNumber96(com96));}

@@ -23,8 +23,10 @@ public sealed partial class SurveyorEditorDesktop
 
         void Button(string id, string label, float x, float y, float w, Action run, bool on = false)
         {
-            visual("image", x, y, w, 22, on ? "hud_sv93_wide_but_on.png" : "hud_sv93_wide_but_off.png", "", on);
-            visual("textc", x, y + 3, w, 16, null, label);
+            // Build 98: the shared texture 6291 wide button (on while selected, hovered or held) and a label fitted
+            // inside the button's rim ("Connect" ran over the 58-unit face).
+            visual("sv98-text-button", x, y, w, 22, null, id, on);
+            visual("textfit98", x + 6, y + 3, w - 12, 16, null, label);
             hit(id, x, y, w, 22, run, true, on);
         }
 

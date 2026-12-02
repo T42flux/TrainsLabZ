@@ -41,6 +41,7 @@ public sealed partial class TrainzLabWindow
     {
         if (!_quickDriveOpen || _quickDriveMinimized || _quickDriveTab!=5 || _environmentEditor921 is null)
             return false;
+        if(_environmentEditor921=="time")CloseEnvironmentTime98(false); // Build 98: the value popup's cancel
         _environmentEditor921=_environmentSlider921=null;
         return true;
     }
@@ -108,6 +109,7 @@ public sealed partial class TrainzLabWindow
             DriverButton("env-"+id,text,x+px*s,y+py*s,width*s,height*s,click,enabled:enabled);
             _shellControls[^1].HitOnly=true;
         }
+        if(_environmentEditor921=="time"){LayoutEnvironmentTime98(d);return;} // Build 98: original value popup
         if(_environmentEditor921 is {} editor)
         {
             // Native-theme picker overlay; no flat white +/- boxes on the page.
@@ -130,7 +132,7 @@ public sealed partial class TrainzLabWindow
             Button(id+"-more","",898,row.Y-36,66,72,()=>SetEnvironmentSlider921(id,EnvironmentSliderValue921(id)+1),enabled);
             Button("track-"+id,"",502,row.Y-36,396,72,()=>EnvironmentSliderFromPointer921(id,_shellActionPointer),enabled);
         }
-        Button("time","World time",460,484,240,80,()=>_environmentEditor921="time");
+        Button("time","World time",460,484,240,80,()=>OpenEnvironmentTime98(d));
         Button("apply-time","Apply new time",740,480,470,88,ApplyEnvironmentCalendar92);
         LayoutQuickDriveDate96(x,y,s,d); // build96: Surveyor date control
         Button("season-less","",1176,626,76,56,()=>d.ShiftDate(1,-3));
@@ -157,8 +159,14 @@ public sealed partial class TrainzLabWindow
         QuickDriveWell(x+460*s,y+484*s,240*s,80*s,s);Text(480,511,$"{d.Minutes/60:00}:{d.Minutes%60:00}");
         Text(760,511,"Apply new time");_ui!.Rect(x+760*s,y+549*s,_ui.AndroidTextWidth("Apply new time",2.4f*s),MathF.Max(1,2*s),ShellInk);
         string season=d.Date.Month is 12 or 1 or 2?"Winter":d.Date.Month<=5?"Spring":d.Date.Month<=8?"Summer":"Autumn";
-        Text(985,671,season);DriverImage("hud_settings_slider_arrowup_off.png",x+1188*s,y+630*s,52*s,52*s);DriverImage("hud_settings_slider_arrowdown_off.png",x+1188*s,y+688*s,52*s,52*s);
+        Text(985,671,season);
+        // Build 98: the season arrows use their on art while hovered or held, as the slider arrows above do.
+        UiControl? seasonLess=_shellControls.FirstOrDefault(c=>c.Id=="env-season-less"),seasonMore=_shellControls.FirstOrDefault(c=>c.Id=="env-season-more");
+        bool seasonUp=seasonLess is not null&&(UiDown(seasonLess)||UiHover(seasonLess)),seasonDown=seasonMore is not null&&(UiDown(seasonMore)||UiHover(seasonMore));
+        DriverImage(seasonUp?"hud_settings_slider_arrowup_on.png":"hud_settings_slider_arrowup_off.png",x+1188*s,y+630*s,52*s,52*s);
+        DriverImage(seasonDown?"hud_settings_slider_arrowdown_on.png":"hud_settings_slider_arrowdown_off.png",x+1188*s,y+688*s,52*s,52*s);
         DrawQuickDriveDate96(x,y,s,d); // build96: Surveyor date control (calendar drawn over the rows below)
+        if(_environmentEditor921=="time"){DrawEnvironmentTime98(d);return;} // Build 98: original value popup
         if(_environmentEditor921 is {} editor)
         {
             float px=x+460*s,py=y+510*s;NativeDialog(px,py,780*s,370*s,editor=="time"?"World time":"Date",1.4f*s);

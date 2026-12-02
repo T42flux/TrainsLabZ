@@ -154,7 +154,9 @@ public sealed partial class TrainzLabWindow
                 if(SourceHudOptions98.Panel(SourceHudOptions98.PanelIndex(p)) is { } panel)
                     _compiledHudPanels83[panel]=B(SourceHudOptions98.ShowPanelKey);
                 return new(true);
-            case "ShowHideMinimap":SetDriverMapVisible(B("genericboolhandler.boolvalue"),true);return new(true);
+            case "ShowHideMinimap":
+                SetAuthoredDriverMap98(B("genericboolhandler.boolvalue"));
+                return new(true);
             case "MinimapOptions":
                 var checks=SourceHudOptions98.MapSettings(p);
                 for(int index=0;index<checks.Length;index++)

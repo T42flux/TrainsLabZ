@@ -14,6 +14,16 @@ namespace TrainzLab.Engine.Surveyor.Backend20;
 public sealed class SurveyorTrainLayers20
 {
     public sealed record Member(uint TrainId,int Ordinal,SurveyorNativeKuid Resource,byte Layer,int LayerOffset,int BodyOffset,int BodyLength);
+    // Original Trainz 12 Highland route manager 6. The common frames are
+    // source-verified. Its Vehicle13 state and second pass remain read-only.
+    internal const int RetainedVehicle13Bytes98 = 5907;
+    internal const string RetainedVehicle13Sha98 = "06ab73ede6189603ca1daf14eb2b7a75e233c1d99fef5e81a36dfebac58d6dc9";
+
+    internal static bool IsRetainedVehicle13Train98(ReadOnlySpan<byte> record)
+        => record.Length == RetainedVehicle13Bytes98 &&
+           Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(record))
+               .Equals(RetainedVehicle13Sha98, StringComparison.OrdinalIgnoreCase);
+
     private readonly byte[] _original;
     private byte[] _bytes;
     private readonly List<Member> _members;
@@ -39,6 +49,7 @@ public sealed class SurveyorTrainLayers20
             if(train.Tag!=0x74724374||NativeBytes.U32(bytes,start)!=0xcaffa1da||NativeBytes.U32(bytes,start+4) is not (7 or 9))throw new NotSupportedException("Unknown original TrainControls serializer.");
             int count=NativeBytes.Size(NativeBytes.U32(bytes,start+8),1000000),p=start+28;
             if(count==0)continue;Bound(start,28);
+            bool verifiedVehicle13 = false;
             for(int ordinal=0;ordinal<count;ordinal++)
             {
                 Bound(p,17);var asset=new SurveyorNativeKuid(NativeBytes.U32(bytes,p),NativeBytes.U32(bytes,p+4));
@@ -46,7 +57,18 @@ public sealed class SurveyorTrainLayers20
                 int length=NativeBytes.Size(NativeBytes.U32(bytes,p+13)),body=p+17;Bound(body,length);int bodyEnd=checked(body+length);
                 void MemberBound(int at,int n){if(at<body||n<0||(long)at+n>bodyEnd)throw new InvalidDataException("Truncated framed vehicle common data.");}
                 MemberBound(body,13);
-                if(NativeBytes.U32(bytes,body) is not (9 or 10 or 11)||NativeBytes.U32(bytes,body+4)!=4)throw new NotSupportedException("Train layer decoder requires admitted original Vehicle9/10/11 and MapObject4.");
+                uint vehicleVersion = NativeBytes.U32(bytes, body);
+                if (NativeBytes.U32(bytes, body + 4) != 4)
+                    throw new NotSupportedException("Train layer decoder requires original MapObject4.");
+                if (vehicleVersion == 13)
+                {
+                    if (!verifiedVehicle13)
+                        verifiedVehicle13 = IsRetainedVehicle13Train98(bytes.AsSpan(train.Offset, 20 + train.PayloadLength));
+                    if (!verifiedVehicle13)
+                        throw new NotSupportedException("Vehicle13 requires the exact verified legacy TrainControls record.");
+                }
+                else if (vehicleVersion is not (9 or 10 or 11))
+                    throw new NotSupportedException("Train layer decoder requires admitted original Vehicle9/10/11.");
                 int actor=body+13;byte script=bytes[body+12];
                 if(script==1)
                 {
@@ -70,9 +92,17 @@ public sealed class SurveyorTrainLayers20
     private void Owner(){if(Environment.CurrentManagedThreadId!=_thread)throw new InvalidOperationException("Train layer owner thread required.");}
     public IReadOnlyList<Member> Members{get{Owner();return _members.Select(m=>m with{Layer=_bytes[m.LayerOffset]}).ToArray();}}
     public byte[] Encode(){Owner();return (byte[])_bytes.Clone();}
+    private void RequireWritableLayer98(Member member)
+    {
+        if (NativeBytes.U32(_bytes, member.BodyOffset) == 13)
+            throw new NotSupportedException("The retained Trainz 12 Vehicle13 layer is read-only.");
+    }
+
     public bool Reassign(byte source,byte target)
     {
         Owner();Layer(source);Layer(target);if(source==target)return false;bool changed=false;
+        foreach (var member in _members.Where(member => _bytes[member.LayerOffset] == source))
+            RequireWritableLayer98(member);
         foreach(var member in _members)if(_bytes[member.LayerOffset]==source){_bytes[member.LayerOffset]=target;changed=true;}
         if(changed)Revision++;return changed;
     }
@@ -85,7 +115,13 @@ public sealed class SurveyorTrainLayers20
     {
         Owner();if(!actualOriginal.AsSpan().SequenceEqual(_original)||proposed.Length!=_original.Length)throw new InvalidOperationException("Train contribution is not this source bundle.");
         byte[] restored=(byte[])proposed.Clone();
-        foreach(var member in _members){Layer(restored[member.LayerOffset]);restored[member.LayerOffset]=_original[member.LayerOffset];}
+        foreach (var member in _members)
+        {
+            byte requested = restored[member.LayerOffset];
+            Layer(requested);
+            if (requested != _original[member.LayerOffset]) RequireWritableLayer98(member);
+            restored[member.LayerOffset] = _original[member.LayerOffset];
+        }
         if(!restored.AsSpan().SequenceEqual(_original))throw new InvalidDataException("Train layer edit changed unowned identity/pose/dynamics/script/coupler bytes.");
     }
 }

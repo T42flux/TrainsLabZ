@@ -112,8 +112,16 @@ public sealed class ImportedContentInventory98
             .Where(group => group.Count() == 1)
             .Select(group => AssetLoader.ImportedContentKey98(group.Key)).ToHashSet());
 
-        var baseDependencies = BaseDependencies98(items, builtIn);
-        var rows = items.Values.Select(item => new ImportedContentRow98(item.Key.ToString(), item.Name, item.Kind,
+        IReadOnlyList<PreparedLegacyMapInventory98.Map> preparedMaps = [];
+        TryRead(() => preparedMaps = PreparedLegacyMapInventory98.Read(userData));
+        var displayItems = items.Values.Concat(preparedMaps.Where(map => !items.ContainsKey(map.Key))
+            .Select(map => new Item(map.Key, map.Name, "map", map.Bytes, null, null, map.References)
+            {
+                Description = "Source prepared. A playable route requires the route assets and runtime bindings.",
+                InstalledUtc = map.PreparedUtc
+            })).ToArray();
+        var baseDependencies = BaseDependencies98(displayItems, items, builtIn);
+        var rows = displayItems.Select(item => new ImportedContentRow98(item.Key.ToString(), item.Name, item.Kind,
             Section(item.Kind, item.Powered), item.Bytes, Array.AsReadOnly(item.References.OrderBy(pair => pair.Key.ToString(), StringComparer.Ordinal)
                 .Select(pair => item.ExactProfileMap == pair.Key
                     ? ProfileMapDependency98(pair.Key, items, captureMaps)
@@ -131,9 +139,9 @@ public sealed class ImportedContentInventory98
     }
 
     private static Dictionary<SurveyorNativeKuid, (bool Local, SurveyorNativeKuid? Unique)> BaseDependencies98(
-        IReadOnlyDictionary<SurveyorNativeKuid, Item> items, HashSet<SurveyorNativeKuid> builtIn)
+        IEnumerable<Item> displayed, IReadOnlyDictionary<SurveyorNativeKuid, Item> items, HashSet<SurveyorNativeKuid> builtIn)
     {
-        var missingBases = items.Values.SelectMany(item => item.References.Keys)
+        var missingBases = displayed.SelectMany(item => item.References.Keys)
             .Where(key => key.Version == 0 && !items.ContainsKey(key) && !builtIn.Contains(key)).ToHashSet();
         var available = new Dictionary<SurveyorNativeKuid, (bool Local, SurveyorNativeKuid? Unique)>();
         if (missingBases.Count == 0) return available;

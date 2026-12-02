@@ -47,7 +47,10 @@ public sealed partial class SurveyorEditorDesktop
     {
         if(_textFocus90 is not {} field)return false;
         if (Text90(field).InsertText(actualComposedText))
+        {
+            if (field.StartsWith("value96:", StringComparison.Ordinal)) _numberEdited96 = true;
             UpdatePaletteTypeahead98(field);
+        }
         UpdateAdvancedFilterText98(field);
         if(field=="search"){Search=Text90(field).Text;_assetPage90=_listScroll93=_paintScroll94=0;FilterApplied96=true;}
         return true;
@@ -56,7 +59,10 @@ public sealed partial class SurveyorEditorDesktop
     {
         if(_textFocus90 is not {} field)return false;
         var text = Text90(field);
+        int previousLength = text.ByteLength;
         text.ApplySourceKey(sourceKey,sourceFlags);
+        if (text.ByteLength != previousLength && field.StartsWith("value96:", StringComparison.Ordinal))
+            _numberEdited96 = true;
         if (text.LastNotification == 0x6c) UpdatePaletteTypeahead98(field);
         UpdateAdvancedFilterText98(field);
         if(field=="search"){Search=Text90(field).Text;_assetPage90=_listScroll93=_paintScroll94=0;FilterApplied96=true;}

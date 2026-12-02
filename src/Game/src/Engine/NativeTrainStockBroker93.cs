@@ -128,7 +128,7 @@ public sealed class NativeTrainStockBroker93
         foreach(var train in bank.Read())
         {
             var cars = train.Vehicles;
-            if (cars.Count == 0) continue;
+            if (cars.Count == 0 || train.Sha256 == Backend20.SurveyorTrainLayers20.RetainedVehicle13Sha98) continue;
             if (source.LocalSelection98 is not null && !cars.Any(car => IsPinnedLocalMember(train, car))) continue;
             if (legacyStock)
             {

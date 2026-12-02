@@ -87,7 +87,11 @@ public sealed class NativeTrainAuthoringBank93
         var container=new SurveyorNativeRecords(block);int end=container.Records.Count==0?8:container.Records.Max(r=>r.PayloadOffset+r.PayloadLength);
         if(block.Length-end!=24||U(block,end)!=uint.MaxValue||U(block,end+4)!=16||U(block,end+8)!=0xfeedceeb||U(block,end+12)!=5||U(block,end+16)!=container.ContainerMember||U(block,end+20)!=uint.MaxValue)throw new NotSupportedException("Train allocation requires the real decoded mode0 reserved-ID tail.");
         if(record is not null&&(U(record,0)!=id||U(record,4)!=0x74724374||record.Length!=20+U(record,16)))throw new InvalidDataException("Foreign native train record contribution.");
-        var rows=container.Records.ToDictionary(r=>r.Id,r=>block.AsSpan(r.Offset,20+r.PayloadLength).ToArray());if(record is null){if(!rows.Remove(id))throw new KeyNotFoundException("Native train is absent.");}else rows[id]=(byte[])record.Clone();
+        var rows=container.Records.ToDictionary(r=>r.Id,r=>block.AsSpan(r.Offset,20+r.PayloadLength).ToArray());
+        if ((rows.TryGetValue(id, out var currentRecord) && SurveyorTrainLayers20.IsRetainedVehicle13Train98(currentRecord)) ||
+            (record is not null && SurveyorTrainLayers20.IsRetainedVehicle13Train98(record)))
+            throw new NotSupportedException("The retained Trainz 12 Vehicle13 formation is read-only.");
+        if(record is null){if(!rows.Remove(id))throw new KeyNotFoundException("Native train is absent.");}else rows[id]=(byte[])record.Clone();
         using var output=new MemoryStream();output.Write(block,0,8);foreach(var row in container.Records.Where(r=>rows.ContainsKey(r.Id)))output.Write(rows[row.Id]);foreach(var row in rows.Where(p=>!container.Records.Any(r=>r.Id==p.Key)).OrderBy(p=>p.Key))output.Write(row.Value);output.Write(block,end,block.Length-end);byte[] next=output.ToArray();
         var before=current;try{PublishBlock(next);_=Read();}catch{current=before;throw;}
     }

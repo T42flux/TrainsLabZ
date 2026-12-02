@@ -223,10 +223,25 @@ public sealed partial class SurveyorEditorDesktop
     private string NumberText96(string com) => com == "GRAD" ? Gradient96.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) // build97-fix10: original shows no %
         : (com == "WTHT" ? WaterHeight : NumberValue96(com)).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
     /// <summary>Tap on a numeric value box: type a new value (Enter applies).</summary>
-    private void BeginNumber96(string com) { EndTextEntry96Number(); var t = Text90("value96:" + com); t.Clear(); t.InsertText(NumberText96(com).TrimEnd('%')); _textFocus90 = "value96:" + com; }
+    private bool _numberEdited96;
+
+    private void BeginNumber96(string com)
+    {
+        EndTextEntry96Number();
+        string field = "value96:" + com;
+        var text = Text90(field);
+        text.Clear();
+        text.InsertText(NumberText96(com).TrimEnd('%'));
+        _textFocus90 = field;
+        _numberEdited96 = false;
+    }
+
     private void EndTextEntry96Number()
     {
-        if (_textFocus90 is not { } field || !field.StartsWith("value96:", StringComparison.Ordinal)) return;
+        // Formatting the value for display must preserve the exact tool setting
+        // when the player opens and closes the well without editing it.
+        if (!_numberEdited96 || _textFocus90 is not { } field ||
+            !field.StartsWith("value96:", StringComparison.Ordinal)) return;
         string com = field[8..];
         if (float.TryParse(Text90(field).Text.Trim().TrimEnd('%'), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float v)) SetNumber96(com, v);
     }
@@ -1283,8 +1298,8 @@ public sealed partial class SurveyorEditorDesktop
         Well97f10(visual, x, y, e.W, e.H); // build97-fix10: original inset field + yellow value
         visual("textc", x, y, e.W, e.H, null, text, false, enabled, 0, FieldYellow97f10);
         // Original small selector arrows (Surveyor/GUI arrow_off.tga, mirrored for the right-hand one).
-        visual("image", x - 15, y + (e.H - 15) / 2, 15, 15, "hud_sv96_arrow_off.png", "", false, enabled, 0, 0xffffffffu);
-        visual("image", x + e.W, y + (e.H - 15) / 2, 15, 15, "hud_sv96_arrow_right_off.png", "", false, enabled, 0, 0xffffffffu);
+        visual("image", x - 15, y + (e.H - 15) / 2, 15, 15, "hud_sv96_arrow_off.png", "sv96-cycle-l:" + e.Com, false, enabled, 0, 0xffffffffu);
+        visual("image", x + e.W, y + (e.H - 15) / 2, 15, 15, "hud_sv96_arrow_right_off.png", "sv96-cycle-r:" + e.Com, false, enabled, 0, 0xffffffffu);
         hit("sv96-cycle-l:" + e.Com, x - 16, y - 2, 18, e.H + 4, left, enabled, false);
         hit("sv96-cycle-r:" + e.Com, x + e.W - 2, y - 2, 18, e.H + 4, right, enabled, false);
         hit("sv96-cycle-m:" + e.Com, x, y, e.W, e.H, right, enabled, false);

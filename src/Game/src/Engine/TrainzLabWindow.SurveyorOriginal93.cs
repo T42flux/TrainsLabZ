@@ -261,6 +261,14 @@ public sealed partial class TrainzLabWindow
                     catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException) { }
                 }
                 break;
+            case "image" when v.Image is not null && v.Text.StartsWith("sv96-cycle-", StringComparison.Ordinal):
+            {
+                // Build 98: the selector arrows show their on art (Surveyor/GUI arrow_on.tga) while hovered or held.
+                var arrow = SurveyorPanelCovered98 ? null : _shellControls.FirstOrDefault(c => c.Id == v.Text);
+                bool lit = arrow is { Enabled: true } && (UiHover(arrow) || UiDown(arrow));
+                DriverImage(lit ? v.Image.Replace("_off.png", "_on.png", StringComparison.Ordinal) : v.Image, v.X, v.Y, v.W, v.H, tint);
+                break;
+            }
             case "image":
                 if (v.Image?.StartsWith("profile-rules/", StringComparison.Ordinal) == true)
                     EnsureSurveyorRuleImage98(v.Image);
@@ -289,6 +297,26 @@ public sealed partial class TrainzLabWindow
                 if(v.Image is not null&&(OriginalSurveyorDialAsset97f11(v.Image)??Art(v.Image)) is{}knob)ui.ImageRotated(knob,v.X,v.Y,v.W,v.H,v.Angle,tint);
                 break;
             case "rect":ui.Rect(v.X,v.Y,v.W,v.H,Colour(v.Rgba));break;
+            case "well98":NativeWell(v.X,v.Y,v.W,v.H,d);break; // Build 98: original background-well value field
+            case "labelc98": // Build 98: original statics are centred and not clipped (Paint "direction" overflows its box)
+            {
+                if(v.Text.Length==0)break;
+                float scale=v.Angle>0?v.Angle*d:MathF.Min(d*.95f,v.H/16f*.95f);
+                var colour=v.Enabled?Colour(v.Rgba):new Vector4(.55f,.6f,.65f,1);
+                float width=ui.AndroidTextWidth(v.Text,scale);
+                ui.AndroidText(v.X+(v.W-width)/2,v.Y+(v.H-14*scale)/2,v.Text,colour,scale);
+                break;
+            }
+            case "textfit98": // Build 98: port button labels shrink to fit their face instead of running over its rim
+            {
+                if(v.Text.Length==0)break;
+                float scale=MathF.Min(d*.95f,v.H/16f*.95f);
+                float width=ui.AndroidTextWidth(v.Text,scale);
+                if(width>v.W&&width>0){scale*=v.W/width;width=ui.AndroidTextWidth(v.Text,scale);}
+                var colour=v.Enabled?Colour(v.Rgba):new Vector4(.55f,.6f,.65f,1);
+                ui.AndroidText(v.X+(v.W-width)/2,v.Y+(v.H-14*scale)/2,v.Text,colour,scale);
+                break;
+            }
             case "scroll-rail":ui.Rect(v.X,v.Y,v.W,v.H,new Vector4(.2f,.2f,.2f,.65f));break;
             case "list-clip":ui.BeginClip(v.X,v.Y,v.W,v.H);break;
             case "list-clip-end":ui.EndClip();break;
