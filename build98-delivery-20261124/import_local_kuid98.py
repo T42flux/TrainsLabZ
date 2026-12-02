@@ -155,6 +155,10 @@ def read_config(name, blob):
     return parse_chump(blob)
 
 
+def is_tzarc_name(name):
+    return re.search(r"\.tzarc(?:_[0-9]+)?\Z", name, re.IGNORECASE) is not None
+
+
 def safe_member(name):
     raw = name.replace("\\", "/")
     parts = raw.split("/")
@@ -162,7 +166,7 @@ def safe_member(name):
         if (not part or part in (".", "..") or part.endswith((".", " ")) or
                 re.search(r'[<>:"|?*\x00-\x1f\x7f-\x9f]', part) or
                 re.fullmatch(r'(?i:con|prn|aux|nul|(?:com|lpt)[1-9¹²³])', part.split(".")[0].rstrip()) or
-                part.lower().endswith(".tzarc")):
+                is_tzarc_name(part)):
             raise ValueError(f"Unsupported source member {name}")
     return PurePosixPath(*parts)
 
@@ -246,7 +250,7 @@ def scan_folder(path):
                 dirs[:] = [d for d in dirs if not reparse(root / d)]
                 for name in names:
                     file = root / name
-                    if not reparse(file) and not file.name.lower().endswith(".tzarc"):
+                    if not reparse(file) and not is_tzarc_name(file.name):
                         yield file.relative_to(path).as_posix(), file.read_bytes
         put_members(dest, members())
     return make_source(str(path), folder_key(path.name), read_config(cfg, files[cfg].read_bytes()), extract)
@@ -326,7 +330,7 @@ def scan_ja(path, scope, *, requested=None, errors=None):
             continue
         def extract(dest, rows=rows):
             put_members(dest, ((name, lambda row=row: read(row)) for name, row in rows
-                               if not name.lower().endswith(".tzarc")))
+                               if not is_tzarc_name(name)))
         try:
             source = make_source(f"{path}/{root}", folder_key(root.rsplit("/", 1)[-1]),
                                  read_config(cfg, read(table[cfg])), extract)
@@ -344,8 +348,9 @@ def scan_inputs(paths, scope, errors, *, archive_limit=None, skip_directory=None
     for path in paths:
         if skip_directory is not None and Path(os.path.abspath(path)) == skip_directory:
             continue
-        if path.suffix.lower() == ".tzarc":
-            errors.append({"source": str(path), "status": "excluded", "reason": "TZARC is outside the local import formats"})
+        if is_tzarc_name(path.name):
+            errors.append({"source": str(path), "status": "excluded", "kind": "unknown",
+                           "reason": "TZARC is outside the local import formats"})
             continue
         try:
             if reparse(path):
@@ -357,7 +362,7 @@ def scan_inputs(paths, scope, errors, *, archive_limit=None, skip_directory=None
                     yield scan_folder(path)
                 else:
                     inputs = (child for child in children if not reparse(child) and (child.is_dir() or
-                              child.suffix.lower() in (".cdp", ".cdp2", ".ja", ".tzarc")))
+                              child.suffix.lower() in (".cdp", ".cdp2", ".ja") or is_tzarc_name(child.name)))
                     yield from scan_inputs(inputs, scope, errors, archive_limit=archive_limit, skip_directory=skip_directory)
             elif (archive_limit is not None and path.suffix.lower() in (".cdp", ".cdp2", ".ja") and
                   not 0 < path.stat().st_size <= archive_limit):

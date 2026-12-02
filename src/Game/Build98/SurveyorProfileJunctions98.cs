@@ -197,7 +197,7 @@ namespace TrainzLab.Engine.Surveyor.EditorIntegration
         }
 
         private byte[] StripOpenedProfileJunctions98(byte[] profile)
-            => _actualScene18.Assets.NorthbayFirstSave98 is not null ? profile :
+            => NorthbayFirstSaveEditor98.ExactDat(profile) ? profile :
                 NativeProfileJunctions98.RequireAndStrip(_originalTrainProfile93,profile,_openedProfileJunctions98);
 
         private byte[] WriteProfileJunctions98(byte[] profile)
