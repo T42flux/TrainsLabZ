@@ -7,7 +7,6 @@ namespace TrainzLab.Engine.Surveyor.EditorIntegration;
 
 internal static class ClassicLocalRules98
 {
-    private const string MessagePopup = "-18:1263:0";
     private static readonly JsonSerializerOptions Json = CompiledSessionCatalog83.JsonOptions;
 
     internal static string RuntimeId(string localId) => "classic-local-rules-" + localId;
@@ -17,7 +16,8 @@ internal static class ClassicLocalRules98
         if (document.RuleGraph is not { } graph) return document.Rules.Length == 0;
         return document.ClassicLocalSessionId98 is { } id && Guid.TryParseExact(id, "N", out _) &&
             graph.RuntimeSessionId == RuntimeId(id) &&
-            graph.Nodes.All(node => node.UserAdded && node.TemplateIndex == -1 && node.GlobalRule98 == MessagePopup);
+            graph.Nodes.All(node => node.UserAdded && node.TemplateIndex == -1 &&
+                node.GlobalRule98 is { } template && ClassicLocalRuleRequirements98.HasLocalOwner(template));
     }
 
     internal static (SurveyorRuleGraph93 Graph, IReadOnlySet<string> Available) Bind(SceneAssets assets,
@@ -50,13 +50,8 @@ internal static class ClassicLocalRules98
             SourceSha256 = document.SourceSha256, DataSha256 = source, ContentSha256 = source,
         };
         var baseline = JsonSerializer.SerializeToElement(empty, Json);
-        var available = new HashSet<string>(StringComparer.Ordinal);
-        var template = SurveyorGlobalRuleTemplates98.Descriptor(MessagePopup);
-        if (template.Deserialize<CompiledSessionRuleDescriptor83>(Json) is { ProgramKey: { } key } rule &&
-            catalogue.ProgramMap.TryGetValue(key, out var program) && program.ContentSha256 == rule.ProgramSha256 &&
-            program.LibrarySha256 == rule.LibrarySha256 && program.ScriptClass == rule.ScriptClass &&
-            program.UnsupportedCodes.Count == 0)
-            available.Add(MessagePopup);
+        var available = SurveyorGlobalRuleTemplates98.AvailableFromCatalogue98(catalogue);
+        available.RemoveWhere(identity => !ClassicLocalRuleRequirements98.HasLocalOwner(identity));
 
         if (document.RuleGraph is not { } graph)
             return (new(empty.SessionId, catalogueSha, baseline, [], map), available);
@@ -80,10 +75,17 @@ internal static class ClassicLocalRules98
         var (graph, _) = Validate(source, document, map, source.ContentSha256);
         if (source.SessionMap.ContainsKey(graph.RuntimeSessionId))
             throw new InvalidDataException("Local rules are already registered for this session.");
-        if (document.Rules.Any(rule => new SurveyorMessagePopup98(rule.Instance).Mode != 0) ||
-            string.IsNullOrWhiteSpace(document.MessagePopupText98))
-            throw new InvalidDataException("Select session text and enter a message in every local Message Popup before driving.");
+        foreach (var node in graph.Nodes.Where(node =>
+            ClassicLocalRuleRequirements98.ForTemplate(node.GlobalRule98!) == ClassicLocalRuleRequirement98.SessionMessage))
+        {
+            if (new SurveyorMessagePopup98(document.Rules[node.RuntimeIndex].Instance).Mode != 0 ||
+                string.IsNullOrWhiteSpace(document.MessagePopupText98))
+                throw new InvalidDataException("Select session text and enter a message in every local Message Popup before driving.");
+        }
         var entry = JsonNode.Parse(SurveyorRuleStructure93.ProjectEntry(document).GetRawText())!.AsObject();
+        var rules = entry["rules"]!.Deserialize<CompiledSessionRuleDescriptor83[]>(Json)!;
+        entry["classes"] = JsonSerializer.SerializeToNode(rules.Select(rule => rule.ScriptClass).Distinct(StringComparer.Ordinal), Json);
+        entry["programRefs"] = JsonSerializer.SerializeToNode(rules.Select(rule => rule.ProgramKey).OfType<string>().Distinct(StringComparer.Ordinal), Json);
         entry["dataSha256"] = save.ManifestSha256;
         entry.Remove("pendingUserDataAdmission");
         entry.Remove("contentSha256");

@@ -247,11 +247,11 @@ public sealed partial class CompiledSessionRuntime83
                 rule.State = CompiledSessionRuleState83.Ready; BeginDirectChildren83(session, rule, properties); return;
             }
 
-            if (rule.ClassName == "OrderedListRule" || rule.ClassName == "SimultaneousListRule")
+            if (HasStandardListHandler89(rule.ClassName))
             {
                 BeginDirectListActivation89(session,rule,properties);return;
             }
-            if (rule.ClassName == "Wait")
+            if (HasWaitHandler89(rule.ClassName))
             {
                 if(TryBeginNativeWaitTime89(session,rule,properties,clock))return;
                 if(KnownDirectWaitPause89(rule)!=0){DirectLocal83(rule,7,1);DirectWaitAwaitsTouch89(rule,false);}
@@ -301,7 +301,9 @@ public sealed partial class CompiledSessionRuntime83
         { FaultRule(session, rule, "M5-AUTHORED-EFFECT", error.Message); }
     }
 
-    private static bool IsDirectCondition83(string className) => className is
+    internal static bool HasWaitHandler89(string className) => className == "Wait";
+
+    internal static bool IsDirectCondition83(string className) => className is
         "SPADCheck" or "WaitDerailmentRule" or "WaitTrainStopStart" or "MultiJunctionAlignCheck"
         or "VariableCheckRule" or "WaitHTMLPagesRule" or "ConsistCheckRule" or "TriggerCheckRule"
         or "ResourceCheckRule" or "WaitMinimapScreen" or "SpeedingCheck" or "TimeCheck" or WaitCameraRule98.Class or WaitHudClickRule98.Class or DisabledHudNotifyRule98.Class or WaitDriverRules98.DriverClass or WaitWaybillRule98.Class or MultiResourceRule98.Class;
@@ -351,10 +353,8 @@ public sealed partial class CompiledSessionRuntime83
             ?? throw new InvalidDataException("No authoritative condition owner: " + rule.ClassName);
     }
 
-    private void ApplyDirectEffect83(CompiledSessionInstance83 session, CompiledSessionRuleInstance83 rule, JsonElement properties, double clock)
+    internal static CompiledSessionEffectKind83? DirectEffectKind83(string className) => className switch
     {
-        CompiledSessionEffectKind83 kind = rule.ClassName switch
-        {
             "DriverSetupRule" or "DriverScheduleRule" or TimetableRule98.Class => CompiledSessionEffectKind83.Drivers,
             "DriverCommandRule" or DriverCommandRules98.FilterClass => CompiledSessionEffectKind83.Commands,
             "QuickDrive" or "StartupOptions" => CompiledSessionEffectKind83.QuickDrive,
@@ -380,8 +380,13 @@ public sealed partial class CompiledSessionRuntime83
             "ShowVariableRule" => CompiledSessionEffectKind83.Variable,
             "CleanUpDerailedTrains" => CompiledSessionEffectKind83.Cleanup,
             "ConsistDataHandler" or PowerStationRule98.Class or MultiplayerRule98.Class => CompiledSessionEffectKind83.ConsistData,
-            _ => throw new InvalidDataException("No direct authored class handler: " + rule.ClassName),
-        };
+        _ => null,
+    };
+
+    private void ApplyDirectEffect83(CompiledSessionInstance83 session, CompiledSessionRuleInstance83 rule, JsonElement properties, double clock)
+    {
+        var kind = DirectEffectKind83(rule.ClassName)
+            ?? throw new InvalidDataException("No direct authored class handler: " + rule.ClassName);
         var result = TypedHost83.ApplyAuthoredEffect(new(session.Id, rule.RuleIndex, rule.ClassName, rule.Method, properties, kind)
             { SourceProgramSha25698 = rule.ProgramSha256 });
         if (!result.Applied) throw new InvalidDataException(result.Error ?? "Effect owner refused " + rule.ClassName);

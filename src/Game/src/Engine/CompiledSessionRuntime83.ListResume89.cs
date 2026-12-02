@@ -6,8 +6,10 @@ public sealed partial class CompiledSessionRuntime83
 {
     // Version-tagged typed-local evidence, not a numeric value that could alias
     // an old VM/imported local. Absent/other values remain legacy ambiguity.
-    private static bool IsDirectList89(CompiledSessionRuleInstance83 rule)=>
-        rule.ClassName is "OrderedListRule" or "SimultaneousListRule" || AdditionalListKind98(rule.ClassName) is not null;
+    internal static bool HasStandardListHandler89(string className) =>
+        className is "OrderedListRule" or "SimultaneousListRule";
+    private static bool IsDirectList89(CompiledSessionRuleInstance83 rule) =>
+        HasStandardListHandler89(rule.ClassName) || AdditionalListKind98(rule.ClassName) is not null;
     private static int KnownDirectListPause89(CompiledSessionRuleInstance83 rule)=>rule.TryGetLocal(8)is{Kind:SnapshotLocal83.KindString} value?value.StringValue switch
     {"authored-list-pause89/1:unpaused"=>1,"authored-list-pause89/1:paused"=>2,_=>0}:0;
     private static void MarkDirectListPause89(CompiledSessionRuleInstance83 rule,bool paused)

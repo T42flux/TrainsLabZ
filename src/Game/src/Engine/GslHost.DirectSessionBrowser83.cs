@@ -212,10 +212,12 @@ public sealed partial class GslHost
         RefreshDirectSequence83();
     }
 
+    internal static bool UsesSessionMessage83(string className) => className == "MessagePopupRule";
+
     public CompiledSessionEffectResult83 ApplyDirectAuthoredBrowser83(CompiledSessionEffectRequest83 request)
     {
         var p=request.Properties;
-        if(request.ClassName=="MessagePopupRule")
+        if(UsesSessionMessage83(request.ClassName))
         {
             // Original MessagePopupRule::CreateBrowser keeps its current Browser
             // until OnBrowserClosed clears that exact source identity. Resuming

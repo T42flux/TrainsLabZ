@@ -50,6 +50,8 @@ public static class NativeRouteQuickDriveDefaults115
         new("QuickDrive","401543:1184","c33a2d78d2071f55a97cb2fe519b9f293ed3d1758da38095c451da3649ec0e43"),
         new("ConsistDataHandler","401543:1180","8f62ec54d30b0fe3c2863f8b8a6d121ce327ea3187c4e814d220629d976d0d1e"),
     ];
+    internal static bool OwnsService115(string className) => Services.Any(service => service.ClassName == className);
+
     private static Dictionary<string,JsonElement> Properties(string name)
     {
         object values=name switch

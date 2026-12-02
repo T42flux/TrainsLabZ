@@ -164,6 +164,19 @@ internal static partial class SurveyorGlobalRuleTemplates98
             source.GetProperty("kuid").GetString()!, instance, -1);
     }
 
+    internal static HashSet<string> AvailableFromCatalogue98(CompiledSessionCatalog83 catalogue)
+    {
+        static object Binding(CompiledSessionProgram83 program) => new
+        {
+            program.ProgramKey, program.ScriptClass, program.LibrarySha256, program.ContentSha256, program.UnsupportedCodes,
+        };
+        return Available(JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            programs = catalogue.Programs.Select(Binding),
+            blockedPrograms = catalogue.BlockedPrograms.Select(Binding),
+        }, CompiledSessionCatalog83.JsonOptions));
+    }
+
     internal static HashSet<string> Available(byte[] catalogueBytes)
     {
         using var catalogue = JsonDocument.Parse(catalogueBytes);

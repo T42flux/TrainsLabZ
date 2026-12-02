@@ -7,7 +7,7 @@ public sealed partial class CompiledSessionRuntime83
     private const string ProgressiveMode98 = "progressive-list-rule.progress-mode";
     private const string RandomCursor98 = "random-list-rule.random-child";
 
-    private static AuthoredListKind98? AdditionalListKind98(string className) => className switch
+    internal static AuthoredListKind98? AdditionalListKind98(string className) => className switch
     {
         "ProgressiveListRule" => AuthoredListKind98.Progressive,
         "RandomListRule" => AuthoredListKind98.Random,

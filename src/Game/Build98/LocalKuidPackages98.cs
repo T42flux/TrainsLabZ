@@ -559,7 +559,8 @@ public static partial class AssetLoader
         if (File.Exists(target) || Directory.Exists(target)) return;
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
         string source = PortablePath98(stage, name);
-        if (Directory.Exists(source)) Directory.Move(source, target);
+        if (Directory.Exists(source))
+            global::TrainzLab.Engine.Surveyor.SaveIntegration.SurveyorSaveArtifactFileSystem.MoveNewDirectory98(source, target);
         else File.Move(source, target);
     }
 }

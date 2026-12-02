@@ -38,8 +38,8 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 from check_vehicle_import98 import (  # noqa: E402
-    CLASSIC_MAX_BUILD, Locator, authored_product_queue, kuid_of, parse_full_kuid, safe, truthy,
-    validate_queue_product, validate_resource_queue_product,
+    CLASSIC_MAX_BUILD, Locator, authored_product_queue, kuid_of, parse_full_kuid, queue_instance_mesh,
+    safe, truthy, validate_queue_product,
 )
 from import_local_kuid98 import SOURCE_ERRORS, checked_key, label, rights_restricted, safe_member, scalar, write_json  # noqa: E402
 from classic_vehicle_materials98 import ClassicVehicleConversion  # noqa: E402
@@ -180,7 +180,7 @@ def prepare(vehicle, output, stock_physics=STOCK_PHYSICS, product_bindings=None,
         if "queues" in cfg and (not isinstance(source_queues, dict) or not source_queues):
             raise ValueError("Original train queues are not a nonempty typed configuration container")
         choices = product_bindings or {}
-        queue_rows, queue_sources, queue_references = [], {}, set()
+        queue_rows, queue_sources, queue_models, queue_references = [], {}, {}, set()
         for name, queue in source_queues.items():
             try:
                 reference, capacity, quantity, explicit_filter, attachments = authored_product_queue(queue)
@@ -196,10 +196,12 @@ def prepare(vehicle, output, stock_physics=STOCK_PHYSICS, product_bindings=None,
                 raise ValueError("A vehicle queue provider changed its original Product without a binding")
             try:
                 validate_queue_product(product_cfg, reference, physical)
-                validate_resource_queue_product(product_cfg, explicit_filter, attachments)
+                instance_mesh = queue_instance_mesh(product_cfg, explicit_filter, attachments, capacity)
             except ValueError as error:
                 raise ValueError(f"{name} {label(physical)}: {error}") from error
             queue_sources[role] = product, owner
+            if instance_mesh is not None:
+                queue_models[role] = instance_mesh
             queue_references.add(reference)
             prepared_queue = dict(name=name, capacity=capacity, requested=list(reference), provider=list(physical))
             if attachments:
@@ -254,9 +256,13 @@ def prepare(vehicle, output, stock_physics=STOCK_PHYSICS, product_bindings=None,
         body.unpack(raw / "body")
         engine.unpack(raw / "engine")
         for role, (product, _) in queue_sources.items():
-            member = raw / role / "config.chump"
-            member.parent.mkdir()
-            member.write_bytes(product.read("config.chump"))
+            if role in queue_models:
+                product.read("config.chump")
+                product.unpack(raw / role)
+            else:
+                member = raw / role / "config.chump"
+                member.parent.mkdir()
+                member.write_bytes(product.read("config.chump"))
         cv_entries = []
         body_levels, lod = levels(body, slots["default"]["mesh"])
         bogey_sources = {}
@@ -348,6 +354,18 @@ def prepare(vehicle, output, stock_physics=STOCK_PHYSICS, product_bindings=None,
         rear = gl(body_attachments["a.limback"]["position"])
         if front[2] <= 0 or rear[2] >= 0:
             raise ValueError("Original coupler distances do not straddle the body origin")
+        for ordinal, queue in enumerate(queue_rows):
+            role = f"product-{ordinal}"
+            if role not in queue_models:
+                continue
+            product, _ = queue_sources[role]
+            mesh = queue_models[role]
+            if mesh not in product.prepared.files or skeleton(product.read(mesh)):
+                raise ValueError(f"{queue['name']} requires an existing rigid Product mesh without a skeleton")
+            parts, model, source_sha = cv.mesh(product, PurePosixPath(role), mesh, f"{label(vehicle)}/{role}/{mesh}", False)
+            if not parts or model["attachments"] or any(part["parent"] is not None for part in parts):
+                raise ValueError(f"{queue['name']} requires a rigid Product mesh without nested model owners")
+            queue["instanceMesh"] = {"source": mesh, "sourceMeshSha256": source_sha, "parts": parts}
         cv.mesh_file(stage / "meshes.bin")
         (stage / "textures").mkdir()
         for name, image in cv.images.items():
@@ -356,7 +374,10 @@ def prepare(vehicle, output, stock_physics=STOCK_PHYSICS, product_bindings=None,
         for point, index in enumerate(mounts):
             sources[f"bogey-{point}"] = bogey_sources[index][3].provenance()
         for role, (product, owner) in queue_sources.items():
-            sources[role] = dict(owner.provenance(), members={"config.chump": product.pins["config.chump"]})
+            provenance = owner.provenance()
+            if role not in queue_models:
+                provenance["members"] = {"config.chump": product.pins["config.chump"]}
+            sources[role] = provenance
         spec = {"schema": "trainzlab-local-vehicle-preparation/2", "kuid": list(vehicle),
                 "name": scalar(cfg, "username", scalar(cfg, "name")), "massKg": mass, "enginespec": list(engine_ref),
                 "origin": scalar(cfg, "origin", ""), "company": scalar(cfg, "company", ""),

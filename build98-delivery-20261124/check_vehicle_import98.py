@@ -34,7 +34,7 @@ sys.path[:0] = [str(HERE)] + [str(LAB / relative) for relative in (
     "tools/content", "tools/research/scripts", "artifacts/build92-fix2-20261105")]
 
 from import_local_kuid98 import (SOURCE_ERRORS, JaArchive, checked_key, config_key, folder_key, label, scalar,  # noqa: E402
-                                 parse_jirf, scan_cdp, scan_folder, scan_ja)
+                                 parse_jirf, safe_member, scan_cdp, scan_folder, scan_ja)
 from classic_vehicle_materials98 import material_gap, material_kind  # noqa: E402
 
 MOBILE = Path("C:/Users/tracy/Downloads/Trainz mobile/files (main trainz assets)/TrainzResources")
@@ -289,11 +289,27 @@ def authored_product_queue(queue):
     return reference, capacity, quantity, explicit_filter, attachments
 
 
-def validate_resource_queue_product(config, explicit_filter, attachments):
+def queue_instance_mesh(config, explicit_filter, attachments, capacity):
     if not explicit_filter and not attachments:
-        return
-    if safe(config, "instance-type") != "resource" or config.get("mesh-table", {}) != {} or "product-texture" in config:
+        return None
+    kind = safe(config, "instance-type")
+    table = config.get("mesh-table", {})
+    if kind == "resource" and table == {} and "product-texture" not in config:
+        return None
+    if kind != "instance" or "product-texture" in config:
         raise ValueError("requires an item-mesh or product-texture receiver for this Product")
+    if len(attachments) != capacity or capacity > 256:
+        raise ValueError("instance cargo requires one unique authored attachment point per unit and at most 256 units")
+    if not isinstance(table, dict) or set(table) != {"default"}:
+        raise ValueError("requires a multi-variant or another item-mesh receiver for this Product")
+    mesh = table["default"]
+    if (not isinstance(mesh, dict) or set(mesh) - {"mesh", "auto-create"} or safe(mesh, "auto-create") != 1 or
+            any(name in config for name in ("script", "class"))):
+        raise ValueError("requires a scripted or animated item-mesh receiver for this Product")
+    path = safe(mesh, "mesh")
+    if not isinstance(path, str) or not path.casefold().endswith(".im"):
+        raise ValueError("requires an instance Product with one authored IM mesh")
+    return safe_member(path).as_posix().casefold()
 
 
 def validate_queue_product(config, requested, physical):
@@ -330,7 +346,9 @@ def queue_inventory(locator, queues, product_sources, dependencies):
             continue
         try:
             validate_queue_product(product.config, reference, product.key)
-            validate_resource_queue_product(product.config, explicit_filter, attachments)
+            mesh = queue_instance_mesh(product.config, explicit_filter, attachments, capacity)
+            if mesh is not None:
+                row["instanceMesh"] = mesh
         except ValueError as error:
             row.update(status="unsupported", reason=str(error))
             continue
