@@ -244,7 +244,7 @@ public sealed partial class SurveyorEditorSession
                 throw new InvalidOperationException("The track ends before the vehicle can rotate in place.");
             var coordinate = Reverse96(shifted.Coordinate);
             edits[ordinal] = NativeTrainPlacement93.DescribeAt98(route, edit.Name, ordinal,
-                edit.Layer, coordinate, !edit.Reversed);
+                edit.Layer, coordinate, !edit.Reversed) with { RunningNumber98 = edit.RunningNumber98 };
         }
         else
         {

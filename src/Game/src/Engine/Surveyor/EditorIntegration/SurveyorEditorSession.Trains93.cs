@@ -244,6 +244,21 @@ public sealed partial class SurveyorEditorSession
         edits[ordinal] = edits[ordinal] with { Name = name };
         ChangeNativeTrain93("Name native vehicle", () => _nativeTrains93!.Edit(train, edits));
     }
+    public void SetNativeTrainRunningNumber98(NativeEditorTrainKey93 train, int ordinal, string number)
+    {
+        var selected = CurrentTrainVehicle98(train, ordinal);
+        var frame = selected.Vehicles[ordinal];
+        if (frame.RunningNumber98 is null || !_actualScene18.Assets.PreparedVehicles98.Any(vehicle =>
+                vehicle.Resource == frame.Resource && vehicle.AlphaNumbers98 is not null))
+            throw new InvalidOperationException("This vehicle has no admitted running-number edit owner.");
+        if (number.Length > 6 || number.Any(digit => !char.IsAsciiDigit(digit)))
+            throw new ArgumentException("Enter up to six digits for the original road number.");
+        if (frame.RunningNumber98 == number) return;
+        var edits = NativeTrainEdits93(selected);
+        edits[ordinal] = edits[ordinal] with { RunningNumber98 = number };
+        ChangeNativeTrain93("Change vehicle running number", () => _nativeTrains93!.Edit(train, edits));
+    }
+
     private NativeTrainVehicleEdit93[] NativeTrainEdits93(NativeEditorTrain93 train)
     {
         var bank=new NativeTrainAuthoringBank93(train.Key.Session?_nativeTrains93!.ProfileBytes():_nativeTrains93!.RouteBytes(),
@@ -251,7 +266,7 @@ public sealed partial class SurveyorEditorSession
         byte[] raw=bank.Record(train.Key.Id);
         return train.Vehicles.Select(v=>
         {
-            int p=v.ActorOffset+1;var position=new Native.SurveyorNativeCoordinate(System.Buffers.Binary.BinaryPrimitives.ReadInt16LittleEndian(raw.AsSpan(p,2)),System.Buffers.Binary.BinaryPrimitives.ReadInt16LittleEndian(raw.AsSpan(p+2,2)),NativeTrainAuthoringBank93.U(raw,p+4),NativeTrainAuthoringBank93.U(raw,p+8),NativeTrainAuthoringBank93.U(raw,p+12));return new NativeTrainVehicleEdit93(v.Ordinal,v.Name,v.Layer,v.Coordinate,position,NativeTrainAuthoringBank93.U(raw,v.ActorOffset+17),v.Reversed);
+            int p=v.ActorOffset+1;var position=new Native.SurveyorNativeCoordinate(System.Buffers.Binary.BinaryPrimitives.ReadInt16LittleEndian(raw.AsSpan(p,2)),System.Buffers.Binary.BinaryPrimitives.ReadInt16LittleEndian(raw.AsSpan(p+2,2)),NativeTrainAuthoringBank93.U(raw,p+4),NativeTrainAuthoringBank93.U(raw,p+8),NativeTrainAuthoringBank93.U(raw,p+12));return new NativeTrainVehicleEdit93(v.Ordinal,v.Name,v.Layer,v.Coordinate,position,NativeTrainAuthoringBank93.U(raw,v.ActorOffset+17),v.Reversed) { RunningNumber98 = v.RunningNumber98 };
         }).ToArray();
     }
     public void DeleteNativeTrain93(NativeEditorTrainKey93 train)

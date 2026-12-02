@@ -65,7 +65,7 @@ internal static class PreparedElectricVehicle98
             throw new InvalidDataException("Prepared electric engine has a different source identity or kind.");
         var motor = Section(config, "motor");
         var mass = Section(config, "mass");
-        float build = Number(config, "trainz-build");
+        float? build = config.Fields.Any(field => field.Name == "trainz-build") ? Number(config, "trainz-build") : null;
         float maxAccel = Number(motor, "max-accel");
         float maxDecel = Number(motor, "max-decel");
         float speed = Number(motor, "maxspeed");
@@ -84,8 +84,8 @@ internal static class PreparedElectricVehicle98
             MaxSpeedMps = speed,
             RawMaxAccelLbf = maxAccel,
             RawMaxDecelLbf = maxDecel,
-            MaxAccelLbf = NativeEngineLimits.Acceleration(maxAccel, build),
-            MaxDecelLbf = NativeEngineLimits.Deceleration(maxDecel, build),
+            MaxAccelLbf = NativeEngineLimits.Acceleration(maxAccel, build ?? NativeEngineLimits.MissingBuild),
+            MaxDecelLbf = NativeEngineLimits.Deceleration(maxDecel, build ?? NativeEngineLimits.MissingBuild),
             Adhesion = Number(motor, "adhesion"),
             FuelMassKg = Number(mass, "fuel") * Number(mass, "scale", 1),
             MotorResistance = resistance,
@@ -193,7 +193,7 @@ internal static class PreparedElectricVehicle98
     }
 
     internal static CabCatalogue Cab(string directory, JsonElement row, SurveyorNativeConfig body, int meshBase,
-        List<MeshData> meshes)
+        List<MeshData> meshes, out (CabControlSources.Interior Source, string Digest)? controls)
     {
         var description = row.GetProperty("cab");
         var resource = PreparedLocalVehicleStore98.Kuid(description.GetProperty("kuid"));
@@ -202,8 +202,8 @@ internal static class PreparedElectricVehicle98
             config.ReadText("kind") != "interior")
             throw new InvalidDataException("Prepared cab identity differs from the original traincar.");
         string member = PreparedLocalVehicleStore98.Text(description, "sourceMesh");
-        if (PreparedLocalVehicleStore98.Hash(ReadMember(directory, row, "interior", member, 64 * 1024 * 1024)) !=
-            PreparedLocalVehicleStore98.Text(description, "sourceMeshSha256"))
+        byte[] originalShell = ReadMember(directory, row, "interior", member, 64 * 1024 * 1024);
+        if (PreparedLocalVehicleStore98.Hash(originalShell) != PreparedLocalVehicleStore98.Text(description, "sourceMeshSha256"))
             throw new InvalidDataException("Prepared cab source mesh differs.");
         var cameraNumber = description.GetProperty("defaultCamera").GetInt32();
         if (cameraNumber < 0 || cameraNumber != Number(config, "cameradefault"))
@@ -230,8 +230,13 @@ internal static class PreparedElectricVehicle98
                 throw new InvalidDataException("Prepared static cab has an unsupported mesh occurrence.");
             parts.Add(new CabPartData { MeshId = meshBase + mesh, Name = name, Source = member,
                 Local = Matrix4.Identity, Material = name, Opacity = opacity });
-            vertices += meshes[mesh].Vertices.Length / MeshData.VertexStrideFloats;
-            triangles += meshes[mesh].TriangleCount;
+        }
+        controls = PreparedElectricCabControls98.Read(directory, row, config, resource, originalShell, member, parts, meshes, meshBase);
+        foreach (var part in parts)
+        {
+            var model = meshes[part.MeshId - meshBase];
+            vertices += model.VertexCount;
+            triangles += model.TriangleCount;
         }
         if (parts.Count == 0) throw new InvalidDataException("The prepared cab has no drawable parts.");
         return new()

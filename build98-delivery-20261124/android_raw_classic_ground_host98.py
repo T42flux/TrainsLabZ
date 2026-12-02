@@ -103,4 +103,13 @@ def apply_android_raw_classic_ground_host98(output, desktop):
             "TrainzLab.Engine.PreparedLegacyMapImports98.TryQueueArchive(userData, temporary, cancellation) ||\n"
             "                TrainzLab.Engine.PreparedRuntimeScenes98.TryQueueArchive(userData, temporary, cancellation))",
         )
+    if any(row["logical"].endswith("/ClassicRawRoutePrepare98.cs") for row in manifest["sources"]):
+        # The picker must look up exact resources in the immutable deployment,
+        # not the effective scene overlay that it can replace on restart.
+        replace("            AndroidAppContext.Install(deployment.Root);",
+                "            AndroidAppContext.Install(deployment.Root);\n"
+                '            AppContext.SetData("TrainzLab.ClassicRouteImport.Stock98", deployment.AssetRoot);')
+        for call in ("TryQueue(userData, source, cancellation)", "QueueFolder(userData, rootName, members, cancellation)"):
+            replace("ClassicSourceImports98." + call, "ClassicSourceImports98." + call[:-1] +
+                    ', AppContext.GetData("TrainzLab.ClassicRouteImport.Stock98") as string)')
     path.write_text(text, encoding="utf-8")

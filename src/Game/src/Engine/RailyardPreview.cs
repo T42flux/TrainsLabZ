@@ -145,8 +145,25 @@ public sealed class RailyardPreview : IDisposable
         return texture;
     }
 
-    private RailyardPart Part(int id,Matrix4 model)=>new(_meshes[id],_materials[Catalog.Visuals.Meshes[id].MaterialId],model,
-        _lighting.TryGetValue(id,out var terms)?terms:throw new InvalidDataException("Original Railyard material missing for mesh "+id));
+    private readonly Dictionary<int, SceneMaterial> _numberMaterials98 = [];
+    private RailyardPart Part(int id, Matrix4 model, PreparedVehicleNumbers98? numbers = null)
+    {
+        var material = _materials[Catalog.Visuals.Meshes[id].MaterialId];
+        if (numbers is not null && numbers.Surfaces.TryGetValue(id, out var surface))
+        {
+            if (!_numberMaterials98.TryGetValue(id, out var numbered))
+            {
+                var image = numbers.TextureFor(surface, "");
+                if (!_textures.TryGetValue(image.Path, out var texture))
+                    _textures.Add(image.Path, texture = new Texture(image));
+                _numberMaterials98.Add(id, numbered = material.WithNumberTexture98(texture));
+            }
+            material = numbered;
+        }
+        var terms = _lighting.TryGetValue(id, out var authored) ? authored :
+            throw new InvalidDataException("Original Railyard material missing for mesh " + id);
+        return new(_meshes[id], material, model, terms);
+    }
     public void Select(RailyardEntry entry)
     {
         if(!Catalog.Entries.Contains(entry))throw new ArgumentException("Vehicle is outside the Railyard catalogue.");
@@ -255,14 +272,15 @@ public sealed class RailyardPreview : IDisposable
     private void BuildVehicleParts98(RailyardEntry entry,NativeVehicleAnimationModel? animation,List<RailyardPart> parts)
     {
         parts.Clear();
+        var numbers = Catalog.PreparedVehicles98.FirstOrDefault(vehicle => vehicle.Template.Kuid == entry.Kuid)?.AlphaNumbers98;
         for(int i=0;i<entry.Template.Parts.Count;i++)
         {
             var p=entry.Template.Parts[i];
             Matrix4 parent=p.PreviewMount98 ??
                 (Matrix4.CreateRotationY(MathHelper.DegreesToRadians(p.YawDeg))*Matrix4.CreateTranslation(p.Offset));
             if(animation?.PartInstancePoses(i) is {} instances)
-                foreach(var pose in instances)parts.Add(Part(p.MeshId,pose*parent));
-            else parts.Add(Part(p.MeshId,(animation?.PartPose(i)??p.BoneMatrix)*parent));
+                foreach(var pose in instances)parts.Add(Part(p.MeshId,pose*parent,numbers));
+            else parts.Add(Part(p.MeshId,(animation?.PartPose(i)??p.BoneMatrix)*parent,numbers));
         }
     }
     /// <summary>The showroom has no train simulation. Its explicit desktop task

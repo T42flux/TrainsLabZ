@@ -4,7 +4,11 @@ using TrainzLab.Engine.Surveyor.Backend20;
 
 namespace TrainzLab.Engine;
 
-public sealed record NativeVehicleSource93(string Member,uint TrainId,int Ordinal,SurveyorNativeKuid Resource,bool Reversed,string Name,int BodyOffset,int BodyLength,int CoordinateOffset,SurveyorNativeCoordinate Position,uint YawBits,byte Layer,NativeTrackCoordinate Coordinate,bool Legacy,bool FrontConnected,bool RearConnected,string BodySha256,NativeDomainFrame93 Body);
+public sealed record NativeVehicleSource93(string Member,uint TrainId,int Ordinal,SurveyorNativeKuid Resource,bool Reversed,string Name,int BodyOffset,int BodyLength,int CoordinateOffset,SurveyorNativeCoordinate Position,uint YawBits,byte Layer,NativeTrackCoordinate Coordinate,bool Legacy,bool FrontConnected,bool RearConnected,string BodySha256,NativeDomainFrame93 Body)
+{
+    internal byte[] ReadRunningNumberField98() =>
+        NativeVehicleNumberField98.Read(Body.Capture(), CoordinateOffset - BodyOffset).ToArray();
+}
 public sealed record NativeTrainSource93(NativeDomainKey93 Key,int RecordOffset,uint Version,NativeTrackCoordinate? Head,IReadOnlyList<NativeVehicleSource93> Vehicles,string RecordSha256,NativeDomainFrame93 Record);
 
 /// <summary>Both real train banks: route TRC and the bounded third profile DAT

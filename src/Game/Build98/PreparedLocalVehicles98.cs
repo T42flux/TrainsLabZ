@@ -27,6 +27,7 @@ internal sealed record PreparedLocalVehicle98(
     internal CabCatalogue? Interior { get; init; }
     internal VehicleRenderAttachments.Vehicle? RenderAttachment { get; init; }
     internal PreparedElectricAudio98? ElectricAudio { get; init; }
+    internal PreparedVehicleNumbers98? AlphaNumbers98 { get; init; }
     internal PreparedDieselAudio98? DieselAudio { get; init; }
     internal PreparedHornAudio98? HornAudio { get; init; }
     internal PreparedGarrattAudio98? GarrattAudio { get; init; }
@@ -39,6 +40,8 @@ internal sealed record PreparedLocalVehicle98(
         : null;
     internal CabControlSources.Interior? GarrattCabSource98 { get; init; }
     internal (CabControlSources.Interior Source, string Digest)? ClassicSteamCab98 { get; init; }
+    internal (CabControlSources.Interior Source, string Digest)? ClassicElectricCab98 { get; init; }
+    internal PreparedClassicCabAudio98? ClassicElectricCabAudio98 { get; init; }
     internal PreparedClassicCabAudio98? ClassicSteamCabAudio98 { get; init; }
     internal GarrattCabNamedSound98? GarrattCabSounds98 { get; init; }
     internal PreparedElectricLamps98? ElectricLamps98 { get; init; }
@@ -400,7 +403,8 @@ public static partial class AssetLoader
             mass <= 0 || powered && mass != PreparedElectricVehicle98.Number(config, "mass"))
             throw new InvalidDataException("Prepared vehicle requires its exact authored enginespec and mass.");
         var dieselAudio = diesel ? PreparedDieselAudio98.Read(directory, row, config, key) : null;
-        var hornAudio = diesel ? PreparedHornAudio98.Read(directory, row, config, key) : null;
+        var hornAudio = diesel || electric && row.TryGetProperty("hornSound", out _)
+            ? PreparedHornAudio98.Read(directory, row, config, key) : null;
         var numberedSteam = PreparedSteamRpmAudio98.Read(directory, row, config, engine?.Kind == "steam-engine");
         var spec = new VehiclePhysicsSpec { Name = name, Traincar = key, EngineKuid = engineKey,
             NumberedSteamAudio98 = numberedSteam,
@@ -458,8 +462,7 @@ public static partial class AssetLoader
             throw new InvalidDataException("The prepared coupler offsets differ from the original attachment frames.");
         var bodyFrames = PreparedLocalVehicleStore98.ReadAttachmentFrames(directory, sourceBody, bodySha);
         bool scriptedElectricLamps = row.TryGetProperty("lamps", out var lampManifest);
-        if (electric && !scriptedElectricLamps && fields.Any(field => field.Name is "fonts" or "fonts-path"))
-            throw new InvalidDataException("Prepared electric requires an authored TrainCar alpha number receiver.");
+        var alphaNumbers = electric ? PreparedVehicleNumbers98.Read(directory, row, config, meshes, meshBase) : null;
         var authoredElectricHeadlights = electric && !scriptedElectricLamps
             ? PreparedAuthoredElectricHeadlights98.Read(config, bodyFrames) : null;
         spec.PreparedBodyAttachments98 = bodyFrames.ToDictionary(frame => frame.Name,
@@ -528,6 +531,14 @@ public static partial class AssetLoader
                     throw new InvalidDataException("The Garratt tender unexpectedly supplies modern rigid bindings.");
                 rearInfluences = PreparedGarrattRearInfluences98.Read(directory, sourceDirectory, meshName, sha, modelKey,
                     sourceParts.Select(MeshId).ToArray(), meshes, clip!);
+                bones.AddRange(rearInfluences.Bones);
+            }
+            else if (electric && clip is not null && bones.Count == 0)
+            {
+                byte[] original = PreparedElectricVehicle98.ReadMember(directory, row, sourceDirectory, meshName,
+                    ClassicStaticIm98.MaximumMemberBytes);
+                rearInfluences = PreparedGarrattRearInfluences98.ReadClassic(original, meshName, sha, modelKey,
+                    sourceParts.Select(MeshId).ToArray(), meshes, clip);
                 bones.AddRange(rearInfluences.Bones);
             }
             skeletons.Add(modelKey, new(meshName, sha, bones, Array.Empty<VehicleAnimationCatalogue.Attachment>()));
@@ -689,6 +700,8 @@ public static partial class AssetLoader
                 variantParts.AsReadOnly()));
         }
         var template = new QuickDriveVehicleTemplate(key, name, spec, parts, spans) { PreparedResource98 = resource };
+        (CabControlSources.Interior Source, string Digest)? electricCabControls = null;
+        var electricCab = electric ? PreparedElectricVehicle98.Cab(directory, row, config, meshBase, meshes, out electricCabControls) : null;
         return new(resource, manifestSha256, template, donor, new(key, occurrences, bogies) { InstanceCargo = cargo.AsReadOnly() },
             skeletons, clips, lod, lighting, shape, groundAttachments, PreparedLocalVehicleStore98.Text(row, "origin"),
             PreparedLocalVehicleStore98.Text(row, "company"), PreparedLocalVehicleStore98.Text(row, "description"))
@@ -701,8 +714,12 @@ public static partial class AssetLoader
                         .ToDictionary(queue => queue.Name, queue => queue.PendingInitialCount, StringComparer.Ordinal))
                 : null,
             AttachmentLod98 = garratt ? PreparedGarrattVehicle98.AttachmentLod(row, parts, bogies) : null,
-            Interior = electric ? PreparedElectricVehicle98.Cab(directory, row, config, meshBase, meshes) : null,
+            Interior = electricCab,
+            ClassicElectricCab98 = electricCabControls,
+            ClassicElectricCabAudio98 = electricCabControls is { } controls
+                ? ReadClassicElectricCabAudio98(directory, row, controls.Source) : null,
             RenderAttachment = electric ? PreparedElectricVehicle98.CabMounts(directory, config, key, sourceBody, bodySha) : null,
+            AlphaNumbers98 = alphaNumbers,
             ElectricAudio = electric ? PreparedElectricAudio98.Read(directory, row, config) : null,
             DieselAudio = dieselAudio,
             HornAudio = hornAudio,

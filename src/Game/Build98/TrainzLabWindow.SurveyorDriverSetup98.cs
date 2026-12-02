@@ -16,13 +16,8 @@ public sealed partial class TrainzLabWindow
     {
         var editor = _surveyorEditor90 ?? throw new InvalidOperationException("Surveyor is not open.");
         var (vehicles, leadVehicles) = editor.DriverSetupVehicles98();
-        using var source = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(_options.AssetsDir,
-            "catalog", "quickdrive_driver_assets.json")));
-        var portraits = source.RootElement.GetProperty("drivers").EnumerateArray()
-            .OrderBy(row => row.GetProperty("order").GetInt32())
-            .Select(row => new DriverSetupPortrait98(row.GetProperty("kuid").GetString()!,
-                row.GetProperty("nativeVersion").GetInt32(), row.GetProperty("name").GetString()!,
-                row.GetProperty("portrait").GetString()!)).ToArray();
+        var portraits = TrainzLab.Assets.ClassicSourceGroundTextures98.DriverCharacter.ReadChoices(_options.AssetsDir, _options.StateDir)
+            .Select(row => new DriverSetupPortrait98(row.BaseKey, row.Version, row.Name, row.Image)).ToArray();
         string[] portraitNames = portraits.Select(portrait => portrait.Name).ToArray();
         string[] owners = Enumerable.Range(-1, 4).Select(index =>
             strings["html_description_owner_" + index.ToString(CultureInfo.InvariantCulture)]).ToArray();
@@ -119,7 +114,10 @@ public sealed partial class TrainzLabWindow
                 string name = row["name"]?.GetValue<string>() ?? "";
                 string suffix = "/" + index.ToString(CultureInfo.InvariantCulture);
                 string? identity = row["driver"]?["kuid"]?.GetValue<string>();
-                int driver = Array.FindIndex(portraits, portrait => portrait.Key == identity);
+                int version = row["driver"]?["version"]?.GetValue<int>() ?? 0;
+                int driver = Array.FindIndex(portraits, portrait => portrait.Key == identity && portrait.Version == version);
+                if (driver < 0 && version == 0)
+                    driver = Array.FindIndex(portraits, portrait => portrait.Key == identity);
                 int owner = (row["owner"] as JsonArray)?[0]?.GetValue<int>() ?? -1;
                 body.Add(
                 [

@@ -105,7 +105,7 @@ public sealed partial class SurveyorEditorSession
                         var position = NativeTrackTraversal.Advance(route, prior.Coordinate, prior.Reversed ? -shift : shift);
                         if (!position.Completed) { fits = false; break; }
                         placed[car] = NativeTrainPlacement93.DescribeAt98(route, prior.Name, car, prior.Layer,
-                            position.Coordinate, prior.Reversed);
+                            position.Coordinate, prior.Reversed) with { RunningNumber98 = prior.RunningNumber98 };
                     }
                     if (!fits || !UnoccupiedTrainPlacement98(placed, resources, source, consist ? null : ordinal)) continue;
                     bool reverse = head == movedHead;

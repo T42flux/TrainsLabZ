@@ -16,16 +16,14 @@ public sealed partial class TrainzLabWindow
         var values = original.DeepClone().AsObject();
         var selector = values["s_driver"]!.AsObject();
         var modes = values["s_options"]!.AsObject();
-        using var roster = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(_options.AssetsDir, "catalog", "quickdrive_driver_assets.json")));
-        var portraits = roster.RootElement.GetProperty("drivers").EnumerateArray().OrderBy(row => row.GetProperty("order").GetInt32())
-            .Select(row => (Kuid: row.GetProperty("kuid").GetString()!, Name: row.GetProperty("name").GetString()!,
-                Image: row.GetProperty("portrait").GetString()!)).ToArray();
+        var portraits = TrainzLab.Assets.ClassicSourceGroundTextures98.DriverCharacter
+            .ReadChoices(_options.AssetsDir, _options.StateDir);
         var setup = draft.Snapshot().Rules.FirstOrDefault(row => row.Kuid == "-16:2025")?.Instance;
         var namedDrivers = setup is { } setupSoup && setupSoup.TryGetProperty("drivers", out var rows)
             ? rows.EnumerateObject().Where(row => uint.TryParse(row.Name, out _))
                 .OrderBy(row => uint.Parse(row.Name, CultureInfo.InvariantCulture))
                 .Select(row => (Name: CompiledSessionProperties83.Text(row.Value, "name"),
-                    Kuid: CompiledSessionProperties83.Text(row.Value, "driver"))).ToArray()
+                    Identity: CompiledSessionProperties83.Find(row.Value, "driver"))).ToArray()
             : [];
         string[] choices = setup is null ? [] : namedDrivers.Length != 0 ? namedDrivers.Select(row => row.Name).ToArray() :
             portraits.Select(row => row.Name).ToArray();
@@ -49,14 +47,22 @@ public sealed partial class TrainzLabWindow
         {
             page.Commands.Clear();
             string name = selector["t_driver"]?.GetValue<string>() ?? "";
-            string? kuid = name.Length == 0 ? portraits.FirstOrDefault().Kuid : namedDrivers.FirstOrDefault(row => row.Name == name).Kuid;
-            string? portrait = kuid is null ? portraits.FirstOrDefault(row => row.Name == name).Image
-                : portraits.FirstOrDefault(row => row.Kuid == kuid).Image;
+            string? portrait;
+            if (name.Length == 0) portrait = portraits.FirstOrDefault()?.Image;
+            else if (namedDrivers.FirstOrDefault(row => row.Name == name).Identity is { } identity)
+            {
+                string key = CompiledSessionProperties83.Scalar(identity);
+                int version = identity.ValueKind == JsonValueKind.Object && identity.TryGetProperty("version", out var revision) &&
+                    revision.TryGetInt32(out int value) ? value : 0;
+                portrait = (portraits.FirstOrDefault(row => row.BaseKey == key && row.Version == version) ??
+                    portraits.FirstOrDefault(row => row.BaseKey == key && row.Source is null))?.Image;
+            }
+            else portrait = portraits.FirstOrDefault(row => row.Name == name)?.Image;
             if (portrait is null && setup is not null && name.Length != 0)
             {
                 selector["t_driver"] = "";
                 name = "";
-                portrait = portraits.FirstOrDefault().Image;
+                portrait = portraits.FirstOrDefault()?.Image;
             }
             string caption = strings["str_property_select_driver"];
             List<RuleText98[]> body =

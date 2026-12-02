@@ -7719,8 +7719,21 @@ public sealed partial class TrainzLabWindow
         });
     }
 
+    private Dictionary<string, string>? _classicDriverPortraitPaths98;
+
     private UiImage? Art(string file)
-        => _shellArt.TryGetValue(file, out UiImage? img) ? img : null;
+    {
+        if (_shellArt.TryGetValue(file, out UiImage? image)) return image;
+        if (_ui is not { } ui ||
+            !file.StartsWith(TrainzLab.Assets.ClassicSourceGroundTextures98.DriverCharacter.PortraitPrefix, StringComparison.Ordinal))
+            return null;
+        _classicDriverPortraitPaths98 ??= TrainzLab.Assets.ClassicSourceGroundTextures98.DriverCharacter.ReadLocal(_options.StateDir)
+            .ToDictionary(row => row.Image, row => row.LocalPortrait!, StringComparer.Ordinal);
+        if (!_classicDriverPortraitPaths98.TryGetValue(file, out string? path)) return null;
+        image = ui.Load(path);
+        _shellArt.Add(file, image);
+        return image;
+    }
 
     private void AddControl(UiControl c) => _shellControls.Add(c);
     private void AddPanel(float x, float y, float w, float h, Vector4 c)

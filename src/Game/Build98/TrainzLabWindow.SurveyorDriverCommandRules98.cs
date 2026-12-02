@@ -21,12 +21,8 @@ public sealed partial class TrainzLabWindow
         var commands = data[DriverCommandRules98.DriverCommands]!.AsObject();
         var commandItems = commands[DriverCommandRules98.Items]!.AsObject();
         var available = ReadDriverRuleAssets98().OrderBy(item => item.Title, StringComparer.Ordinal).ToArray();
-        using var catalogue = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(_options.AssetsDir,
-            "catalog", "quickdrive_driver_assets.json")));
-        var drivers = catalogue.RootElement.GetProperty("drivers").EnumerateArray().Select(asset =>
-            (Name: asset.GetProperty("name").GetString()!, Key: asset.GetProperty("kuid").GetString()!,
-                Version: asset.GetProperty("nativeVersion").GetInt32()))
-            .OrderBy(item => item.Name, StringComparer.Ordinal).ToArray();
+        var drivers = TrainzLab.Assets.ClassicSourceGroundTextures98.DriverCharacter
+            .ReadChoices(_options.AssetsDir, _options.StateDir).OrderBy(item => item.Name, StringComparer.Ordinal).ToArray();
         var page = HudOptionsPage98(title, profile, restore);
         page.RuleScroll98 = true;
         EnsureSurveyorRuleImage98("profile-rules/checkbox-on.png");
@@ -55,8 +51,12 @@ public sealed partial class TrainzLabWindow
         {
             page.Commands.Clear();
             bool once = onceGroup[DriverCommandRules98.Bool]![0]!.GetValue<int>() != 0;
-            string? current = driverGroup[DriverCommandRules98.SelectedAsset]?["kuid"]?.GetValue<string>();
-            string label = drivers.FirstOrDefault(item => item.Key == current).Name ?? "click to select";
+            var selected = driverGroup[DriverCommandRules98.SelectedAsset];
+            string? current = selected?["kuid"]?.GetValue<string>();
+            int version = selected?["version"]?.GetValue<int>() ?? 0;
+            int index = Array.FindIndex(drivers, item => item.BaseKey == current && item.Version == version);
+            if (index < 0) index = Array.FindIndex(drivers, item => item.BaseKey == current && item.Source is null);
+            string label = index >= 0 ? drivers[index].Name : "click to select";
             List<RuleText98[]> rows =
             [
                 [Link("runOnce/boolValue", "Trigger rule once", () =>
@@ -64,9 +64,9 @@ public sealed partial class TrainzLabWindow
                 [new("Driver character to watch the commands list of: "),
                     Link("driverName/assetName", label, () =>
                         choose("Drivers", drivers.Select(item => item.Name).ToArray(),
-                            index => { driverGroup[DriverCommandRules98.SelectedAsset] =
-                                DriverCommandRules98.WriteKuid(drivers[index].Key, drivers[index].Version); Describe(); },
-                            Describe, Math.Max(0, Array.FindIndex(drivers, item => item.Key == current))))],
+                            choice => { driverGroup[DriverCommandRules98.SelectedAsset] =
+                                DriverCommandRules98.WriteKuid(drivers[choice].BaseKey, drivers[choice].Version); Describe(); },
+                            Describe, Math.Max(0, index)))],
                 [new("Wait for a driver character to have a command list that matches this:")],
                 [new("Driver Command")]
             ];

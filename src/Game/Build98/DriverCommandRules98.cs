@@ -28,8 +28,8 @@ internal static partial class DriverCommandRules98
 
     internal static bool RunOnce(JsonElement properties) => CompiledSessionProperties83.Flag(properties.GetProperty(Once), Bool);
     internal static bool Enable(JsonElement properties) => CompiledSessionProperties83.Flag(properties.GetProperty(Mode), Bool);
-    internal static string DriverAsset(JsonElement properties) =>
-        properties.GetProperty(Driver).TryGetProperty(SelectedAsset, out var selected) ? DriverAssignment.Scalar(selected) : "";
+    internal static JsonElement? DriverAsset(JsonElement properties) =>
+        properties.GetProperty(Driver).TryGetProperty(SelectedAsset, out var selected) ? selected : null;
 
     internal static IEnumerable<string> Checked(JsonElement properties) => properties.GetProperty(Checklist)
         .GetProperty(CheckedAssets).EnumerateObject().Select(row => DriverAssignment.Scalar(row.Value));
@@ -84,8 +84,10 @@ public sealed partial class GslHost
 
     private string[] ReadDriverCommandNames98(CompiledSessionConditionRequest83 request)
     {
-        string asset = DriverCommandRules98.DriverAsset(request.Properties);
-        var driver = DriversInProcess83.Drivers.FirstOrDefault(item => item.Kuid == asset);
+        if (DriverCommandRules98.DriverAsset(request.Properties) is not { } identity) return [];
+        var owner = DriversInProcess83;
+        string asset = owner.ResolveDriverAsset98(identity);
+        var driver = owner.Drivers.FirstOrDefault(item => item.Kuid == asset);
         return driver is null ? [] : driver.Commands.Select(row => DriverCommandName98(row.Kuid)).ToArray();
     }
 

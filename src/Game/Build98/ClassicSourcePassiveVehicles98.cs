@@ -36,7 +36,7 @@ public static partial class ClassicSourceGroundTextures98
 
         private static readonly HashSet<string> ProductFields = new(StringComparer.Ordinal)
         {
-            "mass", "instance-type", "product-category", "mesh-table", "icon-texture",
+            "mass", "instance-type", "product-category", "mesh-table", "icon-texture", "allows-mixing", "product-texture",
         };
         private static readonly HashSet<string> CategoryFields = new(StringComparer.Ordinal);
         private static readonly HashSet<string> EngineSoundFields = new(StringComparer.Ordinal)
@@ -76,17 +76,24 @@ public static partial class ClassicSourceGroundTextures98
 
         internal static bool IsConfigOnlyKind(string kind) => kind is "engine" or "product-category";
 
-        internal static void ValidateProductIcon(Source source, CancellationToken cancellation)
+        internal static void ValidateProductTextures(Source source, CancellationToken cancellation)
         {
-            if (source.Owner.Kind != "product" || !source.Owner.Config.TryGetValue("icon-texture", out var field)) return;
-            if (field is not string icon || string.IsNullOrWhiteSpace(icon))
-                throw new InvalidDataException("Invalid authored Classic Product icon-texture: " + source.Owner.Key);
-            string path = ResolveRelative(icon, "");
-            if (!source.Members.ContainsKey(path) && path.EndsWith(".texture", StringComparison.OrdinalIgnoreCase))
-                path += ".txt";
-            if (!source.Members.ContainsKey(path))
-                throw new InvalidDataException("Missing authored Classic Product icon-texture: " + icon);
-            _ = ReadTexture(source.Members, path, cancellation);
+            if (source.Owner.Kind != "product") return;
+            Validate("icon-texture");
+            Validate("product-texture");
+
+            void Validate(string tag)
+            {
+                if (!source.Owner.Config.TryGetValue(tag, out var field)) return;
+                if (field is not string texture || string.IsNullOrWhiteSpace(texture))
+                    throw new InvalidDataException($"Invalid authored Classic Product {tag}: {source.Owner.Key}");
+                string path = ResolveRelative(texture, "");
+                if (!source.Members.ContainsKey(path) && path.EndsWith(".texture", StringComparison.OrdinalIgnoreCase))
+                    path += ".txt";
+                if (!source.Members.ContainsKey(path))
+                    throw new InvalidDataException($"Missing authored Classic Product {tag}: {texture}");
+                _ = ReadTexture(source.Members, path, cancellation);
+            }
         }
 
         private static bool IsHornSoundLengthMetadata(object value) =>
@@ -199,6 +206,8 @@ public static partial class ClassicSourceGroundTextures98
             SurveyorNativeKuid? category = null;
             if (kind == "product")
             {
+                if (config.TryGetValue("allows-mixing", out var mixing) && mixing is not 0)
+                    throw new InvalidDataException($"Raw Classic product {key} field requires another receiver: allows-mixing.");
                 if (Text(config, "instance-type") != "resource" || config.TryGetValue("mesh-table", out var table) &&
                     table is not Dictionary<string, object> { Count: 0 })
                     throw new InvalidDataException("Raw Classic Product requires a resource-only source without item-mesh geometry: " + key);

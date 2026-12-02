@@ -18,9 +18,25 @@ public sealed partial class TrainzLabWindow
     private bool LocalKuidImportAvailable98 => !_localPlayerPage93 &&
         (_options.PickLocalKuidPackage98 is not null || OperatingSystem.IsWindows());
 
+    private bool WindowsLocalKuidPicker98 => OperatingSystem.IsWindows() && _options.PickLocalKuidPackage98 is null;
+
     private void OpenLocalKuidImport98()
     {
         if (_options.PickLocalKuidPackage98 is { } pick) { pick(); return; }
+        StageWindowsLocalImport98(folder: false);
+    }
+
+    private void StageWindowsLocalImport98(bool folder)
+    {
+        if (!OperatingSystem.IsWindows() || _importedWindowsImport98 is not null) return;
+        using var process = System.Diagnostics.Process.GetCurrentProcess();
+        _importedStatus98 = folder ? "Choose an asset or hash folder." : "Choose an asset file.";
+        _importedWindowsImport98 = WindowsLocalImportSelection98.PickAndStage(
+            _options.StateDir, process.MainWindowHandle, folder);
+    }
+
+    private void OpenLocalKuidInbox98()
+    {
         try
         {
             string inbox = Path.Combine(PlayerDataLayout98.Editing(_options.StateDir), "kuid-inbox");
@@ -34,7 +50,7 @@ public sealed partial class TrainzLabWindow
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {
             DebugLog.Add(DebugSeverity.Error, "local-asset-import", error.ToString());
-            _shellMessage = "Could not open the local asset inbox. " + error.Message;
+            _importedStatus98 = "Could not open the local asset inbox. " + error.Message;
         }
     }
 

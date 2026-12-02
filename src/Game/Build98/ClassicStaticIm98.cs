@@ -27,7 +27,7 @@ internal static class ClassicStaticIm98
 
     internal static Part[] ReadBounded(ReadOnlyMemory<byte> original, string memberName, int meshBudget, CancellationToken cancellation,
         List<Attachment>? lampAttachments = null, bool allowTangents = false, List<ClassicRigidImSkeleton98.Bone>? bones = null,
-        bool retainProgressive = false)
+        bool retainProgressive = false, List<ReadOnlyMemory<byte>>? legacyInfluences = null)
     {
         cancellation.ThrowIfCancellationRequested();
         var header = original.Span;
@@ -64,6 +64,10 @@ internal static class ClassicStaticIm98
                 // (TrainzIndexedMeshDefinition::LoadChunk_INFL_SKEL, native 0x2b3b1c). Most original built-in meshes have one.
                 case "INFL" when !emptyInfluences98 && section.Body.Length == 8 &&
                     BinaryPrimitives.ReadUInt64LittleEndian(section.Body.Span) == 100:
+                    emptyInfluences98 = true;
+                    break;
+                case "INFL" when legacyInfluences is { Count: 0 } && !emptyInfluences98 && section.Body.Length > 8:
+                    legacyInfluences.Add(section.Body);
                     emptyInfluences98 = true;
                     break;
                 case "PMIN" when retainProgressive && remaining.IsEmpty && header[8..].StartsWith("IDXM"u8) &&

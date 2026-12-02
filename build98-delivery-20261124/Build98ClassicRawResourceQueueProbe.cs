@@ -14,6 +14,7 @@ string fixture = Path.GetFullPath(Environment.GetEnvironmentVariable("B98_RAW_QU
 string output = Path.GetFullPath(args[1]);
 string assets = Path.GetFullPath(Environment.GetEnvironmentVariable("B98_RAW_QUEUE_ASSETS") ?? args[2]);
 bool baseline = args.Contains("--baseline");
+bool coldReplay = args.Contains("--cold-replay");
 using var specification = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(fixture, "fixture.json")));
 var spec = specification.RootElement;
 string wagon = spec.GetProperty("wagon").GetString()!, product = spec.GetProperty("product").GetString()!,
@@ -45,12 +46,22 @@ foreach (bool archive in new[] { false, true })
         "powered-queue" => "queues require a passive original TrainCar",
         _ => test.Value.TryGetProperty("refusal", out var configuredRefusal) ? configuredRefusal.GetString() : null,
     };
+    if (coldReplay && (baseline || expected is not null)) continue;
     string? detail = null;
     try
     {
-        if (archive)
+        if (coldReplay)
         {
-            using var stream = File.OpenRead(Path.Combine(input, "owners.cdp2"));
+            string inbox = Path.Combine(state, "editing", "kuid-inbox");
+            Require(Directory.Exists(state) && (!Directory.Exists(inbox) || !Directory.EnumerateFiles(inbox).Any()),
+                "Cold replay needs installed state with an empty queue.");
+        }
+        else if (archive)
+        {
+            string path = Path.Combine(input, "owners.cdp2");
+            if (test.Value.TryGetProperty("testArchiveSha256", out var archiveHash))
+                Require(Digest(File.ReadAllBytes(path)) == archiveHash.GetString(), "Exact test CDP bytes changed.");
+            using var stream = File.OpenRead(path);
             Require(ClassicSourceImports98.TryQueue(state, stream), "The CDP2 was unrecognized.");
         }
         else
@@ -71,8 +82,9 @@ foreach (bool archive in new[] { false, true })
         results.Add(new { test = test.Name, transport, detail, queued = 0 });
         continue;
     }
-    Require(detail is null && queued.Length == 1, $"{test.Name}/{transport}: {detail}");
+    Require(detail is null && (coldReplay || queued.Length == 1), $"{test.Name}/{transport}: {detail}");
     string expectedFolder = Path.Combine(fixture, test.Value.GetProperty("host").GetString()!, "vehicles", leaf);
+    if (!coldReplay)
     using (var zip = ZipFile.OpenRead(queued.Single()))
     {
         byte[] Read(string member)
@@ -91,6 +103,10 @@ foreach (bool archive in new[] { false, true })
         foreach (string path in Directory.EnumerateFiles(Path.Combine(expectedFolder, "original"), "*", SearchOption.AllDirectories))
             Require(Read(Path.GetRelativePath(expectedFolder, path).Replace('\\', '/')).AsSpan().SequenceEqual(File.ReadAllBytes(path)),
                 "Original Product, Category or TrainCar member differs from its source.");
+        if (test.Value.TryGetProperty("retainedProduct", out var productMembers))
+            foreach (var member in productMembers.EnumerateObject())
+                Require(Digest(Read("original/product-0/" + member.Name)) == member.Value.GetString(),
+                    "Queued original Product member differs: " + member.Name);
         using var envelope = JsonDocument.Parse(ReadArchiveMember(zip, "package.json"));
         Require(envelope.RootElement.GetProperty("assets").GetArrayLength() == 1,
             "A dependency was published as an independent imported asset.");
@@ -104,6 +120,16 @@ foreach (bool archive in new[] { false, true })
     }
     string actual = Directory.GetFiles(Path.Combine(state, "local", "vehicles"), "vehicle.json", SearchOption.AllDirectories)
         .Select(path => Path.GetDirectoryName(path)!).Single(path => Path.GetFileName(path) == leaf);
+    if (test.Value.TryGetProperty("retainedProduct", out var installedProductMembers))
+    {
+        foreach (var member in installedProductMembers.EnumerateObject())
+            Require(Digest(File.ReadAllBytes(Path.Combine(actual, "original", "product-0", member.Name))) == member.Value.GetString(),
+                "Installed original Product member differs: " + member.Name);
+        using var installed = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(actual, "vehicle.json")));
+        using var host = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(expectedFolder, "vehicle.json")));
+        Require(Same(installed.RootElement.GetProperty("productQueues"), host.RootElement.GetProperty("productQueues")),
+            "Installed Product queue differs from the exact requested and physical provider.");
+    }
     var (prototype, inventory) = ReadVehicle(actual);
     var (oracle, _) = ReadVehicle(expectedFolder);
     string provider = test.Value.TryGetProperty("productProvider", out var physical) ? physical.GetString()! : product;
@@ -128,9 +154,9 @@ foreach (bool archive in new[] { false, true })
 }
 
 string runtime = typeof(AssetLoader).Assembly.Location;
-File.WriteAllText(Path.Combine(output, "result.json"), JsonSerializer.Serialize(new
+File.WriteAllText(Path.Combine(output, coldReplay ? "cold-result.json" : "result.json"), JsonSerializer.Serialize(new
 {
-    passed = true, cases = results.Count, baseline, runtime, runtimeSha256 = Digest(File.ReadAllBytes(runtime)),
+    passed = true, cases = results.Count, baseline, coldReplay, runtime, runtimeSha256 = Digest(File.ReadAllBytes(runtime)),
     producer = typeof(ClassicSourceImports98).Assembly.Location, results,
 }, new JsonSerializerOptions { WriteIndented = true }));
 Console.WriteLine($"PASS {results.Count} raw Classic resource queue cases");

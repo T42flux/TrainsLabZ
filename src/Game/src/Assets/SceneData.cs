@@ -440,6 +440,7 @@ public sealed class SplineAssetInfo
 {
 
     internal bool UsesImportedSplineRoles98 { get; init; }
+    internal bool RigidLegacyRoad98 { get; init; }
     internal bool? VisibleOnMinimap98 { get; init; }
 
     /// <summary>Original legacy ChunkyTrack inputs and generated-surface
@@ -785,6 +786,7 @@ public sealed class ConsistVehicleData
     /// <summary>Exact authored handle/distance/facing input, not a fitted edge pose.</summary>
 
     public AuthoredVehicleSeed? AuthoredSeed { get; set; }
+    internal string? AuthoredRunningNumber98 { get; init; }
 
 }
 

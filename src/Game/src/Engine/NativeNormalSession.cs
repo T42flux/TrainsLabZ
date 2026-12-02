@@ -956,6 +956,13 @@ public sealed partial class NativeNormalSession : IDisposable
         var animationResources = PreparedGeometry97f11.DriverAnimationResources(assets);
         world.ConfigureVehicleAnimations(animationResources.Animations, animationResources.Visibility);
         if (restored) world.ApplyNativeWorldContinuation(request.Restored!);
+        else if (assets.NativeRemainingPlan93 is { } editedVehicles)
+        {
+            var numberOwners = nativeWorld.MovementWorldOrder.ToDictionary(car => (car.SourceConsistIndex, car.SourceVehicleIndex));
+            foreach (var member in editedVehicles.Vehicles.Members)
+                if (member.Source.ReadRunningNumberField98() is { Length: > 0 } field)
+                    world.ImportOriginalRunningNumberField129(numberOwners[(member.Consist, member.Vehicle)], field);
+        }
         world.BindNativeHornEngineApi();
         if(restored)world.ReacquireSavedNativeHorns();
         var preservedUnpublished=restored?request.Restored!.Vehicles

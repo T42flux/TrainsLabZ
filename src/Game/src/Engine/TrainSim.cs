@@ -60,6 +60,7 @@ public sealed class TrainVehicle
         }
     }
     public AuthoredVehicleSeed? AuthoredSeed { get; init; }
+    internal string? AuthoredRunningNumber98 { get; init; }
     /// <summary>Persistent authored-domain owner once explicitly bound. Binding
     /// alone does not schedule motion or replace the fitted gameplay pose.</summary>
     public NativeSourceVehicleGeometry.Vehicle? SourceGeometry { get; internal set; }
@@ -1413,6 +1414,7 @@ public sealed partial class TrainSim
                 Name = source[k].Name,
                 SourceConsistIndex = consistIndex, SourceVehicleIndex = k,
                 AuthoredSeed = source[k].AuthoredSeed,
+                AuthoredRunningNumber98 = source[k].AuthoredRunningNumber98,
                 SourceTraincarKuid = source[k].TraincarKuid,
                 Length = lengths[k],
                 Reversed = reversed[k],

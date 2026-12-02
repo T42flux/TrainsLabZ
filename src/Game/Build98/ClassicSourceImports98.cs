@@ -164,7 +164,9 @@ public static partial class ClassicSourceImports98
         {
             string kind = ClassicSourceGroundTextures98.ReadOwnerKind(configName, bytes);
             return kind is "groundtexture" or "consist" or "scenery" or "track" or "bridge" or "mospeedboard" or "mosignal" ||
-                kind == ClassicSourceGroundTextures98.HtmlAsset.Kind || RawVehicle.IsKind(kind) ? kind :
+                kind is ClassicSourceGroundTextures98.HtmlAsset.Kind or ClassicSourceGroundTextures98.DriverCharacter.Kind or
+                    ClassicSourceGroundTextures98.DriverMesh.Kind ||
+                    RawVehicle.IsKind(kind) ? kind :
                 throw new InvalidDataException("Unsupported authored Classic kind: " + kind);
         }
         catch (Exception error) when (error is NotSupportedException or ArgumentException or EndOfStreamException or OverflowException)
@@ -181,6 +183,8 @@ public static partial class ClassicSourceImports98
             "scenery" or "mospeedboard" or "mosignal" => ClassicStaticScenery98.ValidateOwnerMetadata(configName, config, expected),
             "groundtexture" => ClassicSourceGroundTextures98.ValidateOwnerMetadata(configName, config, expected),
             ClassicSourceGroundTextures98.HtmlAsset.Kind => ClassicSourceGroundTextures98.HtmlAsset.ReadOwner(configName, config, expected).Key,
+            ClassicSourceGroundTextures98.DriverCharacter.Kind => ClassicSourceGroundTextures98.DriverCharacter.ReadOwner(configName, config, expected).Key,
+            ClassicSourceGroundTextures98.DriverMesh.Kind => ClassicSourceGroundTextures98.DriverMesh.ReadOwner(configName, config, expected).Key,
             _ => throw new InvalidDataException("Unsupported Classic source kind: " + kind)
         };
 
@@ -193,6 +197,8 @@ public static partial class ClassicSourceImports98
             "scenery" or "mospeedboard" or "mosignal" => ClassicStaticScenery98.ConvertOwner(files, key, downloadStationId, cancellation),
             "groundtexture" => ClassicSourceGroundTextures98.ConvertOwner(files, key, downloadStationId, cancellation),
             ClassicSourceGroundTextures98.HtmlAsset.Kind => ClassicSourceGroundTextures98.HtmlAsset.Prepare(files, key, downloadStationId, cancellation),
+            ClassicSourceGroundTextures98.DriverCharacter.Kind => ClassicSourceGroundTextures98.DriverCharacter.Prepare(files, key, downloadStationId, cancellation),
+            ClassicSourceGroundTextures98.DriverMesh.Kind => ClassicSourceGroundTextures98.DriverMesh.Prepare(files, key, downloadStationId, cancellation),
             _ => throw new InvalidDataException("Unsupported Classic source kind: " + kind)
         };
 
@@ -249,7 +255,7 @@ public static partial class ClassicSourceImports98
 
         internal void AddVehicleSource(RawVehicle.Source source, CancellationToken cancellation)
         {
-            RawVehicle.ValidateProductIcon(source, cancellation);
+            RawVehicle.ValidateProductTextures(source, cancellation);
             var key = source.Owner.Key;
             if (keys.Contains(key) || keys.Count + vehicleSources.Count >= MaximumAssets || !vehicleSources.TryAdd(key, source))
                 throw new InvalidDataException("Too many or repeated exact Classic KUIDs: " + key);

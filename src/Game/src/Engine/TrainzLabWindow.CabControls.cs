@@ -24,9 +24,10 @@ public sealed partial class TrainzLabWindow
                             .RequireGarrattCab98(owner);
                 }
                 else if (_scene?.Assets.PreparedVehicles98.SingleOrDefault(vehicle =>
-                    vehicle.Template.Kuid == owner.Vehicle.Spec.Traincar && vehicle.ClassicSteamCab98 is not null) is { } localCab)
+                    vehicle.Template.Kuid == owner.Vehicle.Spec.Traincar &&
+                    (vehicle.ClassicSteamCab98 is not null || vehicle.ClassicElectricCab98 is not null)) is { } localCab)
                 {
-                    if (localCab.ClassicSteamCabAudio98 is { } prepared)
+                    if ((localCab.ClassicSteamCabAudio98 ?? localCab.ClassicElectricCabAudio98) is { } prepared)
                         _cabSoundPlayer = new(_audio, prepared, owner, () => world.NativeCabSoundsEligible(owner.Vehicle));
                     else
                         DebugLog.Add(DebugSeverity.Info, "cab-sound", "Classic cab control sound source unavailable: " + owner.Source.Kuid);

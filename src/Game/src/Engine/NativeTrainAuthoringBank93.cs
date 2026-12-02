@@ -12,6 +12,8 @@ public sealed record NativeEditorVehicle93(int Ordinal,SurveyorNativeKuid Resour
     // When present, offsets use the physical profile4 member rather than the legacy container record.
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public uint? HighlandActor98 { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? RunningNumber98 { get; init; }
 }
 public sealed record NativeEditorTrain93(NativeEditorTrainKey93 Key,string Sha256,IReadOnlyList<NativeEditorVehicle93> Vehicles,int TailOffset);
 
@@ -74,7 +76,11 @@ public sealed class NativeTrainAuthoringBank93
                 if(q>end-5||U(block,q)!=2||block[q+4]>1)throw new InvalidDataException("Vehicle Trackside2 frame is invalid.");bool extra=block[q+4]!=0;q+=5;if(extra)q=checked(q+8);
                 if(q>end-36||U(block,q)!=0||U(block,q+12)>1)throw new InvalidDataException("Vehicle source coordinate/coupler frame is invalid.");
                 float distance=BitConverter.UInt32BitsToSingle(U(block,q+8));if(!float.IsFinite(distance)||distance<0||U(block,q+4)>int.MaxValue)throw new InvalidDataException("Vehicle native source coordinate is invalid.");
-                int record=train.Offset;vehicles.Add(new(frame.Ordinal,frame.Resource,block[frame.BodyOffset-9]!=0,new UTF8Encoding(false,true).GetString(block,name,n-1),frame.Layer,new((int)U(block,q+4),distance,U(block,q+12)!=0),frame.BodyOffset-17-record,frame.BodyOffset-record,frame.BodyLength,actor-record,name-record,n,q-record));tail=frame.BodyOffset+frame.BodyLength;
+                int record=train.Offset;
+                var number = NativeVehicleNumberField98.Read(block.AsSpan(frame.BodyOffset, frame.BodyLength), q - frame.BodyOffset);
+                vehicles.Add(new(frame.Ordinal,frame.Resource,block[frame.BodyOffset-9]!=0,new UTF8Encoding(false,true).GetString(block,name,n-1),frame.Layer,new((int)U(block,q+4),distance,U(block,q+12)!=0),frame.BodyOffset-17-record,frame.BodyOffset-record,frame.BodyLength,actor-record,name-record,n,q-record)
+                { RunningNumber98 = number.IsEmpty ? null : NativeVehicleNumberField98.Logical(number) });
+                tail=frame.BodyOffset+frame.BodyLength;
             }
             byte[] row=block.AsSpan(train.Offset,20+train.PayloadLength).ToArray();if(U(block,train.PayloadOffset+4)==9&&vehicles.Count>0)_=new NativeTrainTrailer93(block.AsSpan(tail,train.PayloadOffset+train.PayloadLength-tail).ToArray(),vehicles.Count);result.Add(new(new(Session,train.Id),Hash(row),vehicles.AsReadOnly(),tail-train.Offset));
         }
@@ -124,7 +130,30 @@ public sealed class NativeTrainAuthoringBank93
     internal static byte[] Rename(byte[] record,NativeEditorVehicle93 frame,string actualName)
     {
         if(actualName.Contains('\0'))throw new ArgumentException("Vehicle name cannot contain NUL.");byte[] name=new UTF8Encoding(false,true).GetBytes(actualName+"\0");if(name.Length>1024*1024)throw new ArgumentException("Vehicle name exceeds original bounded string field.");
-        using var output=new MemoryStream();output.Write(record,0,frame.NameOffset-4);output.Write(BitConverter.GetBytes((uint)name.Length));output.Write(name);output.Write(record,frame.NameOffset+frame.NameLength,record.Length-frame.NameOffset-frame.NameLength);byte[] next=output.ToArray();int delta=name.Length-frame.NameLength;
-        W(next,16,checked((uint)((long)U(record,16)+delta)));W(next,frame.BodyOffset-4,checked((uint)(frame.BodyLength+delta)));return next;
+        using var output=new MemoryStream();output.Write(BitConverter.GetBytes((uint)name.Length));output.Write(name);
+        return ReplaceField98(record, frame, frame.NameOffset - 4, frame.NameLength + 4, output.ToArray());
+    }
+
+    internal static byte[] SetRunningNumber98(byte[] record, NativeEditorVehicle93 frame, string value)
+    {
+        var number = NativeVehicleNumberField98.Read(record.AsSpan(frame.BodyOffset, frame.BodyLength),
+            frame.CoordinateOffset - frame.BodyOffset);
+        if (number.IsEmpty) throw new InvalidDataException("The vehicle has no admitted running-number archive field.");
+        if (NativeVehicleNumberField98.Logical(number) == value) return record;
+        return ReplaceField98(record, frame, frame.CoordinateOffset + NativeVehicleNumberField98.FromCoordinate,
+            number.Length, NativeVehicleNumberField98.Encode(value));
+    }
+
+    private static byte[] ReplaceField98(byte[] record, NativeEditorVehicle93 frame, int start, int before, byte[] after)
+    {
+        using var output = new MemoryStream();
+        output.Write(record.AsSpan(0, start));
+        output.Write(after);
+        output.Write(record.AsSpan(start + before));
+        var next = output.ToArray();
+        int delta = after.Length - before;
+        W(next, 16, checked((uint)((long)U(record, 16) + delta)));
+        W(next, frame.BodyOffset - 4, checked((uint)(U(record, frame.BodyOffset - 4) + (long)delta)));
+        return next;
     }
 }

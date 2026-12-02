@@ -348,6 +348,13 @@ public static partial class ClassicSourceGroundTextures98
         }
     }
 
+    internal static TextureImage ReadVehicleNumberGlyph98(string path, byte[] bytes)
+    {
+        var image = DecodeImage(path, bytes);
+        return new() { Path = path, Width = image.Width, Height = image.Height, Rgba = image.Pixels,
+            HasAlpha = image.HasAlpha };
+    }
+
     private static Image DecodeImage(string path, byte[] bytes)
     {
         ReadOnlySpan<byte> data = bytes;

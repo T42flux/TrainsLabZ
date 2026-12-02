@@ -81,6 +81,26 @@ internal sealed partial class ClassicSourceSceneryMaterials98
         return reference;
     }
 
+    internal static PreparedVehicleNumbers98.Surface? ReadNumberSurface98(ReadOnlySpan<byte> material,
+        string meshPath, int fontCount)
+    {
+        var reader = new MaterialReader(material, meshPath);
+        var (name, kind, version) = ReadName(ref reader);
+        var terms = ReadTerms(ref reader, version);
+        if (terms.Count > 32) throw reader.Invalid("invalid number surface material binding count for " + name);
+        PreparedVehicleNumbers98.Surface? result = null;
+        for (int i = 0; i < terms.Count; i++)
+        {
+            var binding = ReadBinding(ref reader);
+            if (PreparedVehicleNumbers98.Match(binding.Reference, fontCount) is not { } surface) continue;
+            if (kind != "onetex" || terms.Count != 1 || binding.Role != 1 || binding.Amount != 1)
+                throw reader.Invalid("unsupported authored number surface material " + name);
+            result = surface;
+        }
+        if (!reader.End) throw reader.Invalid("unexpected trailing number surface material bytes");
+        return result;
+    }
+
     internal VehicleMaterial AddVehicle(ReadOnlySpan<byte> material, string meshPath)
     {
         cancellation.ThrowIfCancellationRequested();
