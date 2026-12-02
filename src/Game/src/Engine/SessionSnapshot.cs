@@ -458,8 +458,12 @@ public sealed class SnapshotIdentity
     public string? AuthoredTerrainSha256 { get; set; }
 }
 
+public sealed record RouteOnlyPlaytestSave98(string Folder, string ManifestSha256);
+
 public sealed class SessionSnapshotDoc
 {
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public RouteOnlyPlaytestSave98? RoutePlaytest98 {get;set;}
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
     public UserSessionSaveIdentity93? UserSession93 {get;set;}
     public bool DynamicMembership { get; set; }

@@ -20,10 +20,21 @@ public sealed partial class TrainzLabWindow
         var locator = NorthbayRouteEditorResume98.Read(_options.StateDir);
         if (locator is not { } saved || !StringComparer.OrdinalIgnoreCase.Equals(saved.Path, envelope))
             throw new InvalidDataException("The map-only editor did not publish the requested save.");
+        var identity = new RouteOnlyPlaytestSave98(Path.GetFileName(saved.Path), saved.ManifestSha256);
+        var prepare = PrepareRouteOnlyLaunch98(source, identity);
+        _surveyorDiscardAuthorized90 = true;
+        BeginShellLoadWithReview98(source, null, null, null, prepare);
+    }
+
+    private Func<SceneAssets, SceneAssets> PrepareRouteOnlyLaunch98(ShellSession source, RouteOnlyPlaytestSave98 identity)
+    {
+        if (!SurveyorNorthbayRouteOnly98.Matches(source))
+            throw new InvalidDataException("An edited route checkpoint requires its matching map-only descriptor.");
+        string envelope = NorthbayRouteEditorResume98.Resolve(_options.StateDir, identity);
         var original = ReadSurveyorContent90(source, true, out var originalBundle);
         if (!original.RouteOnly98 || originalBundle is null)
             throw new InvalidDataException("The original map-only bundle is unavailable.");
-        var (document, currentPath) = SurveyorAuthoringStore93.OpenEnvelope98(saved.Path, saved.ManifestSha256);
+        var (document, currentPath) = SurveyorAuthoringStore93.OpenEnvelope98(envelope, identity.ManifestSha256);
         if (!SurveyorNorthbayRouteOnly98.Matches(document) || document.RuleGraph is not null ||
             document.Rules.Length != 0 || document.ProfileJunctions98 is { Length: > 0 })
             throw new InvalidDataException("A map-only playtest cannot launch an authored session.");
@@ -32,20 +43,46 @@ public sealed partial class TrainzLabWindow
         var pins = new Dictionary<string, string>(original.Pins, StringComparer.OrdinalIgnoreCase);
         AddPlaytestSourcePins98(original.SceneAssetsRoot, source.RouteId, pins);
         var native = PrepareRouteOnlyPlaytest98(source.RouteId, original.SceneAssetsRoot, baseline, current, pins, document);
-        _surveyorDiscardAuthorized90 = true;
-        BeginShellLoadWithReview98(source, null, null, null, assets =>
+        return assets =>
         {
             RequireRouteOnlyBoardSource98(assets, native, baseline, current, document.SourceSha256);
+            SceneAssets prepared;
             if (native.Remaining93 is { } remaining && native.Snapshot.ChangedMembers.All(member =>
                     member == "route/mapfile.trc" || native.Snapshot.LayerMetadata?.CurrentSha256.ContainsKey(member) == true))
             {
                 remaining.Source.UseUnchangedRouteTrack98();
                 var binding = NativeSourceSplineGeometry.RequireCurrentSourceBinding93(assets);
                 string sound = Path.Combine(assets.AssetsDir, "sounds", "scenery", NativeRouteContent111.SceneryFile(assets.MapId));
-                return remaining.PrepareScene93(assets, assets, binding, sound);
+                prepared = remaining.PrepareScene93(assets, assets, binding, sound);
             }
-            return new NativeTopologySceneConsumer93(native).Prepare(assets);
-        });
+            else prepared = new NativeTopologySceneConsumer93(native).Prepare(assets);
+            prepared.RoutePlaytest98 = identity;
+            return prepared;
+        };
+    }
+
+    private bool TryBeginRouteOnlySavedResume98(BrowserSave save, SessionSnapshotDoc snapshot)
+    {
+        if (snapshot.RoutePlaytest98 is not { } identity) return false;
+        try
+        {
+            if (snapshot.UserSession93 is not null || save.Map != SurveyorNorthbayRouteOnly98.Map ||
+                _shellMenu?.Routes.Any(route => route.Id == save.Map) != true)
+                throw new InvalidDataException("The edited Driver save belongs to a different map or session source.");
+            var source = SurveyorNorthbayRouteOnly98.Create();
+            var prepare = PrepareRouteOnlyLaunch98(source, identity);
+            var origin = CaptureBrowserRestorePage98(save);
+            _browserPendingRestore = save.Path;
+            _browserSaved = false;
+            _browserRouteSaves93 = false;
+            BeginShellLoadWithReview98(source, null, origin, null, prepare);
+        }
+        catch (Exception error) when (PreparedLocalVehicleStore98.DataError(error))
+        {
+            _browserPendingRestore = null;
+            _shellMessage = "Edited route save refused: " + error.Message;
+        }
+        return true;
     }
 
     // Route-owned catalogue inputs pin the effective Classic scene alongside the

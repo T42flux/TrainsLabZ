@@ -6,6 +6,7 @@ namespace TrainzLab.Assets;
 public sealed partial class SceneAssets
 {
     public NativeRemainingScenePlan93? NativeRemainingPlan93 {get;private set;}
+    internal RouteOnlyPlaytestSave98? RoutePlaytest98 {get;set;}
 
     internal bool HasVerifiedRouteOnlyPopulation98 => NativeRemainingPlan93 is { } plan &&
         !plan.Source.Hashes.ContainsKey("session/profile.dat") && plan.Vehicles.Consists.Count == Consists.Count;

@@ -19,9 +19,18 @@ internal static class NorthbayRouteEditorResume98
         string[] values = File.ReadAllLines(marker);
         if (values.Length != 2 || !IsSaveName(values[0]) || !IsHash(values[1]))
             throw new InvalidDataException("Northbay's editor locator has an invalid save name or manifest.");
-        string folder = Path.Combine(root, values[0]);
+        return (Resolve(stateDirectory, new(values[0], values[1])), values[1]);
+    }
+
+    internal static string Resolve(string? stateDirectory, RouteOnlyPlaytestSave98 identity)
+    {
+        if (!IsSaveName(identity.Folder) || !IsHash(identity.ManifestSha256))
+            throw new InvalidDataException("The edited route checkpoint has an invalid envelope name or manifest.");
+        string root = Path.Combine(PlayerDataLayout98.LocalRoutes(stateDirectory), "surveyor");
+        string folder = Path.Combine(root, identity.Folder);
         UserSessionRegistry93.NoLinks(folder);
-        return (folder, values[1]);
+        if (!Directory.Exists(folder)) throw new DirectoryNotFoundException("The edited route checkpoint is no longer installed.");
+        return folder;
     }
 
     internal static void Write(string root, string folder, string manifest, bool sessionScope = false)

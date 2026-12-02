@@ -268,7 +268,7 @@ public sealed partial class TrainzLabWindow
         if(_browserSave is not {} save)return;
         var snapshot=ReadSelectedBrowserSnapshot98(save,out string error);
         if(snapshot is null){_shellMessage=error;return;}
-        if(TryBeginUserSavedResume93(save.Path,snapshot.UserSession93,save))return;
+        if(TryBeginRouteOnlySavedResume98(save,snapshot) || TryBeginUserSavedResume93(save.Path,snapshot.UserSession93,save))return;
         var session=_shellMenu!.ForSavedSession(save.Map,snapshot.Identity?.SessionKuid,snapshot.Identity);
         if(session is null){_shellMessage="The saved session content is unavailable.";return;}
         var origin = CaptureBrowserRestorePage98(save);

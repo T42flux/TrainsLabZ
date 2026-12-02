@@ -5,7 +5,8 @@ namespace TrainzLab.Engine;
 
 public sealed partial class TrainzLabWindow
 {
-    private string ShellSavePath => _browserSaveOverride ?? UserQuickSavePath93() ?? Path.Combine(PlayerDataLayout98.Saves(_options.StateDir), _scene!.Assets.MapId, "quick.json");
+    private string ShellSavePath => _browserSaveOverride ?? UserQuickSavePath93() ?? Path.Combine(PlayerDataLayout98.Saves(_options.StateDir), _scene!.Assets.MapId,
+        _scene.Assets.RoutePlaytest98 is null ? "quick.json" : "route-playtest-quick.json");
     /// <summary>The one save writer. Returns false and leaves the existing file untouched
     /// when capture or the atomic write refuses; the player-facing message never contains
     /// the raw exception (the full detail stays in the run log).</summary>
@@ -34,7 +35,8 @@ public sealed partial class TrainzLabWindow
             string saveName=string.IsNullOrWhiteSpace(_shellSaveName)
                 ?BrowserSessionsText.DefaultSaveName:_shellSaveName;
             var continuousMap93=CaptureContinuousMapState93();
-            var doc=new SessionSnapshotDoc {DynamicMembership=true,Identity=SnapshotIdentityBuilder.Capture(_scene.Assets),UserSession93=userIdentity93,SimClock=_clock,
+            var doc=new SessionSnapshotDoc {DynamicMembership=true,Identity=SnapshotIdentityBuilder.Capture(_scene.Assets),UserSession93=userIdentity93,
+                RoutePlaytest98=_scene.Assets.RoutePlaytest98,SimClock=_clock,
                 DriverCommandAssetKuids=_sim.DriverCommandAssets.Initialized?_sim.DriverCommandAssets.Used.ToList():null,
                 UnassignedDrivers=_driverPool.Values.Where(d=>!_sim.Trains.Any(t=>t.Driver?.IdentityKey==d.IdentityKey)).ToList(),
                 EnvironmentTimeHours=_environment.TimeOfDayHours,EnvironmentRate=_environment.Rate,
@@ -322,6 +324,8 @@ public sealed partial class TrainzLabWindow
             if(RouteUserHotRestoreThroughLoading93(ShellSavePath))return;
             var doc=SnapshotStore.Load(ShellSavePath,out string error)??throw new InvalidDataException(error);
             RequireUserSnapshotBeforeRestore93(doc.UserSession93,ShellSavePath);
+            if (doc.RoutePlaytest98 != _scene?.Assets.RoutePlaytest98)
+                throw new InvalidDataException("Saved Driver state requires its exact edited route envelope.");
             var continuousAdmission93=ValidateContinuousMapSave93(doc.Ui);
             ReclaimColdSourceWorld922();
             if(_scene is null || _sim is null || _network is null || _camera is null)throw new InvalidOperationException("No route loaded");
