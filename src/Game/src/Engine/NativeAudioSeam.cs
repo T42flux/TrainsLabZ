@@ -51,6 +51,7 @@ public sealed class NativeAudioSeam
     /// <summary>Create a steam voice with the decoded reference distance, loop flag and rate.
     /// Kind is "steam", "piston" or "smoke".</summary>
     public Action<TrainVehicle,string,string,float,bool,uint>? StartSteamVoice { get; init; }
+    internal Action<TrainVehicle, string, string, float, float, bool, uint, float>? StartNumberedSteamVoice98 { get; init; }
     /// <summary>Set the decoded vtable+0x34 sample rate on a steam voice kind.</summary>
     public Action<TrainVehicle,string,uint>? SetSteamRate { get; init; }
     /// <summary>Set decoded vtable+0x1c gain on a steam voice kind. The historical

@@ -202,7 +202,9 @@ public sealed partial class SurveyorEditorSession
     }
     private Dictionary<string, SurveyorNativeKuid> SplineGetPalette98(bool rails) => TrackPalette18
         .Where(key => SplineAssetIsTrack98(key) == rails)
-        .ToDictionary(key => $"{key.User}:{key.Content}", StringComparer.Ordinal);
+        // Keyed like the link records (signed packed user word with the revision, then content), so a versioned
+        // style is found and two revisions of one asset no longer collide (Claude, 2 Dec 2026).
+        .ToDictionary(key => FormattableString.Invariant($"{unchecked((int)key.PackedUser)}:{key.Content}"), StringComparer.Ordinal);
 
     internal SurveyorNativeKuid? PickSplinePaletteResource98(SurveyorWorldRay ray, bool rails)
     {
@@ -210,7 +212,7 @@ public sealed partial class SurveyorEditorSession
         var palette = SplineGetPalette98(rails);
         var source=CurrentSource20;
         return PickPublishedTrackStretch98(ray,handle=>source.Source?.CompositeParents.ContainsKey(handle)!=true) is { } hit &&
-            SplineSpanMatchesScope98(hit,rails) ? palette.GetValueOrDefault(source.Links[hit].Kuid) : null;
+            SplineSpanMatchesScope98(hit,rails) && palette.TryGetValue(source.Links[hit].Kuid, out var picked) ? picked : null;
     }
 
     internal SurveyorNativeKuid? PickSplineKnotPaletteResource98(uint knot, bool rails)

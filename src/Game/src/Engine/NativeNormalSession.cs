@@ -819,6 +819,8 @@ public sealed partial class NativeNormalSession : IDisposable
         steamCatalog.IncludePrepared98(assets.PreparedVehicles98);
         NativeSoundSpecification.MemberFlags SoundFlags(TrainVehicle car)
         {
+            if (car.Spec.NumberedSteamAudio98 is { } steam)
+                return NativeSoundSpecification.Initialize(steam.Profile, 0);
             if (soundSpecifications.TryGetPreparedDiesel98(car.Spec.Traincar, out var authoredSound))
                 return NativeSoundSpecification.Initialize(authoredSound, 0);
             // Prepared stock without a source-resolved EngineSoundSpec retains the existing passive/electric flags.

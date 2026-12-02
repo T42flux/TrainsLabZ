@@ -40,15 +40,31 @@ public static partial class SplineBuilder
         ExternalSplineLodAsset98 asset, TerrainData terrain, NativePortCurveState state,
         Func<float, Vector3> position, List<ExternalSplineLodModule98> modules)
     {
-        if (link.Kind == "rBkt")
+        if (asset.AttachedSplines.ValueKind == System.Text.Json.JsonValueKind.Object)
         {
-            if (asset.WireKuid != "63290:38022:0" || link.Children.Count != 1 ||
-                source.Links[link.Children[0].Link].Kuid != "63290:38023")
+            if (link.Kind != "rBkt" || link.Children.Count != asset.AttachedSplines.EnumerateObject().Count())
                 throw new InvalidDataException("Authored LOD bridge has a different carried-track owner.");
+            for (int i = 0; i < link.Children.Count; ++i)
+            {
+                var child = asset.AttachedSplines.GetProperty(i.ToString(System.Globalization.CultureInfo.InvariantCulture))
+                    .GetProperty("spline-kuid");
+                var words = child.GetProperty("kuid").GetString()!.Split(':');
+                int user = int.Parse(words[0], System.Globalization.CultureInfo.InvariantCulture);
+                int revision = child.GetProperty("version").GetInt32();
+                string wire = FormattableString.Invariant($"{(user & 0x1ffffff) | revision << 25}:{words[1]}");
+                if (source.Links[link.Children[i].Link].Kuid != wire)
+                    throw new InvalidDataException("Authored LOD bridge has a different carried-track resource.");
+            }
         }
-        else if ((asset.WireKuid == "63290:38023:0") != source.CompositeParents.ContainsKey(link.Id))
+        else if (link.Kind != "tSkt")
             throw new InvalidDataException("Authored LOD rail has a different source placement owner.");
 
+        EmitExternalRouteLodModules98(asset, terrain, state, position, modules);
+    }
+
+    internal static void EmitExternalRouteLodModules98(ExternalSplineLodAsset98 asset, TerrainData terrain,
+        NativePortCurveState state, Func<float, Vector3> position, List<ExternalSplineLodModule98> modules)
+    {
         var curve = state.Curve ?? throw new InvalidDataException("External LOD source link has no native curve.");
         if (!(state.TraversalLength > 0f) || !float.IsFinite(state.TraversalLength) || !(curve.Length > 0f))
             throw new InvalidDataException("External LOD source link has an invalid native length.");

@@ -399,6 +399,7 @@ public sealed class NativeProductionAudio : IDisposable
             SteamClipExists = SteamClipExists,
             RepairMissingSteamMediumFallback = true,
             StartSteamVoice = StartSteamVoice,
+            StartNumberedSteamVoice98 = StartSteamVoiceCore,
             SetSteamRate = SetSteamRate,
             SetSteamPitch = SetSteamPitch,
             ReleaseSteamVoice = ReleaseSteamVoice,
@@ -429,7 +430,9 @@ public sealed class NativeProductionAudio : IDisposable
                 if (car.Spec?.Engine is not { } engine || !(engine.FuelMassKg > 0f))
                     continue;
                 _poweredCars.Add(car);
-                if (!car.Spec.VerifiedNoEngineSoundSpec98 && !_host.Engine.HasPreparedEngineTransitions98(car.Spec.Traincar))
+                if (car.Spec.NumberedSteamAudio98 is { } steam)
+                    Report("steam-numbered-owner", car.SourceKey, steam.Provider + " loops=" + steam.Loops.Length);
+                else if (!car.Spec.VerifiedNoEngineSoundSpec98 && !_host.Engine.HasPreparedEngineTransitions98(car.Spec.Traincar))
                     ReportEngineLoopMissing(car);
             }
         // The announcement/steam key table is PB15-only in the shipped base content.
@@ -909,13 +912,17 @@ public sealed class NativeProductionAudio : IDisposable
         => ResolveSteamClip(car,key) is not null;
 
     private void StartSteamVoice(TrainVehicle car,string kind,string clip,
-        float referenceDistance,bool loop,uint rate)
+        float referenceDistance,bool loop,uint rate) =>
+        StartSteamVoiceCore(car, kind, clip, referenceDistance, AudioEngine.HornMaximumDistance, loop, rate, 1f);
+
+    private void StartSteamVoiceCore(TrainVehicle car, string kind, string clip,
+        float referenceDistance, float maximumDistance, bool loop, uint rate, float gain)
     {
         string tag = "native:"+car.SourceKey+":"+kind+":"+(++_steamVoiceSerial83);
         _steamTags[(car,kind)]=tag;
         _steamVoices83[tag]=car;
-        bool played = _host.Engine.PlayDrivingLoop(clip,tag,PositionOf(car),1f,1f,
-            referenceDistance,AudioEngine.HornMaximumDistance,1f,AudioEngine.VoiceClass.Engine,true,loop);
+        bool played = _host.Engine.PlayDrivingLoop(clip,tag,PositionOf(car),gain,1f,
+            referenceDistance,maximumDistance,1f,AudioEngine.VoiceClass.Engine,true,loop);
         SteamStarts++;
         Report("steam-start",car.SourceKey,
             "kind="+kind+" clip="+clip+" ref="+referenceDistance+" loop="+loop+

@@ -345,7 +345,7 @@ public sealed partial class TrainzLabWindow
         DccButton("hud-stop","Stop",100,8,()=>SetDriverDcc(0),"hud_btn_stop_off.png",live);
         ResolveDecoupleEntryGating(out bool decoupleEnabled,out string? decoupleReason);
         DccButton("hud-decouple",_decoupleMode?"Disable decouple mode":"Enable decouple mode",142,8,ToggleDecoupleMode,_decoupleMode?"hud_btn_decouple_on.png":"hud_btn_decouple_off.png",decoupleEnabled,decoupleReason);
-        bool pantographs98=live&&ActiveTrainHasPantographs98();DccButton("hud-pantographs","Pantographs",100,48,pantographs98?new Action(CyclePantographs98):null,pantographs98&&ActivePantographState98()!=0?"hud_btn_pantographs_on.png":"hud_btn_pantographs_off.png",pantographs98,pantographs98?null:PantographHudDisabledReason89());
+        bool pantographs98=live&&ActiveTrainHasHudPantographs98();DccButton("hud-pantographs","Pantographs",100,48,pantographs98?new Action(CyclePantographs98):null,pantographs98&&ActivePantographState98()!=0?"hud_btn_pantographs_on.png":"hud_btn_pantographs_off.png",pantographs98,pantographs98?null:SteamPantographHudReason98()??PantographHudDisabledReason89());
         DccButton("hud-reverse","Reverse",142,48,ReverseTrainCommand,"hud_btn_reversetrainfacing_off.png",live);
         DccButton("hud-bell","Bell",16,92,()=>{if(!ToggleSelectedNativeRouteBell()&&t is not null)ToggleBell(t);},"hud_btn_bell_off.png",live);
         bool hasDitch89=live&&SelectedHasDitchLights89();

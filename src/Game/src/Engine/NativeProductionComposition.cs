@@ -1914,9 +1914,11 @@ public sealed partial class TrainSim
             // Regulator[4]. A real hot/coast demand must reach the mode2 gain
             // branch instead of the former unconditional absent-owner input.
             var steamDemandOwner=SteamControl(member);
-            bool steamTriggered=_steam[member].Trigger(active,engineControls.Fuel,speed,dt,
-                (int)graphState.Mode,steamDemandOwner is not null,steamDemandOwner?.Thermal.Regulator[4]??0d,
-                steamEngine,_bogeyLists[member].Items,_audioSeam,member);
+            bool steamTriggered = _steam[member].TriggerNumbered98(active, engineControls.Fuel, speed,
+                steamEngine, _bogeyLists[member].Items, _audioSeam, member, steamDemandOwner) ||
+                _steam[member].Trigger(active, engineControls.Fuel, speed, dt,
+                    (int)graphState.Mode, steamDemandOwner is not null, steamDemandOwner?.Thermal.Regulator[4] ?? 0d,
+                    steamEngine, _bogeyLists[member].Items, _audioSeam, member);
             if(!steamTriggered&&_bogeyLists[member].Items.Any(item=>item.SteamChuff!=0))
                 throw new NotSupportedException(
                     "The steam exhaust/chuff trigger ran but no updater call was produced for "+

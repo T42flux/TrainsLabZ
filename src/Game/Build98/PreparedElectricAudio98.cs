@@ -122,6 +122,28 @@ public sealed partial class AudioEngine
         Prewarm(audio.Samples.Keys.Select(audio.Voice));
     }
 
+    internal void BindPreparedSteamRpm98(PreparedSteamRpmAudio98 audio)
+    {
+        // Preflight the complete bank before registering any clips. Different traincars can share a provider.
+        foreach (var (name, bytes) in audio.Samples)
+        {
+            string voice = audio.Voice(name);
+            if (_preparedWaves98.TryGetValue(voice, out var existing))
+            {
+                if (!bytes.AsSpan().SequenceEqual(existing))
+                    throw new InvalidDataException("Conflicting numbered steam sample from " + audio.Provider + ": " + name);
+            }
+            else if (_files.ContainsKey(voice) || _gains.ContainsKey(voice) || _logical.ContainsKey(voice))
+                throw new InvalidDataException("Numbered steam sample conflicts with a registered clip: " + voice);
+        }
+        foreach (var (name, bytes) in audio.Samples)
+        {
+            string voice = audio.Voice(name);
+            if (!_preparedWaves98.ContainsKey(voice)) BindPreparedSample98(voice, bytes);
+        }
+        Prewarm(audio.Samples.Keys.Select(audio.Voice));
+    }
+
     internal void BindPreparedVehicleAudio98(IEnumerable<Assets.PreparedLocalVehicle98> vehicles)
     {
         foreach (var vehicle in vehicles)
@@ -130,6 +152,7 @@ public sealed partial class AudioEngine
             if (vehicle.HighlandC41Audio98 is { } c41) BindPreparedHighlandC41Audio98(c41);
             if (vehicle.DieselAudio is { } diesel) BindPreparedDiesel98(diesel);
             if (vehicle.HornAudio is { } horn) BindPreparedHorn98(horn);
+            if (vehicle.Template.Spec.NumberedSteamAudio98 is { } steam) BindPreparedSteamRpm98(steam);
             if (vehicle.ElectricAudio is not { } audio || _horns.ContainsKey(audio.HornId)) continue;
             foreach (var (role, bytes) in audio.Samples)
                 BindPreparedSample98(audio.Voice(role), bytes);
