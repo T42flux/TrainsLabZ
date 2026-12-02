@@ -40,10 +40,9 @@ internal static class PreparedVehicleQueues98
             if (requested != physical)
             {
                 var obsolete = product.Fields.SingleOrDefault(field => field.Name == "obsolete-table");
-                bool authoredReplacement = obsolete is not null && Container(obsolete).Fields
-                    .Any(field => field.Kind == 13 && field.Value.Length == 8 &&
-                        BinaryPrimitives.ReadUInt32LittleEndian(field.Value) == requested.Content &&
-                        BinaryPrimitives.ReadUInt32LittleEndian(field.Value.AsSpan(4)) == requested.PackedUser);
+                var aliases = obsolete is null ? null : Container(obsolete);
+                bool authoredReplacement = aliases is not null && aliases.Fields
+                    .Any(field => field.Kind == 13 && aliases.ReadKuid(field.Name) == requested);
                 if (!authoredReplacement)
                     throw new InvalidDataException("Prepared queue Product omits its original obsolete binding.");
             }
