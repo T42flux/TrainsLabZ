@@ -24,6 +24,7 @@ public static partial class AssetLoader
     private sealed record PortableKuid98(SurveyorNativeKuid Key, string Original, string Converted,
         string Kind, JsonObject IndexRow, SurveyorNativeKuid[] Dependencies);
     private sealed record PortableMember98(ZipArchiveEntry Entry, string Sha256);
+    private sealed class PortableDependencyUnavailable98(string message) : IOException(message) { }
 
     private static void AdmitLocalKuidInbox98(string assets, string userData, string legacyIndex, string localIndex,
         LocalKuidAddons98 loaded, Dictionary<string, TextureImage> textures, GroundData? ground, bool startup = false)
@@ -47,18 +48,37 @@ public static partial class AssetLoader
                 UserSessionRegistry93.NoLinks(lockPath);
                 using var importLock = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
                 var builtIn = PortableBuiltIns98(assets);
-                foreach (string package in packages)
+                while (packages.Length != 0)
                 {
-                    try
+                    var deferred = new List<(string Path, PortableDependencyUnavailable98 Error)>();
+                    bool admitted = false;
+                    foreach (string package in packages)
                     {
-                        AdmitLocalKuidPackage98(package, local, localIndex, legacyIndex, builtIn, textures, ground, startup, assets);
-                        // The inbox owns this staged copy. Leave the picker source alone.
-                        File.Delete(package);
+                        try
+                        {
+                            AdmitLocalKuidPackage98(package, local, localIndex, legacyIndex, builtIn, textures, ground, startup, assets);
+                            admitted = true;
+                            // The inbox owns this staged copy. Leave the picker source alone.
+                            File.Delete(package);
+                        }
+                        catch (PortableDependencyUnavailable98 error)
+                        {
+                            deferred.Add((package, error));
+                        }
+                        catch (Exception error) when (LocalAddonDataError98(error))
+                        {
+                            AddPackageFailure98(loaded, Path.GetFileName(package), error);
+                        }
                     }
-                    catch (Exception error) when (LocalAddonDataError98(error))
+
+                    // Retry only missing dependencies after progress; a missing chain or cycle stays queued.
+                    if (!admitted)
                     {
-                        AddPackageFailure98(loaded, Path.GetFileName(package), error);
+                        foreach (var (path, error) in deferred)
+                            AddPackageFailure98(loaded, Path.GetFileName(path), error);
+                        break;
                     }
+                    packages = deferred.Select(item => item.Path).ToArray();
                 }
             }
             catch (Exception error) when (LocalAddonDataError98(error))
@@ -116,7 +136,7 @@ public static partial class AssetLoader
         foreach (var row in incoming)
             foreach (var dependency in row.Dependencies)
                 if (!available.Contains(dependency))
-                    throw new InvalidDataException($"{row.Key} requires {dependency}. Import that dependency first or in the same package.");
+                    throw new PortableDependencyUnavailable98($"{row.Key} requires {dependency}. Import that dependency first or in the same package.");
 
         // Stage, hash and decode paths under the inbox before touching the local store.
         string scratch = Path.Combine(Path.GetDirectoryName(package)!, ".admit-" + Guid.NewGuid().ToString("N"));

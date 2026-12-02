@@ -9,6 +9,11 @@ internal static class LocalRoutePackages98
 {
     internal sealed record Batch(int Installed, int Refused, string? LastRefusal);
 
+    private const string MissingGroundPrefix98 = "Local route requires ground texture ";
+
+    private sealed class PendingGroundTexture98(SurveyorNativeKuid key)
+        : IOException(MissingGroundPrefix98 + key) { }
+
     internal static Batch AdmitPending(string state, string assets)
     {
         string inbox = PlayerDataLayout98.RouteInbox(state);
@@ -63,13 +68,16 @@ internal static class LocalRoutePackages98
             if (digest.Length != 64 || digest.Any(c => !"0123456789abcdef".Contains(c))) continue;
             string receipt = Path.Combine(directory, "receipt.json");
             FileStream? claim=null;
+            bool replaceReceipt = false;
             try
             {
                 UserSessionRegistry93.NoLinks(directory);
                 UserSessionRegistry93.NoLinks(receipt);
-                if (File.Exists(receipt)) continue;
+                if (File.Exists(receipt) && !IsLegacyGroundRefusal98(receipt, digest)) continue;
                 claim=TryClaim(Path.Combine(directory,"import.lock"));
-                if (claim is null || File.Exists(receipt)) continue;
+                if (claim is null) continue;
+                replaceReceipt = File.Exists(receipt);
+                if (replaceReceipt && !IsLegacyGroundRefusal98(receipt, digest)) continue;
                 string? destination = local is null ? null : Path.Combine(local, digest);
                 // Publication records pin an absolute envelope path. A retry after the
                 // rename reuses that exact directory and the registry's existing identity.
@@ -79,7 +87,7 @@ internal static class LocalRoutePackages98
                 Console.WriteLine($"Local route imported: {published.Route}, {published.Profile}, {published.Session}");
                 try
                 {
-                    WriteReceipt(receipt,"installed",digest,published.Session,published.Route.ToString(),published.Profile.ToString(),null);
+                    WriteReceipt(receipt,"installed",digest,published.Session,published.Route.ToString(),published.Profile.ToString(),null,replaceReceipt);
                 }
                 catch(Exception receiptError) when(receiptError is IOException or UnauthorizedAccessException)
                 {
@@ -95,7 +103,7 @@ internal static class LocalRoutePackages98
                 if (claim is not null && (error is InvalidDataException ||
                     error is not (IOException or UnauthorizedAccessException)))
                 {
-                    try { WriteReceipt(receipt,"refused",digest,null,null,null,error.Message); }
+                    try { WriteReceipt(receipt,"refused",digest,null,null,null,error.Message,replaceReceipt); }
                     catch(Exception receiptError) when(receiptError is IOException or UnauthorizedAccessException)
                     {
                         Console.Error.WriteLine($"Local route import {digest}: could not write refusal receipt: {receiptError.Message}");
@@ -106,6 +114,23 @@ internal static class LocalRoutePackages98
             finally { claim?.Dispose(); }
         }
         return new(installed, refused, lastRefusal);
+    }
+
+    private static bool IsLegacyGroundRefusal98(string path, string digest)
+    {
+        if (new FileInfo(path).Length > 64 * 1024) return false;
+        try
+        {
+            using var receipt = JsonDocument.Parse(File.ReadAllBytes(path));
+            return receipt.RootElement is { ValueKind: JsonValueKind.Object } row &&
+                row.TryGetProperty("status", out var status) && status.ValueKind == JsonValueKind.String &&
+                status.GetString() == "refused" &&
+                row.TryGetProperty("digest", out var pinned) && pinned.ValueKind == JsonValueKind.String &&
+                pinned.GetString() == digest &&
+                row.TryGetProperty("error", out var error) && error.ValueKind == JsonValueKind.String &&
+                error.GetString()!.StartsWith(MissingGroundPrefix98, StringComparison.Ordinal);
+        }
+        catch (JsonException) { return false; }
     }
 
     private static FileStream? TryClaim(string path)
@@ -164,7 +189,7 @@ internal static class LocalRoutePackages98
             }
             if (publishedDigest == digest)
             {
-                _ = UserNativeEnvelopeAdmission93.AssessPublished(assetsRoot, registry, id);
+                UserSessionSourceCoordinator93.RequireNative(UserNativeEnvelopeAdmission93.AssessPublished(assetsRoot, registry, id));
                 return ("user-session:" + id, routeKey, profileKey);
             }
         }
@@ -210,11 +235,11 @@ internal static class LocalRoutePackages98
         foreach (var section in ground.Sections)
             foreach (var key in ground.PaletteAt(section.X, section.Y))
                 if (key is { } exact && !exact.IsNullResource97f11 && !installed.Contains(exact))
-                    throw new InvalidDataException("Local route requires ground texture " + exact);
+                    throw new PendingGroundTexture98(exact);
     }
 
     private static void WriteReceipt(string path, string status, string digest, string? session,
-        string? route, string? profile, string? error)
+        string? route, string? profile, string? error, bool replaceReceipt)
     {
         string temporary = path + ".pending";
         UserSessionRegistry93.NoLinks(temporary);
@@ -232,6 +257,6 @@ internal static class LocalRoutePackages98
             writer.Flush();
             stream.Flush(true);
         }
-        File.Move(temporary, path);
+        File.Move(temporary, path, overwrite: replaceReceipt);
     }
 }

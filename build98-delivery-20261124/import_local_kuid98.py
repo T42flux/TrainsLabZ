@@ -144,8 +144,8 @@ def safe_member(name):
     parts = raw.split("/")
     for part in parts:
         if (not part or part in (".", "..") or part.endswith((".", " ")) or
-                re.search(r'[<>:"|?*\x00-\x1f]', part) or
-                re.fullmatch(r'(?i:con|prn|aux|nul|com[1-9]|lpt[1-9])', part.split(".")[0]) or
+                re.search(r'[<>:"|?*\x00-\x1f\x7f-\x9f]', part) or
+                re.fullmatch(r'(?i:con|prn|aux|nul|(?:com|lpt)[1-9¹²³])', part.split(".")[0].rstrip()) or
                 part.lower().endswith(".tzarc")):
             raise ValueError(f"Unsupported source member {name}")
     return PurePosixPath(*parts)
@@ -271,10 +271,21 @@ def scan_cdp(path, errors):
 def scan_ja(path, scope, *, requested=None, errors=None):
     archive = scope.enter_context(JaArchive(path))
     groups = {}
+    invalid_roots = set()
     for row in archive.records:
         parts = row["name"].replace("\\", "/").split("/")
         for i, part in enumerate(parts[:-1]):
-            key = folder_key(part)
+            try:
+                key = folder_key(part)
+            except ValueError as error:
+                if requested is None:
+                    if errors is None:
+                        raise
+                    root = "/".join(parts[:i + 1])
+                    if root not in invalid_roots:
+                        invalid_roots.add(root)
+                        errors.append({"source": f"{path}/{root}", "status": "unreadable", "reason": str(error)})
+                break
             if key is not None:
                 if requested is None or key in requested:
                     root = "/".join(parts[:i + 1])
@@ -797,12 +808,16 @@ def same_tree(left, right):
     return True
 
 
+def check_install_tree(staging, target):
+    if target.is_symlink() or (target.exists() and (reparse(target) or not target.is_dir() or not same_tree(staging, target))):
+        raise ValueError(f"Existing unindexed payload differs at {target}")
+
+
 def install_tree(staging, target):
+    check_install_tree(staging, target)
     target.parent.mkdir(parents=True, exist_ok=True)
     if not target.exists():
         staging.rename(target)
-    elif not same_tree(staging, target):
-        raise ValueError(f"Existing unindexed payload differs at {target}")
 
 
 def data_root(state):
@@ -829,8 +844,27 @@ def dependency_keys(known, incoming):
     return keys.union((user, content, 0) for user, content, _ in keys)
 
 
+def has_bridge_road_alias(assets, installed):
+    # mobile-1.ja config of -1:9100614 declares -1:100614:127 obsolete.
+    # The typed original spline supplement binds the authored bridge child at that exact key.
+    if (-1, 9100614, 127) not in installed:
+        return False
+    catalog = assets / "catalog" / "surveyor-splines98"
+    path = catalog / "spline_assets.json"
+    meshes = catalog / "meshes.bin"
+    try:
+        if (not (catalog / "manifest.json").is_file() or not path.is_file() or not meshes.is_file() or
+                reparse(path) or reparse(meshes) or path.stat().st_size > 2 * MIB):
+            return False
+        road = json.loads(path.read_bytes())["-1:100614"]
+        return road["class"] == "road" and any(mesh["file"] == "road_bridge.im" for mesh in road["meshes"])
+    except SOURCE_ERRORS:
+        return False
+
+
 def add_sources(paths, state, assets, *, include_legacy=True):
     known = installed_keys(assets)
+    aliases = {(-1, 100614, 127)} if has_bridge_road_alias(assets, known) else set()
     user_data = data_root(state)
     addons = user_data / "local"
     addons.mkdir(parents=True, exist_ok=True)
@@ -870,7 +904,7 @@ def add_sources(paths, state, assets, *, include_legacy=True):
         def exclude_missing(candidates):
             while True:
                 changed = False
-                available = dependency_keys(known, candidates)
+                available = dependency_keys(known, candidates) | aliases
                 for key, options in list(candidates.items()):
                     viable = []
                     for option in options:
@@ -907,6 +941,8 @@ def add_sources(paths, state, assets, *, include_legacy=True):
                 try:
                     source.extract(original)
                     images, data = convert(source, original, output)
+                    check_install_tree(original, addons / source_folder(key))
+                    check_install_tree(output, addons / "converted" / output.name)
                     for texture, png in images.items():
                         dest = texture_dir / texture
                         scratch = pending_textures / texture
@@ -921,7 +957,7 @@ def add_sources(paths, state, assets, *, include_legacy=True):
                     record.update(status="conversion-failed", reason=str(error) or type(error).__name__)
 
         selected = exclude_missing(valid)
-        available = dependency_keys(known, selected)
+        available = dependency_keys(known, selected) | aliases
         for key in sorted(selected):
             first, *duplicates = selected[key]
             for _, _, record in duplicates:
@@ -971,6 +1007,8 @@ def package_sources(paths, assets, target, *, directory=False):
             record.pop("source", None)  # The portable package does not need the converter's local path.
         if len(records) > 256:
             raise ValueError("Prepared package exceeds 256 KUIDs")
+        if any(len(record["dependencies"]) > 4096 for record in records):
+            raise ValueError("A prepared KUID exceeds 4096 required dependencies")
         local = userdata / "local"
         members = {}
         total = 0

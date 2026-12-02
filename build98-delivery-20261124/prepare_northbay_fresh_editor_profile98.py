@@ -147,6 +147,57 @@ def verified_water_state(actors):
                                            product="-3:10004:127", completeActorBodies=0)
 
 
+def pack_verified_industry_rows(actors, source, wire_kuid, actor_count, body):
+    require(source["passed"] and source["input"]["originalObsSha256"] == SOURCE["mapfile.obs"] and
+            source["input"]["originalTrackSha256"] == SOURCE["mapfile.trk"],
+            "Original placed state differs from the source OBS8 or TRK")
+    body_sha = digest(body)
+    owners = {row.id: row for row in actors if row.tag == b"DNIm" and
+              packed_kuid(row.content, row.packed_user) == wire_kuid}
+    ids = sorted(owners)
+    expected, states = source["input"]["sourceRows"], source["actors"]
+    require(len(ids) == actor_count and ids == [row["actorId"] for row in expected] == [row["actorId"] for row in states],
+            "Original placed Industry DAT cohort differs")
+    rows = bytearray()
+    for identity, binding, state in zip(ids, expected, states):
+        source_actor = owners[identity]
+        frame = struct.pack("<I4sIII", identity, source_actor.tag, source_actor.content,
+                            source_actor.packed_user, len(source_actor.body)) + source_actor.body
+        data = bytes.fromhex(state["hex"])
+        require(digest(frame) == binding["frameSha256"] and state["span"] == binding["authoredSpan"] and
+                state["knotUses"] == binding["savedKnotUses"] and
+                data == body and len(data) == state["bytes"] and state["sha256"] == body_sha,
+                f"Original Industry DAT source, links or body differ for {identity}")
+        rows.extend(struct.pack("<I4sI", identity, source_actor.tag, len(data)))
+        rows.extend(data)
+    return bytes(rows), ids
+
+
+def verified_log_deck_state(actors):
+    capture_sha = "2957f186bb1294c56f1910e0ae83be85b31ec4e0b032fc7ad59fb848973496d0"
+    body_sha = "1764e0a2cd42b6f1c6d8521818da193bfdc22f1feee4b01d452bd8e80a9c2b8d"
+    capture = json.loads(pinned(HERE / "northbay-log-product-registry-r40-authored-decks.json", capture_sha))
+    source = capture["logDeckSourceOwner"]["nativeAuthoredDecks"]
+    body = bytes.fromhex(source["actors"][0]["hex"])
+    require(len(body) == 483 and digest(body) == body_sha, "Original Log Deck body differs")
+    rows, ids = pack_verified_industry_rows(actors, source, "86661:144003:0", 8, body)
+    return rows, dict(receiptSha256=capture_sha, actorIds=ids, bodySha256=body_sha, completeActorBodies=len(ids))
+
+
+def verified_water_placement_control(actors, queue, recipe):
+    capture_sha = "322513af14e1f0a17b5235cfe5b785899079807c0dcabb12d64b45b3bd359ec7"
+    capture = json.loads(pinned(HERE / "northbay-water-registry-r6-isolated-graphics.json", capture_sha))
+    source = capture["authoredPlacement"]
+    require(capture["passed"] and capture["inputs"]["legacyBuildControl"] and
+            capture["spec"] == dict(vtable="0xdea088", hasScriptClass=True, queueCount=1),
+            "The Water placed-actor compatibility control differs")
+    body = bytes.fromhex(source["actors"][0]["hex"])
+    require(len(body) == 123 and body[14:86] == queue and body[86:] == recipe,
+            "The placed Water compatibility body differs from the independently verified fragments")
+    rows, ids = pack_verified_industry_rows(actors, source, "86661:144013:0", 10, body)
+    return rows, dict(receiptSha256=capture_sha, actorIds=ids, bodySha256=digest(body), compatibilityControl=True)
+
+
 def prepare(source, assets):
     raw = {name: pinned(source / name, sha) for name, sha in SOURCE.items()}
     route_config = parse_chump(raw["config.chump"])
@@ -191,6 +242,8 @@ def prepare(source, assets):
     pinned(catalogue, CATALOGUE)
     templates = editor_programs(assets)
     water_queue, water_recipe, water_evidence = verified_water_state(actors)
+    deck_rows, deck_evidence = verified_log_deck_state(actors)
+    water_rows, water_control = verified_water_placement_control(actors, water_queue, water_recipe)
     outputs = {
         "session/config.chump": draft,
         "session/profile.obs": HEADER + TRAILER,
@@ -202,6 +255,8 @@ def prepare(source, assets):
         "evidence/profile-dat-clock.bin": empty_clock,
         "evidence/water-dat-queue.bin": water_queue,
         "evidence/water-dat-process-suffix.bin": water_recipe,
+        "evidence/log-deck-dat-rows.bin": deck_rows,
+        "evidence/water-dat-compatibility-rows.bin": water_rows,
     }
     summary = dict(schema="trainzlab-northbay-fresh-editor-profile-inputs/1", map=MAP, routeKuid=ROUTE,
                    profileKuid=PROFILE, runtimeSessionId="fresh-session-" + MAP,
