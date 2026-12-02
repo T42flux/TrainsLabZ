@@ -140,6 +140,9 @@ public static partial class AssetLoader
             throw new InvalidDataException(
                 $"map '{wantedMap}' has no entry in root manifest maps " +
                 $"[{string.Join(", ", registered)}]");
+        // Imported routes may declare their own catalogue files; list every gap once at load.
+        TrainzLab.Engine.RouteCatalogues98.Register(assetsDir, wantedMap);
+        TrainzLab.Engine.RouteCatalogues98.Report(assetsDir, wantedMap);
         string mapDir = Path.GetDirectoryName(Path.Combine(assetsDir,
             mapManifestRel.Replace('/', Path.DirectorySeparatorChar)))!;
 

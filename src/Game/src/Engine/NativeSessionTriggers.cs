@@ -145,7 +145,7 @@ public sealed class NativeSessionTriggers
             return NorthbayTrackTargets98.RangeRows(assets, directory);
         if (HighlandTrackTargets98.IsMap(directory) && assets.NativeRemainingPlan93 is null && assets.NativeCompletion93 is null)
             return HighlandTrackTargets98.RangeRows(assets, directory);
-        using var document=JsonDocument.Parse(File.ReadAllBytes(Path.Combine(assets.AssetsDir,"backend","track-trigger-ranges83.json")));
+        using var document=JsonDocument.Parse(File.ReadAllBytes(Path.Combine(assets.AssetsDir,"backend",NativeRouteContent111.TrackTriggerFile(assets.MapId))));
         if(document.RootElement.GetProperty("schema").GetString()!="original-map-track-trigger-ranges/1")
             throw new InvalidDataException("Unknown original map trigger-range catalogue.");
         var map=document.RootElement.GetProperty("maps").GetProperty(assets.MapId);

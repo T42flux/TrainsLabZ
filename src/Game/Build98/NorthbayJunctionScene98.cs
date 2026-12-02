@@ -57,7 +57,8 @@ internal static class NorthbayJunctionScene98
 
     internal static string SelectWindowSource(string assetsDirectory, string mapDirectory)
     {
-        string path = Path.Combine(assetsDirectory, "backend", "junction-trigger-ranges83.json");
+        string path = Path.Combine(assetsDirectory, "backend",
+            NativeRouteContent111.JunctionTriggerFile(Path.GetFileName(Path.TrimEndingDirectorySeparator(mapDirectory))));
         if (!IsVerified(mapDirectory)) return path;
         path = Path.Combine(assetsDirectory, "backend", WindowFile);
         if (Hash(path) != WindowSha256)

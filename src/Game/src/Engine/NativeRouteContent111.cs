@@ -7,10 +7,14 @@ public static class NativeRouteContent111
 {
     public const string BlackForest="black-forest";
     public const string Rosworth="rosworth-vale-sp2";
-    public static string SignalFile(string map)=>map==HighlandCompoundDriver98.Map?HighlandSignalRegistry98.File:map==NorthbayFreeDrive98.MapId?NorthbayBufferSignals98.FileName:map==NewRoute97f1?"default-signal-admission83-new-route.json":map==Rosworth?"default-signal-admission83-rosworth.json":map==BlackForest?"default-signal-admission83-black-forest.json":"default-signal-admission83-v2.json";
-    public static string SignalHash(string map)=>map==HighlandCompoundDriver98.Map?HighlandSignalRegistry98.Sha:map==NorthbayFreeDrive98.MapId?NorthbayBufferSignals98.ManifestSha256:map==NewRoute97f1?"c2f1cb6a367a36d9ffd9bc1d09e789ab81de149c4a984535803a075ab7810367":map==Rosworth?"5a4ccd3ca8f1678617fc22d753de833c2b017c4eb2966b3f049ef96db64146ba":map==BlackForest?"06b17ba00f72515f05b29c013c83833e4021df15941a1741eba23db98a15c325":NativeDefaultSignalBindings83.ManifestSha256;
-    public static string DirectionFile(string map)=>map==NewRoute97f1?"track-direction-assets-new-route.json":map==Rosworth?"track-direction-assets-rosworth.json":map==BlackForest?"track-direction-assets-black-forest.json":"track-direction-assets-v1.json";
-    public static string DirectionHash(string map)=>map==NewRoute97f1?"5078aedfbef857db90258b2fb34711793d5dd1346795d640b6a6a6d9ae14c248":map==Rosworth?"c5e65337000f43d50c399b767cfd26be2b7a204c7a9e76965c44bc2becd2d514":map==BlackForest?"329b2ea85c961c4f355d96efb58e501c189af3879c2938b0181afd3f406cfdd8":NativeTrackNavigationInputs.CatalogueSha256;
+    public static string SignalFile(string map)=>RouteCatalogues98.DeclaredFile(map,"signalAdmission")??StockSignalFile(map);
+    private static string StockSignalFile(string map)=>map==HighlandCompoundDriver98.Map?HighlandSignalRegistry98.File:map==NorthbayFreeDrive98.MapId?NorthbayBufferSignals98.FileName:map==NewRoute97f1?"default-signal-admission83-new-route.json":map==Rosworth?"default-signal-admission83-rosworth.json":map==BlackForest?"default-signal-admission83-black-forest.json":"default-signal-admission83-v2.json";
+    public static string SignalHash(string map)=>RouteCatalogues98.DeclaredSha(map,"signalAdmission")??StockSignalHash(map);
+    private static string StockSignalHash(string map)=>map==HighlandCompoundDriver98.Map?HighlandSignalRegistry98.Sha:map==NorthbayFreeDrive98.MapId?NorthbayBufferSignals98.ManifestSha256:map==NewRoute97f1?"c2f1cb6a367a36d9ffd9bc1d09e789ab81de149c4a984535803a075ab7810367":map==Rosworth?"5a4ccd3ca8f1678617fc22d753de833c2b017c4eb2966b3f049ef96db64146ba":map==BlackForest?"06b17ba00f72515f05b29c013c83833e4021df15941a1741eba23db98a15c325":NativeDefaultSignalBindings83.ManifestSha256;
+    public static string DirectionFile(string map)=>RouteCatalogues98.DeclaredFile(map,"trackDirection")??StockDirectionFile(map);
+    private static string StockDirectionFile(string map)=>map==NewRoute97f1?"track-direction-assets-new-route.json":map==Rosworth?"track-direction-assets-rosworth.json":map==BlackForest?"track-direction-assets-black-forest.json":"track-direction-assets-v1.json";
+    public static string DirectionHash(string map)=>RouteCatalogues98.DeclaredSha(map,"trackDirection")??StockDirectionHash(map);
+    private static string StockDirectionHash(string map)=>map==NewRoute97f1?"5078aedfbef857db90258b2fb34711793d5dd1346795d640b6a6a6d9ae14c248":map==Rosworth?"c5e65337000f43d50c399b767cfd26be2b7a204c7a9e76965c44bc2becd2d514":map==BlackForest?"329b2ea85c961c4f355d96efb58e501c189af3879c2938b0181afd3f406cfdd8":NativeTrackNavigationInputs.CatalogueSha256;
     public const string NewRoute97f1="new-route";
     internal static string FreshSessionId98(string map) => "fresh-session-" + map;
     internal static bool IsFreshSession98(string map, string? profile) =>
@@ -45,13 +49,21 @@ public static class NativeRouteContent111
         ? "maps/rosworth-vale-sp2/surveyor/default-session/index.json" : "catalog/authored_session_placements.json";
     public static string SessionFile(string map)=>map==BlackForest?"compiled-sessions-black-forest.json":map==NewRoute97f1?"compiled-sessions-new-route.json":
         map==Rosworth?"compiled-sessions-rosworth-editor.json":"compiled-sessions.json";
-    public static string CommodityFile(string map)=>map==HighlandCompoundDriver98.Map?HighlandCompoundDriver98.CommodityFile:map==NewRoute97f1?"commodity78_route_products-new-route.json":map==Rosworth?"commodity78_route_products-rosworth.json":map==BlackForest?"commodity78_route_products-black-forest.json":"commodity78_route_products.json";
-    public static string IndustryAttachmentFile922(string map,bool portals)=>map==HighlandCompoundDriver98.Map&&!portals?HighlandCompoundDriver98.AttachmentFile:map==Rosworth&&!portals?"industry-attachments83-rosworth-r2.json":portals?"portal-attachments83.json":"industry-attachments83.json";
-    public static string IndustryAttachmentHash922(string map,bool portals)=>map==HighlandCompoundDriver98.Map&&!portals?HighlandCompoundDriver98.AttachmentSha:map==Rosworth&&!portals?"23e08fd2a0142efcfd17d085155f40edaf4699abc6b5b56de39cbfc3002f6776":portals?"ff483a61b0dcd12154b9c30001c7c5e2fbb3dd161c9823add51ef1b9e41fb945":"665992ceafca56575710e65b0b1b6015d70d5a6bfa176f69cd4b26ecf7d7073f";
-    public static string SceneryFile(string map)=>map==NewRoute97f1?"catalog-new-route.json":map==Rosworth?"catalog-rosworth.json":map==BlackForest?"catalog-black-forest.json":map==NorthbayFreeDrive98.MapId?"catalog-northbay.json":
+    public static string CommodityFile(string map)=>RouteCatalogues98.DeclaredFile(map,"commodityProducts")??StockCommodityFile(map);
+    private static string StockCommodityFile(string map)=>map==HighlandCompoundDriver98.Map?HighlandCompoundDriver98.CommodityFile:map==NewRoute97f1?"commodity78_route_products-new-route.json":map==Rosworth?"commodity78_route_products-rosworth.json":map==BlackForest?"commodity78_route_products-black-forest.json":"commodity78_route_products.json";
+    public static string IndustryAttachmentFile922(string map,bool portals)=>RouteCatalogues98.DeclaredFile(map,portals?"portalAttachments":"industryAttachments")??StockIndustryAttachmentFile922(map,portals);
+    private static string StockIndustryAttachmentFile922(string map,bool portals)=>map==HighlandCompoundDriver98.Map&&!portals?HighlandCompoundDriver98.AttachmentFile:map==Rosworth&&!portals?"industry-attachments83-rosworth-r2.json":portals?"portal-attachments83.json":"industry-attachments83.json";
+    public static string IndustryAttachmentHash922(string map,bool portals)=>RouteCatalogues98.DeclaredSha(map,portals?"portalAttachments":"industryAttachments")??StockIndustryAttachmentHash922(map,portals);
+    private static string StockIndustryAttachmentHash922(string map,bool portals)=>map==HighlandCompoundDriver98.Map&&!portals?HighlandCompoundDriver98.AttachmentSha:map==Rosworth&&!portals?"23e08fd2a0142efcfd17d085155f40edaf4699abc6b5b56de39cbfc3002f6776":portals?"ff483a61b0dcd12154b9c30001c7c5e2fbb3dd161c9823add51ef1b9e41fb945":"665992ceafca56575710e65b0b1b6015d70d5a6bfa176f69cd4b26ecf7d7073f";
+    public static string SceneryFile(string map)=>RouteCatalogues98.DeclaredFile(map,"scenerySounds")??StockSceneryFile(map);
+    private static string StockSceneryFile(string map)=>map==NewRoute97f1?"catalog-new-route.json":map==Rosworth?"catalog-rosworth.json":map==BlackForest?"catalog-black-forest.json":map==NorthbayFreeDrive98.MapId?"catalog-northbay.json":
         map==HighlandProfile4Placement98.Map?TrainzLab.Assets.HighlandStaticExpansion98.SoundCatalogue:"catalog.json";
-    public static string LightingFile(string map)=>map==Rosworth?"catalog-rosworth.json":map==BlackForest?"catalog-black-forest.json":"catalog.json";
-    public static string LightingProfilesFile(string map)=>map==Rosworth?"profiles-rosworth-v2.json":map==BlackForest?"profiles-black-forest-v2.json":"profiles-v2.json";
+    public static string LightingFile(string map)=>RouteCatalogues98.DeclaredFile(map,"lighting")??StockLightingFile(map);
+    private static string StockLightingFile(string map)=>map==Rosworth?"catalog-rosworth.json":map==BlackForest?"catalog-black-forest.json":"catalog.json";
+    public static string TrackTriggerFile(string map)=>RouteCatalogues98.DeclaredFile(map,"trackTriggerRanges")??"track-trigger-ranges83.json";
+    public static string JunctionTriggerFile(string map)=>RouteCatalogues98.DeclaredFile(map,"junctionTriggerRanges")??"junction-trigger-ranges83.json";
+    public static string LightingProfilesFile(string map)=>RouteCatalogues98.DeclaredFile(map,"lightingProfiles")??StockLightingProfilesFile(map);
+    private static string StockLightingProfilesFile(string map)=>map==Rosworth?"profiles-rosworth-v2.json":map==BlackForest?"profiles-black-forest-v2.json":"profiles-v2.json";
     // Original3639b0 preserves this later source actor but clears its occupied
     // knot attachment and primary window. Source tables are fingerprinted by
     // NativeMapNameSource before this initialization projection is consumed.
@@ -60,6 +72,8 @@ public static class NativeRouteContent111
     // the normal local-clone and all other route hashes remain unchanged.
     public static (string File,string Sha256) SignalSource(string map,string mapDirectory)
     {
+        RouteCatalogues98.EnsureRegistered(mapDirectory);
+        if (RouteCatalogues98.DeclaredSource(map,"signalAdmission") is { } declaredSignals) return declaredSignals;
         if (map == HighlandCompoundDriver98.Map) return HighlandSignalRegistry98.Source(mapDirectory);
         if (map == NorthbayFreeDrive98.MapId) return NorthbayBufferSignals98.Source(mapDirectory);
         if(map=="british-midlands"&&System.IO.Path.GetFileName(System.IO.Path.TrimEndingDirectorySeparator(mapDirectory))==map&&
@@ -83,6 +97,8 @@ public static class NativeRouteContent111
 
     public static (string File,string Sha256) DirectionSource(string map,string mapDirectory)
     {
+        RouteCatalogues98.EnsureRegistered(mapDirectory);
+        if (RouteCatalogues98.DeclaredSource(map,"trackDirection") is { } declaredDirections) return declaredDirections;
         if (map == ClassicTrackNavigation98.OlderHighlandMap)
             return (ClassicTrackNavigation98.OlderHighlandFile, ClassicTrackNavigation98.OlderHighlandSha);
         if (map == HighlandProfile4Placement98.Map)

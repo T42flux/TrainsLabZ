@@ -61,6 +61,8 @@ def config_key(value):
     match = KUID_TAG.fullmatch(value) if isinstance(value, str) else None
     if match and bool(match[1]) == bool(match[4]):
         return checked_key(int(match[2]), int(match[3]), int(match[4] or 0))
+    if isinstance(value, str) and (bare := re.fullmatch(r"(-?[0-9]+):([0-9]+)", value)):
+        return checked_key(int(bare[1]), int(bare[2]), 0)
     if isinstance(value, list) and len(value) == 2:
         user, content, revision = decode_kuid(struct.pack("<II", value[1] & 0xFFFFFFFF, value[0] & 0xFFFFFFFF))
         return checked_key(user, content, revision)

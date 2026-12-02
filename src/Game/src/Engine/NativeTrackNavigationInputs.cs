@@ -35,7 +35,8 @@ public sealed class NativeTrackNavigationInputs
             var highland = HighlandTrackNavigation98.Read(mapDirectory, route, root, map);
             return new(highland.Markers, highland.Placements);
         }
-        if (assets.MapId == ClassicTrackNavigation98.OlderHighlandMap)
+        if (assets.MapId == ClassicTrackNavigation98.OlderHighlandMap ||
+            RouteCatalogues98.DeclaredFormat(assets.MapId, "trackDirection") == RouteCatalogues98.ClassicTrackside)
         {
             var classic = ClassicTrackNavigation98.Read(assets, route, root, map);
             return new(classic.Markers, classic.Placements);
