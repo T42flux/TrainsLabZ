@@ -313,7 +313,7 @@ public static class ClassicSourceConsists98
                 case "contact-email": case "contact-website":
                     if (field.Kind != 3 || field.Body.Length > MaximumConfigBytes)
                         throw new InvalidDataException($"Invalid Classic CDP text metadata {field.Name}.");
-                    string text = ReadNativeText(field.Body, allowLegacyLicense: field.Name == "license");
+                    string text = ReadNativeText(field.Body, allowLegacyMetadata: IsLegacyMetadataField(field.Name));
                     if ((field.Name is "username" or "description" or "license") && RestrictedText.IsMatch(text))
                         throw new InvalidDataException("The Classic CDP is payware or rights-restricted.");
                     break;
@@ -421,7 +421,10 @@ public static class ClassicSourceConsists98
         return new(name, source[kind], source[(kind + 1)..], source);
     }
 
-    internal static string ReadNativeText(ReadOnlySpan<byte> bytes, bool allowLegacyLicense = false)
+    internal static bool IsLegacyMetadataField(string name) =>
+        name is "author" or "description" or "license" or "organisation" or "region" or "type";
+
+    internal static string ReadNativeText(ReadOnlySpan<byte> bytes, bool allowLegacyMetadata = false)
     {
         if (bytes.IsEmpty || bytes[^1] != 0 || bytes[..^1].Contains((byte)0))
             throw new InvalidDataException("Classic metadata requires a single NUL-terminated string.");
@@ -429,13 +432,13 @@ public static class ClassicSourceConsists98
         catch (DecoderFallbackException error)
         {
             var text = bytes[..^1];
-            if (!allowLegacyLicense || text.StartsWith("\uFEFF"u8))
+            if (!allowLegacyMetadata || text.StartsWith("\uFEFF"u8))
                 throw new InvalidDataException("Invalid UTF-8 in Classic metadata.", error);
-            // Authored older licences use printable bytes in the range common to Latin-1 and Windows-1252.
-            // Tag names, paths and every other config value still use strict UTF-8.
+            // Old authored descriptions, credits and categories use the printable range
+            // shared by Latin-1 and Windows-1252.
             foreach (byte value in text)
                 if (value is not (9 or 10 or 13 or >= 0x20 and <= 0x7e or >= 0xa0))
-                    throw new InvalidDataException("Invalid single-byte Classic license metadata.", error);
+                    throw new InvalidDataException("Invalid single-byte Classic metadata.", error);
             return Encoding.Latin1.GetString(text);
         }
     }
@@ -627,7 +630,7 @@ public static class ClassicSourceConsists98
             else if (IsTextMetadata(field.Name))
             {
                 if (field.Kind != 3) throw new InvalidDataException($"Invalid Classic text metadata {field.Name}.");
-                string text = ReadNativeText(field.Value, allowLegacyLicense: field.Name == "license");
+                string text = ReadNativeText(field.Value, allowLegacyMetadata: IsLegacyMetadataField(field.Name));
                 if ((field.Name is "license" or "username" or "description" || LocalizedText.IsMatch(field.Name)) &&
                     RestrictedText.IsMatch(text))
                     throw new InvalidDataException("The Classic consist is payware or rights-restricted.");

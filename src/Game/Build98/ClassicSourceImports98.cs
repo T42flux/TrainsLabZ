@@ -317,6 +317,7 @@ public static partial class ClassicSourceImports98
 
         internal void AddVehicleSource(RawVehicle.Source source, CancellationToken cancellation)
         {
+            RawVehicle.ValidateEngineMembers(source);
             RawVehicle.ValidateProductTextures(source, cancellation);
             var key = source.Owner.Key;
             if (keys.Contains(key) || keys.Count + vehicleSources.Count >= MaximumAssets || !vehicleSources.TryAdd(key, source))

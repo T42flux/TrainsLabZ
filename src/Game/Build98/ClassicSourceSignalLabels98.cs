@@ -50,9 +50,9 @@ public static partial class ClassicSourceGroundTextures98
 
         private static object PrepareSignalName98(NameStyle? style, List<TracksideWorldName98.Anchor> anchors)
         {
-            if (style?.Font is not { } font || !font.Equals(TracksideWorldName98.Face, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException($"Classic signal name attachment {anchors[0].Name} needs an available authored world font alias (received {style?.Font ?? "no alias"}).");
-            if (style.Size is not { } size || style.Color is not { } color)
+            if (TracksideWorldName98.ResolveAlias(style?.Font) is not { } font)
+                throw new InvalidDataException($"Classic signal name attachment {anchors[0].Name} needs an available authored world font alias (received {style?.Font}).");
+            if (style?.Size is not { } size || style.Color is not { } color)
                 throw new InvalidDataException("The authored world font needs explicit fontsize and fontcolor.");
             var effect = TracksideWorldName98.Create(size, color, anchors);
             return new { font, binding = "name", size, color,

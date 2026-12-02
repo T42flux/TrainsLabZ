@@ -26,8 +26,9 @@ public static partial class ClassicSourceGroundTextures98
             object value = field.Kind switch
             {
                 0 => BinaryConfig(Envelope(field.Value), depth + 1),
-                3 when depth == 0 && name == "license" => field.Value.Length == 0 ? "" :
-                    ClassicSourceConsists98.ReadNativeText(field.Value, allowLegacyLicense: true),
+                3 when depth == 0 && name == "license" && field.Value.Length == 0 => "",
+                3 when depth == 0 && field.Value.Length != 0 && ClassicSourceConsists98.IsLegacyMetadataField(name) =>
+                    ClassicSourceConsists98.ReadNativeText(field.Value, allowLegacyMetadata: true),
                 // Older archives can encode empty author and contact metadata as zero-byte strings.
                 3 when depth == 0 && field.Value.Length == 0 &&
                     name is "author" or "organisation" or "contact-email" or "contact-website" => "",

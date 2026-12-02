@@ -5,6 +5,7 @@ param(
     [string]$Managed,
     [string]$ColdState,
     [switch]$Prepared,
+    [switch]$CompileOnly,
     [ValidateSet('left', 'center', 'right')] [string]$Slot = 'center'
 )
 
@@ -41,6 +42,7 @@ $hashedFiles = @($assembly, $oracle, $source) + $inputs
 
 & $dotnet $compiler -nologo -noconfig -target:exe -langversion:12.0 '-nullable:enable' "-out:$probe" $references $source *> (Join-Path $receipt 'compile.log')
 if ($LASTEXITCODE -ne 0) { throw "Fixed-plate probe compilation failed. See $receipt/compile.log" }
+if ($CompileOnly) { exit 0 }
 
 $start = [System.Diagnostics.ProcessStartInfo]::new($dotnet)
 $start.UseShellExecute = $false
@@ -49,6 +51,7 @@ $start.WorkingDirectory = $stageRoot
 $start.RedirectStandardOutput = $true
 $start.RedirectStandardError = $true
 $start.Environment['BUILD93_PAYLOAD'] = $stageRoot
+$start.Environment['PATH'] = (Join-Path $stageRoot 'runtimes/win-x64/native') + [IO.Path]::PathSeparator + $env:PATH
 $start.Environment['B98_STOCK_ONLY'] = '1'
 $start.Environment['B98_FUNCTIONAL_WINDOW_SLOT'] = $Slot
 $start.Environment['B98_RAW_TRACKSIDE_PACKAGE'] = $packagePath
@@ -58,6 +61,22 @@ $start.Environment['B98_FIXED_PLATE_DLL_SHA'] = (Get-FileHash -LiteralPath $asse
 if ($coldSource) { $start.Environment['B98_WORLD_SIGNAL_COLD_STATE'] = $coldSource }
 foreach ($item in @('exec', '--runtimeconfig', $context, '--depsfile', $dependencies, $probe, '--out', $receipt)) {
     $start.ArgumentList.Add($item)
+}
+$oracleData = Get-Content -Raw -LiteralPath $oracle | ConvertFrom-Json
+if ($oracleData.PSObject.Properties['swissSignals']) {
+    $start.Environment['B98_WORLD_SWISS_STAGE_ONLY'] = '1'
+    $stager = [System.Diagnostics.Process]::Start($start)
+    $stageOut = $stager.StandardOutput.ReadToEndAsync()
+    $stageError = $stager.StandardError.ReadToEndAsync()
+    if (!$stager.WaitForExit(60000)) {
+        $stager.Kill($true)
+        $stager.WaitForExit()
+        throw 'Loose Swiss signal folder staging timed out'
+    }
+    $stageOut.Result | Set-Content -LiteralPath (Join-Path $receipt 'staging.log')
+    $stageError.Result | Set-Content -LiteralPath (Join-Path $receipt 'staging-stderr.log')
+    if ($stager.ExitCode -ne 0) { throw "Loose Swiss signal folder staging failed. See $receipt/staging.log" }
+    $null = $start.Environment.Remove('B98_WORLD_SWISS_STAGE_ONLY')
 }
 $process = [System.Diagnostics.Process]::Start($start)
 $stdout = $process.StandardOutput.ReadToEndAsync()
