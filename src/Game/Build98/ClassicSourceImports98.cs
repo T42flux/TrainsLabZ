@@ -44,18 +44,8 @@ public static partial class ClassicSourceImports98
     public static void QueueFolder(string userData, string rootName, IEnumerable<(string Name, Func<Stream> Open)> members,
         CancellationToken cancellation = default, string? routeStock = null)
     {
-        string root = SourcePath(rootName);
-        if (root.Contains('/')) throw new InvalidDataException("Expected one Classic selected directory name.");
-        var files = new Dictionary<string, Func<Stream>>(StringComparer.OrdinalIgnoreCase);
-        foreach (var (name, open) in members)
-        {
-            cancellation.ThrowIfCancellationRequested();
-            string path = SourcePath(name);
-            if (files.Count == MaximumMembers || !files.TryAdd(path, open))
-                throw new InvalidDataException("Too many or repeated Classic source members: " + path);
-        }
-        CheckFileDirectoryCollisions(files);
-        var groups = GroupFolder(root, files);
+        var files = ReadFolderMembers(rootName, members, cancellation, out _);
+        var groups = GroupFolder(rootName, files);
         var batch = new Batch();
         var budget = new SourceBudget();
         foreach (var (owner, filesByName) in groups)
@@ -119,6 +109,57 @@ public static partial class ClassicSourceImports98
             }
         }
         batch.Publish(userData, routeStock, cancellation);
+    }
+
+    internal const string PackedHashFolderMessage =
+        "This bucket has packed .tzarc files. Choose a Trainz 12 hash folder with loose KUID folders.";
+
+    internal static Dictionary<string, Func<Stream>> InspectFolder(string rootName,
+        IEnumerable<(string Name, Func<Stream> Open)> members, out int skippedArchives)
+    {
+        var files = ReadFolderMembers(rootName, members, CancellationToken.None, out skippedArchives);
+        _ = GroupFolder(rootName, files);
+        return files;
+    }
+
+    private static Dictionary<string, Func<Stream>> ReadFolderMembers(string rootName,
+        IEnumerable<(string Name, Func<Stream> Open)> members, CancellationToken cancellation, out int skippedArchives)
+    {
+        string root = SourcePath(rootName);
+        if (root.Contains('/')) throw new InvalidDataException("Expected one Classic selected directory name.");
+        bool bucket = ClassicSourceConsists98.IsBucket(root);
+        var files = new Dictionary<string, Func<Stream>>(StringComparer.OrdinalIgnoreCase);
+        skippedArchives = 0;
+        int count = 0;
+        foreach (var (name, open) in members)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            if (++count > MaximumMembers)
+                throw new InvalidDataException("The selected Classic folder contains too many files.");
+
+            string normalized = name.Replace('\\', '/');
+            int separator = normalized.IndexOf('/');
+            bool archiveSibling = separator < 0 ? bucket : !bucket &&
+                separator == normalized.LastIndexOf('/') && ClassicSourceConsists98.IsBucket(normalized[..separator]);
+            if (archiveSibling && ClassicSourceGroundTextures98.IsUnknownArchive(normalized))
+            {
+                _ = SourcePath(normalized[..normalized.LastIndexOf('.')]);
+                skippedArchives++;
+                continue;
+            }
+
+            string path = SourcePath(normalized);
+            if (!files.TryAdd(path, open))
+                throw new InvalidDataException("Repeated Classic source member: " + path);
+        }
+        if (skippedArchives != 0 && files.Count == 0)
+            throw new InvalidDataException(PackedHashFolderMessage);
+        if (skippedArchives != 0 && ConfigName(files) is not null)
+            throw new InvalidDataException("A loose Classic KUID folder contains a packed archive.");
+        if (files.Count == 0)
+            throw new InvalidDataException("This folder is empty. Choose a KUID folder containing config.txt or config.chump.");
+        CheckFileDirectoryCollisions(files);
+        return files;
     }
 
     private static Dictionary<string, Dictionary<string, Func<Stream>>> GroupFolder(string root,

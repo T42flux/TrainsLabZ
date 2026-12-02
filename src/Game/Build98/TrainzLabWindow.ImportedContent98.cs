@@ -56,8 +56,7 @@ public sealed partial class TrainzLabWindow
             _importedWindowsImport98 = null;
             try
             {
-                _importedStatus98 = import.GetAwaiter().GetResult() is null
-                    ? null : "Queued. Restart TrainzLab to install.";
+                _importedStatus98 = import.GetAwaiter().GetResult();
             }
             catch (Exception error)
             {

@@ -417,6 +417,8 @@ public static partial class ClassicSourceGroundTextures98
         return Utf8.GetString(bytes[..^1]);
     }
 
+    internal static bool IsUnknownArchive(string name) => UnknownArchive.IsMatch(name);
+
     internal static string SourcePath(string path)
     {
         string normalized = path.Replace('\\', '/');

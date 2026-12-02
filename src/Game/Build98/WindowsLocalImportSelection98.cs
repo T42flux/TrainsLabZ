@@ -20,7 +20,14 @@ internal static class WindowsLocalImportSelection98
             {
                 string startingFolder = PlayerDataLayout98.ClassicHashWorkspace98(state);
                 string? selected = Pick(owner, startingFolder);
-                completion.SetResult(selected is null ? null : StageSelection(state, selected));
+                if (selected is null)
+                {
+                    completion.SetResult(null);
+                    return;
+                }
+                StageSelectionWithReport(state, selected, out int skippedArchives);
+                completion.SetResult(skippedArchives == 0 ? "Queued. Restart TrainzLab to install." :
+                    $"Skipped {skippedArchives} packed files. Restart to install the loose KUIDs.");
             }
             catch (Exception error) { completion.SetException(error); }
         }) { IsBackground = true, Name = "Import Content picker" };
@@ -61,7 +68,9 @@ internal static class WindowsLocalImportSelection98
         finally { Marshal.ReleaseComObject(dialog); }
     }
 
-    internal static string StageSelection(string? state, string selected)
+    internal static string StageSelection(string? state, string selected) => StageSelectionWithReport(state, selected, out _);
+
+    private static string StageSelectionWithReport(string? state, string selected, out int skippedArchives)
     {
         string source = Path.TrimEndingDirectorySeparator(Path.GetFullPath(selected));
         UserSessionRegistry93.NoLinks(source);
@@ -74,6 +83,14 @@ internal static class WindowsLocalImportSelection98
             File.Exists(Path.Combine(source, PreparedLegacyMapImports98.ReceiptName));
         if (!prepared && !PartitionedNativeProfileImports98.IsClassicSourceDrop98(source))
             throw new InvalidDataException("This folder contains no supported KUID content or hash bucket.");
+
+        skippedArchives = 0;
+        var members = WindowsClassicSourceDrops98.FolderMembers(source);
+        if (!prepared)
+        {
+            var loose = ClassicSourceImports98.InspectFolder(name, members, out skippedArchives);
+            members = loose.Select(member => (member.Key, member.Value));
+        }
 
         string editing = PlayerDataLayout98.Editing(state);
         string inbox = Path.Combine(editing, "kuid-inbox");
@@ -93,19 +110,20 @@ internal static class WindowsLocalImportSelection98
         {
             string copy = Path.Combine(staging, name);
             Directory.CreateDirectory(copy);
-            CopyMembers(source, copy, prepared, scene);
+            CopyMembers(members, copy, prepared, scene);
             Directory.Move(copy, destination);
         }
         finally { Directory.Delete(staging, recursive: true); }
         return name;
     }
 
-    private static void CopyMembers(string source, string destination, bool prepared, bool scene)
+    private static void CopyMembers(IEnumerable<(string Name, Func<Stream> Open)> members, string destination,
+        bool prepared, bool scene)
     {
         int maximumMembers = scene ? 25_001 : ClassicSourceImports98.MaximumMembers;
         long remaining = prepared ? long.MaxValue : ClassicSourceImports98.MaximumSourceBytes;
         int count = 0;
-        foreach (var member in WindowsClassicSourceDrops98.FolderMembers(source))
+        foreach (var member in members)
         {
             if (++count > maximumMembers)
                 throw new InvalidDataException("The selected folder contains too many files.");
