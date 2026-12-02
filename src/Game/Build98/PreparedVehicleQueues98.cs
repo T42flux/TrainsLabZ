@@ -37,6 +37,16 @@ internal static class PreparedVehicleQueues98
                 count != 0 || capacity != item.GetProperty("capacity").GetUInt32() || capacity <= 0 ||
                 product.ReadText("kind") != "product" || product.ReadKuid("kuid") != physical)
                 throw new InvalidDataException("Prepared passive queue differs from its authored empty source.");
+            if (requested != physical)
+            {
+                var obsolete = product.Fields.SingleOrDefault(field => field.Name == "obsolete-table");
+                bool authoredReplacement = obsolete is not null && Container(obsolete).Fields
+                    .Any(field => field.Kind == 13 && field.Value.Length == 8 &&
+                        BinaryPrimitives.ReadUInt32LittleEndian(field.Value) == requested.Content &&
+                        BinaryPrimitives.ReadUInt32LittleEndian(field.Value.AsSpan(4)) == requested.PackedUser);
+                if (!authoredReplacement)
+                    throw new InvalidDataException("Prepared queue Product omits its original obsolete binding.");
+            }
             float mass = PreparedElectricVehicle98.Number(product, "mass");
             if (mass < 0 || !float.IsFinite(mass)) throw new InvalidDataException("Invalid original Product unit mass.");
             result.Add(new(source.Name, checked((uint)capacity), physical, mass));

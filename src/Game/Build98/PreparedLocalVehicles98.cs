@@ -108,6 +108,7 @@ internal static class PreparedLocalVehicleStore98
     internal static NativeTrainStockSource93 ReadDonor(string directory, JsonElement row, SurveyorNativeKuid resource)
     {
         NativeTrainStockSource93 source;
+        bool authoredQueues = false;
         if (Text(row, "schema") == PreparedElectricVehicle98.Schema)
         {
             if (row.TryGetProperty("donor", out _) || Text(row, "nativePlacement") != PreparedElectricNativeStock98.Placement)
@@ -119,6 +120,7 @@ internal static class PreparedLocalVehicleStore98
         {
             // Imported car without an original train bank: write its fresh record from its own configs.
             source = PreparedFreshNativeStock98.Create(directory, row, resource, Store);
+            authoredQueues = row.TryGetProperty("productQueues", out var queues) && queues.GetArrayLength() != 0;
         }
         else
         {
@@ -132,7 +134,7 @@ internal static class PreparedLocalVehicleStore98
         var broker = new NativeTrainStockBroker93();
         broker.Admit(source);
         var frame = broker.Require(broker.Stock.Single().Key);
-        if (!NativeTrainStockBroker93.HasEmptyProductPass98(frame.State))
+        if (!authoredQueues && !NativeTrainStockBroker93.HasEmptyProductPass98(frame.State))
             throw new InvalidDataException("The imported traincar requires a native donor without product queues.");
         return source;
     }
