@@ -59,15 +59,20 @@ internal sealed class PreparedGarrattSteam98
         return new(engine, Array.AsReadOnly(steamPower), inventory);
     }
 
-    internal static EngineData ReadSteamEngine98(SurveyorNativeConfig source, string key, string hash, int pistonCount)
+    internal static EngineData ReadSteamEngine98(SurveyorNativeConfig source, string key, string hash, int? pistonCount = null)
     {
+        if (source.ReadText("kind") != "steam-engine")
+            throw new InvalidDataException("The original enginespec must be a steam engine.");
         var motor = Section(source, "motor");
         var mass = Section(source, "mass");
-        float build = Scalar(source, "trainz-build");
+        // Original producers 0x7c239c and 0x5db8d0 supply the omitted Classic fields.
+        float build = source.Fields.Any(field => field.Name == "trainz-build") ? Scalar(source, "trainz-build") : 1.3f;
+        float notches = motor.Fields.Any(field => field.Name == "throttle-notches") ? Scalar(motor, "throttle-notches") : 8f;
         float acceleration = Scalar(motor, "max-accel");
         float deceleration = Scalar(motor, "max-decel");
         var steam = NumericFields(Section(source, "steam"));
-        if (steam["piston-angular-offsets"].Length != pistonCount)
+        if (!steam.TryGetValue("piston-angular-offsets", out var angles) || angles.Length == 0 ||
+            pistonCount.HasValue && angles.Length != pistonCount.Value)
             throw new InvalidDataException("The original steam specification has a different piston-angle array: " + key);
         return new EngineData
         {
@@ -78,7 +83,7 @@ internal sealed class PreparedGarrattSteam98
             MaxDecelLbf = NativeEngineLimits.Deceleration(deceleration, build),
             Adhesion = Scalar(motor, "adhesion"), FuelMassKg = Scalar(mass, "fuel") * Scalar(mass, "scale"),
             MotorResistance = Scalar(motor, "resistance"), MaximumVoltage = Scalar(motor, "maxvoltage"),
-            ThrottleNotches = Scalar(motor, "throttle-notches"), BrakeRatio = Scalar(motor, "brakeratio"),
+            ThrottleNotches = notches, BrakeRatio = Scalar(motor, "brakeratio"),
             MovingFrictionCoefficient = Scalar(motor, "moving-friction-coefficient"),
             AirDragCoefficient = Scalar(motor, "air-drag-coefficient"), SurfaceArea = Scalar(motor, "surface-area"),
             AxleCount = PositiveCount(motor, "axle-count"), Pressures = ScalarFields(Section(source, "pressure")),
