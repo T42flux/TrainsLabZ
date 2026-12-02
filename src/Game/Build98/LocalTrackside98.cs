@@ -15,6 +15,13 @@ public static partial class AssetLoader
         float offset = row.GetProperty("offset").GetSingle();
         if (!float.IsFinite(offset) || string.IsNullOrWhiteSpace(name) || SurveyorTrackside97.IsMark(key))
             throw new InvalidDataException("Invalid passive Track Object identity or lateral offset.");
+        bool surveyorOnly = false;
+        if (row.TryGetProperty("surveyorOnly", out var declaredVisibility))
+        {
+            if (declaredVisibility.ValueKind is not (JsonValueKind.True or JsonValueKind.False) || signal is not null)
+                throw new InvalidDataException("A local Track Object needs a Boolean visibility flag and no Signal.");
+            surveyorOnly = declaredVisibility.GetBoolean();
+        }
         float? bufferSpeed = null;
         if (row.TryGetProperty("bufferSpeedMps", out var authoredBuffer))
         {
@@ -98,7 +105,8 @@ public static partial class AssetLoader
         ];
         return new(template, attachment, scripts)
         {
-            MeshFiles98 = files, Speedboard98 = speedboard, LocalSignal98 = signal, BufferSpeed98 = bufferSpeed
+            MeshFiles98 = files, Speedboard98 = speedboard, LocalSignal98 = signal,
+            BufferSpeed98 = bufferSpeed, SurveyorOnly98 = surveyorOnly
         };
     }
 }

@@ -1,0 +1,44 @@
+"""Copy numbered raw source owners and apply a guarded vehicle supplier in isolation."""
+
+import argparse
+from pathlib import Path
+import runpy
+import shutil
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source", type=Path)
+    parser.add_argument("output", type=Path)
+    scripts = Path(__file__).resolve().parent
+    parser.add_argument("--supplier", type=Path, default=scripts / "classic_source_vehicle_materials98.py")
+    parser.add_argument("--probe", type=Path, default=scripts / "Build98ClassicRawVehicleMaterialsProbe.cs")
+    args = parser.parse_args()
+    args.output.mkdir()
+    files = {p.name: p.read_text(encoding="utf-8-sig") for p in args.source.glob("ClassicSource*.cs")}
+    for name in ("ClassicStaticIm98.cs", "ClassicStaticScenery98.cs", "ClassicSceneryLighting98.cs",
+                 "PreparedPassiveEngine98.cs", "ClassicCdpHuffman98.cs"):
+        files[name] = (args.source / name).read_text(encoding="utf-8-sig")
+
+    def edit(name, before, after):
+        if files[name].count(before) != 1:
+            raise ValueError(f"Guard mismatch: {name}")
+        files[name] = files[name].replace(before, after)
+
+    def add(name):
+        files[name] = (scripts / name).read_text(encoding="utf-8-sig")
+
+    runpy.run_path(args.supplier, init_globals={"add": add, "edit": edit})
+    types = (args.source / "LocalKuidConsists98.cs").read_text(encoding="utf-8-sig")
+    files["ConsistTypes.cs"] = types.split("public static partial class AssetLoader", 1)[0]
+    # Binary-consist conversion is out of scope. The duplicate internal type
+    # would otherwise cross the runtime/isolated assembly boundary.
+    edit("ClassicSourceConsists98.cs", "return AssetLoader.DecodeLocalConsistSource98(bytes, config);",
+         'throw new InvalidOperationException("The isolated wagon probe does not decode binary consists.");')
+    for name, source in files.items():
+        (args.output / name).write_text(source, encoding="utf-8")
+    shutil.copyfile(args.probe, args.output / "Probe.cs")
+
+
+if __name__ == "__main__":
+    main()

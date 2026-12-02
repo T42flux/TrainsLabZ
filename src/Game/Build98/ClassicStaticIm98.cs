@@ -11,7 +11,10 @@ internal static class ClassicStaticIm98
     internal const int VertexWidth = 8;
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
 
-    internal sealed record Part(uint ChunkId, ReadOnlyMemory<byte> Material, float[] Vertices, uint[] Indices);
+    internal sealed record Part(uint ChunkId, ReadOnlyMemory<byte> Material, float[] Vertices, uint[] Indices)
+    {
+        internal float[]? Tangents { get; init; }
+    }
 
     internal sealed record Attachment(string Name, float[] Orientation, float[] Position);
 
@@ -22,7 +25,7 @@ internal static class ClassicStaticIm98
         List<Attachment>? lampAttachments) => ReadBounded(original, memberName, MaximumMemberBytes, cancellation, lampAttachments);
 
     internal static Part[] ReadBounded(ReadOnlyMemory<byte> original, string memberName, int meshBudget, CancellationToken cancellation,
-        List<Attachment>? lampAttachments = null)
+        List<Attachment>? lampAttachments = null, bool allowTangents = false)
     {
         cancellation.ThrowIfCancellationRequested();
         var header = original.Span;
@@ -46,7 +49,7 @@ internal static class ClassicStaticIm98
                     infoRead = true;
                     break;
                 case "CHNK" when parts.Count < MaximumParts:
-                    parts.Add(ReadPart(section.Body, memberName, ref packedGeometryBytes, meshBudget, cancellation));
+                    parts.Add(ReadPart(section.Body, memberName, ref packedGeometryBytes, meshBudget, cancellation, allowTangents));
                     break;
                 case "ATCH" when lampAttachments is not null && !lampsRead:
                     ReadLampAttachments(section.Body.Span, memberName, lampAttachments);
@@ -62,7 +65,8 @@ internal static class ClassicStaticIm98
         return parts.ToArray();
     }
 
-    private static Part ReadPart(ReadOnlyMemory<byte> part, string name, ref long packedBytes, int meshBudget, CancellationToken cancellation)
+    private static Part ReadPart(ReadOnlyMemory<byte> part, string name, ref long packedBytes, int meshBudget,
+        CancellationToken cancellation, bool allowTangents)
     {
         var header = part.Span;
         if (header.Length < 8) throw Invalid(name, "Truncated CHNK header");
@@ -83,12 +87,12 @@ internal static class ClassicStaticIm98
             }
         }
         if (material.IsEmpty || geometry.IsEmpty) throw Invalid(name, "CHNK requires one MATL and one GEOM section");
-        var (vertices, indices) = ReadGeometry(geometry.Span, name, ref packedBytes, meshBudget, cancellation);
-        return new(id, material, vertices, indices);
+        var (vertices, indices, tangents) = ReadGeometry(geometry.Span, name, ref packedBytes, meshBudget, cancellation, allowTangents);
+        return new(id, material, vertices, indices) { Tangents = tangents };
     }
 
-    private static (float[] Vertices, uint[] Indices) ReadGeometry(ReadOnlySpan<byte> data, string name,
-        ref long packedBytes, int meshBudget, CancellationToken cancellation)
+    private static (float[] Vertices, uint[] Indices, float[]? Tangents) ReadGeometry(ReadOnlySpan<byte> data, string name,
+        ref long packedBytes, int meshBudget, CancellationToken cancellation, bool allowTangents)
     {
         var reader = new Words(data, name);
         uint version = reader.Word();
@@ -96,7 +100,9 @@ internal static class ClassicStaticIm98
         if (version is not (100 or 101 or 102 or 103 or 200 or 201))
             throw Invalid(name, $"Unsupported GEOM version {version}");
         if (reader.Word() != 0) throw Invalid(name, "Unsupported GEOM flags");
-        if (version == 201 && reader.Word() != 0) throw Invalid(name, "GEOM vertex tangents require their own receiver");
+        uint tangentFlag = version == 201 ? reader.Word() : 0;
+        if (tangentFlag != 0 && (!allowTangents || tangentFlag != 1))
+            throw Invalid(name, "GEOM vertex tangents require their own receiver");
         _ = reader.FiniteFloat(); // Authored area is source metadata, with the same render bounds as the host geometry.
         uint vertexCount = reader.Word();
         uint triangles = reader.Word();
@@ -106,11 +112,12 @@ internal static class ClassicStaticIm98
         if (version == 103 && reader.Word() != 1) throw Invalid(name, "Only one GEOM texture-coordinate bank is supported");
         if (version >= 102 && reader.Word() != 0) throw Invalid(name, "GEOM vertex influences require their own receiver");
         if (version >= 200 && reader.Word() != 0) throw Invalid(name, "GEOM parent requires its own rigid or skeletal hierarchy receiver");
+        long tangentBytes = tangentFlag * (long)vertexCount * 12;
         if (vertexCount is 0 or > 65536 || indexCount == 0 || indexCount != triangleIndices ||
-            vertexCount * 32L + indexCount * 2L + faceNormals * 12L != reader.Remaining)
-            throw Invalid(name, "Inconsistent GEOM vertex, triangle or normal extent");
+            vertexCount * 32L + indexCount * 2L + faceNormals * 12L + tangentBytes != reader.Remaining)
+            throw Invalid(name, "Inconsistent GEOM vertex, triangle, normal or tangent extent");
 
-        packedBytes += vertexCount * 32L + indexCount * 4L + 16;
+        packedBytes += vertexCount * 32L + indexCount * 4L + 16 + tangentBytes;
         if (packedBytes > meshBudget) throw Invalid(name, "Prepared mesh bank exceeds the portable member limit");
         var vertices = new float[vertexCount * VertexWidth];
         var indices = new uint[indexCount];
@@ -140,7 +147,18 @@ internal static class ClassicStaticIm98
             vertices[i + 5] = -y;
         }
         // The host's TLCM bank renders per-vertex normals. The source face bank stays in the original IM member.
-        return (vertices, indices);
+        reader.Skip((int)(faceNormals * 12L));
+        float[]? tangents = tangentBytes == 0 ? null : new float[vertexCount * 3];
+        if (tangents is not null)
+            for (int i = 0; i < tangents.Length; i += 3)
+            {
+                if ((i & 0x7fff) == 0) cancellation.ThrowIfCancellationRequested();
+                float x = reader.Float(), y = reader.Float(), z = reader.Float();
+                tangents[i] = x;
+                tangents[i + 1] = z;
+                tangents[i + 2] = -y;
+            }
+        return (vertices, indices, tangents);
     }
 
     private static void ReadLampAttachments(ReadOnlySpan<byte> data, string name, List<Attachment> target)
@@ -252,9 +270,11 @@ internal static class ClassicStaticIm98
         internal readonly int Remaining => rest.Length;
         internal uint Word() => BinaryPrimitives.ReadUInt32LittleEndian(Take(4));
         internal ushort Index() => BinaryPrimitives.ReadUInt16LittleEndian(Take(2));
+        internal void Skip(int count) => _ = Take(count);
+        internal float Float() => BinaryPrimitives.ReadSingleLittleEndian(Take(4));
         internal float FiniteFloat()
         {
-            float value = BinaryPrimitives.ReadSingleLittleEndian(Take(4));
+            float value = Float();
             if (!float.IsFinite(value)) throw Invalid(name, "Nonfinite IM number");
             return value;
         }

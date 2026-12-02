@@ -1,0 +1,158 @@
+            using var materialFixture = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(materialsSource, "fixture.json")));
+            var finishSpec = materialFixture.RootElement.GetProperty(MaterialsCase);
+            string host = Path.Combine(materialsSource, finishSpec.GetProperty("host").GetString()!);
+            using var hostManifest = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(host, "vehicle.json")));
+            var expectedMaterials = hostManifest.RootElement.GetProperty("materials").EnumerateArray().ToArray();
+            var expectedFinish = expectedMaterials[0].GetProperty("finish");
+            var expectedNormal = expectedMaterials[1].GetProperty("normalTexture");
+            byte[] tangentBank = File.ReadAllBytes(Path.Combine(host, "bump_tangents.bin"));
+            string tangentHash = finishSpec.GetProperty("bump_tangents.bin").GetString()!;
+            string archiveHash = finishSpec.GetProperty("archiveSha256").GetString()!;
+            string retainedArchive = Directory.GetFiles(Path.Combine(userData, "editing", "classic-source-imports"),
+                "owners.cdp2", SearchOption.AllDirectories).Single();
+            string installedManifest = Directory.GetFiles(Path.Combine(userData, "local", "vehicles"), "vehicle.json", SearchOption.AllDirectories)
+                .Single(path => Path.GetFileName(Path.GetDirectoryName(path)) == identity.Replace(':', '-'));
+            string installed = Path.GetDirectoryName(installedManifest)!;
+            string manifestHash = Hash(installedManifest);
+            Require(Hash(retainedArchive) == archiveHash && Hash(Path.Combine(installed, "meshes.bin")) == finishSpec.GetProperty("meshes.bin").GetString() &&
+                Hash(Path.Combine(installed, "bump_tangents.bin")) == tangentHash,
+                "The portable archive, meshes or tangent bytes differ from the sealed independent oracles.");
+            Pass("Startup keeps the exact raw archive and host-equal geometry and tangent bank", new { archiveHash, tangentHash });
+
+            var materialFailures = new List<string>();
+            Click("main-railyard");
+            Until("Normal Railyard opens", () => State() == "Railyard" && Get(window, "_railyardPreview") is RailyardPreview);
+            var preview = (RailyardPreview)Get(window, "_railyardPreview")!;
+            var choice = preview.Catalog.Entries.Single(entry => entry.Kuid == family);
+            Require(Call(window, "TrySelectRailyard98", choice) is true, "Normal Railyard rejected the exact installed wagon.");
+            for (int frameIndex = 0; frameIndex < 5; frameIndex++) Pump();
+            Require(preview.Selected == choice && preview.Animation is { Ready: true, Bogies.Count: 2 } && preview.Vehicle.Count == 3,
+                "The ordinary Railyard preview did not draw the body and two trucks.");
+            string yardImage = Path.Combine(output, "Railyard-wagon.png");
+            Screenshot(window, yardImage);
+            CheckVisibleFinish("Railyard", StbImageSharp.ImageResult.FromMemory(File.ReadAllBytes(yardImage),
+                StbImageSharp.ColorComponents.RedGreenBlueAlpha), yardImage);
+            CheckMaterials("Railyard", preview.Vehicle.Select(part => (part.Mesh, part.Material)).ToArray());
+            CheckStockRailyard();
+            Click("railyard-back");
+            Until("Back returns from Railyard to the normal menu", () => State() == "MainMenu");
+
+            void CheckVisibleFinish(string mode, StbImageSharp.ImageResult image, string path)
+            {
+                int violet = 0, turquoise = 0;
+                for (int y = image.Height / 4; y < 3 * image.Height / 4; y++)
+                for (int x = image.Width / 4; x < 3 * image.Width / 4; x++)
+                {
+                    int offset = (y * image.Width + x) * 4;
+                    int r = image.Data[offset], g = image.Data[offset + 1], b = image.Data[offset + 2];
+                    if (b > g + 25 && r > g + 18 && b > r + 15) violet++;
+                    if (g > r + 42 && b > r + 30 && g > 65 && b > 55) turquoise++;
+                }
+                Require(violet > 500 && turquoise > 100, $"{mode} wagon has {violet} violet and {turquoise} turquoise viewport pixels.");
+                Pass(mode + " draws the reflected body and both trucks", new { violet, turquoise, image.Width, image.Height, path });
+            }
+
+            void CheckStockRailyard()
+            {
+                string directory = Path.Combine(assets, "catalog", "bump-materials98");
+                using var data = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(directory, "manifest.json")));
+                var rows = data.RootElement.GetProperty("parts").EnumerateArray().ToArray();
+                var item = rows.Select(row => (row, id: row.GetProperty("meshId").GetInt32()))
+                    .Select(value => (value.row, value.id, candidate: preview.Catalog.Entries
+                        .FirstOrDefault(vehicle => vehicle.Template.Parts.Any(part => part.MeshId == value.id))))
+                    .First(value => value.candidate is not null);
+                Require(Call(window, "TrySelectRailyard98", item.candidate) is true, "A stock bump vehicle could not be selected.");
+                for (int frameIndex = 0; frameIndex < 5; frameIndex++) Pump();
+                var gpu = (IDictionary)Get(preview, "_meshes")!;
+                Mesh mesh = (Mesh)gpu[item.id]!;
+                var surface = preview.Vehicle.Single(part => ReferenceEquals(part.Mesh, mesh));
+                var resolver = Get(surface.Material, "StockBump98");
+                byte[] authoredStock = File.ReadAllBytes(Path.Combine(directory, "tangents.bin"));
+                var words = CheckGpuTangent(mesh, authoredStock.AsSpan(item.row.GetProperty("tangentByteOffset").GetInt32(),
+                    item.row.GetProperty("tangentCount").GetInt32() * 12));
+                Require(preview.Selected == item.candidate && words.exact && resolver is not null &&
+                    Get(resolver, "Normal") is Texture { IsGpuResident: true } && GL.GetError() == OpenTK.Graphics.OpenGL4.ErrorCode.NoError,
+                    "An existing stock Railyard bump part lost its normal or authored GPU tangent words.");
+                Pass("Stock Railyard bump material still uploads its source normal map and exact tangent words",
+                    new { item.id, name = item.candidate!.Name, tangentSha256 = words.digest });
+            }
+
+            void CheckSceneMaterials(string mode)
+            {
+                var active = (Scene)Get(window, "_scene")!;
+                var entry = ((IEnumerable)Get(active.Assets, "PreparedVehicles98")!).Cast<object>()
+                    .Single(vehicle => ((QuickDriveVehicleTemplate)Get(vehicle, "Template")!).Kuid == family);
+                var template = (QuickDriveVehicleTemplate)Get(entry, "Template")!;
+                var gpu = (IDictionary)Get(active, "_consistMeshes")!;
+                var parts = template.Parts.Select(part => ((Mesh)gpu[part.MeshId]!, active.Materials[active.Assets.Meshes[part.MeshId].MaterialId])).ToArray();
+                CheckMaterials(mode, parts);
+            }
+
+            void CheckMaterials(string mode, (Mesh Mesh, SceneMaterial Material)[] parts)
+            {
+                var frame = parts[0];
+                var finish = Get(frame.Material, "Finish97f12");
+                var reflect = Get(frame.Material, "FinishTexture97f12") as Texture;
+                var shininess = expectedFinish.GetProperty("shininess").GetSingle();
+                var specular = expectedFinish.GetProperty("specular").EnumerateArray().Select(word => word.GetSingle()).ToArray();
+                float amount = expectedFinish.GetProperty("amount").GetSingle();
+                var environment = CheckGpuTexture(reflect, expectedFinish.GetProperty("texture"));
+                var diffuse = CheckGpuTexture(frame.Material.Texture, expectedMaterials[0].GetProperty("texture"));
+                bool light = finish is not null && Get(finish, "Mode")?.ToString() == "Reflective" && Equals(Get(finish, "Amount"), amount) &&
+                    Equals(Get(finish, "SpecularAndPower"), new Vector4(specular[0], specular[1], specular[2], shininess));
+                bool reflection = frame.Mesh.IsGpuResident && frame.Material.Name == expectedMaterials[0].GetProperty("name").GetString() &&
+                    light && environment.exact && diffuse.exact;
+                var trucks = parts.Skip(1).Select((part, i) =>
+                {
+                    var bump = Get(part.Material, "StockBump98");
+                    Texture? normal = bump is null ? null : Get(bump, "Normal") as Texture;
+                    var normalReadback = CheckGpuTexture(normal, expectedNormal);
+                    var albedo = CheckGpuTexture(part.Material.Texture, expectedMaterials[1].GetProperty("texture"));
+                    var tangent = CheckGpuTangent(part.Mesh, tangentBank.AsSpan(i * 240, 240));
+                    bool exact = part.Material.Name == expectedMaterials[1].GetProperty("name").GetString() &&
+                        normalReadback.exact && albedo.exact && tangent.exact;
+                    return new { i, exact, normal = Describe(normalReadback), albedo = Describe(albedo), tangent = Describe(tangent), part.Mesh.VertexCount, part.Mesh.IndexCount };
+                }).ToArray();
+                var gl = GL.GetError();
+                bool ok = reflection && trucks.Length == 2 && trucks.All(truck => truck.exact) && gl == OpenTK.Graphics.OpenGL4.ErrorCode.NoError;
+                if (!ok) materialFailures.Add(mode + " did not bind the complete authored reflect and bump resources");
+                var facts = new { ok, reflection, light, amount, shininess, environment = Describe(environment),
+                    diffuse = Describe(diffuse), trucks, gl = gl.ToString() };
+                string name = mode + " native GL material and tangent readback";
+                if (ok) Pass(name, facts);
+                else { checks.Add(new { name, facts }); Console.WriteLine("FAIL " + name); }
+            }
+
+            object Describe((bool exact, string? digest) readback) => new { readback.exact, readback.digest };
+
+            (bool exact, string? digest) CheckGpuTexture(Texture? texture, JsonElement expected)
+            {
+                if (texture is not { IsGpuResident: true }) return (false, null);
+                string path = Path.Combine(host, "textures", Path.GetFileName(expected.GetString()!));
+                var image = StbImageSharp.ImageResult.FromMemory(File.ReadAllBytes(path), StbImageSharp.ColorComponents.RedGreenBlueAlpha);
+                if (texture.Width != image.Width || texture.Height != image.Height) return (false, null);
+                var rgba = new byte[image.Data.Length];
+                GL.GetInteger(GetPName.TextureBinding2D, out int bound);
+                GL.BindTexture(TextureTarget.Texture2D, (int)Get(texture, "_handle")!);
+                try { GL.GetTexImage(TextureTarget.Texture2D, 0, PixelFormat.Rgba, PixelType.UnsignedByte, rgba); }
+                finally { GL.BindTexture(TextureTarget.Texture2D, bound); }
+                return (rgba.AsSpan().SequenceEqual(image.Data), Digest(rgba));
+            }
+
+            (bool exact, string? digest) CheckGpuTangent(Mesh mesh, ReadOnlySpan<byte> expected)
+            {
+                var layout = (VertexAttribute[]?)Get(mesh, "_layout");
+                if (!mesh.IsGpuResident || layout is null || !layout.Any(attribute => attribute.Location == 9 && attribute.Size == 3)) return (false, null);
+                int tangentOffset = layout.Single(attribute => attribute.Location == 9).OffsetFloats;
+                int stride = (int)Get(mesh, "_stride")! / sizeof(float);
+                Require(stride == 11 && tangentOffset == 8 && expected.Length == mesh.VertexCount * 12, "Unexpected GL tangent layout.");
+                var raw = new byte[mesh.VertexCount * stride * sizeof(float)];
+                GL.GetInteger(GetPName.ArrayBufferBinding, out int bound);
+                GL.BindBuffer(BufferTarget.ArrayBuffer, (int)Get(mesh, "_vbo")!);
+                try { GL.GetBufferSubData(BufferTarget.ArrayBuffer, IntPtr.Zero, raw.Length, raw); }
+                finally { GL.BindBuffer(BufferTarget.ArrayBuffer, bound); }
+                var packed = new byte[mesh.VertexCount * 12];
+                for (int i = 0; i < mesh.VertexCount; i++)
+                    raw.AsSpan((i * stride + tangentOffset) * sizeof(float), 12).CopyTo(packed.AsSpan(i * 12, 12));
+                return (packed.AsSpan().SequenceEqual(expected), Digest(packed));
+            }

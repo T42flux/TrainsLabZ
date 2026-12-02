@@ -1468,11 +1468,16 @@ public sealed partial class Scene : IDisposable
         var localPointMotors98 = AddLocalUkPointMotorBatches98(assets, yaws, fix22, stream);
         bool useStockMotorMounts98 = UseStockPointMotorMounts98(assets, stockRailGeometry);
 
+        // ANG1 0x4dd9e4 checks visibility before attaching the actor's drawable.
+        // Keep the source placement available to native track and checkpoint readers.
+        bool surveyor = EditorLoad94;
+        bool SkipSceneryPlacement(int index) => gateIndices.Contains(index) ||
+            !surveyor && assets.Placements[index].SurveyorOnly98;
         var counts = new int[assets.Meshes.Count];
         var assembly = LoadSceneryAssembly(assets, assemblySource);
         for (int i = 0; i < assets.Placements.Count; i++)
         {
-            if (gateIndices.Contains(i) || NightPlacement(i))
+            if (SkipSceneryPlacement(i) || NightPlacement(i))
                 continue;
             counts[assets.Placements[i].MeshId]++;
         }
@@ -1500,7 +1505,7 @@ public sealed partial class Scene : IDisposable
 
         for (int i = 0; i < assets.Placements.Count; i++)
         {
-            if (gateIndices.Contains(i) || NightPlacement(i))
+            if (SkipSceneryPlacement(i) || NightPlacement(i))
                 continue;
             SceneryPlacementData p = assets.Placements[i];
             MeshData src = assets.Meshes[p.MeshId];
@@ -1575,7 +1580,7 @@ public sealed partial class Scene : IDisposable
         var nightCounts = new int[assets.Meshes.Count];
         for (int i = 0; i < assets.Placements.Count; i++)
         {
-            if (gateIndices.Contains(i) || !NightPlacement(i))
+            if (SkipSceneryPlacement(i) || !NightPlacement(i))
                 continue;
             nightCounts[assets.Placements[i].MeshId]++;
             NightSceneryPlacementCount++;
@@ -1601,7 +1606,7 @@ public sealed partial class Scene : IDisposable
         for (int i = 0; i < assets.Placements.Count; i++)
         {
             SceneryPlacementData p = assets.Placements[i];
-            if (gateIndices.Contains(i) || !NightPlacement(i))
+            if (SkipSceneryPlacement(i) || !NightPlacement(i))
                 continue;
             MeshData src = assets.Meshes[p.MeshId];
             SceneryBatch batch = nightBatchById[p.MeshId]!;

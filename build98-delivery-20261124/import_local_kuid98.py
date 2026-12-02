@@ -501,6 +501,8 @@ def unsupported(source):
     cfg = source.config
     if rights_restricted(cfg):
         return "Payware or rights-restricted metadata"
+    if source.kind in ("map", "profile"):
+        return "Supply the matching map and profile together with --route-environment and --route-track-materials"
     if source.kind == "traincar" and str(scalar(cfg, "engine", 0)) == "1" and cfg.get("pantograph"):
         return "For a supported powered traincar, use --powered-vehicle with its original binary-config sources"
     if any(scalar(cfg, name, "") for name in ("script", "class")):
@@ -1974,20 +1976,30 @@ def main():
                         help="Installed game asset root used to check KUID conflicts and dependencies")
     portable = parser.add_mutually_exclusive_group()
     portable.add_argument("--package", type=Path,
-                          help="Prepare a new .tlkuid archive for the game inbox instead of writing player state")
+                          help="Prepare a new .tlkuid archive, or a .zip for a paired Classic route")
     portable.add_argument("--package-folder", type=Path,
-                          help="Prepare a new folder for the Android importer, with package.json at its root")
+                          help="Prepare a new folder for transfer, with package.json or scene.json at its root")
     vehicle = parser.add_mutually_exclusive_group()
     vehicle.add_argument("--powered-vehicle", help="Prepare a supported powered traincar's exact user:content:revision")
     vehicle.add_argument("--vehicle", help="Prepare a supported locomotive or unpowered traincar by exact user:content:revision")
     vehicle.add_argument("--prepared-traincar", action="store_true", help="Package one existing native prepared traincar directory")
     parser.add_argument("--red-corona-archive", type=Path, help="Local original ts12h.ja for the legacy red corona")
+    parser.add_argument("--route-environment", type=Path, help="Authored Classic route environment JSON for a map and profile pair")
+    parser.add_argument("--route-track-materials", type=Path, help="Installed renderer material assignments for that Classic route")
     parser.add_argument("sources", nargs="+", type=Path, help="Local folders, .cdp/.cdp2 files or .ja archives")
     args = parser.parse_args()
     destination = args.package or args.package_folder
     if args.prepared_traincar and (destination is None or len(args.sources) != 1):
         parser.error("--prepared-traincar requires one vehicle directory and --package or --package-folder")
     selected_vehicle = args.vehicle or args.powered_vehicle
+    route_requested = args.route_environment is not None or args.route_track_materials is not None
+    if route_requested:
+        if args.route_environment is None or args.route_track_materials is None:
+            parser.error("Classic route import requires --route-environment and --route-track-materials")
+        if selected_vehicle or args.prepared_traincar:
+            parser.error("Classic route import accepts a map and profile pair")
+        if args.package and args.package.suffix.casefold() != ".zip":
+            parser.error("Classic routes require a .zip destination with --package")
     if args.red_corona_archive and not selected_vehicle:
         parser.error("--red-corona-archive requires a selected vehicle")
     if not args.prepared_traincar:
@@ -2000,7 +2012,11 @@ def main():
         paths = [path.absolute() for path in args.sources]
         assets = args.assets.resolve()
         state = (args.state_dir or Path(os.environ.get("LOCALAPPDATA", Path.home())) / "TrainzLab").resolve()
-        if args.prepared_traincar:
+        if route_requested:
+            from import_classic_route_pair98 import import_pair
+            rows = [import_pair(paths, state, assets, args.route_environment, args.route_track_materials,
+                                destination.absolute() if destination else None, archive=args.package is not None)]
+        elif args.prepared_traincar:
             rows = [package_prepared_traincar(paths[0], destination.absolute(), directory=args.package_folder is not None)]
         elif selected_vehicle:
             key = checked_key(*map(int, selected_vehicle.split(":")))

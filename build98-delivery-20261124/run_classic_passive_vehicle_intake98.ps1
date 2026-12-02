@@ -1,9 +1,10 @@
 param(
     [Parameter(Mandatory)] [string]$Runtime,
     [Parameter(Mandatory)] [string]$Output,
-    [ValidateSet('baseline','inbox','visible','prepared-visible')] [string]$Case = 'baseline',
+    [ValidateSet('baseline','inbox','visible','prepared-visible','materials-visible')] [string]$Case = 'baseline',
     [ValidateSet('center','left','right')] [string]$Slot = 'left',
     [string]$Fixture = "$PSScriptRoot/raw-classic-passive-wagon-fixture98-r5",
+    [string]$MaterialsFixture = "$PSScriptRoot/r727-authored-raw-vehicle-material-fixture",
     [switch]$CompileOnly
 )
 
@@ -14,7 +15,9 @@ $fixtureRoot = (Resolve-Path -LiteralPath $Fixture).Path
 if (Test-Path -LiteralPath $Output) { throw "Use a fresh wagon test directory: $Output" }
 $receipts = (New-Item -ItemType Directory -Path $Output).FullName
 $runner = Join-Path $receipts 'wagon-probe.dll'
-$source = if ($Case -in 'visible','prepared-visible') {
+$source = if ($Case -eq 'materials-visible') {
+    Join-Path $PSScriptRoot 'classic-passive-vehicle-materials-window.generated.cs'
+} elseif ($Case -in 'visible','prepared-visible') {
     Join-Path $PSScriptRoot 'classic-passive-vehicle-intake-window.generated.cs'
 } else {
     Join-Path $PSScriptRoot 'Build98ClassicPassiveVehicleInboxProbe.cs'
@@ -30,6 +33,7 @@ $references = @(
     runtime = Get-FileHash (Join-Path $runtimeRoot 'TrainzLab.dll')
     source = Get-FileHash $source
     fixture = Get-FileHash (Join-Path $fixtureRoot 'fixture.json')
+    materialsFixture = if ($Case -eq 'materials-visible') { Get-FileHash (Join-Path $MaterialsFixture 'fixture.json') }
     assets = $assetRoot
     case = $Case
 } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $receipts 'candidate.json')
@@ -42,6 +46,7 @@ $env:BUILD93_PAYLOAD = $runtimeRoot
 $env:B98_WAGON_ASSETS = $assetRoot
 $env:B98_WAGON_FIXTURE = $fixtureRoot
 $env:B98_WAGON_CASE = $Case
+$env:B98_WAGON_MATERIAL_FIXTURE = $MaterialsFixture
 $env:B98_SCENERY_ASSETS = $assetRoot
 $env:B98_SCENERY_FIXTURE = $fixtureRoot
 $env:B98_SCENERY_CASE = $Case

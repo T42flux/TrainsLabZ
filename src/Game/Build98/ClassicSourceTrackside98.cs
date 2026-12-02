@@ -24,7 +24,7 @@ public static partial class ClassicSourceGroundTextures98
 
         internal sealed record Signal((int Index, string Corona)[] Lamps, Dictionary<string, int[]> Aspects,
             Dictionary<string, float> Options);
-        internal sealed record Owner(float Offset, float? Speed, float? BufferSpeed, Signal? Signal);
+        internal sealed record Owner(float Offset, float? Speed, float? BufferSpeed, bool SurveyorOnly, Signal? Signal);
 
         internal static Owner Read(Dictionary<string, object> config, string kind, byte[]? binary)
         {
@@ -36,10 +36,11 @@ public static partial class ClassicSourceGroundTextures98
             {
                 if (Metadata.Contains(field) || LocalizedMetadata.IsMatch(field) || field == "trackside" ||
                     hasSpeed && field == "speedlimit" || buffer && field == "buffer-speed" ||
+                    !isSignal && field == "surveyor-only" ||
                     isSignal && (field is "signals" or "lights" or "overlap" || SignalFlags.Contains(field) || IsSignalLabelField98(field)))
                     continue;
                 // Legacy CDP no-limit boards may carry a single zero-payload separator.
-                // Keep it in the original config. Explicit crossing triggers and visibility flags still need their owners.
+                // Keep it in the original config. Explicit crossing triggers have a separate runtime owner.
                 if (isSpeedboard && !hasSpeed && field == "___" && binary is not null && value is byte[] { Length: 0 } &&
                     new SurveyorNativeConfig(binary).Fields.Any(entry => entry.Name == "___" && entry.Kind == 5))
                     continue;
@@ -70,7 +71,16 @@ public static partial class ClassicSourceGroundTextures98
                 if (config.ContainsKey("lights") || config.ContainsKey("signals"))
                     throw new InvalidDataException("A Classic buffer with authored signal lamps needs its own combined runtime support.");
             }
-            return new(offset, speed, bufferSpeed, isSignal ? ReadSignal(config, binary, buffer) : null);
+            bool surveyorOnly = false;
+            if (config.TryGetValue("surveyor-only", out var visibility))
+            {
+                // ANG1 0x4da7d8 reads an independent Boolean with false as its default.
+                float value = Number(visibility, "surveyor-only");
+                if (value is not (0 or 1))
+                    throw new InvalidDataException("Classic Track Object surveyor-only must be 0 or 1.");
+                surveyorOnly = value == 1;
+            }
+            return new(offset, speed, bufferSpeed, surveyorOnly, isSignal ? ReadSignal(config, binary, buffer) : null);
         }
 
         internal static Dictionary<string, object> PortableRow(Owner owner, IReadOnlyList<string> meshes,
@@ -83,6 +93,7 @@ public static partial class ClassicSourceGroundTextures98
             };
             if (owner.Speed is { } speed) result.Add("speedMps", speed);
             if (owner.BufferSpeed is { } buffer) result.Add("bufferSpeedMps", buffer);
+            if (owner.SurveyorOnly) result.Add("surveyorOnly", true);
             if (owner.Signal is not { } signal) return result;
 
             var points = new Dictionary<int, ClassicStaticIm98.Attachment>();

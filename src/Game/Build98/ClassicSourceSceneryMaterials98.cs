@@ -6,7 +6,7 @@ using OpenTK.Mathematics;
 
 namespace TrainzLab.Assets;
 
-internal sealed class ClassicSourceSceneryMaterials98(Dictionary<string, byte[]> members, CancellationToken cancellation = default)
+internal sealed partial class ClassicSourceSceneryMaterials98(Dictionary<string, byte[]> members, CancellationToken cancellation = default)
 {
     internal sealed record Row(
         [property: JsonPropertyName("id")] int Id,
@@ -55,39 +55,19 @@ internal sealed class ClassicSourceSceneryMaterials98(Dictionary<string, byte[]>
     internal (int MaterialIndex, string Name) AddTrackside(ReadOnlySpan<byte> material, string meshRelativePath, bool allowLighting) =>
         AddMaterial(material, meshRelativePath, allowLighting, allowFinishes: false, plainTrackside: true);
 
-    internal (int MaterialIndex, string Name, object Terms) AddVehicle(ReadOnlySpan<byte> material, string meshRelativePath)
-    {
-        object? terms = null;
-        var result = AddMaterial(material, meshRelativePath, allowLighting: true, allowFinishes: false,
-            recordVehicleTerms: value => terms = value);
-        return (result.MaterialIndex, result.Name, terms!);
-    }
-
     private (int MaterialIndex, string Name) AddMaterial(ReadOnlySpan<byte> material, string meshRelativePath,
-        bool allowLighting, bool allowFinishes, bool plainTrackside = false, Action<object>? recordVehicleTerms = null)
+        bool allowLighting, bool allowFinishes, bool plainTrackside = false)
     {
         cancellation.ThrowIfCancellationRequested();
         var input = new MaterialReader(material, meshRelativePath);
-        if (input.UInt() != 102)
-            throw input.Invalid("unsupported MATL version");
-        string name = input.Text();
-        int typeAt = name.LastIndexOf("m.", StringComparison.OrdinalIgnoreCase);
-        string materialType = (typeAt < 0 ? name : name[(typeAt + 2)..]).ToLowerInvariant();
+        var (name, materialType) = ReadName(ref input);
         bool finish = allowFinishes && (name.EndsWith("m.gloss", StringComparison.OrdinalIgnoreCase) ||
             name.EndsWith("m.reflect", StringComparison.OrdinalIgnoreCase));
         if (plainTrackside ? materialType != "onetex" : !finish && materialType is not ("notex" or "onetex"))
             throw input.Invalid("unsupported MATL type " + name);
-        if (input.UInt() != 0)
-            throw input.Invalid("unsupported authored MATL property " + input.Text());
-
-        uint sided = input.UInt();
-        float opacity = input.Number();
-        Vector3 ambient = input.Color(), diffuse = input.Color(), specular = input.Color(), emissive = input.Color();
-        float shininess = input.Number();
-        if (sided > 1 || opacity is < 0 or > 1 || shininess < 0)
-            throw input.Invalid("invalid MATL sidedness, opacity or shininess");
-        uint count = input.UInt();
-        var color = new Vector4(diffuse, opacity);
+        var terms = ReadTerms(ref input);
+        var (sided, opacity, ambient, diffuse, specular, emissive, shininess, count) = terms;
+        var color = terms.Color;
         if (finish)
         {
             if (count != 2 || opacity != 1 || ambient != diffuse || emissive != Vector3.Zero ||
@@ -101,8 +81,8 @@ internal sealed class ClassicSourceSceneryMaterials98(Dictionary<string, byte[]>
                 throw input.Invalid("invalid authored diffuse/environment bindings for " + name);
             var firstTexture = Bind(first, meshRelativePath);
             var secondTexture = Bind(second, meshRelativePath);
-            var terms = new FinishKey(firstTexture, secondTexture, specular, shininess);
-            return RowsFor(new(name, first.Role == 1 ? firstTexture.Texture : secondTexture.Texture, color, sided != 0, null, terms));
+            var finishKey = new FinishKey(firstTexture, secondTexture, specular, shininess);
+            return RowsFor(new(name, first.Role == 1 ? firstTexture.Texture : secondTexture.Texture, color, sided != 0, null, finishKey));
         }
 
         var lighting = new ClassicSceneryLighting98(ambient, specular, emissive, shininess);
@@ -113,28 +93,8 @@ internal sealed class ClassicSourceSceneryMaterials98(Dictionary<string, byte[]>
         if (authoredLighting is not null && (!lighting.IsValid || !ClassicSceneryLighting98.ValidColor(diffuse)))
             throw input.Invalid("invalid authored MATL lighting values");
 
-        if (count != (materialType == "onetex" ? 1u : 0u))
-            throw input.Invalid("MATL requires exactly its authored diffuse binding count for " + name);
-        string? reference = null;
-        if (count == 1)
-        {
-            uint role = input.UInt();
-            reference = input.Text();
-            if (role != 1 || input.Number() != 1 || string.IsNullOrWhiteSpace(reference))
-                throw input.Invalid("MATL requires one full-strength diffuse texture for " + name);
-        }
-        if (!input.End)
-            throw input.Invalid("unexpected trailing MATL bytes");
-
+        string? reference = ReadDiffuse(ref input, name, materialType, count);
         string path = reference is null ? "" : ResolveTexture(reference, meshRelativePath);
-        recordVehicleTerms?.Invoke(new
-        {
-            ambient = new[] { ambient.X, ambient.Y, ambient.Z },
-            diffuse = new[] { diffuse.X, diffuse.Y, diffuse.Z },
-            specular = new[] { specular.X, specular.Y, specular.Z },
-            emissive = new[] { emissive.X, emissive.Y, emissive.Z },
-            shininess, opacity,
-        });
         return RowsFor(new(name, PrepareTexture(path), color, sided != 0, authoredLighting, null));
     }
 

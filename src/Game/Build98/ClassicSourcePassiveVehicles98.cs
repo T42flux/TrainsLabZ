@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using OpenTK.Mathematics;
 using TrainzLab.Engine.Surveyor.Native;
 using TrainzLab.Engine.Surveyor.TrainAuthoring;
 
@@ -39,7 +40,8 @@ public static partial class ClassicSourceGroundTextures98
         private sealed record Model(string Path, string Sha256, object[] Parts,
             Dictionary<string, ClassicStaticIm98.Attachment> Frames);
 
-        private readonly record struct MaterialKey(string Name, string Texture, float Red, float Green, float Blue, float Alpha, bool DoubleSided);
+        private readonly record struct MaterialKey(string Name, string Texture, Vector4 Color, bool DoubleSided,
+            string? SourceBindings, ClassicSourceSceneryMaterials98.VehicleFinish? Finish, string? NormalTexture);
 
         internal static bool IsKind(string kind) => kind is "traincar" or "bogey" or "engine";
 
@@ -179,6 +181,9 @@ public static partial class ClassicSourceGroundTextures98
             var materialRows = new List<object>();
             var materialIds = new Dictionary<MaterialKey, int>();
             var preparedTextures = new HashSet<string>(StringComparer.Ordinal);
+            using var bumpBank = new MemoryStream();
+            using var bumpWriter = new BinaryWriter(bumpBank);
+            int remainingDropRows = 4 * MiB / 8;
             long meshExtent = 16;
             string bodyPath = MeshPath(body);
             var bodyModel = ConvertModel(body, bodyPath, key + "/body/" + bodyPath);
@@ -211,22 +216,28 @@ public static partial class ClassicSourceGroundTextures98
                     animationSha256 = (string?)null,
                 };
             }
-            if (meshExtent > remainingBytes)
+            if (meshExtent + bumpBank.Length > remainingBytes)
                 throw new InvalidDataException("Classic vehicle geometry exceeds the remaining prepared package limit.");
             var meshBank = ClassicStaticIm98.Pack(meshes);
             Add("meshes.bin", meshBank);
             var bodyConfig = new SurveyorNativeConfig(body.Members["config.chump"]);
-            var manifest = new
+            var manifest = new Dictionary<string, object>(StringComparer.Ordinal)
             {
-                schema = "trainzlab-local-vehicle-preparation/2", kuid = Wire(key), name = owner.Name,
-                massKg = PreparedElectricVehicle98.Number(bodyConfig, "mass"), enginespec = Wire(owner.Engine.Value),
-                engineProvider = Wire(engine.Owner.Key), engineConfigSha256 = Hash(engine.Members["config.chump"]),
-                origin = Text(owner.Config, "origin") ?? "", company = Text(owner.Config, "company") ?? "",
-                description = Text(owner.Config, "description") ?? "", materials = materialRows, meshesSha256 = Hash(meshBank),
-                bodyLevels = new[] { new { threshold = 0, source = bodyModel.Path, sourceMeshSha256 = bodyModel.Sha256, parts = bodyModel.Parts } },
-                bogeys, frontCouplerM = front, rearCouplerM = rear, nativePlacement = PreparedFreshNativeStock98.Placement,
-                sources = provenance,
+                ["schema"] = "trainzlab-local-vehicle-preparation/2", ["kuid"] = Wire(key), ["name"] = owner.Name,
+                ["massKg"] = PreparedElectricVehicle98.Number(bodyConfig, "mass"), ["enginespec"] = Wire(owner.Engine.Value),
+                ["engineProvider"] = Wire(engine.Owner.Key), ["engineConfigSha256"] = Hash(engine.Members["config.chump"]),
+                ["origin"] = Text(owner.Config, "origin") ?? "", ["company"] = Text(owner.Config, "company") ?? "",
+                ["description"] = Text(owner.Config, "description") ?? "", ["materials"] = materialRows, ["meshesSha256"] = Hash(meshBank),
+                ["bodyLevels"] = new[] { new { threshold = 0, source = bodyModel.Path, sourceMeshSha256 = bodyModel.Sha256, parts = bodyModel.Parts } },
+                ["bogeys"] = bogeys, ["frontCouplerM"] = front, ["rearCouplerM"] = rear,
+                ["nativePlacement"] = PreparedFreshNativeStock98.Placement, ["sources"] = provenance,
             };
+            if (bumpBank.Length != 0)
+            {
+                byte[] tangents = bumpBank.ToArray();
+                Add("bump_tangents.bin", tangents);
+                manifest.Add("bumpTangentsSha256", Hash(tangents));
+            }
             var description = JsonSerializer.SerializeToUtf8Bytes(manifest);
             if (description.Length > 4 * MiB)
                 throw new InvalidDataException("Raw Classic vehicle preparation manifest exceeds 4 MiB.");
@@ -258,8 +269,8 @@ public static partial class ClassicSourceGroundTextures98
             {
                 var frames = new List<ClassicStaticIm98.Attachment>();
                 byte[] sourceMesh = original.Members[path];
-                int budget = Math.Min(remainingBytes, ClassicStaticIm98.MaximumMemberBytes) - (int)meshExtent;
-                var geometry = ClassicStaticIm98.ReadBounded(sourceMesh, path, budget, cancellation, frames);
+                int budget = Math.Min(remainingBytes - (int)bumpBank.Length, ClassicStaticIm98.MaximumMemberBytes) - (int)meshExtent;
+                var geometry = ClassicStaticIm98.ReadBounded(sourceMesh, path, budget, cancellation, frames, allowTangents: true);
                 var indexed = new Dictionary<string, ClassicStaticIm98.Attachment>(StringComparer.Ordinal);
                 foreach (var frame in frames)
                     if (!indexed.TryAdd(frame.Name, frame))
@@ -271,19 +282,51 @@ public static partial class ClassicSourceGroundTextures98
                     var part = geometry[i];
                     var material = materials.AddVehicle(part.Material.Span, path);
                     string name = prefix + "/" + material.Name;
+                    var partRow = new Dictionary<string, object?>(StringComparer.Ordinal)
+                    {
+                        ["meshId"] = meshes.Count, ["mesh"] = name, ["parent"] = null, ["railyard"] = material.Terms,
+                    };
+                    if (material.NormalTexture is not null)
+                    {
+                        var bump = ClassicSourceVehicleTangents98.Prepare(part, name, remainingDropRows, cancellation);
+                        part = bump.Geometry;
+                        var tangents = part.Tangents!;
+                        long tangentBytes = tangents.Length * 4L;
+                        if (bumpBank.Length + tangentBytes > ClassicStaticIm98.MaximumMemberBytes ||
+                            bumpBank.Length + tangentBytes + meshExtent > remainingBytes)
+                            throw new InvalidDataException("Classic vehicle exceeds the prepared bump tangent limit.");
+                        partRow.Add("bumpTangents", new { offset = (int)bumpBank.Length, count = tangents.Length / 3 });
+                        if (bump.Dropped is not null)
+                        {
+                            remainingDropRows -= bump.Dropped.Length;
+                            partRow.Add("sourceZeroAreaTriangles", bump.Dropped);
+                        }
+                        foreach (float tangent in tangents) bumpWriter.Write(tangent);
+                    }
+                    else if (part.Tangents is not null)
+                        throw new InvalidDataException("Raw Classic vehicle tangents require a matching original normal map: " + name);
                     meshExtent += 20 + Encoding.UTF8.GetByteCount(name) + 4L * (part.Vertices.Length + (long)part.Indices.Length);
-                    if (meshExtent > Math.Min(remainingBytes, ClassicStaticIm98.MaximumMemberBytes) || meshes.Count >= ClassicStaticIm98.MaximumParts)
+                    if (meshExtent + bumpBank.Length > remainingBytes || meshExtent > ClassicStaticIm98.MaximumMemberBytes ||
+                        meshes.Count >= ClassicStaticIm98.MaximumParts)
                         throw new InvalidDataException("Raw Classic vehicle exceeds the prepared geometry limits.");
-                    parts[i] = new { meshId = meshes.Count, mesh = name, parent = (string?)null, railyard = material.Terms };
-                    var row = materials.Rows[material.MaterialIndex];
-                    var color = row.BaseColor;
-                    var materialKey = new MaterialKey(row.Name, row.Texture, color[0], color[1], color[2], color[3], row.DoubleSided);
+                    parts[i] = partRow;
+                    string? sourceKey = material.SourceBindings is null ? null : JsonSerializer.Serialize(material.SourceBindings);
+                    var materialKey = new MaterialKey(material.Name, material.Texture, material.Color, material.DoubleSided,
+                        sourceKey, material.Finish, material.NormalTexture);
                     if (!materialIds.TryGetValue(materialKey, out int id))
                     {
                         id = materialRows.Count;
                         materialIds.Add(materialKey, id);
-                        materialRows.Add(new { id, name = row.Name, texture = row.Texture,
-                            baseColor = color, doubleSided = row.DoubleSided });
+                        var color = material.Color;
+                        var row = new Dictionary<string, object>(StringComparer.Ordinal)
+                        {
+                            ["id"] = id, ["name"] = material.Name, ["texture"] = material.Texture,
+                            ["baseColor"] = new[] { color.X, color.Y, color.Z, color.W }, ["doubleSided"] = material.DoubleSided,
+                        };
+                        if (material.SourceBindings is not null) row.Add("sourceBindings", material.SourceBindings);
+                        if (material.Finish is not null) row.Add("finish", material.Finish.PortableRow());
+                        if (material.NormalTexture is not null) row.Add("normalTexture", material.NormalTexture);
+                        materialRows.Add(row);
                     }
                     meshes.Add((part, id, name));
                 }

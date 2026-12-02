@@ -6,7 +6,7 @@ from pathlib import Path
 import struct
 from tempfile import TemporaryDirectory
 
-from build_external_route_splines98 import export_geometry, track_members, validate_trk
+from build_external_route_splines98 import export_geometry, saved_bridge_lanes, track_members, validate_trk
 from prepare_legacy_highland_ground_r62298 import GROUND_SHA, KUID, MAP, TRACK_SHA
 from stage_highland_scene_preparation98 import digest, read, write
 
@@ -52,27 +52,6 @@ def installed_roles(assets, links, carried):
     return roles, specs
 
 
-def saved_bridge_lanes(raw, carried):
-    _, frames = validate_trk(raw)
-    stretches = {identity: struct.unpack_from("<II", raw, offset + 20)
-                 for tag, offset, identity in frames if tag == "tSkt"}
-    lanes = {}
-    for tag, offset, parent in frames:
-        if tag != "rBkt":
-            continue
-        name_length, = struct.unpack_from("<I", raw, offset + 45)
-        at = offset + 49 + name_length
-        children = []
-        for index in range(raw[at]):
-            start, finish, child = struct.unpack_from("<III", raw, at + 1 + index * 12)
-            own_start, own_finish = stretches[child]
-            if child in lanes or {start, finish} != {own_start, own_finish}:
-                raise ValueError(f"Bridge {parent} has a repeated or mismatched lane {child}")
-            lanes[child] = (parent, (start, finish) == (own_finish, own_start))
-            children.append(child)
-        if children != carried[parent]:
-            raise ValueError(f"Bridge {parent} child order changed")
-    return lanes
 
 
 def verify_projection(target, raw, links, carried, lanes):

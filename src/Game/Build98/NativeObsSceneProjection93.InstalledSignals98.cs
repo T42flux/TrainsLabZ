@@ -41,7 +41,8 @@ public sealed partial class NativeObsSceneProjection93
             placements.Add(new SceneryPlacementData
             {
                 MeshId = id, Position = position, YawDeg = yaw, Scale = 1f,
-                Name = installed.Template.Name, SourceAttached = true
+                Name = installed.Template.Name, SourceAttached = true,
+                SurveyorOnly98 = installed.SurveyorOnly98
             });
         }
         if (indices.Count == 0) throw new InvalidDataException("Installed signal has no admitted day mesh: " + kuid);

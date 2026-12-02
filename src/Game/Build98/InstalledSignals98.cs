@@ -15,6 +15,7 @@ internal static class InstalledSignals98
     {
         internal JsonObject? Speedboard98 { get; init; }
         internal float? BufferSpeed98 { get; init; }
+        internal bool SurveyorOnly98 { get; init; }
         internal IReadOnlyList<string>? MeshFiles98 { get; init; }
         internal TrainzLab.Assets.LocalTrackSignal98? LocalSignal98 { get; init; }
     }
