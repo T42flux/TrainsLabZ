@@ -394,20 +394,32 @@ public static partial class AssetLoader
             string modelKey = "local:" + key + "/bogey/" + i;
             string meshName = PreparedLocalVehicleStore98.Text(bogey, "sourceMesh");
             string sha = PreparedLocalVehicleStore98.Text(bogey, "sourceMeshSha256");
-            string clipName = PreparedLocalVehicleStore98.Text(bogey, "animation");
-            if (!string.Equals(clipName, "anim.kin", StringComparison.Ordinal))
+            var clipNode = bogey.GetProperty("animation");
+            string? clipName = clipNode.GetString();
+            if (clipName is not null && !string.Equals(clipName, "anim.kin", StringComparison.Ordinal))
                 throw new InvalidDataException("Invalid prepared bogey KIN path.");
-            string clipSha = PreparedLocalVehicleStore98.Text(bogey, "animationSha256");
             string sourceDirectory = electric || garratt ? PreparedLocalVehicleStore98.Text(bogey, "sourceDirectory") : "bogey-" + i;
             if (garratt ? sourceDirectory != "bogey-" + i : sourceDirectory is not ("bogey-0" or "bogey-1"))
                 throw new InvalidDataException("Invalid prepared bogey source folder.");
-            var clip = NativeKinAnimation.Read(PreparedLocalVehicleStore98.Read(
-                Path.Combine(directory, "original", sourceDirectory, clipName), 16 * 1024 * 1024, clipSha), clipSha);
+            string truckDirectory = Path.Combine(directory, "original", sourceDirectory);
             float cycle = PreparedLocalVehicleStore98.Number(bogey.GetProperty("animationDistanceM"));
-            if (clip.FrameCount != bogey.GetProperty("animationFrames").GetInt32() || cycle <= 0 ||
-                garratt && clip.FramesPerSecond != PreparedLocalVehicleStore98.Number(bogey.GetProperty("animationFps")))
-                throw new InvalidDataException("Prepared bogey animation extent differs.");
-            clips.Add(modelKey, clip);
+            NativeKinAnimation? clip = null;
+            if (clipName is null)
+            {
+                if (electric || garratt || cycle != 0 || bogey.GetProperty("animationFrames").GetInt32() != 0 ||
+                    bogey.GetProperty("animationSha256").ValueKind != JsonValueKind.Null || File.Exists(Path.Combine(truckDirectory, "anim.kin")))
+                    throw new InvalidDataException("The static truck has contradictory original animation data.");
+            }
+            else
+            {
+                string clipSha = PreparedLocalVehicleStore98.Text(bogey, "animationSha256");
+                clip = NativeKinAnimation.Read(PreparedLocalVehicleStore98.Read(
+                    Path.Combine(truckDirectory, clipName), 16 * 1024 * 1024, clipSha), clipSha);
+                if (clip.FrameCount != bogey.GetProperty("animationFrames").GetInt32() || cycle <= 0 ||
+                    garratt && clip.FramesPerSecond != PreparedLocalVehicleStore98.Number(bogey.GetProperty("animationFps")))
+                    throw new InvalidDataException("Prepared bogey animation extent differs.");
+                clips.Add(modelKey, clip);
+            }
             var bones = new List<VehicleAnimationCatalogue.Bone>();
             foreach (var entry in bogey.GetProperty("bones").EnumerateArray())
             {
@@ -426,7 +438,7 @@ public static partial class AssetLoader
                 if (bones.Count != 0 || sourceParts.Any(part => part.GetProperty("parent").ValueKind != JsonValueKind.Null))
                     throw new InvalidDataException("The Garratt tender unexpectedly supplies modern rigid bindings.");
                 rearInfluences = PreparedGarrattRearInfluences98.Read(directory, sourceDirectory, meshName, sha, modelKey,
-                    sourceParts.Select(MeshId).ToArray(), meshes, clip);
+                    sourceParts.Select(MeshId).ToArray(), meshes, clip!);
                 bones.AddRange(rearInfluences.Bones);
             }
             skeletons.Add(modelKey, new(meshName, sha, bones, Array.Empty<VehicleAnimationCatalogue.Attachment>()));
@@ -451,7 +463,7 @@ public static partial class AssetLoader
                 VehicleBoneBinding? binding = rearInfluences?.Parts[indices.Count];
                 if (parent is not null)
                 {
-                    if (!bones.Any(b => b.Name == parent) || !clip.Bones.Any(b => b.Name == parent))
+                    if (!bones.Any(b => b.Name == parent) || clip is not null && !clip.Bones.Any(b => b.Name == parent))
                         throw new InvalidDataException("Prepared bogey mesh references an unknown bone.");
                     var rest = part.GetProperty("restTrainz");
                     var t = PreparedLocalVehicleStore98.Vector(rest.GetProperty("position"));
@@ -470,7 +482,7 @@ public static partial class AssetLoader
                     throw new InvalidDataException("Shared prepared bogey has different wheel reference positions.");
             }
             bogies.Add(new(i, PreparedLocalVehicleStore98.Kuid(bogey.GetProperty("source")).ToString(),
-                modelKey, bogey.GetProperty("directDrive").GetByte(), cycle, indices));
+                clip is null ? null : modelKey, bogey.GetProperty("directDrive").GetByte(), cycle, indices));
         }
         var slots = new List<VehicleMeshSlotCatalogue.Slot>();
         if (electric || garratt)
