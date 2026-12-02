@@ -192,7 +192,13 @@ public static class UserNativeEnvelopeAdmission93
                 }
                 if(blank97f1 || changedGround && water is null && height is null)
                     remainingMembers93.Add("route/mapfile.gnd");
-                if((fullLayers93||changed.Any(k=>remainingMembers93.Contains(k)))&&changed.All(remainingMembers93.Contains))
+                if (!fullLayers93 && changed.SequenceEqual(new[] { HighlandSavedScenery98.RouteMember }) &&
+                    HighlandProfile4Session98.Matches(basis.RuntimeRouteId, basis.RuntimeSessionId) &&
+                    basis.NativeRouteKuid == HighlandProfile4Placement98.RouteKuid &&
+                    basis.NativeProfileKuid == HighlandProfile4Placement98.ProfileKuid &&
+                    basis.SourceSha256 == HighlandProfile4Placement98.ProfileSha)
+                    highlandScenery = HighlandSavedScenery98.Prepare(scene, pins, physicalOriginal, raw);
+                else if((fullLayers93||changed.Any(k=>remainingMembers93.Contains(k)))&&changed.All(remainingMembers93.Contains))
                 {
                     var trainAuthority93=authored.TrainAuthoring93;
                     var donorHashes=(trainAuthority93?.Constructions??Array.Empty<Surveyor.TrainAuthoring.NativeTrainConstruction93>()).Where(c=>c.Composition is not null).SelectMany(c=>c.Composition!.Members).Select(k=>k.SourceSha256).ToHashSet(StringComparer.Ordinal);
@@ -215,13 +221,7 @@ public static class UserNativeEnvelopeAdmission93
                     if(!user.ContainsKey(Construction))throw new NotSupportedException("Edited topology requires its actual saved board checkpoint.");
                     topology=new UserNativeTopologyInput93(scene,basis.RuntimeRouteId,original,user,pins);
                 }
-                if (remaining is null && changed.SequenceEqual(new[] { HighlandSavedScenery98.RouteMember }) &&
-                    HighlandProfile4Session98.Matches(basis.RuntimeRouteId, basis.RuntimeSessionId) &&
-                    basis.NativeRouteKuid == HighlandProfile4Placement98.RouteKuid &&
-                    basis.NativeProfileKuid == HighlandProfile4Placement98.ProfileKuid &&
-                    basis.SourceSha256 == HighlandProfile4Placement98.ProfileSha)
-                    highlandScenery = HighlandSavedScenery98.Prepare(scene, pins, physicalOriginal, raw);
-                else if(remaining is null&&changed.Contains("route/mapfile.obs")&&changed.All(k=>k is "route/mapfile.gnd" or "route/mapfile.obs"))
+                if(highlandScenery is null&&remaining is null&&changed.Contains("route/mapfile.obs")&&changed.All(k=>k is "route/mapfile.gnd" or "route/mapfile.obs"))
                     conversion=UserSceneryPoseConversion93.Prepare(assets,scene,basis.RuntimeRouteId,root,pins,physicalOriginal,raw,water,height);
             }
             if(user.TryGetValue(Construction,out var companion))

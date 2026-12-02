@@ -198,6 +198,26 @@ def verified_water_placement_control(actors, queue, recipe):
     return rows, dict(receiptSha256=capture_sha, actorIds=ids, bodySha256=digest(body), compatibilityControl=True)
 
 
+def verified_princess_mine_state(actors):
+    capture_sha = "4c57e1289d89add3daaf0db724283c49bdb25a7c41813711971c2650c4470b42"
+    fragments_sha = "25819eb6cccf6c7c8fb67c76782c5471d235d8188deabc6122bbe5be4f9567ad"
+    body_sha = "044619e64534d8a233a5932c952cef032a5dc89e79d3ce5198adb5c4d44b1f14"
+    capture = json.loads(pinned(HERE / "northbay-princess-mine-registry-r4-texture-budget.json", capture_sha))
+    fragments = json.loads(pinned(HERE / "northbay-princess-mine-dat-r2.json", fragments_sha))
+    require(capture["passed"] and capture["placedLookup"]["nativeResource"] == [77573, 24156, 4] and
+            capture["spec"] == dict(vtable="0xdea088", hasScriptClass=True, queueCount=1),
+            "The original Princess Mine placement and source revision differ")
+    source = capture["authoredPlacement"]
+    body = bytes.fromhex(source["actors"][0]["hex"])
+    require(len(body) == 123 and digest(body) == body_sha and
+            all(body[start:end] == bytes.fromhex(fragments[key]["hex"]) for key, start, end in
+                (("queue", 14, 86), ("filter", 70, 86), ("process", 86, 123))),
+            "The complete Princess Mine body differs from the independent native fragments")
+    rows, ids = pack_verified_industry_rows(actors, source, "77573:24156:3", 1, body)
+    return rows, dict(receiptSha256=capture_sha, fragmentsSha256=fragments_sha, actorIds=ids,
+                      bodySha256=body_sha, completeActorBodies=len(ids))
+
+
 def prepare(source, assets):
     raw = {name: pinned(source / name, sha) for name, sha in SOURCE.items()}
     route_config = parse_chump(raw["config.chump"])
@@ -244,6 +264,7 @@ def prepare(source, assets):
     water_queue, water_recipe, water_evidence = verified_water_state(actors)
     deck_rows, deck_evidence = verified_log_deck_state(actors)
     water_rows, water_control = verified_water_placement_control(actors, water_queue, water_recipe)
+    princess_rows, princess_evidence = verified_princess_mine_state(actors)
     outputs = {
         "session/config.chump": draft,
         "session/profile.obs": HEADER + TRAILER,
@@ -257,6 +278,7 @@ def prepare(source, assets):
         "evidence/water-dat-process-suffix.bin": water_recipe,
         "evidence/log-deck-dat-rows.bin": deck_rows,
         "evidence/water-dat-compatibility-rows.bin": water_rows,
+        "evidence/princess-mine-dat-rows.bin": princess_rows,
     }
     summary = dict(schema="trainzlab-northbay-fresh-editor-profile-inputs/1", map=MAP, routeKuid=ROUTE,
                    profileKuid=PROFILE, runtimeSessionId="fresh-session-" + MAP,
@@ -281,7 +303,8 @@ def prepare(source, assets):
                        dict(index=1, owner="junction state", verifiedSourcePoints=len(directions),
                             bytes=len(points), sha256=digest(points)),
                        dict(index=2, owner="session train controls", verifiedEmpty=True, bytes=0),
-                       dict(index=3, owner="route actor state", resolved=False, waterEvidence=water_evidence),
+                       dict(index=3, owner="route actor state", resolved=False, waterEvidence=water_evidence,
+                            princessMineEvidence=princess_evidence),
                        dict(index=4, owner="route script-library state", resolved=False),
                        dict(index=5, owner="clock owner", bytes=len(empty_clock), sha256=digest(empty_clock)),
                    ])
