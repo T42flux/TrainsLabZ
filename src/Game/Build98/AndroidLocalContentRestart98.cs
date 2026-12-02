@@ -165,7 +165,7 @@ public static partial class AssetLoader
             }
         }
         string kind = row["kind"]?.GetValue<string>() ?? "";
-        if (kind is not ("scenery" or "track" or "groundtexture" or "consist"))
+        if (kind is not ("scenery" or "track" or "trackside" or "groundtexture" or "consist"))
             throw new InvalidDataException("This asset kind does not use the portable add-on store.");
         CheckAndroidRetainedWorlds98(state, key, kind, RemovalLosesReference98);
         return row;
@@ -235,7 +235,7 @@ public static partial class AssetLoader
                 used = name == "config.chump" ? ConfigUses(member) : (kind, extension) switch
                 {
                     ("groundtexture", ".gnd") => GroundUses(member),
-                    ("scenery", ".obs") => ObjectsUse(member),
+                    ("scenery" or "trackside", ".obs") => ObjectsUse(member),
                     ("track", ".trk") => TrackUses(member),
                     _ => false
                 };

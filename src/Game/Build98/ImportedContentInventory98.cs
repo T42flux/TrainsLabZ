@@ -188,7 +188,7 @@ public sealed class ImportedContentInventory98
     private static string Section(string kind, bool powered) => kind switch
     {
         "map" => "Routes", "profile" => "Sessions", "traincar" => powered ? "Locomotives" : "Trains", "consist" => "Trains",
-        "track" => "Splines", "scenery" => "Objects", _ => "Assets"
+        "track" => "Splines", "scenery" or "trackside" => "Objects", _ => "Assets"
     };
 
     private static void ReadAddons(string index, string local, Dictionary<SurveyorNativeKuid, Item> items,
@@ -204,7 +204,7 @@ public sealed class ImportedContentInventory98
                 var key = AssetLoader.ImportedContentKey98(entry);
                 if (items.ContainsKey(key) || builtIn.Contains(key)) return;
                 string kind = Text(entry, "kind");
-                if (kind is not ("scenery" or "track" or "groundtexture" or "consist")) return;
+                if (kind is not ("scenery" or "track" or "trackside" or "groundtexture" or "consist")) return;
                 string original = Path.Combine(local, AssetLoader.ImportedContentOriginal98(key));
                 string converted = Path.Combine(local, "converted", FormattableString.Invariant($"{key.User}-{key.Content}-{key.Version}"));
                 string config = Path.Combine(original, "config.chump"), configText = Path.Combine(original, "config.txt");
@@ -400,6 +400,7 @@ public sealed class ImportedContentInventory98
     {
         "traincar" => "train",
         "groundtexture" => "textureenv",
+        "trackside" => "trackobjects",
         "track" => splineClass switch
         {
             "rail" => "track", "road" => "road", "trees" => "flora",

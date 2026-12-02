@@ -226,7 +226,7 @@ public sealed partial class TrainzLabWindow
                 new(footer.X + footer.W - 193 * d, footer.Y + (footer.H - 41 * d) / 2, 193 * d, 41 * d),
                 () => OpenImportedRailyard98(vehicle));
         else if (_options.PickLocalKuidPackage98 is not null &&
-            _importedSelected98 is { Kind: "scenery" or "track" or "groundtexture" or "consist" } portable)
+            _importedSelected98 is { Kind: "scenery" or "track" or "trackside" or "groundtexture" or "consist" } portable)
             Button("remove", "Remove on Restart",
                 new(footer.X + footer.W - 193 * d, footer.Y + (footer.H - 41 * d) / 2, 193 * d, 41 * d),
                 () =>

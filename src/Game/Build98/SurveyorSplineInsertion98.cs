@@ -142,6 +142,12 @@ public sealed partial class SurveyorEditorSession
 
     private bool TryOriginalTracksideOffset98(SurveyorNativeKuid asset,out float offset)
     {
+        if (_actualScene18.Assets.LocalAddons98.Trackside.TryGetValue(asset, out var local) &&
+            local.Template.InstalledOffset98 is float authored)
+        {
+            offset = authored;
+            return true;
+        }
         if(asset==new SurveyorNativeKuid(28155,46415))
         {
             // The Outback MOJunction runtime's lateral offset is binary32 0x40066666.

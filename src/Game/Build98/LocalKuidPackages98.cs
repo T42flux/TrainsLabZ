@@ -300,7 +300,7 @@ public static partial class AssetLoader
             string original = stockDonor ? "stock" : traincar ? "vehicles/" + leaf : PortableOriginalFolder98(key);
             string converted = traincar || stockDonor ? original : "converted/" + leaf;
             if (row.GetProperty("folder").GetString() != original || row.GetProperty("converted").GetString() != converted ||
-                kind is not ("scenery" or "track" or "groundtexture" or "traincar" or "consist" or "stockdonor") ||
+                kind is not ("scenery" or "track" or "trackside" or "groundtexture" or "traincar" or "consist" or "stockdonor") ||
                 (traincar || stockDonor) && rows.GetArrayLength() != 1)
                 throw new InvalidDataException($"Invalid package paths or kind for {key}.");
             var references = row.GetProperty("dependencies");

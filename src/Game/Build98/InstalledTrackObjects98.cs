@@ -39,6 +39,8 @@ internal static class InstalledTrackObjects98
             assets.LocalAddons98.FreshSpeedboardMeshOffset98);
         ReadPack(assets, entries, Path.Combine(catalogue, DecorationDirectoryName, "entries.json.gz"),
             assets.LocalAddons98.FreshDecorationMeshOffset98);
+        foreach (var (key, entry) in assets.LocalAddons98.Trackside)
+            entries.TryAdd(key, entry);
         return entries;
     }
 

@@ -16,6 +16,7 @@ internal sealed class LocalKuidAddons98
     internal readonly Dictionary<SurveyorNativeKuid, SurveyorGlobalPalette97f10.Entry> Scenery = new();
 #if TRAINZLAB_SURVEYOR_90S1
     internal readonly Dictionary<SurveyorNativeKuid, SurveyorS1Resource> NightScenery98 = new();
+    internal readonly Dictionary<SurveyorNativeKuid, TrainzLab.Engine.InstalledSignals98.Entry> Trackside = new();
     internal int RosworthMeshOffset98 { get; set; }
     internal int ContextSceneryMeshOffset98 { get; set; }
     internal int? TrackObjectMeshOffset98 { get; set; }
@@ -135,7 +136,7 @@ public static partial class AssetLoader
         string name = row.GetProperty("name").GetString() ?? key.ToString();
         string kind = row.GetProperty("kind").GetString() ?? "";
         string wire = FormattableString.Invariant($"{unchecked((int)key.PackedUser)}:{key.Content}");
-        if (kind is not ("scenery" or "track" or "groundtexture"))
+        if (kind is not ("scenery" or "track" or "trackside" or "groundtexture"))
             throw new InvalidDataException("Unknown converted add-on kind.");
         if (kind == "track" && splines.ContainsKey(wire) ||
             kind == "scenery" && SurveyorGlobalPalette97f10.TryGet(key, out _))
@@ -190,6 +191,11 @@ public static partial class AssetLoader
                 loaded.Scenery.Add(key, new(key, name, BitConverter.SingleToUInt32Bits(rotation),
                     Enumerable.Range(meshes.Count, localMeshes.Count).ToArray()));
             }
+#if TRAINZLAB_SURVEYOR_90S1
+            else if (kind == "trackside")
+                loaded.Trackside.Add(key, ReadLocalTrackside98(row.GetProperty("trackside"), key, name,
+                    meshes.Count, localMeshes.Count));
+#endif
             else
             {
                 var info = ReadLocalSpline98(row.GetProperty("spline"), wire, name, meshes.Count, localMeshes.Count);
