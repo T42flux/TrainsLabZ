@@ -372,20 +372,29 @@ public static partial class ClassicSourceGroundTextures98
             aliases.Values.Any(value => value is SurveyorNativeKuid key && key == requested);
 
         private static Source? SelectProvider(IReadOnlyDictionary<SurveyorNativeKuid, Source> sources,
-            SurveyorNativeKuid requested, string kind, bool allowObsolete)
+            SurveyorNativeKuid requested, string kind, bool allowObsolete = false)
         {
             if (sources.TryGetValue(requested, out var exact))
                 return exact.Owner.Kind == kind ? exact : null;
-            if (!allowObsolete) return null;
+            bool allowBaseRevision = kind == "bogey" && requested.Version == 0;
+            if (!allowObsolete && !allowBaseRevision) return null;
 
-            // The physical provider declares the binding. Keep it distinct from the authored dependency in the manifest.
             Source? selected = null;
             foreach (var candidate in sources.Values)
             {
-                if (candidate.Owner.Kind != kind || !DeclaresObsolete(candidate.Owner, requested))
-                    continue;
+                var physical = candidate.Owner.Key;
+                if (candidate.Owner.Kind != kind) continue;
+
+                // ANG1's registry (0x81aa74) resolves an authored base bogey KUID to
+                // its installed physical revision. Keep both identities in the manifest.
+                bool matches = allowBaseRevision
+                    ? physical.User == requested.User && physical.Content == requested.Content
+                    : DeclaresObsolete(candidate.Owner, requested);
+                if (!matches) continue;
                 if (selected is not null)
-                    throw new InvalidDataException($"Classic {kind} {requested} has ambiguous obsolete providers.");
+                    throw new InvalidDataException(allowBaseRevision
+                        ? $"Classic {kind} {requested} has ambiguous same-family providers."
+                        : $"Classic {kind} {requested} has ambiguous obsolete providers.");
                 selected = candidate;
             }
             return selected;
@@ -449,7 +458,8 @@ public static partial class ClassicSourceGroundTextures98
                     throw new InvalidDataException("Raw Classic diesel requires a complete exact KUID in its Engine config: " + engineKey);
                 _ = PreparedPassiveEngine98.ReadOriginal(engineConfig, engineKey, engineKey, diesel: true);
             }
-            var trucks = owner.Bogeys.Select(requested => source[requested]).ToArray();
+            var trucks = owner.Bogeys.Select(requested => SelectProvider(source, requested, "bogey")
+                ?? throw new InvalidDataException($"Classic traincar {owner.Key} needs exact bogey {requested}.")).ToArray();
             var key = owner.Key;
             string label = FormattableString.Invariant($"{key.User}-{key.Content}-{key.Version}");
             string folder = "vehicles/" + label;

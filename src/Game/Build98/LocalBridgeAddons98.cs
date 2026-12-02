@@ -75,6 +75,8 @@ public static partial class AssetLoader
         byte[] bytes = new byte[(int)file.Length];
         file.ReadExactly(bytes);
         var owner = ClassicSourceGroundTextures98.RawBridge.ReadOwner(configName, bytes, key);
+        if (owner.RigidRoadDeck)
+            throw new InvalidDataException("Childless Classic rigid road deck needs its ordinary spline descriptor.");
         var expected = owner.Bridge;
         var row = spline.GetProperty("bridge");
         if (row.GetProperty("sourceSha256").GetString() != expected.SourceSha256 ||

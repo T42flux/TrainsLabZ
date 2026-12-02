@@ -19,7 +19,8 @@ internal static partial class ClassicRawRouteNative98
     /// <summary>Prepare an independently authored ordinary rail route with linked empty profiles and exact source dependencies.</summary>
     internal static ClassicRawRouteSceneWriter98.Scene Prepare(string stock, Owner route, IReadOnlyList<Owner> profiles,
         TrackMaterials98 track, IReadOnlyDictionary<string, Dictionary<string, byte[]>> paintSources, CancellationToken cancellation,
-        SplineCompanion98? companion = null)
+        SplineCompanion98? companion = null,
+        IReadOnlyDictionary<SurveyorNativeKuid, ClassicSourceGroundTextures98.Package>? fixedTrackCompanions = null)
     {
         NativePair pair = Read(route, profiles, cancellation);
         byte[] registry = ReadRouteResource(stock, "manifest.json", 8 * 1024 * 1024);
@@ -38,7 +39,8 @@ internal static partial class ClassicRawRouteNative98
         var roles = ReadInstalledSplineRoles(stock, pair, cancellation, companion);
         var rail = ProjectOrdinaryRail(pair.MapGraph, roles, cancellation);
         var geometry = ProjectOrdinaryRailMetadata(pair, terrain, rail, cancellation);
-        var files = new Dictionary<string, byte[]>(ProjectEmptyScene(pair, geometry, rail, roles, cancellation), StringComparer.Ordinal);
+        var files = new Dictionary<string, byte[]>(
+            ProjectEmptyScene(pair, geometry, rail, roles, cancellation, fixedTrackCompanions), StringComparer.Ordinal);
         if (companion is not null) files.Add(companion.Path, companion.Archive);
         foreach (var (name, data) in rail.Render) files.Add(name, data);
         foreach (var (name, data) in ProjectPaintProviders(stock, pair, terrain, paintSources, cancellation))
@@ -56,6 +58,8 @@ internal static partial class ClassicRawRouteNative98
         var available = roles.Keys.Select(key => key.ToString()).Concat(terrain.PaintResources.Keys)
             .Append(water.MaterialKuid).Concat(profiles.Select(profile => profile.Key.ToString()))
             .Append(route.Key.ToString()).ToHashSet(StringComparer.Ordinal);
+        if (fixedTrackCompanions is not null)
+            available.UnionWith(fixedTrackCompanions.Keys.Select(key => key.ToString()));
         var missing = profiles.Append(route).SelectMany(owner => owner.Dependencies ?? [])
             .Where(key => !available.Contains(key)).Distinct(StringComparer.Ordinal).ToArray();
         if (missing.Length != 0)

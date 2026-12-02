@@ -11,6 +11,9 @@ public static partial class ClassicSourceGroundTextures98
         internal const uint ActorTag = 0x6d465854;
         internal const uint TrackFlags = 0x84;
         internal const string Schema = "trainzlab-classic-fixed-track-placement/1";
+        // ANG1 0x4cca90 stores the squared default (0.1 m). 0x4c866c takes the first
+        // existing actor knot inside that threshold when a fixed-track actor is added.
+        internal const float WeldDistanceSquared = 0.1f * 0.1f;
 
         internal sealed record Track(SurveyorNativeKuid Resource, string[] Vertices);
 
@@ -57,9 +60,6 @@ public static partial class ClassicSourceGroundTextures98
             var knots = new List<System.Numerics.Vector3>();
             var uses = new List<uint>();
             var slots = new int[names.Length];
-            // ANG1 0x4cca90 stores the squared default (0.1 m). 0x4c866c takes the first
-            // existing actor knot inside that threshold when a fixed-track actor is added.
-            const float WeldDistanceSquared = 0.1f * 0.1f;
             for (int index = 0; index < names.Length; index++)
             {
                 var frame = anchors[names[index]].ToArray();
