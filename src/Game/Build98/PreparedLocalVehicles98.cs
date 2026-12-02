@@ -42,6 +42,7 @@ internal sealed record PreparedLocalVehicle98(
     internal PreparedClassicCabAudio98? ClassicSteamCabAudio98 { get; init; }
     internal GarrattCabNamedSound98? GarrattCabSounds98 { get; init; }
     internal PreparedElectricLamps98? ElectricLamps98 { get; init; }
+    internal PreparedAuthoredElectricHeadlights98? AuthoredElectricHeadlights98 { get; init; }
 }
 
 public sealed partial class SceneAssets
@@ -456,6 +457,9 @@ public static partial class AssetLoader
             rear != couplers.Single(frame => frame.Name == "a.limback").Position.Y)
             throw new InvalidDataException("The prepared coupler offsets differ from the original attachment frames.");
         var bodyFrames = PreparedLocalVehicleStore98.ReadAttachmentFrames(directory, sourceBody, bodySha);
+        bool scriptedElectricLamps = row.TryGetProperty("lamps", out var lampManifest);
+        var authoredElectricHeadlights = electric && !scriptedElectricLamps
+            ? PreparedAuthoredElectricHeadlights98.Read(config, bodyFrames) : null;
         spec.PreparedBodyAttachments98 = bodyFrames.ToDictionary(frame => frame.Name,
             frame => NativeVehicleRenderPlacement.ToRender(frame.Position), StringComparer.Ordinal);
         skeletons.Add(bodyKey, new(sourceBody, bodySha, Array.Empty<VehicleAnimationCatalogue.Bone>(), bodyFrames));
@@ -527,7 +531,9 @@ public static partial class AssetLoader
             var local = VehicleBoneCatalogue.ToRenderMatrix(Vector3.Zero, rotation);
             bool fullFrame = local.M12 != 0 || local.M21 != 0 || local.M23 != 0 || local.M32 != 0 || local.M22 != 1;
             bool fresh = row.TryGetProperty("nativePlacement", out var placement) &&
-                placement.GetString() == PreparedFreshNativeStock98.Placement;
+                (placement.GetString() == PreparedFreshNativeStock98.Placement ||
+                 electric && placement.GetString() == PreparedElectricNativeStock98.Placement &&
+                 bogey.TryGetProperty("reversed", out var electricReversal) && electricReversal.ValueKind != JsonValueKind.Null);
             if (!garratt && fullFrame && !fresh && !classicSteam)
                 throw new NotSupportedException("This wagon's legacy donor has a non-yaw attachment.");
             // The track owner uses the authored reversal token. The parked
@@ -540,7 +546,9 @@ public static partial class AssetLoader
                 var table = PartitionedFirstSaveWire98.Nested(config, "bogeys");
                 var original = PartitionedFirstSaveWire98.Nested(table, FormattableString.Invariant($"{(table.Fields.Count == 1 ? 0 : i)}"));
                 byte reversed = declaredReversal.GetByte();
-                if (!fresh || reversed > 1 || PreparedElectricVehicle98.Number(original, "reversed", -1) != reversed)
+                string bogeyField = original.Fields.Any(field => field.Name == "bogey-kuid") ? "bogey-kuid" : "bogey";
+                if (!fresh || reversed > 1 || PreparedElectricVehicle98.Number(original, "reversed", -1) != reversed ||
+                    electric && original.ReadKuid(bogeyField) != PreparedLocalVehicleStore98.Kuid(bogey.GetProperty("requested")))
                     throw new InvalidDataException("Prepared bogey reversal differs from its authored TrainCar declaration.");
                 yaw = reversed * 180f;
             }
@@ -693,7 +701,8 @@ public static partial class AssetLoader
             DieselAudio = dieselAudio,
             HornAudio = hornAudio,
             GarrattAudio = garratt ? PreparedGarrattAudio98.Read(directory, row, config) : null,
-            ElectricLamps98 = electric ? PreparedElectricLamps98.Load(directory, row.GetProperty("lamps")) : null,
+            ElectricLamps98 = electric && scriptedElectricLamps ? PreparedElectricLamps98.Load(directory, lampManifest) : null,
+            AuthoredElectricHeadlights98 = authoredElectricHeadlights,
         };
 
         void AddPart(ConsistPartData item, JsonElement part, int id, int bogey, string model)

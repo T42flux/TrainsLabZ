@@ -1,4 +1,4 @@
-"""Prepare route-local Classic crossing and turntable ownership from OBS and TRK."""
+"""Prepare route-local Classic crossing, turntable and fixed track ownership."""
 
 from collections import Counter
 from hashlib import sha256
@@ -66,6 +66,25 @@ def crossing_source(obs, offset, end, links):
     return dict(pose, outlets=outlets_from_arrays(indices, handles, states, links), knotStates=states)
 
 
+def fixed_track_source(obs, offset, end, links):
+    body = obs[offset + 16:end]
+    pose, at = _base(body)
+    if at + 4 > len(body) or struct.unpack_from("<I", body, at)[0] != 0:
+        raise ValueError(f"Unexpected fixed track header at OBS offset {offset}")
+    indices, at = _array(body, at + 4)
+    handles, at = _array(body, at)
+    states, at = _array(body, at, 2)
+    if at != len(body):
+        raise ValueError(f"Unexpected fixed track trailer at OBS offset {offset}")
+    outlets = outlets_from_arrays(indices, handles, states, links)
+    if any(links[handle]["kind"] != "tSkt" for handle in handles):
+        raise ValueError(f"Fixed track has a foreign stretch class at OBS offset {offset}")
+    uses = Counter(knot for outlet in outlets for knot in outlet["knots"])
+    if len(dict(states)) != len(states) or dict(states) != uses:
+        raise ValueError(f"Fixed track knot-use counts differ for the actor at OBS offset {offset}")
+    return dict(pose, classification="fixedtrack", outlets=outlets, knotStates=states)
+
+
 def compound_source(obs, links):
     """Enumerate complete supported source banks with exact compound memberships."""
     output = []
@@ -74,12 +93,16 @@ def compound_source(obs, links):
         count = 0
         for offset, tag, end in records(obs):
             count += 1
-            if tag not in (b"bOtt", b"rCbo"):
+            if tag not in (b"bOtt", b"rCbo", b"TXFm"):
                 continue
             identity, = struct.unpack_from("<I", obs, offset - 4)
             wire = packed_kuid(*struct.unpack_from("<II", obs, offset + 4))
-            decoded = (decode_special(obs, offset, tag, end, links) if tag == b"bOtt"
-                       else crossing_source(obs, offset, end, links))
+            if tag == b"TXFm":
+                decoded = fixed_track_source(obs, offset, end, links)
+            elif tag == b"bOtt":
+                decoded = decode_special(obs, offset, tag, end, links)
+            else:
+                decoded = crossing_source(obs, offset, end, links)
             output.append(dict(decoded, offset=offset, recordId=identity, tag=tag.decode("ascii"),
                                sourceKuid=wire, kuid=wire.rsplit(":", 1)[0]))
         if end != len(obs) - len(TRAILER9):
@@ -303,7 +326,7 @@ def prepare_compound_scene(assets, directory, route_kuid, obs, track, scene_chan
     source_by_offset = {row["offset"]: row for row in source}
     scenery = json.loads(effective("source_scenery.json") or b'{"records":[]}')
     route_rows = {row["recordOffset"]: row for row in scenery["records"]
-                  if row["tag"] in ("bOtt", "rCbo") and route_bank(row)}
+                  if row["tag"] in ("bOtt", "rCbo", "TXFm") and route_bank(row)}
     if route_rows.keys() != source_by_offset.keys() or len(source_by_offset) != len(source):
         raise ValueError("Compound scenery ledger differs from the original OBS population")
     for offset, row in route_rows.items():
@@ -311,24 +334,33 @@ def prepare_compound_scene(assets, directory, route_kuid, obs, track, scene_chan
         if (row["recordId"], row["tag"], row["kuid"]) != (
                 original["recordId"], original["tag"], original["kuid"]):
             raise ValueError(f"Compound scenery owner differs at original OBS offset {offset}")
+        if row["tag"] == "TXFm" and row.get("sourceKuid") != original["sourceKuid"]:
+            raise ValueError(f"Fixed track scene owner has the wrong original revision at OBS offset {offset}")
 
     gaps = []
     table_data = effective(SPECIAL)
     special = json.loads(table_data) if table_data is not None else []
-    retained = {row["offset"]: row for row in special if row.get("classification") == "turntable" and route_bank(row)}
-    tables, crossings = [], []
+    retained_rows = [row for row in special
+                     if row.get("classification") in ("turntable", "fixedtrack") and route_bank(row)]
+    retained = {row["offset"]: row for row in retained_rows}
+    if len(retained) != len(retained_rows):
+        raise ValueError("Retained compound metadata repeats an original actor")
+    tables, crossings, fixed_tracks = [], [], []
     for row in source:
         if row["tag"] == "rCbo":
             crossings.append(row)
             continue
-        tables.append(row)
+        (tables if row["tag"] == "bOtt" else fixed_tracks).append(row)
         old = retained.pop(row["offset"], None)
         if old is None:
             special.append(row)
-        elif any(old.get(key) != row[key] for key in ("recordId", "offset", "kuid", "outlets", "knotStates", "position")):
-            raise ValueError(f"Retained turntable metadata differs for actor {row['recordId']}")
+        elif any(old.get(key) != row[key] for key in ("classification", "recordId", "offset", "kuid", "outlets",
+                                                       "knotStates", "position")):
+            raise ValueError(f"Retained compound metadata differs for actor {row['recordId']}")
+        elif row["tag"] == "TXFm" and (old.get("tag"), old.get("sourceKuid")) != ("TXFm", row["sourceKuid"]):
+            raise ValueError(f"Retained fixed-track identity differs for actor {row['recordId']}")
     if retained:
-        raise ValueError("Retained turntable metadata has no original actor")
+        raise ValueError("Retained compound metadata has no original actor")
     if layout is not None and tables:
         from classic_turntable_meshes98 import mount_turntable_meshes
 
@@ -387,5 +419,6 @@ def prepare_compound_scene(assets, directory, route_kuid, obs, track, scene_chan
         if not meshes:
             gaps.append(dict(actor=row["recordId"], kuid=row["sourceKuid"], reason="compiled shape placement unavailable"))
     return changes, dict(originalObsSha256=obs_pin, originalTrackSha256=track_pin, actors=actors,
-                         turntables=len(tables), crossings=len(crossings), owners=owners, mountedTurntables=mounted_tables,
+                         turntables=len(tables), crossings=len(crossings), fixedTracks=len(fixed_tracks),
+                         owners=owners, mountedTurntables=mounted_tables,
                          installedCrossingSha256=stock_pin, gaps=gaps)

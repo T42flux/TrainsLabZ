@@ -162,12 +162,39 @@ def scalar(cfg, name, default=None):
     return value
 
 
+def decode_chump_license(raw):
+    if not raw or raw[-1] != 0 or 0 in raw[:-1]:
+        raise ValueError("Classic license needs one trailing NUL")
+    text = bytes(raw[:-1])
+    try:
+        return text.decode("utf-8")
+    except UnicodeDecodeError:
+        # The authored single-byte licences use the printable range shared by Latin-1 and Windows-1252.
+        if text.startswith(b"\xef\xbb\xbf") or any(
+                value not in (9, 10, 13) and not 0x20 <= value <= 0x7e and value < 0xa0 for value in text):
+            raise ValueError("Invalid single-byte Classic license metadata")
+        return text.decode("latin-1")
+
+
 def read_config(name, blob):
     if name == "config.txt":
         return parse_text_config(blob)
     if len(blob) < 16 or blob[:4] != b"ACS$" or struct.unpack_from("<I", blob, 12)[0] != len(blob) - 16:
         raise ValueError("Invalid config.chump header")
     config = parse_chump(blob)
+    license_text = config.get("license")
+    replaced_license = isinstance(license_text, str) and "\ufffd" in license_text
+    if replaced_license or "organisation" in config:
+        fields = list(cdp_chunk_views(memoryview(blob)[16:]))
+        if replaced_license:
+            # Consult the original framed value where the general research decoder used replacement.
+            licenses = [(kind, raw) for name, kind, raw, _ in fields if name == "license"]
+            if len(licenses) != 1 or licenses[0][0] != 3:
+                raise ValueError("Invalid or repeated Classic license metadata")
+            config["license"] = decode_chump_license(licenses[0][1])
+        organisation = [(kind, len(raw)) for name, kind, raw, _ in fields if name == "organisation"]
+        if organisation == [(3, 0)]:
+            config["organisation"] = ""
     if any(name.casefold() in RIGHTS_FLAGS for name in config):
         fields = cdp_chunk_views(memoryview(blob)[16:])
         rights = checked_rights_chunks(row for row in fields if row[0].casefold() in RIGHTS_FLAGS)
@@ -1295,10 +1322,12 @@ def scenery_smoke(cfg):
         if extra:
             raise ValueError(f"{name}: unsupported smoke parameter {sorted(extra)[0]}")
 
-        def values(field, count, default=None):
+        def values(field, count, default=None, maximum=0):
             value = fields.get(field, default)
             items = value.split(",") if isinstance(value, str) else value if isinstance(value, list) else [value]
-            if len(items) != count:
+            if not count <= len(items) <= max(count, maximum):
+                if maximum > count:
+                    raise ValueError(f"{name}: invalid authored schedule extent in {field}")
                 raise ValueError(f"{name}: smoke {field} requires {count} value(s)")
             try:
                 nums = [struct.unpack("<f", struct.pack("<f", float(item)))[0] for item in items]
@@ -1314,8 +1343,17 @@ def scenery_smoke(cfg):
                 not attachment.casefold().startswith("a.") or mode not in ("time", "timeofday")):
             raise ValueError(f"{name}: smoke needs a rigid attachment and time or timeofday mode")
         timed = mode == "time"
-        start, = values("start", 1, [0] if timed else None)
-        period, = values("period", 1, [-1] if timed else None)
+        window_limit = 1 if timed else 64
+        starts = values("start", 1, [0], window_limit)
+        periods = values("period", 1, [-1], window_limit)
+        if len(starts) != len(periods):
+            raise ValueError(f"{name}: unsupported schedule pairing")
+        for index, (start, period) in enumerate(zip(starts, periods)):
+            if (start < 0 or not timed and (start >= 1 or period > 1) or
+                    period < 0 and period != -1 or timed and period == 0 or
+                    index > 0 and (start <= starts[index - 1] or periods[index - 1] < 0 or
+                                   start < starts[index - 1] + periods[index - 1])):
+                raise ValueError(f"{name}: expected ordered, disjoint authored schedule windows")
         rate, = values("rate", 1)
         velocity, = values("velocity", 1)
         lifetime, = values("lifetime", 1)
@@ -1324,13 +1362,13 @@ def scenery_smoke(cfg):
         enabled, = values("enabled", 1, [1])
         color = values("color", 4)
         accel = values("accel", 3, [0, 0, 0])
-        if (start < 0 or (not timed and not (start < 1 and 0 < period <= 1)) or
-                (timed and period <= 0 and period != -1) or min(rate, velocity) < 0 or
-                min(lifetime, minimum, maximum) <= 0 or enabled not in (0, 1) or
+        if (min(rate, velocity) < 0 or min(lifetime, minimum, maximum) <= 0 or enabled not in (0, 1) or
                 any(not 0 <= channel <= 255 for channel in color) or accel[0] ** 2 + accel[1] ** 2 > 3.4028234663852886e38):
             raise ValueError(f"{name}: unsupported ordinary timed smoke data")
         definitions.append(dict(index=int(suffix), attachment=attachment, mode=mode, color=color, accel=accel,
-                                start=start, period=period, rate=rate, velocity=velocity, lifetime=lifetime,
+                                start=starts[0] if len(starts) == 1 else starts,
+                                period=periods[0] if len(periods) == 1 else periods,
+                                rate=rate, velocity=velocity, lifetime=lifetime,
                                 minimum=minimum, maximum=maximum, enabled=bool(enabled)))
     definitions.sort(key=lambda row: row["index"])
     if any(row["index"] != i for i, row in enumerate(definitions)):
@@ -1827,7 +1865,8 @@ def convert(source, payload, output):
                 classic_bridge_alias_members(cfg, c.files)
                 roles = {}
             else:
-                roles = {role: c.add_mesh(ref, source.name, typed_finishes=not river)
+                roles = {role: c.add_mesh(ref, source.name, typed_finishes=not river,
+                                          typed_scenery_lighting=not river)
                          for role, ref in references.items() if ref}
                 if "body" not in roles:
                     raise ValueError("Legacy spline has no authored body mesh reference")
@@ -2576,6 +2615,8 @@ def main():
                         help="Exact prepared traincar package for a Classic route's authored profile; repeat as needed")
     parser.add_argument("--spline-package", type=Path, action="append", default=[], metavar="FILE.tlkuid",
                         help="Exact prepared ordinary spline package for a Classic route or profile; repeat as needed")
+    parser.add_argument("--rule-provider", type=Path, action="append", default=[], metavar="MANIFEST.json",
+                        help="Check local compiled sources for Classic authored rules during preparation; repeat as needed")
     parser.add_argument("sources", nargs="+", type=Path, help="Local folders, .cdp/.cdp2 files or .ja archives")
     args = parser.parse_args()
     destination = args.package or args.package_folder
@@ -2587,6 +2628,8 @@ def main():
         parser.error("--vehicle-package requires a Classic route import")
     if args.spline_package and not route_requested:
         parser.error("--spline-package requires a Classic route import")
+    if args.rule_provider and not route_requested:
+        parser.error("--rule-provider requires a Classic route import")
     if route_requested:
         if args.route_track_materials is None:
             parser.error("Classic route import requires --route-track-materials")
@@ -2610,7 +2653,8 @@ def main():
             from import_classic_route_pair98 import import_pair
             rows = [import_pair(paths, state, assets, args.route_environment, args.route_track_materials,
                                 destination.absolute() if destination else None, archive=args.package is not None,
-                                vehicle_package=args.vehicle_package, spline_package=args.spline_package)]
+                                vehicle_package=args.vehicle_package, spline_package=args.spline_package,
+                                rule_provider=args.rule_provider)]
         elif args.prepared_traincar:
             rows = [package_prepared_traincar(paths[0], destination.absolute(), directory=args.package_folder is not None)]
         elif selected_vehicle:

@@ -94,7 +94,7 @@ public sealed partial class NativeMapNameSource
                 "bOgs" or "2Ost" => NativeMapNameFamily.Trackside,
                 "bOtt" => NativeMapNameFamily.Turntable,
                 "tsom" when route == "852338:100184:0" => NativeMapNameFamily.Generic,
-                "sbom" or "JBOm" or "bOmc" or "DNIm" or "IUBm" or "rCbo" => NativeMapNameFamily.Generic,
+                "sbom" or "JBOm" or "bOmc" or "DNIm" or "IUBm" or "rCbo" or "TXFm" => NativeMapNameFamily.Generic,
                 _ => throw new InvalidDataException("Unknown reviewed external actor class " + tag),
             };
             string kuid = NativeDomainBytes93.Kuid(resource);

@@ -176,7 +176,7 @@ public sealed class NativeEditorHydrationContract93
             if(!expected.TryGetValue((v.Member,v.TrainId,v.Ordinal),out var layer)||layer.Resource!=v.Resource||layer.CurrentLayer!=v.Layer||layer.CurrentBodyOffset!=v.BodyOffset||layer.CurrentBodyLength!=v.BodyLength||layer.CurrentBodySha256!=v.BodySha256)throw new InvalidDataException("Vehicle layer hydration consumer is not the exact current native frame.");
         }
     }
-    private static bool IntrinsicReadonly(uint tag)=>tag is 0x73674f62 or 0x74734f32 or 0x636d4f62 or 0x6f624372 or 0x6d494e44 or 0x74744f62; // build97: sbom editable
+    private static bool IntrinsicReadonly(uint tag)=>tag is 0x73674f62 or 0x74734f32 or 0x636d4f62 or 0x6f624372 or 0x6d494e44 or 0x74744f62 or 0x6d465854; // build97: sbom editable
     private static void Project(string member,byte[] original,byte[] current,IReadOnlyList<SurveyorTrainLayers20.Member> before,IReadOnlyList<SurveyorTrainLayers20.Member> after,List<NativeVehicleLayerHydration93> output)
     {
         if(before.Count!=after.Count)throw new InvalidDataException("Native editor layer operation changed the vehicle population.");

@@ -463,6 +463,8 @@ def main(argv=None):
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--path-prefix", action="append", default=[], help="only sources whose indexed path starts with this")
     parser.add_argument("--kind", action="append", default=[], help="only these kinds (lowercase)")
+    parser.add_argument("--asset", action="append", default=[], metavar="USER:CONTENT:REVISION",
+                        help="recheck a selected indexed identity (repeatable)")
     parser.add_argument("--limit", type=int)
     parser.add_argument("--convert", action="store_true", help="also run the host conversion for assets with no other gap")
     parser.add_argument("--workers", type=int, default=8)
@@ -482,6 +484,12 @@ def main(argv=None):
         return 0
     started = time.perf_counter()
     keys = population(args.path_prefix, set(args.kind), args.include_fixtures)
+    if args.asset:
+        requested = set(args.asset)
+        keys = [key for key in keys if label(key) in requested]
+        unknown = requested - {label(key) for key in keys}
+        if unknown:
+            parser.error("requested assets not in the selected census: " + ", ".join(sorted(unknown)))
     if args.limit:
         keys = keys[:args.limit]
     size = max(8, min(40, len(keys) // (args.workers * 4) or 8))

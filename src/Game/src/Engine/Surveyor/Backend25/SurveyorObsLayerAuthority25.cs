@@ -42,8 +42,8 @@ public static class SurveyorObsLayerAuthority25
         }
         else
         {
-            // JBOm,bOnj,bOgs,bOmc,rCbo,2Ost,DNIm,bOtt and the legacy unbound MOBuildable.
-            if(row.Tag is not (0x6d4f424a or 0x6a6e4f62 or 0x73674f62 or 0x636d4f62 or 0x6f624372 or 0x74734f32 or 0x6d494e44 or 0x74744f62 or 0x6d425549))
+            // JBOm,bOnj,bOgs,bOmc,rCbo,2Ost,DNIm,bOtt,TXFm and the legacy unbound MOBuildable.
+            if(row.Tag is not (0x6d4f424a or 0x6a6e4f62 or 0x73674f62 or 0x636d4f62 or 0x6f624372 or 0x74734f32 or 0x6d494e44 or 0x74744f62 or 0x6d465854 or 0x6d425549))
                 throw new NotSupportedException("Unproved OBS layer-reference class: "+row.Tag.ToString("x8"));
             Bound(start,9);if(NativeBytes.U32(bytes,start)!=4)throw new NotSupportedException("Unknown MapObject base version.");
             actor=start+9;

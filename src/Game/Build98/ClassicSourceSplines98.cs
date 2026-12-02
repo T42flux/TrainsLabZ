@@ -163,7 +163,7 @@ public static partial class ClassicSourceGroundTextures98
                 Add(original + "/" + SourcePath(path), bytes);
 
             var geometry = ClassicSourceSplineGeometry98.Prepare(members, owner.Name, owner.Body, owner.Initiator,
-                owner.Divider, owner.Terminator, MaximumPackageBytes - total, cancellation, allowFinishes: !owner.River);
+                owner.Divider, owner.Terminator, MaximumPackageBytes - total, cancellation, allowAuthoredWorldTerms: !owner.River);
             foreach (var (path, bytes) in geometry.Textures)
                 Add(path, bytes);
 

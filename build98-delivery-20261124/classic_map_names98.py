@@ -15,7 +15,7 @@ from native_attachments import TRACKSIDE_TAGS, records, track_coordinate  # noqa
 from source_semantics62 import _base  # noqa: E402
 
 
-ACTOR_TAGS = TRACKSIDE_TAGS | {b"JBOm", b"sbom", b"bOmc", b"bOtt", b"DNIm", b"IUBm", b"rCbo"}
+ACTOR_TAGS = TRACKSIDE_TAGS | {b"JBOm", b"sbom", b"bOmc", b"bOtt", b"DNIm", b"IUBm", b"rCbo", b"TXFm"}
 CAMERA_KUID = (6130, 0xffffffff)
 
 

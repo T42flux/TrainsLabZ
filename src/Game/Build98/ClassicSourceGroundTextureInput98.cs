@@ -26,6 +26,7 @@ public static partial class ClassicSourceGroundTextures98
             object value = field.Kind switch
             {
                 0 => BinaryConfig(Envelope(field.Value), depth + 1),
+                3 when depth == 0 && name == "license" => ClassicSourceConsists98.ReadNativeText(field.Value, allowLegacyLicense: true),
                 3 => NativeText(field.Value),
                 13 when field.Value.Length == 8 => NormalizeKey(new(
                     BinaryPrimitives.ReadUInt32LittleEndian(field.Value.AsSpan(4)),
