@@ -20,7 +20,7 @@ from normalize_local_route_track98 import validate_trk
 CLASSIC = Path(__file__).resolve().parents[1] / "TrainsLabZ/research/harness/v65/proof/archives-20261005T145124.138766Z"
 
 
-def source_configs(classic, wanted):
+def source_configs(classic, wanted, read_extra=None):
     configs = {}
     archives = {}
     for name in ("Base.ja", "mobile-1.ja"):
@@ -61,6 +61,8 @@ def source_configs(classic, wanted):
                 configs[key] = dict(archive=name, path=row["name"], configSha256=sha256(raw).hexdigest(),
                                     username=model.name, configKind=tag, role=role,
                                     speedMps=speed, speedWord=word)
+                if read_extra is not None:
+                    configs[key].update(read_extra(cfg))
     if configs.keys() != wanted:
         raise ValueError("No exact Classic config for " + ", ".join(map(label, sorted(wanted - configs.keys()))))
     return configs, archives

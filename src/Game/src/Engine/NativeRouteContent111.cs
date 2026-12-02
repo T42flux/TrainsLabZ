@@ -83,6 +83,8 @@ public static class NativeRouteContent111
 
     public static (string File,string Sha256) DirectionSource(string map,string mapDirectory)
     {
+        if (map == ClassicTrackNavigation98.OlderHighlandMap)
+            return (ClassicTrackNavigation98.OlderHighlandFile, ClassicTrackNavigation98.OlderHighlandSha);
         if (map == HighlandProfile4Placement98.Map)
             return (HighlandTrackNavigation98.File, HighlandTrackNavigation98.Sha256);
         // Reuse the strict original builtin context classifier, including its

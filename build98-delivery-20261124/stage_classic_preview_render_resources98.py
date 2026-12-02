@@ -37,6 +37,9 @@ def stage(preview, stock, output, commands=False, native_runtime=False):
         if native_runtime:
             required[Path("backend/physics_parameters.json")] = "ee4ea708699eea6ee410c75209f46600007d742b2cdd96433439535dd31ec3ee"
             required[Path("physics/product-queues-v1.json")] = "58be95897ad0203707a5fece778cbb068e559e5773fa915cf64dc9dcf85201eb"
+            required[Path("backend/track-direction-assets-v1.json")] = "f90b0617ed1b3706dcac66f0a3d408626667e8d07147b17f7b7a6acd20d143e1"
+            required[Path("backend/track-trigger-ranges83.json")] = "7d5b8ac92788b4af094c0af0e5efe3e03c524780506501cbc35e495d3192688d"
+            required[Path("backend/junction-trigger-ranges83.json")] = "e9899277b977eb199a848368b5e9fc95428ff35af49dd13f43047b3b82163cd6"
         for path, pin in required.items():
             existing = members.get(path.as_posix())
             if existing is not None:
@@ -51,8 +54,8 @@ def stage(preview, stock, output, commands=False, native_runtime=False):
                 raise ValueError("The private source manifest differs")
             manifest = read(original_manifest)
             names = manifest["externalMapNames98"]
-            if manifest["sourceRoute"] != {"kuid": receipt["mapKuid"], "config": "native-source/route"} or \
-                    names["manifestSha256"] != members[(relative / "external-map-names.json").as_posix()]:
+            if (manifest["sourceRoute"] != {"kuid": receipt["mapKuid"], "config": "native-source/route"} or
+                names["manifestSha256"] != members[(relative / "external-map-names.json").as_posix()]):
                 raise ValueError("The private name catalogue belongs to a different route")
             pins = {name: members[(relative / name).as_posix()]
                     for name in ("source_scenery.json", "source_attachments.json")}

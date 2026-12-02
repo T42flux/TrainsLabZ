@@ -30,6 +30,8 @@ SOURCES = {
                          "b9bc37940ced12278729b2d40c8e7bc83ecf307231148dd972f4129dd17f6489"),
     "corridor": ((648132, 100577, 1), "bogey", "n02bef4y1311.cdp",
                  "9ba6ad5fbe83f826193caf52a6e375bb894f9fa25039e9f1622ef99878fe6cd8"),
+    "gs4-lead": ((591356, 100076, 0), "traincar", "lexp14qq1270.cdp",
+                 "410b7a237c3a0eeffef23e9cffbbd0745c4712289777b107638a950705749fe5"),
     "gs4-middle": ((591356, 100078, 0), "bogey", "by0madmk1296.cdp",
                    "cf1d898a789454ae2802e4364d1c0926d9a6d561feb8b278b2820fc207aa5a45"),
     "gs4-front": ((59906, 50012, 1), "bogey", "highland-daylight-bogeys.cdp",
@@ -42,6 +44,8 @@ SOURCES = {
                "49bf6950ab78c2d2eaf147ddf466b211c8feffcdff5c220e065bffea6057d2ec"),
 }
 BODY_PINS = {
+    "gs4-lead": ("b4894e481429610bfd61c97c1846e20ccb612b5eb0d59281aed963d8e33cbd5a",
+                 "f4dd75acfa8e20ab63a67e91638b649a2d48ac1294c6967f57656fef295b062c"),
     "chair": ("df5d00f000ca8eabc5e8d3fa1b40c9cab5863d4a59bfb8021cebbf4400f66fb7",
               "876b30f0bdf1ddb49614ce8bb45cc1f765b8d4ca33a26bd3d344e320ce51a3f3"),
     "parlor": ("fcb3cb42f86544d26a69d5fca84fdb3f514192ccc41fc779c9125dc4394f2759",

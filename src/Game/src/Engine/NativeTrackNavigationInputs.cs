@@ -35,6 +35,11 @@ public sealed class NativeTrackNavigationInputs
             var highland = HighlandTrackNavigation98.Read(mapDirectory, route, root, map);
             return new(highland.Markers, highland.Placements);
         }
+        if (assets.MapId == ClassicTrackNavigation98.OlderHighlandMap)
+        {
+            var classic = ClassicTrackNavigation98.Read(assets, route, root, map);
+            return new(classic.Markers, classic.Placements);
+        }
         if (assets.MapId == NorthbayFreeDrive98.MapId)
         {
             var northbay = NorthbayTrackNavigation98.Read(assets, route, root, map);
