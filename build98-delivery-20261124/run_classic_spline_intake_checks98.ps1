@@ -2,8 +2,8 @@ param(
     [Parameter(Mandatory)] [string]$Runtime,
     [Parameter(Mandatory)] [string]$Assets,
     [Parameter(Mandatory)] [string]$Output,
-    [ValidateSet('baseline','inbox','visible','prepared-visible','typeahead-baseline','typeahead-identity-before','typeahead')] [string]$Case = 'baseline',
-    [ValidateSet('center','left')] [string]$Slot = 'left',
+    [ValidateSet('baseline','inbox','visible','prepared-visible','original-folders','typeahead-baseline','typeahead-identity-before','typeahead')] [string]$Case = 'baseline',
+    [ValidateSet('center','left','right')] [string]$Slot = 'left',
     [string]$Fixture = "$PSScriptRoot/raw-classic-spline-fixture98-r3",
     [switch]$CompileOnly
 )
@@ -15,7 +15,15 @@ $fixtureRoot = (Resolve-Path -LiteralPath $Fixture).Path
 if (Test-Path -LiteralPath $Output) { throw "Use a fresh spline intake test directory: $Output" }
 $receipts = (New-Item -ItemType Directory -Path $Output).FullName
 $runner = Join-Path $receipts 'spline-probe.dll'
-$source = Join-Path $PSScriptRoot $(if ($Case -in 'visible','prepared-visible') { 'classic-spline-intake-window.generated.cs' } elseif ($Case.StartsWith('typeahead')) { 'spline-palette-typeahead-window.generated.cs' } else { 'Build98ClassicSplineInboxProbe.cs' })
+$source = if ($Case -eq 'original-folders') {
+    Join-Path $fixtureRoot 'Build98OriginalSplineWindow.generated.cs'
+} elseif ($Case -in 'visible','prepared-visible') {
+    Join-Path $PSScriptRoot 'classic-spline-intake-window.generated.cs'
+} elseif ($Case.StartsWith('typeahead')) {
+    Join-Path $PSScriptRoot 'spline-palette-typeahead-window.generated.cs'
+} else {
+    Join-Path $PSScriptRoot 'Build98ClassicSplineInboxProbe.cs'
+}
 $dotnet = Join-Path $env:ProgramFiles 'dotnet/dotnet.exe'
 $compiler = Join-Path $env:ProgramFiles 'dotnet/sdk/8.0.412/Roslyn/bincore/csc.dll'
 $referencePack = Join-Path $env:ProgramFiles 'dotnet/packs/Microsoft.NETCore.App.Ref/8.0.18/ref/net8.0'

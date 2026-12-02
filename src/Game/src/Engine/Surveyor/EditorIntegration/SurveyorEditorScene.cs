@@ -34,6 +34,7 @@ internal sealed partial class SurveyorEditorScene : IDisposable
     private readonly HashSet<int> _meshIds;
     private SceneryBatch[] _published=Array.Empty<SceneryBatch>();
     private SceneryBatch[] _publishedNight97f11 = [];
+    private Dictionary<SurveyorEditorActor, double> _classicSceneryStart98 = new();
     private void RequirePublishedScenery97f11()
     {
         if (_published.Any(b => !_scene.SceneryBatches.Contains(b)) ||
@@ -143,6 +144,8 @@ internal sealed partial class SurveyorEditorScene : IDisposable
         var staged = new List<SceneryBatch>();
         var stagedNight = new List<SceneryBatch>();
         var animations = new List<Scene.EditorAnimation97f11>();
+        var starts = new Dictionary<SurveyorEditorActor, double>();
+        double elapsed = _scene.SceneryAnimationElapsed97f11;
         using var stagedOwners21=new SurveyorOwnedResources21();
         try
         {
@@ -204,8 +207,15 @@ internal sealed partial class SurveyorEditorScene : IDisposable
                     }
                     if (rows[i].Animation97f11 is { } part)
                     {
-                        Matrix4 model = part.Draw(rows[i].Model, _scene.SceneryAnimationElapsed97f11);
-                        animations.Add(new(batch, i, mesh, rows[i].Model, part));
+                        double start = 0;
+                        if (part.Kin98 is { Moving: true })
+                        {
+                            var actor = new SurveyorEditorActor(entries[i].Session, rows[i].ActorId);
+                            start = _classicSceneryStart98.GetValueOrDefault(actor, elapsed);
+                            starts.TryAdd(actor, start);
+                        }
+                        Matrix4 model = part.Draw(rows[i].Model, elapsed - start);
+                        animations.Add(new(batch, i, mesh, rows[i].Model, part, start));
                         batch.Models[i] = model;
                         (batch.WorldMin[i], batch.WorldMax[i]) = SurveyorWideCatalog97.Bounds(mesh, model);
                     }
@@ -227,6 +237,7 @@ internal sealed partial class SurveyorEditorScene : IDisposable
             _scene.SceneryBatches.Clear();_scene.SceneryBatches.AddRange(next);
             _scene.NightSceneryBatches.Clear();_scene.NightSceneryBatches.AddRange(nextNight);
             _scene.SurveyorAnimations97f11 = animations;
+            _classicSceneryStart98 = starts;
             _tracksideSlots98 = tracksideSlots;
             _plainPoseSlots98 = poseSlots;
             _sceneryNameSlots98 = sceneryNameSlots;
@@ -271,7 +282,8 @@ internal sealed partial class SurveyorEditorScene : IDisposable
             var bounds = (row.Min, row.Max);
             if (row.Animation97f11 is { } part)
             {
-                model = part.Draw(model, _scene.SceneryAnimationElapsed97f11);
+                double start = _classicSceneryStart98.GetValueOrDefault(new SurveyorEditorActor(bank.Session, row.ActorId));
+                model = part.Draw(model, _scene.SceneryAnimationElapsed97f11 - start);
                 bounds = SurveyorWideCatalog97.Bounds(row.Geometry, model);
             }
             var (min,max)=bounds;

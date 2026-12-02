@@ -351,7 +351,8 @@ public sealed partial class Scene : IDisposable
     private readonly Dictionary<string, CrossingAssetAnim> _freshCrossingAnimations98 = new(StringComparer.Ordinal);
     private readonly List<(string Kuid, Vector3 Position, float Rot)> _crossingInstances = new();
     private readonly List<(SceneryBatch Batch, int Slot, MeshData Source,
-        Matrix4 Placement, Matrix4[] Frames, float Fps)> _sceneryAnimations = new();
+        Matrix4 Placement, Matrix4[]? Frames, float Fps, ClassicSceneryBone98? Kin)> _sceneryAnimations = new();
+    private double? _classicSceneryStart98;
 
     public void UpdateSceneryAnimation(double elapsed)
     {
@@ -361,8 +362,10 @@ public sealed partial class Scene : IDisposable
 #endif
         foreach (var a in _sceneryAnimations)
         {
-            int frame = (int)(elapsed * a.Fps % a.Frames.Length);
-            Matrix4 model = a.Frames[frame] * a.Placement;
+            Matrix4 pose = a.Kin is { } kin
+                ? kin.Pose(elapsed - (_classicSceneryStart98 ??= elapsed))
+                : a.Frames![(int)(elapsed * a.Fps % a.Frames.Length)];
+            Matrix4 model = pose * a.Placement;
             if(SurveyorScenery is not null)model=SurveyorScenery.ApplyAnimatedPose(a.Batch,a.Slot,model);
             a.Batch.Models[a.Slot] = model;
             (a.Batch.WorldMin[a.Slot], a.Batch.WorldMax[a.Slot]) =
@@ -1549,17 +1552,26 @@ public sealed partial class Scene : IDisposable
                 model = idle * model;
                 usePrepared = false;
             }
+            ClassicSceneryBone98? kin = null;
 #if TRAINZLAB_SURVEYOR_90S1
+            if (assets.NativeRemainingPlan93?.Scenery.InstalledSceneryParts98.TryGetValue(i, out var installedPart) == true)
+                kin = installedPart.Kin98;
             if (EditorLoad94)
                 _surveyedSceneryParts97f11.Add(i, assembly.TryGetValue(i, out var surveyed)
                     ? new(false, model, surveyed.Frames, surveyed.Fps, surveyed.Loop)
-                    : new(false, model, null, 0, false));
+                    : new(false, model, null, 0, false) { Kin98 = kin });
 #endif
-            if (assembly.TryGetValue(i, out var bone))
+            if (kin is { } authored)
+            {
+                usePrepared = false;
+                if (authored.Moving) _sceneryAnimations.Add((batch, slot, src, model, null, 0, authored));
+                model = authored.Pose(0) * model;
+            }
+            else if (assembly.TryGetValue(i, out var bone))
             {
                 usePrepared = false;
                 if (bone.Loop && bone.Frames.Length > 1)
-                    _sceneryAnimations.Add((batch, slot, src, model, bone.Frames, bone.Fps));
+                    _sceneryAnimations.Add((batch, slot, src, model, bone.Frames, bone.Fps, null));
                 model = bone.Frames[0] * model;
             }
             batch.Models[slot] = model;
@@ -1574,7 +1586,8 @@ public sealed partial class Scene : IDisposable
                 ? (preparedTransforms![i].Min, preparedTransforms[i].Max)
                 : TransformAabb(src.AabbMin, src.AabbMax, model);
 #if TRAINZLAB_SURVEYOR_90S1
-            RegisterSurveyorOccurrence21(i,batch,slot,src,false,assembly.TryGetValue(i,out var occurrenceAnimation21)&&occurrenceAnimation21.Loop&&occurrenceAnimation21.Frames.Length>1);
+            RegisterSurveyorOccurrence21(i,batch,slot,src,false,kin is { Moving: true } ||
+                assembly.TryGetValue(i,out var occurrenceAnimation21)&&occurrenceAnimation21.Loop&&occurrenceAnimation21.Frames.Length>1);
 #endif
             SurveyorScenery?.RegisterPlacement(i,batch,slot,src,_surveyorLayerFlags!);
         }

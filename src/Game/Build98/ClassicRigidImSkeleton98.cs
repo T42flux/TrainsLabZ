@@ -29,12 +29,13 @@ internal static class ClassicRigidImSkeleton98
     {
         if (bytes.Length is < 2 or > 256)
             throw Invalid(member, "Invalid rigid bogey bone name");
-        // Legacy PM GEOM and SKEL names can use the whole declared extent.
-        bool terminated = bytes[^1] == 0;
-        var name = terminated ? bytes[..^1] : bytes;
-        if ((!terminated && !member.EndsWith(".pm", StringComparison.OrdinalIgnoreCase)) || name.Contains((byte)0))
-            throw Invalid(member, "Invalid rigid bogey bone name");
-        return Utf8.GetString(name);
+        // Classic IM and PM GEOM/SKEL use counted names. The authored extent
+        // can be full or NUL-padded to its word boundary.
+        int end = bytes.IndexOf((byte)0);
+        if (end < 0) end = bytes.Length;
+        if (end == 0 || bytes[end..].IndexOfAnyExcept((byte)0) >= 0)
+            throw Invalid(member, "Invalid rigid bone name");
+        return Utf8.GetString(bytes[..end]);
     }
 
     internal static void Read(ReadOnlyMemory<byte> body, string member, List<Bone> bones)

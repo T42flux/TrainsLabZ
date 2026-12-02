@@ -51,6 +51,7 @@ if (!string.IsNullOrEmpty(windowReceipt))
 foreach (var test in spec.GetProperty("cases").EnumerateObject())
 foreach (bool archive in new[] { false, true })
 {
+    if (archive && test.Value.TryGetProperty("folderOnly", out var folderOnly) && folderOnly.GetBoolean()) continue;
     string product = test.Value.TryGetProperty("product", out var caseProduct) ? caseProduct.GetString()! : defaultProduct;
     if (windowState is not null && (archive || caseProduct.ValueKind != JsonValueKind.String || product != windowProduct)) continue;
     float mass = test.Value.TryGetProperty("unitMass", out var caseMass) ? caseMass.GetSingle() : defaultMass;
@@ -140,7 +141,9 @@ foreach (bool archive in new[] { false, true })
     for (int restart = 0; restart < 2; restart++)
     {
         startup.Invoke(null, [assets, state]);
-        Require(ImportedContentInventory98.Read(assets, state).Rows.Select(row => row.Kuid).SequenceEqual([wagon]),
+        var rows = ImportedContentInventory98.Read(assets, state).Rows;
+        var vehicleRows = windowState is null ? rows : rows.Where(row => row.Kind == "traincar");
+        Require(vehicleRows.Select(row => row.Kuid).SequenceEqual([wagon]),
             "The real prepared receiver did not admit the exact passive wagon after startup.");
     }
     string actual = Directory.GetFiles(Path.Combine(state, "local", "vehicles"), "vehicle.json", SearchOption.AllDirectories)

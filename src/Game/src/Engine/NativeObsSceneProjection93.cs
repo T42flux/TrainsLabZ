@@ -230,7 +230,7 @@ public sealed partial class NativeObsSceneProjection93
                             int index = placements.Count;
 #if TRAINZLAB_SURVEYOR_90S1
                             if (resource.AnimatedParts97f11?[partIndex] is { } animated &&
-                                (animated.Night || animated.Frames is not null))
+                                (animated.Night || animated.Frames is not null || animated.Kin98 is not null))
                                 installedParts.Add(index, animated);
                             else
 #endif

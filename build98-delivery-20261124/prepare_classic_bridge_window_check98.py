@@ -3,6 +3,7 @@
 import argparse
 from pathlib import Path
 
+from prepare_classic_spline_window_check98 import stage_original_folders
 from prepare_highland_turntable_editor_check98 import replace, section
 
 
@@ -39,34 +40,7 @@ def main():
     body = (HERE / "Build98ClassicBridgeWindowBody98.cs.txt").read_text(encoding="utf-8")
     source = replace(source, trailer, body + "        }\n")
     if args.original_archives:
-        source = replace(source, '''            using var specification = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(fixture, "fixture.json")));
-''', "")
-        source = replace(source, section(source, "            string inbox =", "            DebugLog.Install();"), '''            using var specification = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(fixture, "fixture.json")));
-            var picker = typeof(AssetLoader).Assembly.GetType("TrainzLab.Engine.WindowsLocalImportSelection98", true)!
-                .GetMethod("StageSelection", BindingFlags.Static | BindingFlags.NonPublic)!;
-            foreach (var archive in specification.RootElement.GetProperty("originalArchives").EnumerateObject())
-            {
-                Require(archive.Name == Path.GetFileName(archive.Name), "Original archive must be a local fixture file.");
-                string path = Path.Combine(fixture, "original-archives", archive.Name);
-                Require(Hash(path) == archive.Value.GetString(), "Original fixture archive bytes differ: " + archive.Name);
-            }
-            foreach (var owner in specification.RootElement.GetProperty("originalFolders").EnumerateArray())
-            {
-                string folder = owner.GetProperty("folder").GetString()!;
-                Require(folder == Path.GetFileName(folder), "Original owner must be a local fixture folder.");
-                string path = Path.Combine(fixture, "original-folders", folder);
-                var members = owner.GetProperty("members").EnumerateObject().ToArray();
-                Require(Directory.GetFiles(path, "*", SearchOption.AllDirectories).Length == members.Length,
-                    "The selected original folder member count differs: " + folder);
-                foreach (var member in members)
-                    Require(Hash(Path.Combine(path, member.Name)) == member.Value.GetString(),
-                        "Original fixture member bytes differ: " + folder + "/" + member.Name);
-                Require((string?)picker.Invoke(null, [state, path]) == folder,
-                    "The Windows import handler did not stage " + folder);
-            }
-            typeof(AssetLoader).GetMethod("ApplyDesktopLocalContentAtStartup98", BindingFlags.Static | BindingFlags.NonPublic)!
-                .Invoke(null, [assets, state]);
-''')
+        source = stage_original_folders(source)
         source = replace(source, '''            Require(inventory.Find(carried).SingleOrDefault() is { Kind: "track" }, "Exact independently authored carried rail is absent.");
             Pass("Ordinary startup admitted both bridge owners and their exact carried rail", new { bridges = expected.Select(Key).ToArray(), carried });''', '''            string carriedProvider = specification.RootElement.GetProperty("carriedProvider").GetString()!;
             Require(inventory.Rows.SingleOrDefault(row => row.Kuid == carriedProvider) is { Kind: "track" },

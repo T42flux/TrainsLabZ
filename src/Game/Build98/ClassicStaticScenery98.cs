@@ -38,6 +38,8 @@ public static partial class ClassicSourceGroundTextures98
             internal RawFixedTrack98.Track[] FixedTrack98 { get; init; } = [];
             internal (string? Mesh, ClassicSceneryActorNames98.Declaration Style)? ActorName98 { get; init; }
             internal SurveyorNativeKuid? MeshLibrary98 { get; init; }
+            internal IReadOnlyDictionary<int, RawSceneryAnimation98.Declaration> Animations98 { get; init; } =
+                new Dictionary<int, RawSceneryAnimation98.Declaration>();
         }
 
         internal static Owner ReadOwner(string configName, byte[] bytes, SurveyorNativeKuid? expected = null)
@@ -98,8 +100,9 @@ public static partial class ClassicSourceGroundTextures98
             bool ordinary = trackside is null && !isFixedTrack;
             (string? Mesh, ClassicSceneryActorNames98.Declaration Style)? actorName = null;
             SurveyorNativeKuid? meshLibrary = null;
+            var animations = new Dictionary<int, RawSceneryAnimation98.Declaration>();
             var meshes = isJunction ? RawTrackside.ReadLegacyJunctionModes(config) :
-                ReadMeshReferences(config, trackside is not null, ordinary, out actorName, out meshLibrary);
+                ReadMeshReferences(config, trackside is not null, ordinary, out actorName, out meshLibrary, animations);
             var night = trackside is null ? RawSceneryNight98.Read(config, allowUnlinkedHome: meshLibrary.HasValue) : RawSceneryNight98.None;
             if (meshLibrary is { } library)
             {
@@ -111,6 +114,8 @@ public static partial class ClassicSourceGroundTextures98
             }
             if (ordinary && actorName is null && ClassicSceneryActorNames98.Legacy(config) is { } legacyName)
                 actorName = (null, legacyName);
+            if (animations.Count != 0 && (meshLibrary.HasValue || actorName.HasValue || smoke.Length != 0))
+                throw new InvalidDataException("Classic animated scenery needs separate transforms for linked meshes and effects.");
             var sound = trackside is null || isJunction ? RawScenerySound98.Read(configName, bytes, config) : null;
             if (isJunction) RawScenerySound98.RequireJunctionToggle(sound);
             return new(key, name, dependencies, rotation, meshes, kind, trackside)
@@ -120,7 +125,8 @@ public static partial class ClassicSourceGroundTextures98
                 Smoke98 = smoke,
                 FixedTrack98 = fixedTrack,
                 ActorName98 = actorName,
-                MeshLibrary98 = meshLibrary
+                MeshLibrary98 = meshLibrary,
+                Animations98 = animations
             };
         }
 
@@ -172,8 +178,15 @@ public static partial class ClassicSourceGroundTextures98
             long packedSize = 16;
             // Claude, 2 Dec 2026: authored night meshes follow the day parts (RawSceneryNight98).
             var nightParts98 = new List<int>();
-            foreach (var (reference, night98) in owner.MeshReferences.Select(reference => (reference, false))
-                         .Concat(owner.Night98.References.Select(reference => (reference, true))))
+            var animationRows = new List<RawSceneryAnimation98.Binding>();
+            if (owner.Night98.LegacyAlias is { } legacy &&
+                !string.Equals(ClassicStaticIm98.ResolveMember(modelFiles, legacy, kind),
+                    ClassicStaticIm98.ResolveMember(modelFiles, owner.Night98.References[0], kind),
+                    StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Classic scenery legacy and linked night references name different meshes.");
+            foreach (var (reference, night98, animation) in owner.MeshReferences.Select((reference, index) =>
+                         (reference, false, owner.Animations98.GetValueOrDefault(index)))
+                         .Concat(owner.Night98.References.Select(reference => (reference, true, (RawSceneryAnimation98.Declaration?)null))))
             {
                 cancellation.ThrowIfCancellationRequested();
                 string member = ClassicStaticIm98.ResolveMember(modelFiles, reference, kind);
@@ -185,7 +198,11 @@ public static partial class ClassicSourceGroundTextures98
                     (declaration.Mesh is null || declaration.Mesh == reference) ? declaration.Style : null;
                 List<ClassicStaticIm98.Attachment>? discovered = owner.Trackside is null &&
                     (anchors is null || actorName is not null) ? [] : null;
-                var geometries = ClassicStaticIm98.Read(modelFiles[member], member, cancellation, discovered ?? anchors);
+                var bones = animation is null ? null : new List<ClassicRigidImSkeleton98.Bone>();
+                var geometries = ClassicStaticIm98.ReadBounded(modelFiles[member], member,
+                    ClassicStaticIm98.MaximumMemberBytes, cancellation, discovered ?? anchors, bones: bones);
+                if (animation is not null)
+                    animationRows.Add(RawSceneryAnimation98.Bind(animation, files, bones!, geometries, parts.Count));
                 if (discovered is not null)
                     foreach (var anchor in discovered)
                     {
@@ -239,6 +256,7 @@ public static partial class ClassicSourceGroundTextures98
             else
             {
                 description.Add("rotationRadians", owner.RotationRadians);
+                if (animationRows.Count != 0) description.Add("classicSceneryAnimation", animationRows);
                 if (owner.ActorName98 is { } actorName && (actorName.Mesh is not null || nameAnchors.Count > 0))
                 {
 #if TRAINZLAB_SURVEYOR_90S1
@@ -286,12 +304,18 @@ public static partial class ClassicSourceGroundTextures98
 
         private static IReadOnlyList<string> ReadMeshReferences(Dictionary<string, object> config, bool trackside,
             bool ordinary, out (string? Mesh, ClassicSceneryActorNames98.Declaration Style)? actorName,
-            out SurveyorNativeKuid? meshLibrary)
+            out SurveyorNativeKuid? meshLibrary, Dictionary<int, RawSceneryAnimation98.Declaration> animations)
         {
             actorName = null;
             meshLibrary = null;
             if (!config.TryGetValue("mesh-table", out var table))
+            {
+#if TRAINZLAB_SURVEYOR_90S1
+                if (ordinary && RawSceneryAnimation98.Legacy(config) is { } animation)
+                    animations.Add(0, animation);
+#endif
                 return [ReadReference(config, "asset-filename")];
+            }
             if (table is not Dictionary<string, object> slots || slots.Count > MaximumMembers)
                 throw new InvalidDataException("Invalid Classic scenery mesh table.");
             var result = new List<string>();
@@ -310,8 +334,17 @@ public static partial class ClassicSourceGroundTextures98
                     _ => throw new InvalidDataException("Invalid Classic scenery auto-create value: " + slot),
                 };
                 if (active == 0) continue;
-                if (UnsupportedMeshFields.Any(field => (!ordinary || field is not ("effects" or "mesh-asset")) && mesh.ContainsKey(field)))
+                if (UnsupportedMeshFields.Any(field => (!ordinary || field is not ("effects" or "mesh-asset" or "anim" or "animation-loop-speed")) &&
+                    mesh.ContainsKey(field)))
                     throw new InvalidDataException("Classic scenery attachment or animation requires its own runtime owner: " + slot);
+                if (ordinary && RawSceneryAnimation98.Slot(mesh) is { } animation)
+                {
+#if TRAINZLAB_SURVEYOR_90S1
+                    animations.Add(result.Count, animation);
+#else
+                    throw new InvalidDataException("Classic animated scenery requires the placed scenery runtime.");
+#endif
+                }
                 SurveyorNativeKuid? provider = ordinary && mesh.TryGetValue("mesh-asset", out var link) ? Kuid(link) : null;
                 if (result.Count > 0 && provider != meshLibrary)
                     throw new InvalidDataException("Classic scenery with models from several owners requires separate mesh bindings.");
