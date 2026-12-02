@@ -524,7 +524,10 @@ public static partial class AssetLoader
         AppendNorthbayPhysicalTrackside98(mapDir, catalogDir, mapMan, authoredRoute, materials, meshes, textures, placements);
         highlandStaticExpansion98 = AppendHighlandLinkedCars98(mapDir, catalogDir, mapMan, authoredTerrain,
             materials, meshes, textures, placements, highlandStaticExpansion98);
+        AppendHighlandSupportTowers98(mapDir, catalogDir, mapMan, authoredTerrain, materials, meshes, textures, placements);
         AppendNorthbayWaterFilling98(assetsDir, mapDir, catalogDir, materials, meshes, textures, placements);
+        var northbayNightMeshes98 = AppendNorthbayNightScenery98(mapDir, catalogDir, mapMan, authoredTerrain,
+            materials, meshes, textures, placements);
         Snapshot(Contract.SceneryPlacements, placements.Count, "contract scenery placements");
 
         var stockBogieRigs = StockBogieAnimation98.Read(catalogDir).Values
@@ -563,6 +566,7 @@ public static partial class AssetLoader
             ExternalSplineLod98 = externalSplineLod98,
             HighlandProceduralTrack98 = highlandProcedural98,
             HighlandStaticExpansion98 = highlandStaticExpansion98,
+            NorthbayNightMeshes98 = northbayNightMeshes98,
             HighlandSearchlights98 = highlandSearchlights,
             HighlandTurntableVisuals98 = highlandTurntables98,
             SourceBridgeSpecifications = mapMan.TryGetProperty("externalBridgeSpecs98", out JsonElement externalBridges)

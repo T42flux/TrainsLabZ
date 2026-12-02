@@ -20,7 +20,9 @@ internal sealed partial class SurveyorHighlandObsEditor98
 
     private (byte[] View, IReadOnlyDictionary<uint, Scenery> Actors) ReadInstalledScenery98(SceneAssets assets, string directory)
     {
-        using var proof = JsonDocument.Parse(ReadMember(directory, "editor-scene.json", SceneInputSha98, 8192));
+        const string supportTowerSceneSha = "9f1f74cfdd30789d54d71d8bbe051a53581ef19653c5d34241782ccc50d79e15";
+        string expected = assets.Placements.Count == 1161 ? supportTowerSceneSha : SceneInputSha98;
+        using var proof = JsonDocument.Parse(ReadMember(directory, "editor-scene.json", expected, 8192));
         var source = proof.RootElement;
         string? SourceText(string key) => source.GetProperty(key).GetString();
         if (SourceText("schema") != "trainzlab-highland-surveyor-editor-scene/1" ||

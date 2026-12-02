@@ -30,8 +30,11 @@ namespace TrainzLab.Engine.Surveyor.EditorIntegration
             }
             if(!_splineMoveStroke98)
             {
-                _editor.CheckPointMovable96(point);
-                _editor.BeginSplineMoveStroke98(ActiveLayer);
+                if (!_editor.TryBeginHighlandEndpointStroke98(point, ActiveLayer))
+                {
+                    _editor.CheckPointMovable96(point);
+                    _editor.BeginSplineMoveStroke98(ActiveLayer);
+                }
                 _splineMoveStroke98=true;
             }
             _editor.MovePointInStroke96(point,position);

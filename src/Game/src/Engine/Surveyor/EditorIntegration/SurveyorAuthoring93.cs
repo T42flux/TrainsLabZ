@@ -67,7 +67,11 @@ public sealed record SurveyorAuthoringDocument93(string Schema,string RouteId,st
     [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
     SurveyorStockJunctionMove98[]? StockJunctionMoves98=null,
     [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
-    SurveyorHighlandJunctionEdits98? HighlandJunctions98=null);
+    SurveyorHighlandJunctionEdits98? HighlandJunctions98=null,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    SurveyorHighlandRosterEdits98? HighlandRoster98=null,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    TrainzLab.Assets.SurveyorHighlandEndpointMove98[]? HighlandEndpoints98=null);
 
 /// <summary>Single-thread, copy-on-write authoring state. Unknown rule properties
 /// remain intact; preview state is deliberately absent from the persistent DTO.
@@ -586,8 +590,15 @@ public sealed partial class SurveyorAuthoring93
         if(value.RouteProperties is null||value.SessionProperties is null||value.Rules is null||value.Markers is null)throw new InvalidDataException("Missing authoring banks.");
         Text(value.RouteProperties.Name,1024);Text(value.RouteProperties.Description,32768);Text(value.SessionProperties.Name,1024);Text(value.SessionProperties.Description,32768);
         value.RouteEnvironment?.Validate();value.SessionEnvironment?.Validate();
+        if (value.HighlandEndpoints98 is { } endpoints &&
+            (value.RouteId != HighlandProfile4Placement98.RouteKuid || value.SessionId != HighlandProfile4Placement98.ProfileKuid ||
+             value.SourceSha256 != HighlandProfile4Placement98.ProfileSha || endpoints.Length is 0 or > 350 ||
+             !endpoints.Select(edit => edit.Knot).SequenceEqual(endpoints.Select(edit => edit.Knot).Distinct().Order())))
+            throw new InvalidDataException("Highland endpoint journal has a foreign source or repeated point.");
         if (value.HighlandJunctions98 is { } highlandJunctions)
             SurveyorHighlandJunctionBank98.ValidateDocument(value, highlandJunctions);
+        if (value.HighlandRoster98 is { } highlandRoster)
+            SurveyorHighlandRoster98.ValidateDocument(value, highlandRoster);
         if (value.ProfileJunctions98 is { } points &&
             (points.Length>1000000 || points.Any(point=>point is null || point.Actor>=1000000 || point.Knot==uint.MaxValue || point.Branch is <0 or >2) ||
              points.Select(point=>point.Actor).Distinct().Count()!=points.Length ||

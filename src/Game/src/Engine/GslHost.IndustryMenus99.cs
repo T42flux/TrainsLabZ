@@ -22,7 +22,12 @@ public sealed partial class GslHost
         foreach(var owner in industries)
         {
             if(owner.Name.Length==0||owner.Name.StartsWith(".",StringComparison.Ordinal))continue;
-            var names=IndustryDriverDestinations99(owner);
+            var names = IndustryDriverDestinations99(owner);
+            if (names is null)
+            {
+                rows.Add(new(owner.Name, new { label = owner.Name, available = false }));
+                continue;
+            }
             if(names.Length==0)rows.Add(new(owner.Name,new{label=owner.Name,properties=new{industryName=owner.Name,trackName=""}}));
             else
             {
@@ -35,16 +40,29 @@ public sealed partial class GslHost
         object[] ordered=SourceMenuSubdivision98.Apply(rows).Select(Encode).ToArray();
         return new{items=new object[]{new{label=CommandStringInProcess83(kuid,key)+" >",items=ordered}}};
     }
-    private static (string Label,string Track)[] IndustryDriverDestinations99(NativeIndustrySource83.Industry owner)
-        => IndustryDriverDestinations99(owner.ClassName,owner.HasTrack,owner.Config);
+    private static IndustryDestination922[]? IndustryDestinationPolicies99(NativeIndustrySource83.Industry owner)
+        => owner.NorthbayLogDeck98 ? [new("log_pickup", NorthbayLogDeck98.Track)]
+            : IndustryPolicies922.DestinationsOrNull(owner.ClassName);
+
+    private static (string Label,string Track)[]? IndustryDriverDestinations99(NativeIndustrySource83.Industry owner)
+    {
+        if (owner.NorthbayFixedDestinations98 is { } fixedSource) return fixedSource;
+        var destinations = IndustryDestinationPolicies99(owner);
+        if (destinations is not null) return BindIndustryDestinations99(owner.HasTrack, owner.Config, destinations);
+        if (owner.RuntimeUnavailable98 is not null) return null;
+        throw new InvalidDataException("No original industry destination policy for " + owner.ClassName);
+    }
 
     internal static (string Label,string Track)[] IndustryDriverDestinations99(string className,Func<string,bool> hasTrack,JsonElement config)
+        => BindIndustryDestinations99(hasTrack,config,IndustryPolicies922.Destinations(className));
+
+    private static (string Label,string Track)[] BindIndustryDestinations99(Func<string,bool> hasTrack,
+        JsonElement config,IndustryDestination922[] destinations)
     {
         // Executed-source factories: original MultipleIndustryNew and PowerStation
         // each append exactly one localized label paired with this authored spec.
         // PortalTunnel inherits the base Industry empty destination list; the
         // command's original fallback exposes the placed industry name itself.
-        var destinations=IndustryPolicies922.Destinations(className);
         if(destinations.Length==0)return [];
         var strings=config.GetProperty("string-table");
         return destinations.Select(item=>

@@ -50,6 +50,11 @@ public sealed record SurveyorSourcePacket20(string TrkSha256,string GndSha256,st
 {
     // Set only by the graph transaction after exact link and knot-membership comparison.
     internal string? SameLinkRowsBeforeMove98 { get; set; }
+    internal SurveyorHighlandEndpointMove98[]? HighlandEndpoints98 { get; init; }
+
+    internal bool MatchesHighlandEndpoints98(SurveyorHighlandEndpointMove98[]? edits) =>
+        ReferenceEquals(HighlandEndpoints98, edits) ||
+        (HighlandEndpoints98 is not null && edits is not null && HighlandEndpoints98.AsSpan().SequenceEqual(edits));
 
     internal bool HasPointLink97f11(uint handle) => Links[handle].Kind == "tSkt" &&
         NativeCurves.TryGetValue(handle, out var curve) && curve.Curve?.Length == 0 && curve.TraversalLength == 0;
@@ -369,6 +374,7 @@ public sealed partial class SurveyorSourceGeometry20
 
     internal string? ReuseMismatch98(byte[] track, SurveyorSourcePacket20 packet)
     {
+        if (packet.HighlandEndpoints98 is not null) return "Highland endpoint authoring";
         if (_preferred.Count != 0) return "preferred spline owners";
         if (!_external.SetEquals(packet.ExternallyRendered)) return "external render owners";
         if (packet.GndSha256 != NativeGroundSha98) return "native ground digest";
@@ -441,6 +447,9 @@ public sealed partial class SurveyorSourceGeometry20
     }
 
     public SurveyorSourcePacket20 Build(byte[] actualTrk) => Build(actualTrk, bindEmptyGraph: false);
+
+    internal SurveyorSourcePacket20 BuildHighlandEndpoints98(byte[] actualTrk, SurveyorHighlandEndpointMove98[]? edits,
+        string terrainHash) => Build(actualTrk, bindEmptyGraph: false, unchangedTerrainSha256: terrainHash, highlandEndpoints: edits);
     internal SurveyorSourcePacket20 BuildRuntime98(byte[] actualTrk) => Build(actualTrk, bindEmptyGraph: true);
 
     internal SurveyorSourcePacket20 BuildDriverWithEditorMeshes98(byte[] actualTrk,SurveyorSourcePacket20 editor)
@@ -487,7 +496,8 @@ public sealed partial class SurveyorSourceGeometry20
 
     private SurveyorSourcePacket20? _lastBuildPacket98;
     private SurveyorSourcePacket20 Build(byte[] actualTrk, bool bindEmptyGraph, string? unchangedTerrainSha256 = null,
-        HeldKnotCoordinate98? heldKnot=null,SurveyorSourcePacket20? driverMeshBasis=null)
+        HeldKnotCoordinate98? heldKnot=null,SurveyorSourcePacket20? driverMeshBasis=null,
+        SurveyorHighlandEndpointMove98[]? highlandEndpoints=null)
     {
         string hash=NativeBytes.Hash(actualTrk),gnd=NativeGroundSha98;
         string terrainHash = unchangedTerrainSha256 ??
@@ -506,11 +516,22 @@ public sealed partial class SurveyorSourceGeometry20
         }
         else if (actualTrk.AsSpan().StartsWith("HPT1"u8))
         {
-            source=AuthoredRouteData.Read(actualTrk,hash);
+            source = _actual.AuthoredRoute is { } original && original.Sha256 == hash ? original : AuthoredRouteData.Read(actualTrk,hash);
             (points, assetsByHandle)=source.ReadHighlandSurveyorTrack98(actualTrk);
+            if (highlandEndpoints is { Length: > 0 })
+            {
+                source = source.WithHighlandEndpointMoves98(actualTrk, highlandEndpoints);
+                foreach (var edit in highlandEndpoints)
+                {
+                    var point = source.Knots[edit.Knot].Point;
+                    points[edit.Knot] = SurveyorNativeCoordinate.FromLocal((short)point.Sector, (short)(point.Sector >> 16),
+                        point.Position.X, point.Position.Y, point.Position.Z);
+                }
+            }
         }
         else
         {
+            if (highlandEndpoints is not null) throw new InvalidDataException("Highland endpoint edits require the original HPT1 bank.");
             var links=new SurveyorNativeRecords(actualTrk,0,2);var knots=new SurveyorNativeRecords(actualTrk,links.EndOffset);var native=new SurveyorNativeTrack(actualTrk);
             points=knots.Records.ToDictionary(r=>r.Id,r=>native.ReadKnot(r.Id).Position);
             if(links.Records.Count==0&&!bindEmptyGraph)
@@ -584,8 +605,9 @@ public sealed partial class SurveyorSourceGeometry20
                 unchangedPlainSections.Add(key,same);
                 return same;
             }
-            bool packedSource = _actual.MapId == NativeRouteContent111.Rosworth;
-            bool coldRosworth = packedSource && _lastBuildPacket98 is null;
+            bool rosworth = _actual.MapId == NativeRouteContent111.Rosworth;
+            bool packedSource = rosworth || source.HighlandCurves98 is not null;
+            bool coldRosworth = rosworth && _lastBuildPacket98 is null;
             bool indexPaths98 = coldRosworth && Environment.GetEnvironmentVariable("TRAINZLAB_SURVEYOR_COLD_LINEAR98") != "1";
             int workers = coldRosworth && OperatingSystem.IsWindows()
                 ? Math.Min(3, RoutePreparation926.Workers) : 1;
@@ -798,7 +820,8 @@ public sealed partial class SurveyorSourceGeometry20
             _lastMeshCollection98=(hash,packetMeshes);
             _previousCurveSamples98 = curves;
             _heldKnotBasis98=new(actualTrk,_terrain,terrain,assetsByHandle,branches,bridge,bridgePorts);
-            return _lastBuildPacket98 = new(hash,gnd,terrainHash,points,source.Links,words,bounds,packetMeshes,_external.ToHashSet(),carriedOwners,source,projection,curves);
+            return _lastBuildPacket98 = new(hash,gnd,terrainHash,points,source.Links,words,bounds,packetMeshes,_external.ToHashSet(),carriedOwners,source,projection,curves)
+                { HighlandEndpoints98 = highlandEndpoints };
         }
         finally{foreach(uint id in source.Links.Keys){var entry=resources[id];if(entry.Initialized)entry.Remove(entry.Asset,null);}}
     }

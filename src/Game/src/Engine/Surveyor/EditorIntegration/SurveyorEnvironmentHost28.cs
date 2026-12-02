@@ -208,7 +208,9 @@ internal sealed class SurveyorEnvironmentHost28 : ISurveyorEnvironmentHost28
             if(_dormant26 is{}dormant26)sounds.BindDormantEditorResources26(dormant26);
             if(_junction28 is{}junction28)sounds.BindJunctionEditorRecovery28(junction28);
             // fix2: bind against this editor scene's own occurrence numbering (British builtin context).
-            int adopted=sounds.AdoptEditorSidecar26(Mapping);
+            int adopted = _scene.Assets.MapId == HighlandProfile4Placement98.Map
+                ? sounds.AdoptHighlandEditorSidecar98(Mapping, OriginalObs)
+                : sounds.AdoptEditorSidecar26(Mapping);
             if(adopted!=0)FixTrace20261103.Once("surveyor-sidecar",$"editor sound owners renumbered from the editor sidecar: {adopted}");
             var route = RouteAmbientSoundSystem.Load(_assetsRoot, _scene.Assets.MapId, _audio,
                 application.Random.Integer, application.Random.Range);

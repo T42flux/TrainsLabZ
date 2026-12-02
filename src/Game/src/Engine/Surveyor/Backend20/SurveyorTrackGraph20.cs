@@ -31,6 +31,32 @@ internal void BindSource97f11(SurveyorSourceGeometry20 actualOwner, SurveyorSour
     _source20 = actualOwner;
     CurrentSource20 = prepared;
 }
+internal bool CanMoveHighlandEndpoint98(uint point) => _highlandSource98?.CanMoveHighlandEndpoint98(point) == true;
+internal bool HighlandEndpointAcceptsHeight98(uint point) => _highlandSource98?.HighlandEndpointAcceptsHeight98(point) == true;
+
+internal SurveyorNativeCoordinate OriginalHighlandEndpoint98(uint point)
+{
+    Owner();
+    return (_highlandPoints98 ?? throw new InvalidOperationException("Original Highland endpoints are unavailable."))[point];
+}
+
+internal SurveyorHighlandEndpointMove98 CreateHighlandEndpointMove98(uint point, NativeSectorPoint target)
+{
+    Owner();
+    return (_highlandSource98 ?? throw new InvalidOperationException("Original Highland refit source is unavailable."))
+        .CreateHighlandEndpointMove98(_bytes, point, target);
+}
+
+internal SurveyorSourcePacket20 ApplyHighlandEndpoints98(SurveyorHighlandEndpointMove98[]? edits)
+{
+    Owner();
+    var current = CurrentSource20 ?? throw new InvalidOperationException("Actual current source geometry is not prepared.");
+    if (current.MatchesHighlandEndpoints98(edits)) return current;
+    if (_highlandSource98 is null || _source20 is null)
+        throw new InvalidDataException("Highland endpoint authoring requires its actual partition-aware geometry owner.");
+    return CurrentSource20 = _source20.BuildHighlandEndpoints98(_bytes, edits, current.TerrainSha256);
+}
+
 internal bool RebindSameHeights98(SurveyorNativeGround ground,TerrainData terrain)
 {
     Owner();
@@ -52,7 +78,7 @@ public IReadOnlyList<(int Slot,uint Handle,byte Side)> PointPorts20(uint point)
 public SurveyorNativeCoordinate PointPosition20(uint point)
 {
     Owner();
-    return _highlandPoints98 is { } points ? points[point] : SurveyorNativeCoordinate.Read(Point(ReadCurrentModel98(),point),24);
+    return _highlandPoints98 is { } points ? (CurrentSource20?.Points ?? points)[point] : SurveyorNativeCoordinate.Read(Point(ReadCurrentModel98(),point),24);
 }
 public sbyte ReadJunctionBranch27(uint point)
 {

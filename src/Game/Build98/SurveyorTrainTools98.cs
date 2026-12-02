@@ -410,6 +410,11 @@ public sealed partial class SurveyorEditorSession
 
     public void MoveNativeConsist98(NativeEditorTrainKey93 train, NativeTrackCoordinate target, bool reverse)
     {
+        if (_highlandRoster98 is not null)
+        {
+            MoveHighlandTrainFromFront98(train, target, reverse);
+            return;
+        }
         RequireTrainRoute93();
         NativeTrainEditableUi93(train);
         var selected = NativeTrains93.Single(t => t.Key == train);

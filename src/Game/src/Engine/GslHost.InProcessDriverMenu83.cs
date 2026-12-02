@@ -26,6 +26,18 @@ public sealed partial class GslHost
         foreach(var group in document.RootElement.GetProperty("assets").EnumerateObject()
             .Select(p=>p.Value).GroupBy(r=>r.GetProperty("kuid").GetString()!,StringComparer.Ordinal))
             records[group.Key]=group.OrderByDescending(r=>r.GetProperty("revision").GetInt32()).First().Clone();
+        string additional = Path.Combine(Path.GetDirectoryName(path)!, "halt-train-source98.json");
+        if (File.Exists(additional))
+        {
+            byte[] bytes = TrainzLab.Assets.PreparedLocalVehicleStore98.Read(additional, 8 * 1024,
+                "79e269a8eebb9aba482c30fb7659520281ad28600d72aa16ededbe1318141afa");
+            using var halt = JsonDocument.Parse(bytes);
+            var row = halt.RootElement;
+            if (row.GetProperty("kuid").GetString() != HaltTrain98.Asset ||
+                row.GetProperty("revision").GetInt32() != 0 ||
+                !records.TryAdd(HaltTrain98.Asset, row.Clone()))
+                throw new InvalidDataException("Halt Train's original command source is not unique.");
+        }
         return records;
     }
     private string CommandStringInProcess83(string kuid,string key)
@@ -226,6 +238,9 @@ public sealed partial class GslHost
                 case "57344:80001":
                     if(BuildOriginalTriggerMenu99(driver)is{}triggerMenu)rows.Add(triggerMenu);break;
                 case "66277:80005":rows.Add(BuildOriginalUncoupleMenu99(kuid));break;
+                case HaltTrain98.Asset:
+                    if(located is not null)rows.Add(Leaf(CommandStringInProcess83(kuid,"menu-command-text"),kuid,new{}));
+                    break;
                 case "131986:1091":
                     if(BuildOriginalUntilTimeMenu99(driver)is{}timeMenu)rows.Add(timeMenu);break;
                 default:
@@ -247,5 +262,6 @@ public sealed partial class GslHost
     private static DirectDriverMenu83 ReadInProcessProvidedMenu83(JsonElement row,string kuid)
         =>new(row.GetProperty("label").GetString()??"",row.TryGetProperty("items",out var children)?null:kuid,
             row.TryGetProperty("properties",out var values)?values.Clone():ArgumentsInProcess83(new{}),
-            row.TryGetProperty("items",out children)?children.EnumerateArray().Select(c=>ReadInProcessProvidedMenu83(c,kuid)).ToArray():null);
+            row.TryGetProperty("items",out children)?children.EnumerateArray().Select(c=>ReadInProcessProvidedMenu83(c,kuid)).ToArray():null,
+            Available: !row.TryGetProperty("available",out var available) || available.GetBoolean());
 }

@@ -24,15 +24,22 @@ public sealed partial class SurveyorEditorSession
     internal int NativeTrainPreviewProofReuses98 { get; private set; }
     internal int NativeTrainPreviewBuilds98 { get; private set; }
     internal NativeVehicleSceneProjection93? SurveyorTrainProjection98 => _trainVehiclesUi93;
-    internal bool NativeTrainPreviewBound93=>_nativeTrains93 is not null&&_trainVehiclesUi93 is not null;
+    internal bool NativeTrainPreviewBound93 => (_nativeTrains93 is not null || _highlandRoster98 is not null) &&
+        _trainVehiclesUi93 is not null;
     internal int NativeTrainPreviewCount93=>_trainVehiclesUi93?.Consists.Count??0;
     internal void InitializeNativeTrainUi93()
     {
         Ready();_trainModels93=QuickDriveVehicleTemplates.Load(_actualScene18.Assets,Path.Combine(_actualScene18.Assets.AssetsDir,"catalog","quickdrive_vehicle_templates.json"));
         if(_installedTrainStockUi93.Count==0)_installedTrainStockUi93=LocalClass47Stock98.Installed(_actualScene18.Assets);
-        RefreshNativeTrainRouteUi93();BindNativeTrainAuthoring93(_trainRoute93!,_trainModels93,_savedTrainAuthority93,_installedTrainStockUi93);
-        PublishNativeTrainPreview93=PublishNativeTrainUi93;
-        PublishNativeTrainUi93(_nativeTrains93!.CaptureAuthority(),_trainLayers19.Encode(),_profileTrains20.Encode());
+        RefreshNativeTrainRouteUi93();
+        if (_baseline.Track.IsPartitioned)
+            BindHighlandTrainAuthoring98();
+        else
+        {
+            BindNativeTrainAuthoring93(_trainRoute93!,_trainModels93,_savedTrainAuthority93,_installedTrainStockUi93);
+            PublishNativeTrainPreview93=PublishNativeTrainUi93;
+            PublishNativeTrainUi93(_nativeTrains93!.CaptureAuthority(),_trainLayers19.Encode(),_profileTrains20.Encode());
+        }
         PublicationCompleted90+=RefreshNativeTrainPreviewSafe96;
     }
     private void RefreshNativeTrainRouteUi93()
@@ -80,7 +87,13 @@ public sealed partial class SurveyorEditorSession
     }
     private void RefreshNativeTrainPreviewUi93()
     {
-        if(_nativeTrains93 is null||InStroke)return; // build96: trains are republished when the stroke ends
+        if (InStroke) return; // Train previews are republished after a stroke.
+        if (_highlandRoster98 is not null)
+        {
+            PublishHighlandTrainPreview98();
+            return;
+        }
+        if (_nativeTrains93 is null) return;
         var current = CurrentSource20;
         // The last admitted empty fleet still has no poses to refresh.
         // Keep its route identity unchanged. The first actual placement or
@@ -126,7 +139,7 @@ public sealed partial class SurveyorEditorSession
         return (LayerFlagsCached97f10(layer)&4)==0; // build97-fix10
     }
     private void NativeTrainEditableUi93(NativeEditorTrainKey93 key)
-    {Bank(key.Session);foreach(var car in _nativeTrains93!.Trains.Single(t=>t.Key==key).Vehicles)if((_layers.EffectiveFlags(car.Layer)&6)!=0)throw new InvalidOperationException("The selected native train is on a hidden or locked layer.");}
+    {Bank(key.Session);foreach(var car in NativeTrains93.Single(t=>t.Key==key).Vehicles)if((_layers.EffectiveFlags(car.Layer)&6)!=0)throw new InvalidOperationException("The selected native train is on a hidden or locked layer.");}
     private NativeEditorTrainHydration93? CaptureNativeTrainSaveProofUi93(byte[] route,byte[] profile)
     {
         var authority=_nativeTrains93?.CaptureAuthority()??_savedTrainAuthority93;

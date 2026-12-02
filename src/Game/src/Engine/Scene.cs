@@ -1300,6 +1300,8 @@ public sealed partial class Scene : IDisposable
         // the source catalog and placement file, but respect their source mode.
         var nightOnlyMeshes = assets.HighlandStaticExpansion98 is { } authoredNight
             ? new HashSet<int>(authoredNight.NightMeshes) : new HashSet<int>();
+        if (assets.NorthbayNightMeshes98 is { } northbayNight)
+            nightOnlyMeshes.UnionWith(northbayNight);
         string assemblyPath=Path.Combine(assets.AssetsDir,"maps",assets.MapId,"scenery_assembly.json");
         using var assemblySource = File.Exists(assemblyPath)
             ? JsonDocument.Parse(File.ReadAllBytes(assemblyPath))

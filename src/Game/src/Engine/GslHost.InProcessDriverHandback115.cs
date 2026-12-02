@@ -69,6 +69,13 @@ public sealed partial class GslHost
             }
             else identity=CurrentDirectDriverHandbackManager115(driver);
         }
+        else if(leaf.Kuid==HaltTrain98.Asset&&directHaltTrainWaits98.TryGetValue(driver.IdentityKey,out var halt))
+        {
+            if(driver.VehicleKey!=halt.Vehicle||driver.NativeScriptIdentity!=halt.DriverIdentity||
+               !SameExecutingCommandProperties83(leaf.Properties,halt.Properties))
+                throw new InvalidDataException("Halt Train handback lost its captured source command.");
+            identity=halt.Manager; // The original completion uses its captured Train receiver.
+        }
         else if(leaf.Kuid=="57344:80001"&&directTriggerWaits83.ContainsKey(driver.IdentityKey))
             identity=CurrentDirectDriverHandbackManager115(driver);
         else if(leaf.Kuid is "-3:10076" or "-3:10077"&&directIndustryCommands83.TryGetValue(driver.IdentityKey,out var industry)&&industry.Phase==2&&industry.Remaining.Count!=0)

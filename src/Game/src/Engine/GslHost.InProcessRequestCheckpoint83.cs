@@ -21,7 +21,9 @@ public sealed partial class GslHost
         [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         Dictionary<string,DirectNamedDecouple98>? Decouples98=null,
         [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-        Dictionary<uint,DirectSplitWait98>? SplitWaits98=null);
+        Dictionary<uint,DirectSplitWait98>? SplitWaits98=null,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        Dictionary<string,DirectHaltTrainWait98>? HaltTrainWaits98=null);
     private sealed record InProcessExecutingCommand83(string Kuid,string Properties);
     private sealed record PreparedInProcessRequestState83(Dictionary<int,uint> Consists,HashSet<uint> Created,HashSet<uint> Deleted,
         List<long> Pending,HashSet<long> Delivered,uint? Handler,long Token,ulong Observed,
@@ -37,7 +39,8 @@ public sealed partial class GslHost
         Dictionary<string,DirectUntilTime99> UntilTimes99,
         Dictionary<string,DriverCommandState> Unstarted98,
         Dictionary<string,DirectNamedDecouple98> Decouples98,
-        Dictionary<uint,DirectSplitWait98> SplitWaits98);
+        Dictionary<uint,DirectSplitWait98> SplitWaits98,
+        Dictionary<string,DirectHaltTrainWait98> HaltTrainWaits98);
 
     private InProcessRequestState83 CaptureInProcessRequests83()
     {
@@ -55,7 +58,8 @@ public sealed partial class GslHost
                 pair => pair.Key, pair => new InProcessExecutingCommand83(pair.Value.Kuid,
                     JsonSerializer.Serialize(pair.Value.Properties)), StringComparer.Ordinal),
             _namedDecouples98.Count == 0 ? null : new(_namedDecouples98, StringComparer.Ordinal),
-            directSplitWaits98.Count == 0 ? null : new(directSplitWaits98));
+            directSplitWaits98.Count == 0 ? null : new(directSplitWaits98),
+            directHaltTrainWaits98.Count == 0 ? null : new(directHaltTrainWaits98,StringComparer.Ordinal));
     }
     private static bool SameExecutingCommandProperties83(JsonElement candidate,string saved)
     {
@@ -181,7 +185,8 @@ public sealed partial class GslHost
             PrepareInProcessWaitTimers96(saved.WaitTimers96,active,saved.Observed),
             PrepareInProcessUntilTimes99(saved.UntilTimes99,active),unstarted,
             PrepareNamedDecouples98(saved.Decouples98,active),
-            PrepareSplitWaits98(saved.SplitWaits98,active,saved.WaitTimers96,saved.Observed));
+            PrepareSplitWaits98(saved.SplitWaits98,active,saved.WaitTimers96,saved.Observed),
+            PrepareHaltTrainWaits98(saved.HaltTrainWaits98,active,saved.Observed));
     }
     private static void ValidateQuickDriveCompletionPackets98(NativeScriptRouter.State? router,ulong observed,uint handler,int pending)
     {
@@ -200,7 +205,7 @@ public sealed partial class GslHost
             inProcessOperationsDelivered83,inProcessConsistDataActor83,inProcessOperationsToken83,inProcessRequestPostedObserved83,
             inProcessProductFilters83,inProcessProductSourceSha83,inProcessDriverQueueActive83,
             InProcessDriverCommandsBegun83,InProcessDriverCommandsCompleted83,inProcessCabScripts83,inProcessCabAnimations83,inProcessDriverDomains83,inProcessDriverRequest83,
-            inProcessServiceActors83,inProcessRunarounds83,directTriggerWaits83,directScheduleReissues83,directWaitTimers96,directUntilTimes99,inProcessDriverQueueUnstarted98,_namedDecouples98,directSplitWaits98);
+            inProcessServiceActors83,inProcessRunarounds83,directTriggerWaits83,directScheduleReissues83,directWaitTimers96,directUntilTimes99,inProcessDriverQueueUnstarted98,_namedDecouples98,directSplitWaits98,directHaltTrainWaits98);
     private void PublishInProcessRequests83(PreparedInProcessRequestState83 state)
     {
         inProcessConsistActors83=state.Consists;inProcessCreatedConsists83=state.Created;inProcessDeletedConsists83=state.Deleted;
@@ -211,6 +216,7 @@ public sealed partial class GslHost
         inProcessDriverQueueUnstarted98=state.Unstarted98;
         _namedDecouples98=state.Decouples98;
         directSplitWaits98=state.SplitWaits98;
+        directHaltTrainWaits98=state.HaltTrainWaits98;
         inProcessCabScripts83=state.CabScripts;
         inProcessCabAnimations83=state.CabAnimations;
         inProcessDriverDomains83=state.Domains;inProcessDriverRequest83=state.DomainSequence;

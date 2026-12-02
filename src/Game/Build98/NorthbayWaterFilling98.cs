@@ -77,7 +77,7 @@ public sealed partial class TrainzLabWindow
             var attachment = owner.Attachments[source.GetProperty("attachment").GetString()!].Position;
             var p = owner.Position;
             var origin = new Vector3(p.X,p.Z,-p.Y);
-            float yaw = MathHelper.DegreesToRadians((float)owner.Rotation);
+            float yaw = (float)owner.Rotation;
             var local = new Vector3(attachment[0],attachment[2],-attachment[1]);
             var position = origin + Vector3.TransformVector(local, Matrix4.CreateRotationY(yaw));
             var distance = source.GetProperty("distance");

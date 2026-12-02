@@ -360,6 +360,7 @@ public sealed partial class GslHost
         ObserveDirectRunaroundReissue83(delivery);
         ObserveDirectScheduleReissues83(delivery);
         ObserveOriginalTriggerWaits83(delivery);
+        ObserveHaltTrain98(delivery);
         ObserveInProcessWaitTimers96(delivery);
         ObserveDirectJunctionDrive83(delivery);
         if(message.Major=="Train"&&message.Minor=="StoppedMoving")

@@ -16,12 +16,22 @@ internal sealed class IndustryAnimationClock922
     private sealed record Slot(string Name,NativeKinAnimation Resource,float Speed,NativeAnimationState Animation);
     private readonly Dictionary<string,Slot> slots=new(StringComparer.Ordinal);
     private readonly string kuid,sha;
+    private readonly bool originalMeshFrameSeek98;
     private double? lastClock;
     internal IndustryAnimationClock922(string assetsDirectory,string kuid)
         : this(assetsDirectory,kuid,false) {}
     internal IndustryAnimationClock922(string assetsDirectory,string kuid,bool northbayWaterProcess)
+        : this(assetsDirectory,kuid,northbayWaterProcess,false) {}
+    internal IndustryAnimationClock922(string assetsDirectory,string kuid,bool northbayWaterProcess,bool northbayLogDeck)
     {
         this.kuid=kuid;
+        originalMeshFrameSeek98=northbayWaterProcess;
+        if (northbayLogDeck)
+        {
+            // The exact static IM has no configured animation slot.
+            sha=NorthbayLogDeck98.ConfigSha;
+            return;
+        }
         if (northbayWaterProcess)
         {
             sha=NativeIndustrySource83.NorthbayWaterAnimationSha98;
@@ -61,7 +71,14 @@ internal sealed class IndustryAnimationClock922
         var a=slot.Animation;
         switch(operation)
         {
-            case "frame":a.SetDirectDrivePhase(slot.Resource.FrameCount<=1?0:value/(slot.Resource.FrameCount-1));break;
+            case "frame":
+                var frames=slot.Resource.FrameCount;
+                // The original script setter 0x500110 uses count + 1. Frame
+                // interpolation still uses count - 1 and seeds the previous
+                // frame from the landed frame, before any event selection.
+                float phase=originalMeshFrameSeek98 ? value/(frames+1) : frames<=1?0:value/(frames-1);
+                a.SetDirectDrivePhase(phase);
+                break;
             case "loop":a.SetFlag(1,true);a.SetRate(slot.Speed);a.Active=1;break;
             case "stop":a.Rate=0;a.Active=0;break;
             default:throw new InvalidDataException("Unknown typed industry animation operation.");
@@ -125,7 +142,7 @@ internal sealed class IndustryRuntime922:IIndustryEffects922
     internal IndustryRuntime922(NativeIndustrySource83.Industry source,string assetsDirectory,Func<string,uint> quantity,
         Func<string,uint> capacity,Action<string,uint> write,Action<Effect> effect,Action replay,Action reenter,bool initialize=true)
     {
-        this.effect=effect;this.replay=replay;this.reenter=reenter;this.quantity=quantity;this.capacity=capacity;Script=new(source.ClassName,IsUsaCoalUnloader98(source),source.NorthbayWaterProcess98);Animations=new(assetsDirectory,source.HighlandPresentationKuid98??source.Kuid,source.NorthbayWaterProcess98);
+        this.effect=effect;this.replay=replay;this.reenter=reenter;this.quantity=quantity;this.capacity=capacity;Script=new(source.ClassName,IsUsaCoalUnloader98(source),source.NorthbayWaterProcess98,source.NorthbayLogDeck98);Animations=new(assetsDirectory,source.HighlandPresentationKuid98??source.Kuid,source.NorthbayWaterProcess98,source.NorthbayLogDeck98);
         queueVisuals=source.Config.GetProperty("queues").EnumerateObject().Where(q=>q.Value.TryGetProperty("animated-mesh",out _)).Select(q=>(q.Name,q.Value.GetProperty("animated-mesh").GetString()!)).ToArray();
         JsonElement defaultRecipes=source.Config.GetProperty("processes");
         JsonElement? placedRecipes=IsUsaCoalUnloader98(source)?ReadPlacedCoalProcesses98(source.Properties):null;

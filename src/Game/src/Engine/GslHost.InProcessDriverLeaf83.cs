@@ -9,6 +9,7 @@ public sealed partial class GslHost
     {
         if(phase is not("begin" or "tick" or "end"))throw new ArgumentOutOfRangeException(nameof(phase));
         if(command.Kuid=="-3:10090")return ApplyInProcessWaitTimer96(driver,command,phase);
+        if(command.Kuid==HaltTrain98.Asset)return ApplyHaltTrain98(driver,command,phase);
         if(command.Kuid=="131986:1091")return ApplyInProcessUntilTime99(driver,command,phase);
         if(command.Kuid=="66277:80001")
         {

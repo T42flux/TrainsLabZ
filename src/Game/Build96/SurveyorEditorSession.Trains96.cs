@@ -49,14 +49,14 @@ public sealed partial class SurveyorEditorSession
 
     public Vector3? NativeVehicleWorld96(NativeEditorTrainKey93 key, int ordinal)
     {
-        try { RequireTrainRoute93(); } catch (InvalidOperationException) { return null; }
-        var train = _nativeTrains93!.Trains.FirstOrDefault(t => t.Key == key);
+        try { RequireTrainPreviewRoute98(); } catch (InvalidOperationException) { return null; }
+        var train = NativeTrains93.FirstOrDefault(t => t.Key == key);
         if (train is null || ordinal < 0 || ordinal >= train.Vehicles.Count) return null;
         return _trainRoute93!.Route.Position(train.Vehicles[ordinal].Coordinate);
     }
     internal IEnumerable<(string Name, Vector3 World)> FindVehicleRows98()
     {
-        try { RequireTrainRoute93(); } catch (InvalidOperationException) { yield break; }
+        try { RequireTrainPreviewRoute98(); } catch (InvalidOperationException) { yield break; }
         var route = _trainRoute93!.Route;
         foreach (var train in NativeTrains93)
         {
@@ -73,10 +73,10 @@ public sealed partial class SurveyorEditorSession
     /// <summary>The frontmost placed vehicle intersected by a pointer ray, for the Trains tools.</summary>
     public (NativeEditorTrainKey93 Train, int Ordinal)? PickNativeVehicle96(SceneIntegration.SurveyorWorldRay ray)
     {
-        try { RequireTrainRoute93(); } catch (InvalidOperationException) { return null; }
+        try { RequireTrainPreviewRoute98(); } catch (InvalidOperationException) { return null; }
         ray = ray.Normalized(); (NativeEditorTrainKey93, int)? best = null;
         float bestEntry = float.PositiveInfinity;
-        foreach (var train in _nativeTrains93!.Trains)
+        foreach (var train in NativeTrains93)
             for (int i = 0; i < train.Vehicles.Count; i++)
             {
                 var vehicle = train.Vehicles[i];

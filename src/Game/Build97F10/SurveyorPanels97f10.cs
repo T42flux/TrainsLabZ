@@ -323,11 +323,11 @@ public sealed partial class SurveyorEditorDesktop
                     // The same pointer sample already owns the displayed knot
                     // and its terrain fit. A fresh camera ray can move that knot
                     // even while the physical release position stays still.
-                    if(_splineMoveSamplePixel98!=_viewPixel90)
+                    if(!_editor.HasHighlandEndpointTrack98 && _splineMoveSamplePixel98!=_viewPixel90)
                         MoveSplineGesture98(ray);
                     if(_splineMoveStroke98)
                     {
-                        JoinMovedSpline98();
+                        if (!_editor.HasHighlandEndpointTrack98) JoinMovedSpline98();
                         _editor.EndStroke();
                     }
                     _splineMoveStroke98=false;

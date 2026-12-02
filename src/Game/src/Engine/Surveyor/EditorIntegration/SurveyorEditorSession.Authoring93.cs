@@ -138,8 +138,8 @@ public sealed partial class SurveyorEditorSession
         byte[] sourceBytes = scene.Assets.AuthoredSession is { } profile &&
             HighlandProfile4Session98.Matches(scene.Assets.MapId, profile.Id)
             ? TrainzLab.Assets.PreparedLocalVehicleStore98.Read(
-                Path.Combine(scene.Assets.AssetsDir, "maps", scene.Assets.MapId, HighlandProfile4Session98.Bank, "authored-rules.json"),
-                256 * 1024, "2690bdc6d632e3b497eaf09be50a9c6f8f1e0b9c2336823271c5f02c17ace4d1")
+                Path.Combine(scene.Assets.AssetsDir, "maps", scene.Assets.MapId, HighlandProfile4Session98.Bank, HighlandAuthoredRules98.EditorSourceFile),
+                256 * 1024, HighlandAuthoredRules98.EditorSourceSha)
             : File.ReadAllBytes(scene.Assets.SourceSessionPath);
         string sourceHash=scene.Assets.AuthoredSession?.SourceSha256??throw new InvalidDataException("Exact authored profile source identity is required.");
         byte[]? catalogueBytes=null;string runtimeSession=scene.Assets.AuthoredSession?.Id??"";

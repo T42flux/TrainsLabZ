@@ -3,12 +3,16 @@ using TrainzLab.Assets;
 
 namespace TrainzLab.Engine;
 
-public sealed record NativeVehicleSceneMember93(int Consist,int Vehicle,NativeVehicleSource93 Source,AuthoredVehicleSeed Seed,QuickDriveVehicleTemplate Model);
+public sealed record NativeVehicleSceneMember93(int Consist,int Vehicle,NativeVehicleSource93 Source,AuthoredVehicleSeed Seed,QuickDriveVehicleTemplate Model)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public uint? HighlandActor98 { get; init; }
+}
 
 /// <summary>Current native profiles become actual source vehicle descriptors,
 /// using installed QuickDrive model/physics/contact brokers. This is NOT a
 /// synthetic saved-consist or a request to spawn a replacement gameplay world.</summary>
-public sealed class NativeVehicleSceneProjection93
+public sealed partial class NativeVehicleSceneProjection93
 {
     public IReadOnlyList<ConsistInfo> Consists {get;}
     public IReadOnlyList<NativeVehicleSceneMember93> Members {get;}

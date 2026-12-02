@@ -113,7 +113,10 @@ internal static class IndustryPolicies922
             default:throw new InvalidDataException("No stopped report source body for "+cls);
         }
     }
-    internal static IndustryDestination922[] Destinations(string cls)=>cls switch
+    internal static IndustryDestination922[] Destinations(string cls) => DestinationsOrNull(cls) ??
+        throw new InvalidDataException("No original industry destination policy for " + cls);
+
+    internal static IndustryDestination922[]? DestinationsOrNull(string cls) => cls switch
     {
         "PulpMill"=>[new("pulpmill_goodsPickup","out_track"),new("pulpmill_woodchipDropoff","in_track")],
         "lumber_mill"=>[new("lumber_logDropoff","Log_Depot"),new("lumber_woodchipsPickup","Woodchips_Depot"),new("lumber_lumberPickup","Lumber_Depot")],
@@ -123,7 +126,7 @@ internal static class IndustryPolicies922
         "CoalMine"=>[new("coalmine_loadBay1","out_track0"),new("coalmine_loadBay2","out_track1"),new("coalmine_loadBay3","out_track2"),new("coalmine_loadBay4","out_track3"),new("coalmine_dieselUnload","in_track0")],
         "MultipleIndustry" or "MultipleIndustryNew"=>[new("multi_pickupdropoff","out_track0")],
         "PowerStation"=>[new("power_coalDropoff","in_track")],"PortalTunnel"=>[],
-        _=>throw new InvalidDataException("No original industry destination policy for "+cls)
+        _ => null
     };
 }
 
@@ -153,12 +156,14 @@ internal sealed class IndustryScriptState922
     internal IndustryScriptState922(string className,bool usaCoalUnloader = false)
         : this(className,usaCoalUnloader,false) {}
     internal IndustryScriptState922(string className,bool usaCoalUnloader,bool northbayWater)
+        : this(className,usaCoalUnloader,northbayWater,false) {}
+    internal IndustryScriptState922(string className,bool usaCoalUnloader,bool northbayWater,bool northbayLogDeck)
     {
         usaCoalUnloader98 = usaCoalUnloader;
-        if((!IndustryPolicies922.HasSourcePolicy(className) && !(northbayWater && className=="watertank"))||className=="MultipleIndustryNew")throw new InvalidDataException("No original industry script state for "+className);
+        if((!IndustryPolicies922.HasSourcePolicy(className) && !(northbayWater && className=="watertank") && !(northbayLogDeck && className==NorthbayLogDeck98.ClassName))||className=="MultipleIndustryNew")throw new InvalidDataException("No original industry script state for "+className);
         ClassName=className;
     }
-    private string Process=>IndustryPolicies922.Process(ClassName);
+    private string Process=>ClassName==NorthbayLogDeck98.ClassName ? NorthbayLogDeck98.Process : IndustryPolicies922.Process(ClassName);
     internal void Initialize(IIndustryEffects922 host)
     {
         switch(ClassName)
@@ -167,6 +172,7 @@ internal sealed class IndustryScriptState922
             case "lumber_mill":host.Stop("default");host.Frame("default",999);break;
             case "forestry":host.Enable(Process,true);host.Loop("default");Animating=Processing=true;break;
             case "MultipleIndustry":host.Stop("fuelling_doors");host.Frame("fuelling_doors",0);break;
+            case NorthbayLogDeck98.ClassName:host.Stop("default");host.Frame("default",875.5f);break;
         }
     }
     internal void NotifyStarted(string process,IIndustryEffects922 host)
@@ -174,6 +180,8 @@ internal sealed class IndustryScriptState922
         if(process!=Process)throw new InvalidDataException("Original callback names a foreign process.");
         if(ClassName is "lumber_mill" or "CoalMine" or "forestry"&&!Enabled)return;
         if(!host.Input(process)){host.Cancelled(process);if(ClassName=="forestry")Processing=false;return;}
+        if(ClassName==NorthbayLogDeck98.ClassName)
+        {host.Frame("default",0);host.Loop("default");Processing=true;}
         if(ClassName is "lumber_mill" or "CoalMine" or "forestry")
         {host.Frame("default",ClassName=="CoalMine"?2:0);host.Loop("default");Animating=Processing=true;}
         host.Started(process);
@@ -186,6 +194,12 @@ internal sealed class IndustryScriptState922
         {
             if(Animating){WaitingForOutput=true;return;}
             host.Output(process);host.Finished(process);host.Post("GenericIndustry","ProcessComplete");host.ReplayStopped();return;
+        }
+        if(ClassName==NorthbayLogDeck98.ClassName)
+        {
+            // Industry's inherited callback commits output and finishes. The
+            // child's processing field is only assigned by NotifyProcessStarted.
+            host.Output(process);host.Finished(process);return;
         }
         Processing=false;
         if(!Animating)
@@ -200,6 +214,7 @@ internal sealed class IndustryScriptState922
     {
         if(major=="Scriptlet-Enabled"&&minor is "0" or "1")
         {
+            if(ClassName==NorthbayLogDeck98.ClassName)return;
             bool enabled=minor=="1";if(Enabled==enabled)return;Enabled=enabled;
             if(ClassName=="forestry")
             {
@@ -214,6 +229,8 @@ internal sealed class IndustryScriptState922
             bool start=major=="Process-Start";
             switch(ClassName)
             {
+                case NorthbayLogDeck98.ClassName:
+                    host.Post("pfx",start?"+0":"-0");if(start)host.Loop("default");else host.Stop("default");break;
                 case "PowerStation":
                     if (!usaCoalUnloader98) Enabled=start;
                     host.Particles(start?"+0+1+2+3+4+5+6":"-0-1-2-3-4-5-6");
@@ -268,7 +285,7 @@ internal sealed class IndustryScriptState922
                 ("diesel_q",232800,776000,232800,null),("petrol_q",77600,116400,77600,null),
                 // Original VAUGHAN edit checks petrolWBRemain for this water row.
                 ("water_q",77600,116400,77600,"petrol_q"),("av_in_q",145000,465600,145000,null)],
-            "forestry" or "watertank"=>[],_=>throw new InvalidDataException("No original waybill source for "+ClassName)
+            "forestry" or "watertank" or NorthbayLogDeck98.ClassName=>[],_=>throw new InvalidDataException("No original waybill source for "+ClassName)
         };
         var result=new List<(string,int)>();
         foreach(var r in rules)

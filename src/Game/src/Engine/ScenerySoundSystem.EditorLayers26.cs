@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using TrainzLab.Engine.Surveyor.Backend26;
+using TrainzLab.Engine.Surveyor.Native;
 
 namespace TrainzLab.Engine;
 
@@ -39,7 +40,19 @@ public sealed partial class ScenerySoundSystem
     /// source_scenery sidecar numbers scenery placements differently from the Driver sound catalogue
     /// (666 of 1,106 British rows). Take each placed owner's occurrence list from that sidecar row; the
     /// record identity (ID, offset, tag, full KUID) must agree, and Bind checks it against the OBS again.</summary>
-    public int AdoptEditorSidecar26(byte[] actualSidecar)
+    public int AdoptEditorSidecar26(byte[] actualSidecar) => AdoptEditorSidecar26(actualSidecar, null);
+
+    internal int AdoptHighlandEditorSidecar98(byte[] actualSidecar, byte[] originalEditorObs)
+    {
+        if (_sourceAssets is not { MapId: HighlandProfile4Placement98.Map, HighlandStaticExpansion98: not null })
+            throw new InvalidDataException("Highland sound binding requires the loaded original sound bank.");
+        var owners = new SurveyorNativeRecords(originalEditorObs, 0, 9);
+        if (owners.EndOffset != originalEditorObs.Length)
+            throw new InvalidDataException("Highland sound binding has an unowned OBS suffix.");
+        return AdoptEditorSidecar26(actualSidecar, owners.Records.ToDictionary(owner => owner.Id));
+    }
+
+    private int AdoptEditorSidecar26(byte[] actualSidecar, IReadOnlyDictionary<uint, SurveyorNativeRecord>? highlandOwners)
     {
         if(_editorOwnerRetired26)throw new ObjectDisposedException(nameof(ScenerySoundSystem));
         if(_editorLayers26 is not null)throw new InvalidOperationException("Adopt the editor sidecar before binding visibility.");
@@ -52,7 +65,21 @@ public sealed partial class ScenerySoundSystem
         foreach(var instance in _instances)
         {
             // A catalogue row with no sidecar record is left as is; Bind reports it.
-            if(instance.OriginalRow26 is not{}catalogue||!rows.TryGetValue(catalogue.GetProperty("recordId").GetUInt32(),out var sidecar))continue;
+            if(instance.OriginalRow26 is not{}catalogue)continue;
+            uint id = catalogue.GetProperty("recordId").GetUInt32();
+            if (highlandOwners is not null && !catalogue.TryGetProperty("recordOffset", out _))
+            {
+                // The source sound row has the full KUID and render occurrences.
+                // Bind through the exact converted OBS record for its tag and offset.
+                if (!highlandOwners.TryGetValue(id, out var owner) || !rows.TryGetValue(id, out var highland) ||
+                    owner.Asset.ToString() != catalogue.GetProperty("kuid").GetString() ||
+                    !highland.GetProperty("placementIndices").EnumerateArray().Select(value => value.GetInt32())
+                        .SequenceEqual(instance.Indices))
+                    throw new InvalidDataException("Highland sound has a different original actor or placement owner: " + id);
+                instance.OriginalRow26 = highland;
+                continue;
+            }
+            if (!rows.TryGetValue(id, out var sidecar)) continue;
             bool legacyRosworth = sidecar.TryGetProperty("legacyRecordOffset", out var legacyOffset) &&
                 _sourceAssets?.MapId == NativeRouteContent111.Rosworth;
             int expectedOffset = legacyRosworth ? legacyOffset.GetInt32() :

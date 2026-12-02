@@ -323,7 +323,10 @@ public sealed partial class SurveyorEditorSession
         Environment.GetEnvironmentVariable("TRAINZLAB_TRACE_SURVEYOR_SPLINE98") == "1";
 
     internal void MovePointInStroke96(uint point, SurveyorNativeCoordinate position)
-        => MovePointInStrokeCore98(point, position, refreshPlain: true, deferPublication: true);
+    {
+        if (InHighlandEndpointStroke98) StageHighlandEndpoint98(point, position);
+        else MovePointInStrokeCore98(point, position, refreshPlain: true, deferPublication: true);
+    }
 
     internal bool CanCancelSplineRelease98 => _fault is null || _retryPublication;
 
@@ -337,7 +340,7 @@ public sealed partial class SurveyorEditorSession
     {
         if (!_splineMovePublicationPending98 && !(commitTerrain && _splineTerrainPreviewPending98)) return;
         _splineMovePublicationPending98 = false;
-        Publish(splineDragPreview: !commitTerrain);
+        Publish(splineDragPreview: !commitTerrain && !InHighlandEndpointStroke98);
     }
 
     private void MovePointInStrokeCore98(uint point, SurveyorNativeCoordinate position, bool refreshPlain,

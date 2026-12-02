@@ -53,7 +53,7 @@ public sealed partial class GslHost
         if(!IsInProcess83)throw new InvalidOperationException("Direct industry lifecycle requires the in-process gameplay host.");
         EnsureDirectIndustryActors83();
         EnsureDirectPortalActors83();
-        if (NativeServiceWorld?.IndustrySource83?.Industries.Any(owner => owner.NorthbayWaterProcess98) == true)
+        if (NativeServiceWorld?.IndustrySource83?.Industries.Any(owner => owner.NorthbayWaterProcess98 || owner.NorthbayLogDeck98) == true)
             EnsureDirectIndustryLoading83();
     }
     internal void ReplayDirectIndustryTriggerEvents83(uint manager,string routeKey)

@@ -30,6 +30,28 @@ namespace TrainzLab.Engine
         internal static bool Matches(string mapId, string sessionId) =>
             mapId == HighlandProfile4Placement98.Map && sessionId is Id or HighlandProfile4Placement98.ProfileKuid;
 
+        internal static ConsistVehicleData DescribeCar98(HighlandProfile4Model98 car, AuthoredRouteData sourceTrack,
+            NativeAuthoredTrackRoute track, NativeTrackCoordinate coordinate)
+        {
+            var original = car.Source.Coordinate;
+            var seed = new AuthoredVehicleSeed(1, InputFingerprint, HighlandProfile4Placement98.ProfileSha,
+                car.Source.MovementOffset, (uint)original.Edge, BitConverter.SingleToUInt32Bits(original.Distance), original.Flipped,
+                (uint)coordinate.Edge, BitConverter.SingleToUInt32Bits(coordinate.Distance), coordinate.Flipped, false);
+            sourceTrack.ValidateSeed(seed);
+            var tangent = track.Tangent(coordinate);
+            if (car.Source.Reversed) tangent = -tangent;
+            var parts = car.Template.Parts.Select(part => new ConsistPartData
+            {
+                MeshId = part.MeshId, Name = part.Name, IsBogey = part.IsBogey,
+                Offset = part.Offset, YawDeg = part.YawDeg, BoneBinding = part.BoneBinding, BoneMatrix = part.BoneMatrix,
+                OriginalContact0 = part.OriginalContact0, OriginalContact1 = part.OriginalContact1,
+                OriginalCouplerFront = part.OriginalCouplerFront, OriginalCouplerRear = part.OriginalCouplerRear
+            }).ToList();
+            return new() { Name = car.Source.Name, TraincarKuid = car.Template.Kuid, AuthoredSeed = seed,
+                PreparedPhysics98 = car.Template.Spec, Parts = parts, Position = track.Position(coordinate),
+                WorldYawDeg = MathHelper.RadiansToDegrees(MathF.Atan2(-tangent.X, -tangent.Y)) };
+        }
+
         internal static SceneAssets Apply(SceneAssets assets)
         {
             var sourceTrack = assets.AuthoredRoute ?? throw new InvalidDataException("Steaming Chips needs its native Highland graph.");
@@ -54,24 +76,9 @@ namespace TrainzLab.Engine
                 var group = new List<HighlandProfile4ConsistMember98>();
                 foreach (var car in train)
                 {
-                    var coordinate = car.Source.Coordinate;
-                    uint handle = (uint)coordinate.Edge, distance = BitConverter.SingleToUInt32Bits(coordinate.Distance);
-                    var seed = new AuthoredVehicleSeed(1, InputFingerprint, HighlandProfile4Placement98.ProfileSha,
-                        car.Source.MovementOffset, handle, distance, coordinate.Flipped, handle, distance, coordinate.Flipped, false);
-                    sourceTrack.ValidateSeed(seed);
-                    var tangent = track.Tangent(coordinate);
-                    if (car.Source.Reversed) tangent = -tangent;
-                    var parts = car.Template.Parts.Select(part => new ConsistPartData
-                    {
-                        MeshId = part.MeshId, Name = part.Name, IsBogey = part.IsBogey,
-                        Offset = part.Offset, YawDeg = part.YawDeg, BoneBinding = part.BoneBinding, BoneMatrix = part.BoneMatrix,
-                        OriginalContact0 = part.OriginalContact0, OriginalContact1 = part.OriginalContact1,
-                        OriginalCouplerFront = part.OriginalCouplerFront, OriginalCouplerRear = part.OriginalCouplerRear
-                    }).ToList();
-                    cars.Add(new() { Name = car.Source.Name, TraincarKuid = car.Template.Kuid, AuthoredSeed = seed,
-                        PreparedPhysics98 = car.Template.Spec, Parts = parts, Position = track.Position(coordinate),
-                        WorldYawDeg = MathHelper.RadiansToDegrees(MathF.Atan2(-tangent.X, -tangent.Y)) });
-                    group.Add(new(car, seed));
+                    var placed = DescribeCar98(car, sourceTrack, track, car.Source.Coordinate);
+                    cars.Add(placed);
+                    group.Add(new(car, placed.AuthoredSeed!));
                 }
                 consists.Add(new() { Name = cars[0].Name, Position = cars[0].Position, WorldYawDeg = cars[0].WorldYawDeg, Vehicles = cars });
                 fleet.Add(group.AsReadOnly());

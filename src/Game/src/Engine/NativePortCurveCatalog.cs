@@ -193,7 +193,15 @@ public sealed class NativePortCurveCatalog
             state.Sector = saved.Sector;
             state.StartDirection = saved.StartDirection;
             state.EndDirection = saved.EndDirection;
-            FinishSplineControls98(state, saved.Curve);
+            if (_previousSurveyorSamples98 is { } highlandSamples && highlandSamples.TryGetValue(handle, out var highlandPrior) &&
+                highlandPrior.Sector == saved.Sector && highlandPrior.Cache.ControlsValid && !highlandPrior.Building &&
+                ReferenceEquals(highlandPrior.Curve, saved.Curve))
+            {
+                state.Cache.ReplaceControls(saved.Curve);
+                state.Bounds = highlandPrior.Bounds;
+                state.Building = false;
+            }
+            else FinishSplineControls98(state, saved.Curve);
             state.TraversalLength = saved.Curve.Length;
             return state;
         }

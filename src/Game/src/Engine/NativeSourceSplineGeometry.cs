@@ -167,6 +167,9 @@ public static partial class NativeSourceSplineGeometry
     /// current/restored source state. This read-only producer publishes only
     /// the source's initial fitted mirror before any trains are bound.</summary>
     public static void BindNetwork(SceneAssets assets, TrackNetwork network)
+        => BindNetwork(assets, network, null);
+
+    internal static void BindNetwork(SceneAssets assets, TrackNetwork network, NativeTopologyGraph93? editorRail)
     {
         if (Networks.TryGetValue(network, out var old))
         {
@@ -176,7 +179,12 @@ public static partial class NativeSourceSplineGeometry
         if (Prepare(assets) is null) return;
         var scene = Prepared.GetValue(assets, _ => throw new InvalidOperationException("Source geometry was not prepared."));
         var records = NativeCompletionBindings93.JunctionSources(assets,scene.Binding.Source);
-        var mirror = new NativeJunctionController(scene.Binding, records.Records, () => network, assets);
+        var fitted = records.Records;
+#if TRAINZLAB_SURVEYOR_90S1
+        if (editorRail is not null && assets.HighlandSurveyorTrainPoses98)
+            fitted = FitHighlandPreviewJunctions98(assets, network, editorRail, fitted);
+#endif
+        var mirror = new NativeJunctionController(scene.Binding, fitted, () => network, assets);
         mirror.SynchroniseCurrentState();
         // Route Quick Drive can start without an imported consist. There is no
         // authored initial layout to bootstrap in that case; the live world
@@ -185,6 +193,32 @@ public static partial class NativeSourceSplineGeometry
         var poses = assets.Consists.Count > 0 || needsRegistrationPoses
             ? new NativeRailPoseMap(assets, network, scene.Binding.Route) : null;
         Networks.Add(network, new(assets, scene, poses));
+    }
+
+    private static IReadOnlyList<NativeJunctionRecord> FitHighlandPreviewJunctions98(SceneAssets assets,
+        TrackNetwork network, NativeTopologyGraph93 rail, IReadOnlyList<NativeJunctionRecord> originals)
+    {
+        var source = assets.AuthoredRoute;
+        if (source is null || source.Sha256 != HighlandProfile4Placement98.TrackSha ||
+            !ReferenceEquals(rail.Source.Source, source) || !ReferenceEquals(rail.Track, assets.Track))
+            throw new InvalidDataException("The Highland preview junction graph differs from its authored rail source.");
+        var fitted = new List<NativeJunctionRecord>(originals.Count);
+        foreach (var original in originals)
+        {
+            if (!rail.KnotVertices.TryGetValue(original.Knot, out int owner) ||
+                !source.Knots.TryGetValue(original.Knot, out var knot))
+                throw new InvalidDataException("The Highland preview lost the authored junction knot: " + original.Id);
+            int vertex = network.CanonicalTrackVertex(owner);
+            var ports = knot.Handles.Where(handle => handle != uint.MaxValue).ToArray();
+            if (ports.Length != original.IncidentEdges.Length)
+                throw new InvalidDataException("The Highland preview junction port count differs: " + original.Id);
+            var edges = new int[ports.Length];
+            for (int i = 0; i < ports.Length; i++)
+                if (!network.TryAuthoredIncidentEdge(assets, ports[i], vertex, out edges[i]))
+                    throw new InvalidDataException("The Highland preview lost an authored incident span: " + original.Id);
+            fitted.Add(original with { JunctionNode = vertex, IncidentEdges = edges });
+        }
+        return fitted.AsReadOnly();
     }
 
     /// <summary>Bootstrap an imported initial layout by durable authored
@@ -204,6 +238,16 @@ public static partial class NativeSourceSplineGeometry
             var seed = vehicle.AuthoredSeed ?? throw new InvalidDataException("Source geometry bootstrap needs an authored vehicle seed.");
             bound.Scene.Binding.Source.ValidateSeed(seed);
             var coordinate = new NativeTrackCoordinate((int)seed.Handle, BitConverter.UInt32BitsToSingle(seed.DistanceBits), seed.Forward);
+#if TRAINZLAB_SURVEYOR_90S1
+            if (bound.Assets.HighlandSurveyorTrainPoses98)
+            {
+                if (bound.Scene.Binding.Source.Sha256 != HighlandProfile4Placement98.TrackSha ||
+                    seed.SessionSha256 != HighlandProfile4Placement98.EntrySha || seed.ProfileSha256 != HighlandProfile4Placement98.ProfileSha ||
+                    seed.ResolvedHandle != seed.Handle || seed.ResolvedForward != seed.Forward)
+                    throw new InvalidDataException("Edited Highland preview pose lost its exact source-owned directed span.");
+                coordinate = new((int)seed.ResolvedHandle, BitConverter.UInt32BitsToSingle(seed.ResolvedDistanceBits), seed.ResolvedForward);
+            }
+#endif
             if (!poses.TryResolve(coordinate, out var pose))
                 throw new InvalidDataException($"{vehicle.Name}: authored initial rail handle/path does not bind.");
             result.Add(new ConsistVehicleData

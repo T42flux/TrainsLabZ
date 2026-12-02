@@ -37,6 +37,7 @@ public sealed partial class SurveyorEditorSession
     {
         get
         {
+            if (_highlandRoster98 is { } highland) return highland.EditorTrains();
             if(_nativeTrains93 is null)return Array.Empty<NativeEditorTrain93>();
             if(!ReferenceEquals(_trainListOwnerUi93,_nativeTrains93)||_trainListRevisionUi93!=_nativeTrains93.Revision)
             {_trainListUi93=_nativeTrains93.Trains;_trainListOwnerUi93=_nativeTrains93;_trainListRevisionUi93=_nativeTrains93.Revision;}
@@ -209,6 +210,12 @@ public sealed partial class SurveyorEditorSession
     }
     public void MoveNativeTrain93(NativeEditorTrainKey93 train,NativeTrackCoordinate actualFrontPlane,byte layer,bool reverse=false)
     {
+        if (_highlandRoster98 is not null)
+        {
+            Destination(train.Session, layer);
+            MoveHighlandTrainFromFront98(train, actualFrontPlane, reverse);
+            return;
+        }
         RequireTrainRoute93();
         NativeTrainEditableUi93(train);
         Destination(train.Session, layer);

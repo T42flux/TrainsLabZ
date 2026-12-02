@@ -34,7 +34,8 @@ public static partial class AssetLoader
             for (int part = 0; part < count; part++)
                 placements.Add(new SceneryPlacementData
                 {
-                    MeshId = first + part, Position = new(p.X, p.Z, -p.Y), YawDeg = (float)owner.Rotation,
+                    MeshId = first + part, Position = new(p.X, p.Z, -p.Y),
+                    YawDeg = MathHelper.RadiansToDegrees((float)owner.Rotation),
                     Name = owner.Name, SourceAttached = true, IndustryRecordOffset98 = owner.RecordOffset,
                     IndustryBone98 = bones[part], IndustryIdlePose98 = poses[part]
                 });

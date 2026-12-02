@@ -41,8 +41,7 @@ public sealed partial class GslHost
     {
         var industry=NativeServiceWorld!.IndustrySource83?.Industries.SingleOrDefault(i=>i.Name==destination);
         if(industry is null||!industry.HasTrack(track))return "";
-        return IndustryDriverDestinations99(industry)
-            .FirstOrDefault(row=>string.Equals(row.Track,track,StringComparison.OrdinalIgnoreCase)).Label ?? "";
+        return IndustryDriverDestinations99(industry)?.FirstOrDefault(row=>string.Equals(row.Track,track,StringComparison.OrdinalIgnoreCase)).Label ?? "";
     }
     private string RenderInProcessTrainSchedule83(NativeProductionWorld.Manager manager,bool expanded,string name)
     {

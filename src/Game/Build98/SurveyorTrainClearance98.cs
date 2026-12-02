@@ -74,7 +74,7 @@ public sealed partial class SurveyorEditorSession
                 entries.Add(part);
             }
         }
-        foreach(var train in _nativeTrains93!.Trains)
+        foreach(var train in NativeTrains93)
         {
             if(replaced==train.Key&&replacedOrdinal is null)continue;
             foreach(var vehicle in train.Vehicles)

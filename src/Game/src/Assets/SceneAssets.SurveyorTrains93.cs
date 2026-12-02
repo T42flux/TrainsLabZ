@@ -7,6 +7,7 @@ namespace TrainzLab.Assets;
 public sealed partial class SceneAssets
 {
     private byte[]? _surveyorTrainRoute93;
+    internal bool HighlandSurveyorTrainPoses98 { get; private set; }
     internal byte[]? SurveyorTrainRouteBytes93=>_surveyorTrainRoute93 is{}bytes?(byte[])bytes.Clone():null;
     internal SceneAssets WithSurveyorTrainSource93(SurveyorSourcePacket20 packet,byte[] combinedTrack,AuthoredTerrainData nativeTerrain,TerrainData actualTerrain,NativeTopologyGraph93 rail)
     {
@@ -24,6 +25,13 @@ public sealed partial class SceneAssets
         return view;
     }
     internal SceneAssets WithSurveyorTrainVehicles93(NativeVehicleSceneProjection93 vehicles)
-    {if(_surveyorTrainRoute93 is null)throw new InvalidOperationException("Current editor train source is not prepared.");var view=(SceneAssets)MemberwiseClone();view._consists=vehicles.Consists.ToList();return view;}
+    {
+        if(_surveyorTrainRoute93 is null)throw new InvalidOperationException("Current editor train source is not prepared.");
+        var view=(SceneAssets)MemberwiseClone();
+        view._consists=vehicles.Consists.ToList();
+        view.HighlandSurveyorTrainPoses98=vehicles.SourceSha256==HighlandProfile4Placement98.EntrySha &&
+            vehicles.Members.Count>0 && vehicles.Members.All(row=>row.HighlandActor98.HasValue);
+        return view;
+    }
 }
 #endif

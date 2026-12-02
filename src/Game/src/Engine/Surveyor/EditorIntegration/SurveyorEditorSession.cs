@@ -42,6 +42,9 @@ private void AssignLayers23(HistoryState value){_layers=new(value.RouteLayers,va
     public IReadOnlyDictionary<int,bool> CapturePublishedVehicleVisibility90()
     {
         Ready(false);
+        if (_highlandRoster98 is { } highland)
+            return highland.EditorTrains().SelectMany(train => train.Vehicles)
+                .ToDictionary(vehicle => vehicle.BodyOffset, vehicle => (_layers.EffectiveFlags(vehicle.Layer)&4)==0);
         return _profileTrains20.Members.ToDictionary(m=>m.BodyOffset,m=>(_layers.EffectiveFlags(m.Layer)&4)==0);
     }
 // These concrete backend members are inserted into the guarded Session owner.
@@ -79,7 +82,7 @@ public SurveyorSourcePacket20 PrepareSource20(TrainzLab.Assets.TerrainData actua
     bool sameTerrain = ReferenceEquals(_geometryTerrain97f11, actualCurrentTerrain) &&
         current?.GndSha256 == _terrainScene.Current.CurrentGndSha256;
     bool samePreferences = _geometryPreferred97f11.SetEquals(_preferredTracks18);
-    if (sameTerrain && samePreferences && current is not null) return current;
+    if (sameTerrain && samePreferences && current is not null) return _routeTrack18.ApplyHighlandEndpoints98(ActiveHighlandEndpoints98);
 
     var ground = sameTerrain ? null : new SurveyorNativeGround(_terrain.GroundBytes96);
     if (ground is null || !samePreferences || !_routeTrack18.RebindSameHeights98(ground,actualCurrentTerrain))
@@ -91,7 +94,7 @@ public SurveyorSourcePacket20 PrepareSource20(TrainzLab.Assets.TerrainData actua
     _geometryTerrain97f11 = actualCurrentTerrain;
     _geometryPreferred97f11.Clear();
     _geometryPreferred97f11.UnionWith(_preferredTracks18);
-    return _routeTrack18.CurrentSource20!;
+    return _routeTrack18.ApplyHighlandEndpoints98(ActiveHighlandEndpoints98);
 }
 private void PointEditable20(uint id)
 {
@@ -172,6 +175,13 @@ private bool BoardReferenced08(int x, int y)
     double west = x * 720d, east = (x + 1d) * 720d, south = y * 720d, north = (y + 1d) * 720d;
     foreach (var mesh in track.Meshes)
     {
+        if (mesh.Packed97f11 is { } packed)
+        {
+            var minimum = packed.WorldMin922;
+            var maximum = packed.WorldMax922;
+            if (west <= maximum.X && east >= minimum.X && south <= -minimum.Z && north >= -maximum.Z) return true;
+            continue;
+        }
         if (mesh.Vertices.Length == 0) continue;
         float minX = float.PositiveInfinity, maxX = float.NegativeInfinity;
         float minY = float.PositiveInfinity, maxY = float.NegativeInfinity;
@@ -607,6 +617,7 @@ public void DeleteTrackStretch18(uint handle,bool removeOrphanEndpoints)
 public void MoveTrackPoint18(uint point,SurveyorNativeCoordinate position)
 {
     Ready();
+    if (MoveHighlandEndpoint98(point, position)) return;
     CheckPointMovable96(point);
     position = ConstrainMovedSplineKnot98(point, position);
     LoadedPosition(position);
@@ -848,7 +859,7 @@ public SurveyorLocalContent18.Registration SaveAs18(SurveyorLocalContent18 actua
 }
 
 
-    private enum Domain {Route,Session,Layers,Terrain,Track18,TrackFactory27,LayerWorld18,Authoring93,TrainAuthoring93,Bookmarks98,ObsPair98}
+    private enum Domain {Route,Session,Layers,Terrain,Track18,TrackFactory27,LayerWorld18,Authoring93,TrainAuthoring93,Bookmarks98,ObsPair98,HighlandEndpoint98}
     private sealed record State(byte[] Route,byte[] Session,byte[] RouteLayers,byte[] SessionLayers,byte[] RouteTrack,byte[] SessionTrack,string Fingerprint,string TerrainStrokeAuthority);
     private sealed record HistoryState(byte[] RouteLayers,byte[] SessionLayers,string Fingerprint);
     private sealed record Frame(Domain Domain,HistoryState Before,HistoryState After,SurveyorEditorActor? BeforeSelection,SurveyorEditorActor? AfterSelection,string Label,uint ReplayMask18=0,byte[]? BeforeTrains19=null,byte[]? AfterTrains19=null,byte[]? BeforeProfileTrains20=null,byte[]? AfterProfileTrains20=null,byte[]? BeforeAuthoring93=null,byte[]? AfterAuthoring93=null,byte[]? BeforeBookmarks98=null,byte[]? AfterBookmarks98=null);
@@ -996,6 +1007,7 @@ public SurveyorLocalContent18.Registration SaveAs18(SurveyorLocalContent18 actua
             _save.RegisterCurrentNativeTrainOwners93("editor-train-layers","editor-profile-train-layers",()=>_trainLayers19,()=>_profileTrains20,
                 CaptureNativeTrainSaveProofUi93,WriteProfileJunctions98,ProfileNativeRevision98);
             if(junction27 is not null)BindJunctionFactory27(junction27);
+            if (Authoring93.HighlandEndpoints98 is not null) Publish();
             using (new LoadTiming("Surveyor initial save validation"))
                 _=PrepareSave(); // any late admission failure retires every actual constructed owner once
         }
@@ -1284,6 +1296,7 @@ public SurveyorLocalContent18.Registration SaveAs18(SurveyorLocalContent18 actua
             RequireActualEditorGeneration98();
         }
         Ready(false);var domain=_strokeDomain??throw new InvalidOperationException("No editor stroke.");var before=_strokeBefore!;
+        if (domain == Domain.HighlandEndpoint98) { CommitHighlandEndpointStroke98(); return; }
         if (domain == Domain.TrackFactory27)
         {
             EndJunctionTrackStroke27();
@@ -1300,7 +1313,7 @@ public SurveyorLocalContent18.Registration SaveAs18(SurveyorLocalContent18 actua
         var domain=_strokeDomain??throw new InvalidOperationException("No editor stroke.");
         try
         {
-            if(domain==Domain.TrackFactory27)CancelJunctionTrackStroke27();else if(domain==Domain.Terrain)_terrain.CancelStroke();else if(domain==Domain.Track18)_routeTrack18.CancelStroke();else Source(domain).CancelStroke();var after=Capture();if(after.Fingerprint!=_strokeBefore!.Fingerprint)throw new InvalidDataException("Canceled source stroke failed its complete original byte restoration.");
+            if(domain==Domain.HighlandEndpoint98)ClearHighlandEndpointStroke98();else if(domain==Domain.TrackFactory27)CancelJunctionTrackStroke27();else if(domain==Domain.Terrain)_terrain.CancelStroke();else if(domain==Domain.Track18)_routeTrack18.CancelStroke();else Source(domain).CancelStroke();var after=Capture();if(after.Fingerprint!=_strokeBefore!.Fingerprint)throw new InvalidDataException("Canceled source stroke failed its complete original byte restoration.");
             Selection=_strokeSelection;_strokeDomain=null;_strokeBefore=null;_terrainLayer=null;
             _strokePublishPending96=_strokePaintPending98=_strokeWaterPublished05=_splineMovePublicationPending98=false;Observe(after);
         }
@@ -1441,6 +1454,8 @@ public SurveyorLocalContent18.Registration SaveAs18(SurveyorLocalContent18 actua
     public SurveyorSavePlan PrepareSave()
     {
         Ready();var current=CurrentFiles();var baseline=_baseline.EncodeFiles();
+        if (HasHighlandEndpointTrack98 && !CurrentSource20.MatchesHighlandEndpoints98(Authoring93.HighlandEndpoints98))
+            throw new InvalidDataException("The published Highland refit differs from its saved endpoint journal.");
         ValidateHighlandObs98(current);
         ValidateProfileJunctionOwners98(current["route/mapfile.obs"]);
         SurveyorS1Source.ValidateLayerMergeObsSave98(_route,_session,baseline["route/mapfile.obs"],baseline["session/profile.obs"],

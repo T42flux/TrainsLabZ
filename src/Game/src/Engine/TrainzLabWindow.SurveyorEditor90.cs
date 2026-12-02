@@ -68,7 +68,10 @@ public sealed partial class TrainzLabWindow
         // can use an installed fresh editor profile, while Edit Session still
         // operates on the specific saved or authored profile the player chose.
         return routeBrowser && selected is { RouteQuickDrive115: true }
-            ? PackagedFreshSession98(selected.RouteId) ?? selected
+            ? PackagedFreshSession98(selected.RouteId) ??
+              (selected.RouteId == HighlandProfile4Placement98.Map
+                  ? _shellSessions.FirstOrDefault(session => HighlandProfile4Session98.Matches(session.RouteId, session.AuthoredProfileId ?? ""))
+                  : null) ?? selected
             : selected;
     }
     private ShellSession? ResolveSurveyorBrowserSession98(ShellSession? selected)

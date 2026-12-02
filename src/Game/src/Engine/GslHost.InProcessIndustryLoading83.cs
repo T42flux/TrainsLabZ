@@ -34,7 +34,7 @@ public sealed partial class GslHost
             (car,product)=>InProcessVehicleAcceptsProduct83(car.SourceKey,product),ApplyDirectIndustryVehicleEffect83,
             (src,dst,major,minor)=>PostDirectIndustry83(src,dst,major,minor), compiledSignalMapDir83);
         bool rosworth=Path.GetFileName(Path.TrimEndingDirectorySeparator(compiledSignalMapDir83))==NativeRouteContent111.Rosworth;
-        foreach(var owner in source.Industries.Where(i=>i.NorthbayWaterProcess98 || i.RuntimeUnavailable98 is null &&
+        foreach(var owner in source.Industries.Where(i=>i.NorthbayWaterProcess98 || i.NorthbayLogDeck98 || i.RuntimeUnavailable98 is null &&
             (loadingRuntimeClass922(i.ClassName)||rosworth&&i.ClassName=="PowerStation"||IndustryRuntime922.IsUsaCoalUnloader98(i))))
         {
             int offset=owner.RecordOffset;
@@ -42,7 +42,7 @@ public sealed partial class GslHost
                 effect=>ApplyIndustryRuntimeEffect922(offset,effect),()=>ReplayIndustryStopped922(offset),()=>ReplayIndustryStopped922(offset),
                 ActiveInProcessRestoreContext83 is null);
             // The exact water tank sound bindings are triggered by the loading animation.
-            if(ActiveInProcessRestoreContext83 is null && !owner.NorthbayWaterProcess98)
+            if(ActiveInProcessRestoreContext83 is null && !owner.NorthbayWaterProcess98 && !owner.NorthbayLogDeck98)
                 ApplyIndustryRuntimeEffect922(offset,new("sound-initialize","",0));
         }
         loading.Finished+=report=>
@@ -165,10 +165,11 @@ public sealed partial class GslHost
                 throw new InvalidDataException("Original MultipleIndustry product configuration changed.");
             FinishDirectIndustryVehicle83(command,identity);
         }
-        else if(loadingRuntimeClass922(industry.ClassName))
+        else if(industry.NorthbayLogDeck98 || loadingRuntimeClass922(industry.ClassName))
         {
             string? trigger=directIndustryTriggers83!.InnerTriggerContaining(command.Industry,identity);if(trigger is null)return;
-            bool moving=IndustryPolicies922.SupportsMoving(industry.ClassName,IndustryContext922(command,car,industry,trigger,true));
+            bool moving=!industry.NorthbayLogDeck98 &&
+                IndustryPolicies922.SupportsMoving(industry.ClassName,IndustryContext922(command,car,industry,trigger,true));
             if(minor=="InnerEnter"&&moving)
             {
                 var context=IndustryContext922(command,car,industry,trigger,true);
@@ -177,7 +178,8 @@ public sealed partial class GslHost
                 FinishDirectIndustryVehicle83(command,identity);return;
             }
             var stopped=IndustryContext922(command,car,industry,trigger,false);
-            if(!IndustryPolicies922.SupportsStopped(industry.ClassName,stopped))return;
+            if(!(industry.NorthbayLogDeck98 ? NorthbayLogDeck98.SupportsStopped(stopped) :
+                IndustryPolicies922.SupportsStopped(industry.ClassName,stopped)))return;
             if(minor=="InnerEnter")
             {
                 if(manager.ManagerGraph.State.Stop!=0)PostDirectIndustry83(identity,directIndustryActors83![command.Industry],"Object","Stopped");
@@ -188,14 +190,15 @@ public sealed partial class GslHost
             world.DirectDriverControl83(command.Manager,NativeTrainControl.Script,0);
             var runtime=directIndustryLoading83.Runtime(command.Industry)!;
             if(industry.ClassName=="forestry")runtime.Script.MonitorStopped(identity);
-            var reports=IndustryPolicies922.Reports(industry.ClassName,stopped,false,runtime.Script.Enabled,runtime.Processes.HasAmount);
+            var reports=industry.NorthbayLogDeck98 ? NorthbayLogDeck98.Reports(stopped) :
+                IndustryPolicies922.Reports(industry.ClassName,stopped,false,runtime.Script.Enabled,runtime.Processes.HasAmount);
             if(!directIndustryLoading83.StartReports922(command.Industry,identity,reports,(float)world.FrameTime.Seconds,unchecked((int)world.FrameCountOwner!.Value)))FinishDirectIndustryVehicle83(command,identity);
         }
     }
     private static bool loadingRuntimeClass922(string cls)=>cls is "PulpMill" or "lumber_mill" or "CoalMine" or "forestry" or "steam_filling_station" or "MultipleIndustry" or "watertank";
     private IndustryVehicleContext922 IndustryContext922(DirectIndustryCommand83 command,TrainVehicle car,NativeIndustrySource83.Industry owner,string trigger,bool moving)
     {
-        string track=IndustryPolicies922.RelationTrack(owner.ClassName,moving);int relation=track.Length==0?0:NativeServiceWorld!.IndustryRelationToTrack922(car,owner,track);
+        string track=owner.NorthbayLogDeck98 ? "" : IndustryPolicies922.RelationTrack(owner.ClassName,moving);int relation=track.Length==0?0:NativeServiceWorld!.IndustryRelationToTrack922(car,owner,track);
         bool direction=NativeServiceWorld!.DirectDriverDirectionRelative83(car);var manager=NativeServiceWorld.ResolveNativePriorityManager(command.Manager);
         return new(command.Loading?IndustryCommand922.Load:IndustryCommand922.Unload,trigger,relation,!direction,direction,manager.ManagerGraph.State.Stop!=0,car.SourceGeometry!.Speed);
     }

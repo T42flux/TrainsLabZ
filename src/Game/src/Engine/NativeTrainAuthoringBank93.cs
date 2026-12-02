@@ -7,7 +7,12 @@ using TrainzLab.Engine.Surveyor.Backend20;
 namespace TrainzLab.Engine.Surveyor.TrainAuthoring;
 
 public readonly record struct NativeEditorTrainKey93(bool Session,uint Id);
-public sealed record NativeEditorVehicle93(int Ordinal,SurveyorNativeKuid Resource,bool Reversed,string Name,byte Layer,NativeTrackCoordinate Coordinate,int PrefixOffset,int BodyOffset,int BodyLength,int ActorOffset,int NameOffset,int NameLength,int CoordinateOffset);
+public sealed record NativeEditorVehicle93(int Ordinal,SurveyorNativeKuid Resource,bool Reversed,string Name,byte Layer,NativeTrackCoordinate Coordinate,int PrefixOffset,int BodyOffset,int BodyLength,int ActorOffset,int NameOffset,int NameLength,int CoordinateOffset)
+{
+    // When present, offsets use the physical profile4 member rather than the legacy container record.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public uint? HighlandActor98 { get; init; }
+}
 public sealed record NativeEditorTrain93(NativeEditorTrainKey93 Key,string Sha256,IReadOnlyList<NativeEditorVehicle93> Vehicles,int TailOffset);
 
 /// <summary>Exact train container/profile-block writer. Undecoded TrainControls

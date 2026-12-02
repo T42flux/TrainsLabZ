@@ -11,7 +11,7 @@ public sealed partial class TrackNetwork
             throw new InvalidDataException("Editor train preview graph differs from the published native source.");
         NativeSourceSplineGeometry.Prepare(assets);
         var network=new TrackNetwork(assets,rail);
-        network.AuthoredRoute=assets.AuthoredRoute;network.AuthoredTerrain=assets.AuthoredTerrain;network.ApplySmoothPath(assets);NativeSourceSplineGeometry.BindNetwork(assets,network);
+        network.AuthoredRoute=assets.AuthoredRoute;network.AuthoredTerrain=assets.AuthoredTerrain;network.ApplySmoothPath(assets);NativeSourceSplineGeometry.BindNetwork(assets,network,rail);
         return network;
     }
     private TrackNetwork(SceneAssets assets,NativeTopologyGraph93 rail):this(rail.Track,false)

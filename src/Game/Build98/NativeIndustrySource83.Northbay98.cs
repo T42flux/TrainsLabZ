@@ -71,7 +71,34 @@ internal sealed partial class NativeIndustrySource83
             throw new InvalidDataException("Northbay original industry owner population changed.");
         if (waterProcess && rows.Count(row => row.NorthbayWaterProcess98) != NorthbayWaterIds98.Count)
             throw new InvalidDataException("Northbay water tank runtime has a different source actor population.");
+        if (!portals && rows.Count(row => row.NorthbayLogDeck98) != NorthbayLogDeck98.ActorIds.Length)
+            throw new InvalidDataException("Northbay Log Deck source actor population changed.");
         return new(NorthbayIndustrySha98, rows);
+    }
+
+    private static (string Label,string Track)[]? NorthbayFixedDestinations98(string candidate, int actor,
+        JsonElement asset, IReadOnlyList<Track922> tracks)
+    {
+        (int[] Actors, string Config, (string Label,string Track)[] Items)? source = candidate switch
+        {
+            "61119:28112:4" => ([37892], "6f2f33976a7a79ace342ebc74f382bcf2d2d4fc5774b37fadc0b0ab6630ffad4", [("Platform 1", "track_1")]),
+            "77573:24103:4" => ([13], "b429304d2190d0c836748a12b3977c5503ea9bf3d4f7f9599a197848dc6153a9", [("Ore bin1 track", "bin1"), ("Ore bin20 track", "bin20"), ("Coal track", "coalbin")]),
+            "77573:24156:4" => ([3121], "a4c88ebeed2aadd3e5d52eae7c3bc3c0ad668797fb8ea3c093a2fc5082f47a7a", [("Coal drop off", "in_track")]),
+            "77573:24157:4" => ([553], "1e47f8e31f16a0f664c7c1ae07ecae0790fd277eec310f34d1fc7f001e8e8b28", [("Ore Chute 1", "track0"), ("Ore Chute 2", "track0b"), ("Coal track", "coalbin"), ("Lumber track", "lumber_in")]),
+            "86661:144007:2" => ([38053], "6da13447824221309e0de9a8daf76127f499b19d858cc8d1007480f787cbb9cf", [("unload logs", "in_track0"), ("load logs", "out_track0")]),
+            "86661:144011:2" => ([808], "82a78c80d8dd80e0b3396e38479e56f667255d081c67f47de1434bacc2b6153b", [("Lumber pickup", "lumber_depot"), ("Lumber pickup1", "lumber_depot1")]),
+            "86661:144048:2" => ([1258], "62e2adea98e65b0684047110bc148ed015dfbe82cccefa302c8707fa8e5c251e", [("log dump", "in_track0")]),
+            "77573:24155:2" => ([1058, 1105], "251a56f884073b450b37f95d9951cae50156629c0346f934a801386a97b68b7c", [("Coal Mine bin1 loading", "track_chute0"), ("Coal Mine bin2 loading", "track_chute1"), ("Coal Mine bin3 loading", "track_chute2"), ("Coal Mine bin4 loading", "track_chute3")]),
+            "77573:24158:2" => ([536], "cdd3c6ec037c32dc55b8aafc286e7af094f72c7880ee7ac832cfa6b33435171e", [("Coal bin unloading", "track_topbin2-3"), ("Coal bin loading", "track_chute1")]),
+            "77573:24159:3" => ([443, 550, 551, 552, 4668], "1c8d17c2a3dd28f938cafaee11a53e2bbe5a2623117da06512424d5538babc64", [("Coal bin load track", "track1"), ("Coal bin unload track", "track0")]),
+            "77573:25013:3" => ([1053], "e688e623c88487d933f930e83020c4a47a61224abebe5cd5c02aa89e497a04d4", [("Gilpin Gold ore Mine bin loading", "track_chute1")]),
+            _ => null,
+        };
+        if (source is not { } definition) return null;
+        if (!definition.Actors.Contains(actor) || asset.GetProperty("sourceSha256").GetString() != definition.Config ||
+            definition.Items.Any(item => !tracks.Any(track => track.Name.Equals(item.Track, StringComparison.OrdinalIgnoreCase))))
+            throw new InvalidDataException("Northbay driver destination lost its exact authored actor, config or track: " + actor);
+        return definition.Items;
     }
 
     private static Industry ReadNorthbayIndustry98(JsonElement row, JsonElement asset,
@@ -153,12 +180,14 @@ internal sealed partial class NativeIndustrySource83
         // input. Native constructors own initial queue and Portal settings.
         var emptyPlacedProperties = JsonSerializer.SerializeToElement(new Dictionary<string, int>());
         var primary = tracks[0];
-        string? unavailable = portal || filling ? null : $"Original Northbay {className} script {script} needs its compatible runtime";
+        bool logDeck = !portal && NorthbayLogDeck98.Bind(id,wireKuid,candidate,className,script,asset,row,config);
+        string? unavailable = portal || filling || logDeck ? null : $"Original Northbay {className} script {script} needs its compatible runtime";
         return new Industry(id, offset, wireKuid[..wireKuid.LastIndexOf(':')], className,
             row.GetProperty("name").GetString()!, pose, orientation[0].GetDouble(), primary.Name, primary.Handles, primary.Knots,
             byName, windows, emptyPlacedProperties, config.Clone())
         {
-            Tracks922 = tracks.AsReadOnly(), NorthbayScriptUnavailable98 = unavailable, NorthbayWaterProcess98 = water, NorthbayWaterFilling98 = filling
+            Tracks922 = tracks.AsReadOnly(), NorthbayScriptUnavailable98 = unavailable, NorthbayWaterProcess98 = water, NorthbayWaterFilling98 = filling, NorthbayLogDeck98 = logDeck,
+            NorthbayFixedDestinations98 = NorthbayFixedDestinations98(candidate, id, asset, tracks)
         };
     }
 }

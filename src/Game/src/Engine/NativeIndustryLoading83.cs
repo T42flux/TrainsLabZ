@@ -19,7 +19,11 @@ internal sealed class NativeIndustryLoading83
     internal sealed record QueueState(int Industry,string Name,string? Product,uint Capacity,uint Quantity);
     internal sealed record Saved(string SourceSha256,string CallbacksSha256,ulong Next,QueueState[] Queues,Report[] Reports,
         uint[] LoadedThisStop,uint[] UnloadedThisStop)
-    {public Dictionary<int,IndustryRuntime922.Saved>? Runtime922 {get;init;}}
+    {
+        public Dictionary<int,IndustryRuntime922.Saved>? Runtime922 {get;init;}
+        [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public bool? NorthbayLogDeckRuntime98 {get;init;}
+    }
     private readonly NativeIndustrySource83 source;
     private readonly Dictionary<string,string> profiles;
     private readonly string? mapDirectory98;
@@ -200,7 +204,10 @@ internal sealed class NativeIndustryLoading83
         }
     }
     internal Saved Capture()=>new(source.SourceSha256,callbacksSha,next,queues.Values.ToArray(),reports.Values.ToArray(),loaded.Where(id=>vehicle(id)is not null).ToArray(),unloaded.Where(id=>vehicle(id)is not null).ToArray())
-    {Runtime922=runtimes922.Count==0?null:runtimes922.ToDictionary(p=>p.Key,p=>p.Value.Capture())};
+    {
+        Runtime922=runtimes922.Count==0?null:runtimes922.ToDictionary(p=>p.Key,p=>p.Value.Capture()),
+        NorthbayLogDeckRuntime98=source.Industries.Any(owner=>owner.NorthbayLogDeck98 && runtimes922.ContainsKey(owner.RecordOffset)) ? true : null
+    };
     internal void Restore(Saved saved)
     {
         if(saved is null||saved.SourceSha256!=source.SourceSha256||saved.CallbacksSha256!=callbacksSha||saved.Queues is null||saved.Reports is null||
@@ -225,13 +232,25 @@ internal sealed class NativeIndustryLoading83
                 car is null||car.NativeIdentity!=r.Vehicle||
                 expectedProfile is null||expectedProfile!=r.Profile||owner is null||owner.RuntimeUnavailable98 is not null||
                 r.Profile==NorthbayWaterFilling98.Profile&&(r.Stage==3||r.Following922?.Length!=0)||
+                owner.NorthbayLogDeck98 && (!NorthbayLogDeck98.IsReport(r.QueueName,r.Loading,r.Side) ||
+                    r.Following922 is null || !r.Following922.Select(row=>row.Queue).SequenceEqual(
+                        NorthbayLogDeck98.Queues.Skip(Array.IndexOf(NorthbayLogDeck98.Queues,r.QueueName)+1)) ||
+                    r.Following922.Any(row=>!NorthbayLogDeck98.IsReport(row.Queue,row.Loading,row.Side)||
+                        row.Track!=NorthbayLogDeck98.Track||row.ParticleOn is not null||row.ParticleOff is not null)) ||
                 !candidate.ContainsKey((r.Industry,r.QueueName)))
                 throw new InvalidDataException("Saved loading report has a foreign vehicle/source continuation.");
         }
         foreach(uint id in saved.LoadedThisStop.Concat(saved.UnloadedThisStop))if(vehicle(id)?.NativeIdentity!=id)throw new InvalidDataException("Saved per-stop product flag has a retired vehicle.");
+        var logDecks = source.Industries.Where(owner=>owner.NorthbayLogDeck98 && runtimes922.ContainsKey(owner.RecordOffset)).ToArray();
+        bool legacyLogDeck = saved.NorthbayLogDeckRuntime98 is null && logDecks.All(owner=>
+            saved.Runtime922?.ContainsKey(owner.RecordOffset)!=true && saved.Reports.All(report=>report.Industry!=owner.RecordOffset) &&
+            NorthbayLogDeck98.Queues.All(queue=>candidate[(owner.RecordOffset,queue)].Quantity==0));
+        if (saved.NorthbayLogDeckRuntime98 is false || saved.NorthbayLogDeckRuntime98 is true && logDecks.Length==0)
+            throw new InvalidDataException("Saved Northbay Log Deck runtime has a foreign source owner.");
         if (saved.Runtime922?.Keys.Any(k=>!runtimes922.ContainsKey(k)) == true ||
             source.Industries.Any(owner=>runtimes922.ContainsKey(owner.RecordOffset) &&
                 saved.Runtime922?.ContainsKey(owner.RecordOffset) != true && !IndustryRuntime922.IsUsaCoalUnloader98(owner) &&
+                !(owner.NorthbayLogDeck98 && legacyLogDeck) &&
                 !(owner.NorthbayWaterProcess98 && saved.Runtime922 is null &&
                     candidate[(owner.RecordOffset,"water_out")] is { Quantity: 18000, Capacity: 18000 })))
             throw new InvalidDataException("Saved industry runtime source inventory changed.");

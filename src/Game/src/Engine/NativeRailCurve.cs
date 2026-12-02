@@ -23,6 +23,14 @@ public sealed class NativeRailCurve
 
     internal static NativeRailCurve ReadHighlandCurve98(float[] coefficients, float savedLength)
     {
+        var curve = FitHighlandCurve98(coefficients);
+        if (!(savedLength > 0f) || BitConverter.SingleToUInt32Bits(curve.Length) != BitConverter.SingleToUInt32Bits(savedLength))
+            throw new InvalidDataException("Highland source cubic and 128-interval length differ.");
+        return curve;
+    }
+
+    internal static NativeRailCurve FitHighlandCurve98(float[] coefficients)
+    {
         var curve = new NativeRailCurve(coefficients);
         var arc = new float[129];
         Vector3 previous = curve.Evaluate(0f);
@@ -36,8 +44,8 @@ public sealed class NativeRailCurve
             arc[i] = arc[i - 1] + MathF.Sqrt(square);
             previous = point;
         }
-        if (!(savedLength > 0f) || BitConverter.SingleToUInt32Bits(arc[^1]) != BitConverter.SingleToUInt32Bits(savedLength))
-            throw new InvalidDataException("Highland source cubic and 128-interval length differ.");
+        if (!(arc[^1] > 0f) || !float.IsFinite(arc[^1]))
+            throw new InvalidDataException("Highland source curve requires a finite positive arc length.");
         curve._arc = arc;
         return curve;
     }

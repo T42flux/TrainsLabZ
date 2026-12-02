@@ -20,6 +20,8 @@ internal sealed partial class NativeIndustrySource83
         internal string? NorthbayScriptUnavailable98 {get;init;}
         internal bool NorthbayWaterProcess98 {get;init;}
         internal bool NorthbayWaterFilling98 {get;init;}
+        internal bool NorthbayLogDeck98 {get;init;}
+        internal (string Label,string Track)[]? NorthbayFixedDestinations98 { get; init; }
         internal string? HighlandRuntimeUnavailable98 {get;init;}
         internal string? HighlandPresentationKuid98 {get;init;}
         internal string? RuntimeUnavailable98=>HighlandRuntimeUnavailable98??NorthbayScriptUnavailable98;

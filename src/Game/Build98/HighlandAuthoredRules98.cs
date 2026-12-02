@@ -2,6 +2,8 @@ namespace TrainzLab.Engine;
 
 internal static class HighlandAuthoredRules98
 {
+    internal const string EditorSourceFile = "authored-rules.json";
+    internal const string EditorSourceSha = "2690bdc6d632e3b497eaf09be50a9c6f8f1e0b9c2336823271c5f02c17ace4d1";
     internal const string TimeClass = "TimeRateRule";
     internal const string WeatherClass = "WeatherRule";
     internal const string TimeSha = "efac59009e8b34fc190fad26cab4ece85e98dc096551d289228e36d351b9b82a";

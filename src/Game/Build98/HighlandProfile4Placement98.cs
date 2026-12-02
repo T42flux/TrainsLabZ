@@ -7,7 +7,8 @@ namespace TrainzLab.Engine;
 
 internal sealed record HighlandProfile4Vehicle98(uint Actor, SurveyorNativeKuid Resource, string Name, string DirectoryName,
     NativeTrackCoordinate Coordinate, int MovementOffset, bool Reversed, bool FrontConnected, bool RearConnected,
-    ReadOnlyMemory<byte> MovementSource, ReadOnlyMemory<byte> NamedState);
+    ReadOnlyMemory<byte> MovementSource, ReadOnlyMemory<byte> NamedState,
+    int ObjectOffset, ReadOnlyMemory<byte> ObjectSource);
 
 internal sealed record HighlandProfile4Train98(uint ManagerId, uint LeadActor, IReadOnlyList<HighlandProfile4Vehicle98> Vehicles);
 
@@ -112,7 +113,8 @@ internal sealed class HighlandProfile4Placement98
                     throw new InvalidDataException("The original body direction or coupled endpoints do not match its movement owner.");
                 vehicles.Add(new(actor.Id, actor.Resource, actor.StoredName, actor.DirectoryName, coordinate, at,
                     facing < 0, frontConnected, rearConnected,
-                    profile.AsMemory(at, 28).ToArray(), profile.AsMemory(actor.State, actor.End - actor.State).ToArray()));
+                    profile.AsMemory(at, 28).ToArray(), profile.AsMemory(actor.State, actor.End - actor.State).ToArray(),
+                    actor.Start, profile.AsMemory(actor.Start, actor.End - actor.Start).ToArray()));
                 at += 27;
             }
             if (vehicles.Count != last - first + 1)

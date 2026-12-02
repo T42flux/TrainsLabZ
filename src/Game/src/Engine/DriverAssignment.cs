@@ -83,6 +83,7 @@ public sealed class DriverAssignment
     public static double Number(JsonElement e)=>double.TryParse(Scalar(e),System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.InvariantCulture,out var n)?n:0;
     public static string Label(string key,JsonElement props)
     {
+        if (key == HaltTrain98.Asset) return HaltTrain98.MenuLabel;
         string n=key.Contains("-3:10149")?"Navigate to":key.Contains("-3:10090")?"Wait":key.Contains("-3:10082")?"Decouple":key.Contains("-3:10081")?"Couple":key.Contains("-3:10083")?"Run Around":"Command "+key;
         if(props.ValueKind==JsonValueKind.Object)
             foreach(var p in props.EnumerateObject())if(p.Name is "trackmarkname" or "vehiclename" or "timetowait")return n+" "+Scalar(p.Value);
