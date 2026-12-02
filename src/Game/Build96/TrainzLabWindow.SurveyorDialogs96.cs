@@ -1518,7 +1518,7 @@ public sealed partial class TrainzLabWindow
         };
         d.Commands["WOAD"] = () => { CloseSurveyorDialog96(false); OpenSurveyorDialog96("Origin", null); };
         d.Commands["WOED"] = () => { CloseSurveyorDialog96(false); OpenSurveyorDialog96("Origin", null); };
-        d.Commands["WOFD"] = () => { CloseSurveyorDialog96(false); if (SurveyorRoamAdopt96()) { var origin = new Vector3(0, TerrainHeightAt(0, 0) ?? 0, 0); _svRoam96.SetTarget(origin); PlaceFreeRoamCompassAt(origin); } };
+        d.Commands["WOFD"] = () => { CloseSurveyorDialog96(false); FindSurveyorWorldOrigin98(); };
         foreach (string tool in new[] { "CL_A", "CL_M", "CL_D" })
             d.Commands[tool] = () => { lighting.Moving = false; };
         SurveyorEnvironment93 PreviewValue()

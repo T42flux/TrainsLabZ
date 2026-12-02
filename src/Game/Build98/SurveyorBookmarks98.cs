@@ -1,5 +1,6 @@
 #if TRAINZLAB_SURVEYOR_90S1
 using OpenTK.Mathematics;
+using TrainzLab.Engine.Surveyor.EditorIntegration;
 using TrainzLab.Engine.Surveyor.Native;
 using TrainzLab.Engine.Surveyor.SaveIntegration;
 
@@ -137,6 +138,31 @@ namespace TrainzLab.Engine
         {
             if(!SurveyorRoamAdopt96())throw new InvalidOperationException("No active Surveyor camera orbit to bookmark.");
             return SurveyorNativeBookmark98.Capture(_svRoam96);
+        }
+
+        private void FindSurveyorWorldOrigin98()
+        {
+            if (_surveyorEditor90?.WorldOriginMarker98() is { } marker)
+            {
+                // ANG1 WOFD leads to 0x211e68. Frame the actual marker from
+                // ten metres west when that coordinate is on loaded terrain.
+                var pivot = marker;
+                float east = marker.X - 10f;
+                int sector = marker.SectorX;
+                if (east < 0f) { east += 720f; sector--; }
+                if (sector >= short.MinValue)
+                {
+                    var west = SurveyorNativeCoordinate.FromLocal((short)sector, marker.SectorY, east, marker.Y, marker.Z);
+                    var world = SurveyorSourcePacketView96.World(west);
+                    if (TerrainHeightAt(world.X, world.Z) is float height && float.IsFinite(height)) pivot = west;
+                }
+                ApplySurveyorBookmarkOrbit98(new(pivot, 30f, 1f, MathF.PI * .5f), showCompass: true);
+                return;
+            }
+            if (!SurveyorRoamAdopt96()) return;
+            var fallback = new Vector3(0, TerrainHeightAt(0, 0) ?? 0, 0);
+            _svRoam96.SetTarget(fallback);
+            PlaceFreeRoamCompassAt(fallback);
         }
 
         private void RestoreSurveyorBookmark98(SurveyorNativeBookmark98 source)

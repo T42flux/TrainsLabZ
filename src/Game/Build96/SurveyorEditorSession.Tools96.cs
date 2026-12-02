@@ -422,6 +422,13 @@ public sealed partial class SurveyorEditorSession
         return Source(session).ActorsForTools04()
             .Select(record=>(new SurveyorEditorActor(session,record.Id),record)).ToArray();
     }
+    internal SurveyorNativeCoordinate? WorldOriginMarker98()
+    {
+        Ready(false);
+        var markers = Source(false).WorldOriginMarkers98().Concat(Source(true).WorldOriginMarkers98()).Take(2).ToArray();
+        return markers.Length == 1 ? markers[0] : null;
+    }
+
     internal (SurveyorEditorActor Actor,string Name,Vector3 World)[] FindIndustryRows98(bool session)
     {
         Ready(false);

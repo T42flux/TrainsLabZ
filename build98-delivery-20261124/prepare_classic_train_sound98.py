@@ -14,6 +14,42 @@ from import_local_kuid98 import checked_key, chunks, write_json
 from prepare_powered_vehicle98 import PreparedSource, read_audio_sample
 
 
+def resolve_sound_provider(locator, evidence, selected, role):
+    lookup = evidence["lookup"]
+    resource = lookup.get("nativeResource")
+    if resource is not None:
+        if tuple(resource) != selected:
+            raise ValueError(f"The original {role} factory returned a different resource")
+        provider, _, origin = locator.resolve(selected)
+        return provider, origin
+
+    if tuple(lookup.get("nativeRevisedQuery") or ()) != selected:
+        raise ValueError(f"The original {role} index used a different resource key")
+    members = set()
+    for row in evidence["selectedRows"]:
+        if row["call"] != "resolved-index-row":
+            continue
+        record = row["record"]
+        archive_ref = record.get("archiveRef", {}).get("pointer")
+        member = record.get("archiveName", {}).get("text")
+        if archive_ref and int(archive_ref, 16) and member:
+            members.add(member.replace("\\", "/").casefold())
+    if len(members) != 1:
+        raise ValueError(f"The original {role} replay did not identify one archive member")
+
+    candidates = {
+        (path, member) for origin, path, revision, member in locator.candidates(*selected[:2])
+        if origin == "ja" and revision == selected[2] and member and member.casefold() in members
+    }
+    if len(candidates) != 1:
+        raise ValueError(f"The original {role} archive member is missing or ambiguous")
+    path, member = candidates.pop()
+    provider = locator.load("ja", path, member).get(selected)
+    if provider is not None and (provider.archive_directory or "").casefold() != member.casefold():
+        raise ValueError(f"The original {role} archive member does not own the selected config")
+    return provider, f"ja:{path.name}/{member}"
+
+
 def prepare(vehicle, proof, output):
     if output.exists():
         raise FileExistsError(output)
@@ -39,9 +75,9 @@ def prepare(vehicle, proof, output):
             requested = decode_kuid(wire)
             selected = tuple(evidence["physical"])
             if tag != 13 or tuple(evidence["requested"]) != requested or evidence["wireHex"] != wire.hex() or \
-                    not evidence.get("matchedProvider") or tuple(evidence["lookup"]["nativeResource"]) != selected:
+                    not evidence.get("matchedProvider"):
                 raise ValueError(f"The exact authored {role} lacks original resource selection evidence")
-            provider, _, origin = locator.resolve(selected)
+            provider, origin = resolve_sound_provider(locator, evidence, selected, role)
             if provider is None or provider.key != selected or provider.kind != role:
                 raise ValueError(f"The selected original {role} is unavailable")
             asset = PreparedSource(provider, Path(scratch, role))
