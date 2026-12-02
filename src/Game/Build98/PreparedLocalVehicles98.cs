@@ -313,7 +313,8 @@ public static partial class AssetLoader
         string schema = PreparedLocalVehicleStore98.Text(row, "schema");
         bool electric = schema == PreparedElectricVehicle98.Schema;
         bool garratt = schema == PreparedGarrattVehicle98.Schema;
-        if (config.ReadText("kind") != "traincar" || config.ReadKuid("kuid") != resource)
+        if (config.ReadText("kind") != "traincar" ||
+            !PreparedFreshNativeStock98.OwnKuid(config, resource))
             throw new InvalidDataException("Prepared traincar differs from its exact original identity.");
         if (electric || garratt)
         {

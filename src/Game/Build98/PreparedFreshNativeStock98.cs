@@ -203,7 +203,7 @@ internal static class PreparedFreshNativeStock98
 
     // Imported configs store their own KUID as type13. Builtin archive configs store only the content number
     // as an integer, under their "kuid _1 <content>" folder (user -1, revision 127).
-    private static bool OwnKuid(SurveyorNativeConfig body, SurveyorNativeKuid resource)
+    internal static bool OwnKuid(SurveyorNativeConfig body, SurveyorNativeKuid resource)
     {
         var field = body.Fields.Single(value => value.Name == "kuid");
         if (field.Kind == 13) return body.ReadKuid("kuid") == resource;
