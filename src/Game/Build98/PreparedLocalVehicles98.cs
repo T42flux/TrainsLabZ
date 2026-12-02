@@ -367,6 +367,7 @@ public static partial class AssetLoader
             throw new InvalidDataException("Prepared vehicle requires its exact authored enginespec and mass.");
         var spec = new VehiclePhysicsSpec { Name = name, Traincar = key, EngineKuid = engineKey,
             Engine = engine, PreparedSteam98 = steam, MassKg = mass, Powered = powered, Source = "prepared-local-vehicle",
+            VerifiedNoEngineSoundSpec98 = diesel,
             OriginalDccDisabledByte = garratt || classicSteam || diesel
                 ? NativeDccVehicleSpecification.DisabledFromEngineTag(checked((int)PreparedElectricVehicle98.Number(config, "engine")))
                 : null,

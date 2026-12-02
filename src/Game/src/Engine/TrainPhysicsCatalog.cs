@@ -99,6 +99,7 @@ public sealed class VehiclePhysicsSpec
     internal OpenTK.Mathematics.Vector3 TunnelCameraOffset98 { get; init; } = NativeDriverTunnelCamera98.DefaultOffset;
     public EngineData? Engine { get; init; }
     internal PreparedGarrattSteam98? PreparedSteam98 { get; init; }
+    internal bool VerifiedNoEngineSoundSpec98 { get; init; }
     internal IReadOnlyDictionary<string, OpenTK.Mathematics.Vector3>? PreparedBodyAttachments98 { get; set; }
     /// <summary>"recovered" (config chain), "base" (matched by type name) or
     /// "fallback" (no catalog entry).</summary>

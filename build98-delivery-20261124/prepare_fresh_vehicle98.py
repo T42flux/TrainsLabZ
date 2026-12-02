@@ -315,9 +315,10 @@ def prepare(vehicle, output, stock_physics=STOCK_PHYSICS, product_bindings=None,
         raw = stage / "original"
         stage.mkdir()
         if queue_frames:
-            (stage / "queue-state").mkdir()
+            frames = raw / "queue-state"
+            frames.mkdir(parents=True)
             for ordinal, frame in queue_frames.items():
-                (stage / "queue-state" / f"{ordinal}.bin").write_bytes(frame)
+                (frames / f"{ordinal}.bin").write_bytes(frame)
         body.unpack(raw / "body")
         engine.unpack(raw / "engine")
         for role, (product, _) in queue_sources.items():

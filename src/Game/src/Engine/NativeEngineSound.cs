@@ -33,6 +33,8 @@ public sealed class NativeEngineSound
         NativeAudioSeam? seam,TrainVehicle car)
     {
         ArgumentNullException.ThrowIfNull(car);
+        // ANG1 0x524640 returns before creating a voice when the authored sound lookup is empty.
+        if(car.Spec?.VerifiedNoEngineSoundSpec98 == true)return;
         if(!float.IsFinite(speedAbs)||speedAbs<0||!float.IsFinite(maxSpeed)||maxSpeed<=0)
             throw new ArgumentOutOfRangeException(nameof(speedAbs),
                 "The engine-sound updater needs a finite |speed| and the authored max speed.");

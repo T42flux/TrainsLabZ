@@ -429,7 +429,7 @@ public sealed class NativeProductionAudio : IDisposable
                 if (car.Spec?.Engine is not { } engine || !(engine.FuelMassKg > 0f))
                     continue;
                 _poweredCars.Add(car);
-                if (!_host.Engine.HasPreparedEngineTransitions98(car.Spec.Traincar))
+                if (!car.Spec.VerifiedNoEngineSoundSpec98 && !_host.Engine.HasPreparedEngineTransitions98(car.Spec.Traincar))
                     ReportEngineLoopMissing(car);
             }
         // The announcement/steam key table is PB15-only in the shipped base content.
@@ -811,8 +811,8 @@ public sealed class NativeProductionAudio : IDisposable
 
     // --------------------------------------------------- announcement / steam
     private string? EngineTag(TrainVehicle car)
-        => _host.Engine.ResolveEngineTagForTraincar(car.Spec.Traincar)
-            ?? _host.Engine.ResolveEngineTag([car.Name]);
+        => car.Spec.VerifiedNoEngineSoundSpec98 ? null :
+            _host.Engine.ResolveEngineTagForTraincar(car.Spec.Traincar) ?? _host.Engine.ResolveEngineTag([car.Name]);
 
     private string? ResolveAnnouncement(TrainVehicle car,int state)
     {

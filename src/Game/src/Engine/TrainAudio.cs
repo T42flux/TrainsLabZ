@@ -925,7 +925,7 @@ public sealed class TrainAudioSystem : IDisposable
 
 
 
-    private string? EngineTag(TrainVehicle? owner) => owner is null ? null :
+    private string? EngineTag(TrainVehicle? owner) => owner is null || owner.Spec.VerifiedNoEngineSoundSpec98 ? null :
         _audio.ResolveEngineTagForTraincar(owner.Spec.Traincar) ??
         _audio.ResolveEngineTag([owner.Name]);
 
