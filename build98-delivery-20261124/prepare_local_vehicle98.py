@@ -21,6 +21,32 @@ def digest(data):
     return sha256(data).hexdigest()
 
 
+def project_rigid_normal_triangles(vertices, indices, path):
+    """Keep source order and record original triangles excluded from the drawable bank."""
+    remap, kept = [], []
+    for vertex in vertices:
+        if any(map(math.isnan, vertex[3:6])):
+            remap.append(-1)
+        else:
+            remap.append(len(kept))
+            kept.append(vertex)
+
+    projected, dropped = [], []
+    for offset in range(0, len(indices), 3):
+        triangle = indices[offset:offset + 3]
+        mapped = [remap[index] for index in triangle]
+        if -1 not in mapped:
+            projected.extend(mapped)
+            continue
+        a, b, c = (vertices[index][:3] for index in triangle)
+        if a != b and b != c and c != a:
+            raise ValueError(f"Drawable rigid triangle has NaN original normals: {path}")
+        dropped.append(triangle)
+    if not projected:
+        raise ValueError(f"Rigid geometry has no retained triangles: {path}")
+    return kept, projected, dropped
+
+
 def asset_label(key):
     return ":".join(map(str, key))
 
@@ -150,10 +176,16 @@ class WagonConversion(Conversion):
                 verts.append((x, z, -y, nx, nz, -ny, u, v))
             triangles = mesh["indices"]
             if (not verts or not triangles or len(triangles) % 3 or
-                    not all(0 <= index < len(verts) for index in triangles) or
-                    not all(math.isfinite(p) for row in verts for p in row)):
+                    not all(0 <= index < len(verts) for index in triangles)):
                 raise ValueError(f"Invalid original vehicle geometry: {path}")
             part = {"meshId": len(self.meshes), "mesh": mesh["name"], "parent": vertex_parent}
+            if not all(math.isfinite(p) for row in verts for p in row):
+                if (vertex_parent is None or not path.casefold().endswith(".im") or chunk["geom"].get("tangents") or
+                        any(not all(map(math.isfinite, row[:3] + row[6:])) or any(map(math.isinf, row[3:6]))
+                            for row in verts)):
+                    raise ValueError(f"Invalid original vehicle geometry: {path}")
+                verts, triangles, dropped = project_rigid_normal_triangles(verts, triangles, path)
+                part["sourceZeroAreaTriangles"] = dropped
             part["railyard"] = {field: chunk["material"][field] for field in
                                 ("ambient", "diffuse", "emissive", "specular", "shininess", "opacity")}
             if vertex_parent is not None:

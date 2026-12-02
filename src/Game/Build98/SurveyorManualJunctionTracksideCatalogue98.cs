@@ -23,6 +23,7 @@ namespace TrainzLab.Engine.Surveyor.ManagedS1
     {
         internal int PreviewMeshId => ModeMeshIds[0];
         internal int PassiveMeshId => ModeMeshIds[^1];
+        internal int[][]? LocalModeParts98 { get; init; }
     }
 
     internal static class SurveyorManualJunctionTracksideCatalogue98
@@ -35,6 +36,12 @@ namespace TrainzLab.Engine.Surveyor.ManagedS1
         {
             var rows = ModelsByAssets.GetValue(assets, owner => Read(owner.Meshes, owner.Materials.Count));
             template = rows.FirstOrDefault(row => row.Key == key);
+            if (template is null && assets.LocalAddons98.Trackside.TryGetValue(key, out var entry) &&
+                entry.JunctionModeParts98 is { } modes)
+                template = new(key, entry.Template.Name, entry.Template.InstalledOffset98!.Value, [modes[0][0], modes[1][0]])
+                {
+                    LocalModeParts98 = modes
+                };
             return template is not null;
         }
 
@@ -70,8 +77,9 @@ namespace TrainzLab.Engine.Surveyor.ManagedS1
         internal static SurveyorS1Resource AuthoredPreview98(SceneAssets assets, SurveyorManualJunctionTracksideTemplate98 junction)
         {
             int initial = junction.PreviewMeshId;
-            return SurveyorS1Resource.FromScenePrototype97(junction.Key, junction.Name,
-                0x3c8efa35, new[] { (initial, assets.Meshes[initial], Matrix4.Identity) });
+            int[] parts = junction.LocalModeParts98?[0] ?? [initial];
+            return SurveyorS1Resource.FromScenePrototype97(junction.Key, junction.Name, 0x3c8efa35,
+                parts.Select(id => (id, assets.Meshes[id], Matrix4.Identity)).ToArray());
         }
 
         private static IReadOnlyList<SurveyorManualJunctionTracksideTemplate98> Read(

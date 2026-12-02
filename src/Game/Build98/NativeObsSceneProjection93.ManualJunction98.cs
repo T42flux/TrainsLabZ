@@ -41,21 +41,27 @@ public sealed partial class NativeObsSceneProjection93
 
         var position = World(actor.Position);
         float yaw = Degrees(NativeTracksideHeading98.FromTangent(route.Tangent(coordinate)));
-        int index = placements.Count;
         string bank = Bank(actor.Key);
         string kuid = NativeDomainBytes93.Kuid(actor.Resource);
-        placements.Add(new() { MeshId = controlsPoint ? resource.PreviewMeshId : resource.PassiveMeshId, Position = position, YawDeg = yaw,
-            Scale = 1, Name = $"native-junction:{bank}:{actor.Key.Id}", SourceAttached = true });
-        records.Add(new JsonObject { ["bank"] = bank, ["recordOffset"] = actor.IdOffset + 4,
-            ["recordId"] = actor.Key.Id, ["tag"] = "bOnj", ["kuid"] = kuid, ["placementIndices"] = Array([index]),
-            ["manualModeMeshes98"] = new JsonArray(controlsPoint && resource.ModeMeshIds.Count > 1
-                ? resource.ModeMeshIds.Select(mesh => (JsonNode?)JsonValue.Create(mesh)).ToArray() : []) });
+        int[] meshes = resource.LocalModeParts98?[controlsPoint ? 0 : 1] ??
+            [controlsPoint ? resource.PreviewMeshId : resource.PassiveMeshId];
+        int[] indices = Enumerable.Range(placements.Count, meshes.Length).ToArray();
+        foreach (int mesh in meshes)
+            placements.Add(new() { MeshId = mesh, Position = position, YawDeg = yaw,
+                Scale = 1, Name = $"native-junction:{bank}:{actor.Key.Id}", SourceAttached = true });
+        var row = new JsonObject { ["bank"] = bank, ["recordOffset"] = actor.IdOffset + 4,
+            ["recordId"] = actor.Key.Id, ["tag"] = "bOnj", ["kuid"] = kuid, ["placementIndices"] = Array(indices),
+            ["manualModeMeshes98"] = new JsonArray(controlsPoint && resource.LocalModeParts98 is null && resource.ModeMeshIds.Count > 1
+                ? resource.ModeMeshIds.Select(mesh => (JsonNode?)JsonValue.Create(mesh)).ToArray() : []) };
+        if (controlsPoint && resource.LocalModeParts98 is { } modes)
+            row.Add("manualModePartMeshes98", new JsonArray(modes.Select(mode => (JsonNode?)Array(mode)).ToArray()));
+        records.Add(row);
         attachments.Add(new JsonObject { ["bank"] = bank, ["recordOffset"] = actor.IdOffset + 4,
             ["tag"] = "bOnj", ["kuid"] = kuid, ["position"] = Position(actor.Position),
             ["resolvedPosition"] = Vector(position), ["resolvedHandle"] = coordinate.Edge,
             ["resolvedDistance"] = coordinate.Distance, ["resolvedForward"] = coordinate.Flipped,
-            ["yaw"] = yaw, ["placementIndices"] = Array([index]) });
-        return new(actor,position,yaw,coordinate,[index],hidden);
+            ["yaw"] = yaw, ["placementIndices"] = Array(indices) });
+        return new(actor,position,yaw,coordinate,indices,hidden);
     }
 }
 #endif

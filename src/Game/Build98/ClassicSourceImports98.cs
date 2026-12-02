@@ -213,7 +213,7 @@ public static partial class ClassicSourceImports98
         try
         {
             string kind = ClassicSourceGroundTextures98.ReadOwnerKind(configName, bytes);
-            return IsRouteOwner(kind) || kind is "groundtexture" or "consist" or "scenery" or "track" or "bridge" or "mospeedboard" or "mosignal" ||
+            return IsRouteOwner(kind) || kind is "groundtexture" or "consist" or "scenery" or "track" or "bridge" or "mospeedboard" or "mosignal" or "mojunction" ||
                 kind is ClassicSourceGroundTextures98.HtmlAsset.Kind or ClassicSourceGroundTextures98.DriverCharacter.Kind or
                     ClassicSourceGroundTextures98.DriverMesh.Kind ||
                     RawVehicle.IsKind(kind) ? kind :
@@ -230,7 +230,7 @@ public static partial class ClassicSourceImports98
         {
             "track" => ClassicSourceSplines98.ValidateOwnerMetadata(configName, config, expected),
             "bridge" => ClassicSourceBridge98.ValidateOwnerMetadata(configName, config, expected),
-            "scenery" or "mospeedboard" or "mosignal" => ClassicStaticScenery98.ValidateOwnerMetadata(configName, config, expected),
+            "scenery" or "mospeedboard" or "mosignal" or "mojunction" => ClassicStaticScenery98.ValidateOwnerMetadata(configName, config, expected),
             "groundtexture" => ClassicSourceGroundTextures98.ValidateOwnerMetadata(configName, config, expected),
             ClassicSourceGroundTextures98.HtmlAsset.Kind => ClassicSourceGroundTextures98.HtmlAsset.ReadOwner(configName, config, expected).Key,
             ClassicSourceGroundTextures98.DriverCharacter.Kind => ClassicSourceGroundTextures98.DriverCharacter.ReadOwner(configName, config, expected).Key,
@@ -244,7 +244,7 @@ public static partial class ClassicSourceImports98
         {
             "track" => ClassicSourceSplines98.ConvertOwner(files, key, downloadStationId, cancellation),
             "bridge" => ClassicSourceBridge98.ConvertOwner(files, key, downloadStationId, cancellation),
-            "scenery" or "mospeedboard" or "mosignal" => ClassicStaticScenery98.ConvertOwner(files, key, downloadStationId, cancellation),
+            "scenery" or "mospeedboard" or "mosignal" or "mojunction" => ClassicStaticScenery98.ConvertOwner(files, key, downloadStationId, cancellation),
             "groundtexture" => ClassicSourceGroundTextures98.ConvertOwner(files, key, downloadStationId, cancellation),
             ClassicSourceGroundTextures98.HtmlAsset.Kind => ClassicSourceGroundTextures98.HtmlAsset.Prepare(files, key, downloadStationId, cancellation),
             ClassicSourceGroundTextures98.DriverCharacter.Kind => ClassicSourceGroundTextures98.DriverCharacter.Prepare(files, key, downloadStationId, cancellation),
@@ -304,6 +304,7 @@ public static partial class ClassicSourceImports98
         private long decodedBytes;
         private readonly Dictionary<SurveyorNativeKuid, (string Kind, ClassicRawRouteNative98.Owner Source)> routeSources = [];
         private readonly Dictionary<string, Dictionary<string, byte[]>> routePaint = new(StringComparer.Ordinal);
+        private readonly HashSet<string> routeSplineMembers = new(StringComparer.Ordinal);
 
         internal void AddRouteSource(string kind, SurveyorNativeKuid key, Dictionary<string, byte[]> input)
         {
@@ -339,6 +340,7 @@ public static partial class ClassicSourceImports98
             foreach (var (path, bytes) in asset.Members)
             {
                 if (path == "package.json") continue;
+                if (row.Kind == "track") routeSplineMembers.Add(path);
                 bool texture = row.Kind == "traincar" ? path.StartsWith(row.Folder + "/textures/", StringComparison.Ordinal) :
                     path.StartsWith("textures/", StringComparison.Ordinal);
                 if (texture && !members.ContainsKey(path))
@@ -391,7 +393,12 @@ public static partial class ClassicSourceImports98
                 return;
             }
             var ordered = members.Values.OrderBy(member => member.Path, StringComparer.Ordinal).ToArray();
-            byte[] manifest = JsonSerializer.SerializeToUtf8Bytes(new
+            byte[] manifest = SourceManifest(rows, ordered);
+            ClassicSourceConsists98.QueuePreparedMembers(userData, "classic-source-", manifest, ordered, cancellation);
+        }
+
+        private static byte[] SourceManifest(IEnumerable<ClassicSourceGroundTextures98.Registration> rows,
+            IEnumerable<ClassicSourceConsists98.Member> ordered) => JsonSerializer.SerializeToUtf8Bytes(new
             {
                 schema = "trainzlab-prepared-kuid/1",
                 assets = rows.OrderBy(row => row.User).ThenBy(row => row.Content).ThenBy(row => row.Version).Select(row => new
@@ -402,7 +409,18 @@ public static partial class ClassicSourceImports98
                 members = ordered.ToDictionary(member => member.Path,
                     member => new { size = member.Bytes.Length, sha256 = member.Sha256 }, StringComparer.Ordinal),
             });
-            ClassicSourceConsists98.QueuePreparedMembers(userData, "classic-source-", manifest, ordered, cancellation);
+
+        private ClassicRawRouteNative98.SplineCompanion98? SplineCompanion(CancellationToken cancellation)
+        {
+            var tracks = rows.Where(row => row.Kind == "track").ToArray();
+            if (tracks.Length == 0) return null;
+            if (tracks.Any(row => row.Dependencies.Length != 0))
+                throw new InvalidDataException("Raw Classic route rail companions with external dependencies require a prepared route.");
+            var ordered = routeSplineMembers.Order(StringComparer.Ordinal).Select(path => members[path]).ToArray();
+            using var target = new MemoryStream();
+            ClassicSourceConsists98.WritePreparedMembers(target, SourceManifest(tracks, ordered), ordered, cancellation);
+            return ClassicRawRouteNative98.ReadSplineCompanion(target.ToArray(),
+                tracks.Select(row => (Key(row), members[row.Converted + "/asset.json"].Bytes)));
         }
 
         private void PublishRoute(string userData, string? stock, CancellationToken cancellation)
@@ -413,12 +431,12 @@ public static partial class ClassicSourceImports98
             var profiles = routeSources.Values.Where(row => row.Kind == "profile").Select(row => row.Source).ToArray();
             if (maps.Length != 1 || profiles.Length == 0)
                 throw new InvalidDataException("Select one Classic map with its exact linked authored profile or profiles.");
-            if (vehicleSources.Count != 0 || rows.Any(row => row.Kind != "groundtexture" || routeSources.ContainsKey(Key(row))))
-                throw new InvalidDataException("A raw Classic route drop may only include its linked profiles and exact required paint providers.");
+            if (vehicleSources.Count != 0 || rows.Any(row => row.Kind is not ("groundtexture" or "track") || routeSources.ContainsKey(Key(row))))
+                throw new InvalidDataException("A raw Classic route drop may only include its linked profiles and exact required paint or ordinary rail providers.");
             try
             {
                 var scene = ClassicRawRouteNative98.Prepare(stock, maps[0], profiles,
-                    ClassicRawRouteNative98.InstalledTrackMaterials(stock), routePaint, cancellation);
+                    ClassicRawRouteNative98.InstalledTrackMaterials(stock), routePaint, cancellation, SplineCompanion(cancellation));
                 scene.Queue(userData, cancellation);
             }
             catch (Exception error) when (error is NotSupportedException or ArgumentException or JsonException or

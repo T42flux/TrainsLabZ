@@ -432,6 +432,7 @@ public static partial class AssetLoader
         Snapshot(Contract.GroundVertices, ground?.Indices.Length ?? 0,
             "contract ground vertices");
         LoadOriginalSplineSupplement98(catalogDir, materials, meshes, textures, splineAssets);
+        var localAddons98 = LoadLocalAddons98(assetsDir, addonStateDir, materials, meshes, textures, splineAssets, ground);
         if (!mapMan.TryGetProperty("splineClasses", out JsonElement splineClasses))
             throw new InvalidDataException(
                 "map manifest has no splineClasses block (report 19 data missing)");
@@ -477,7 +478,6 @@ public static partial class AssetLoader
         if (highlandStyleKeys is { } highlandOther) otherStyleKuids.UnionWith(highlandOther.Other);
         List<SplineStyleRun> otherStyles = other is null ? new() : LoadStyles(
             MapPath(StyleFile(splineClasses, "other")), other.VertexCount, otherStyleKuids);
-        var localAddons98 = LoadLocalAddons98(assetsDir, addonStateDir, materials, meshes, textures, splineAssets, ground);
         localAddons98.BuiltInMeshCount98 = builtInMeshCount98;
 #if TRAINZLAB_SURVEYOR_90S1
         LoadRosworthCatalogueContext98(assetsDir, localAddons98, materials, meshes, textures, splineAssets);

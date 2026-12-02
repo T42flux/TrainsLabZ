@@ -5,6 +5,10 @@ using TrainzLab.Engine;
 
 string phase = args[0], stock = args[1], fixture = args[2], prepared = args[3], output = args[4], states = args[5];
 string routeState = Path.Combine(states, "route"), rawState = Path.Combine(states, "raw"), packageState = Path.Combine(states, "prepared");
+string? junctionFolder = args.Length > 6 ? args[6] : null;
+string junctionState = Path.Combine(states, "junction");
+const string junctionKuid = "67906:24166:0";
+const string junctionConfigSha256 = "d32d3a4ac1ac679c6ec3a812d584b2afb4e8f153df497ecbca51ebf239604d83";
 string archive = Path.Combine(fixture, "stone-run.cdp2");
 string wrapper = Path.Combine(fixture, "positive-buckets");
 string direct = Path.Combine(wrapper, "hash-B4", "kuid2 914973 273020 2");
@@ -49,6 +53,13 @@ if (phase == "picker")
     var package = new FolderOnlySaf.PickerActivity(packageState);
     package.FolderResult(prepared);
     Check("A valid prepared KUID folder still queues before restart", package.Error is null && Pending(packageState).Length == 1);
+    if (junctionFolder is not null)
+    {
+        var junction = new FolderOnlySaf.PickerActivity(junctionState);
+        junction.FolderResult(junctionFolder);
+        Check("The exact Trainz 12 junction KUID folder queues before restart", junction.Error is null &&
+            Pending(junctionState).Length == 1 && Hash(Path.Combine(junctionFolder, "config.chump")) == junctionConfigSha256);
+    }
 }
 else
 {
@@ -65,6 +76,13 @@ else
     var kuids = ImportedContentInventory98.Read(stock, UserData(packageState)).Rows.Select(row => row.Kuid).ToHashSet();
     Check("Restart installs all five prepared KUID revisions", Pending(packageState).Length == 0 &&
         new[] { "8123456:403171:2", "8123456:403174:2", "8123456:193001:2", "8123456:193002:2", "8123456:193003:2" }.All(kuids.Contains));
+    if (junctionFolder is not null)
+    {
+        AssetLoader.ApplyAndroidLocalContentAtStartup98(stock, UserData(junctionState));
+        Check("Cold startup exposes the exact Trainz 12 junction", Pending(junctionState).Length == 0 &&
+            ImportedContentInventory98.Read(stock, UserData(junctionState)).Rows.Count(row => row.Kuid == junctionKuid) == 1 &&
+            Hash(Path.Combine(junctionFolder, "config.chump")) == junctionConfigSha256);
+    }
 }
 
 File.WriteAllText(Path.Combine(output, phase + ".json"), JsonSerializer.Serialize(new

@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using TrainzLab.Engine.Surveyor.Native;
 
 namespace TrainzLab.Assets;
@@ -43,8 +44,13 @@ public static partial class ClassicSourceGroundTextures98
             var config = configName.Equals("config.chump", StringComparison.OrdinalIgnoreCase)
                 ? BinaryConfig(bytes) : TextConfig(bytes);
             string? kind = Text(config, "kind")?.ToLowerInvariant();
-            if (kind is not (SceneryKind or "mospeedboard" or "mosignal"))
+            if (kind is not (SceneryKind or "mospeedboard" or "mosignal" or "mojunction"))
                 throw new InvalidDataException("Native Classic static scenery preparation requires scenery or a supported trackside kind.");
+            bool isJunction = kind == "mojunction";
+#if !TRAINZLAB_SURVEYOR_90S1
+            if (isJunction)
+                throw new InvalidDataException("Classic junctions require the native junction placement runtime.");
+#endif
             foreach (var (field, value) in config)
                 CheckUnrestrictedField("Classic scenery", field, value);
             if (new[] { "script", "class" }.Any(field => config.GetValueOrDefault(field) is not (null or "" or 0)))
@@ -81,10 +87,13 @@ public static partial class ClassicSourceGroundTextures98
 #endif
             if (trackside is not null && smoke.Length > 0)
                 throw new InvalidDataException("Classic Track Object smoke requires an attached emitter owner.");
-            return new(key, name, dependencies, rotation, ReadMeshReferences(config, trackside is not null), kind, trackside)
+            var meshes = isJunction ? RawTrackside.ReadLegacyJunctionModes(config) : ReadMeshReferences(config, trackside is not null);
+            var sound = trackside is null || isJunction ? RawScenerySound98.Read(configName, bytes, config) : null;
+            if (isJunction) RawScenerySound98.RequireJunctionToggle(sound);
+            return new(key, name, dependencies, rotation, meshes, kind, trackside)
             {
                 Night98 = trackside is null ? RawSceneryNight98.Read(config) : RawSceneryNight98.None,
-                Sound98 = trackside is null ? RawScenerySound98.Read(configName, bytes, config) : null,
+                Sound98 = sound,
                 Smoke98 = smoke
             };
         }
@@ -113,6 +122,8 @@ public static partial class ClassicSourceGroundTextures98
             List<ClassicStaticIm98.Attachment>? lamps = owner.Trackside?.Signal is { Lamps.Length: > 0 } ? [] : null;
             List<ClassicStaticIm98.Attachment>? smokeAnchors = owner.Smoke98.Length > 0 ? [] : null;
             var meshFiles = new List<string>();
+            bool isJunction = owner.SourceKind == "mojunction";
+            var modeStarts = isJunction ? new List<int>(2) : null;
             string kind = owner.Trackside is null ? SceneryKind : "trackside";
             var parts = new List<(ClassicStaticIm98.Part Geometry, int MaterialIndex, string Name)>();
             long packedSize = 16;
@@ -123,6 +134,7 @@ public static partial class ClassicSourceGroundTextures98
             {
                 cancellation.ThrowIfCancellationRequested();
                 string member = ClassicStaticIm98.ResolveMember(files, reference, kind);
+                modeStarts?.Add(parts.Count);
                 if (lamps is not null && Path.GetFileName(member).StartsWith("rail_end", StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("A Classic rail-end signal requires its own buffer runtime support.");
                 var anchors = night98 ? null : smokeAnchors ?? lamps;
@@ -150,7 +162,24 @@ public static partial class ClassicSourceGroundTextures98
                 ["materials"] = materials.Rows
             };
             if (owner.Trackside is { } trackside)
-                description.Add("trackside", RawTrackside.PortableRow(trackside, meshFiles, lamps, materials));
+            {
+                var tracksideRow = RawTrackside.PortableRow(trackside, meshFiles, lamps, materials);
+                if (modeStarts is not null)
+                {
+                    int modeWidth = modeStarts[1];
+                    if (modeWidth is < 1 or > 256 || parts.Count != 2 * modeWidth)
+                        throw new InvalidDataException("Classic junction needs equal draw-part counts in both authored modes.");
+                    tracksideRow.Add("junctionPartsPerMode", modeWidth);
+                    if (owner.Sound98 is { } toggle)
+                    {
+                        var definition = RawScenerySound98.Definition(toggle, owner.Name, files, "mojunction");
+                        if (definition["missingSamples"] is JsonArray { Count: > 0 })
+                            throw new InvalidDataException("Classic junction is missing its authored toggle recording.");
+                        description.Add("sound", definition);
+                    }
+                }
+                description.Add("trackside", tracksideRow);
+            }
             else
             {
                 description.Add("rotationRadians", owner.RotationRadians);

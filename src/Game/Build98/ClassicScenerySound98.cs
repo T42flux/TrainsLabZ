@@ -56,7 +56,18 @@ namespace TrainzLab.Assets
                 return new(groups);
             }
 
-            internal static JsonObject Definition(Declaration declaration, string name, Dictionary<string, byte[]> files)
+            internal static void RequireJunctionToggle(Declaration? declaration)
+            {
+                if (declaration is null) return;
+                if (declaration.Groups is not [var group] || group.Name != "toggle" ||
+                    group.Parameters["trigger"] is not JsonValue trigger || !trigger.TryGetValue(out string? value) || value != "toggle" ||
+                    group.Samples is not [var sample] || !sample.EndsWith(".wav", StringComparison.Ordinal) ||
+                    group.Parameters.Any(pair => pair.Key is not ("trigger" or "distance" or "nostartdelay" or "repeat-delay" or "sound")))
+                    throw new InvalidDataException("Classic junction needs one authored positional toggle WAV group.");
+            }
+
+            internal static JsonObject Definition(Declaration declaration, string name, Dictionary<string, byte[]> files,
+                string kind = "scenery")
             {
                 var rows = new JsonObject();
                 foreach (var (path, bytes) in files.OrderBy(pair => pair.Key, StringComparer.Ordinal))
@@ -89,7 +100,7 @@ namespace TrainzLab.Assets
                 }
                 return new JsonObject
                 {
-                    ["name"] = name, ["kind"] = "scenery", ["groups"] = groups, ["files"] = rows, ["missingSamples"] = missing,
+                    ["name"] = name, ["kind"] = kind, ["groups"] = groups, ["files"] = rows, ["missingSamples"] = missing,
                 };
             }
 
@@ -192,10 +203,11 @@ namespace TrainzLab.Assets
 #if TRAINZLAB_SURVEYOR_90S1
         /// <summary>Validates the package's <c>sound</c> row; the runtime definition carries no file rows because
         /// <see cref="TrainzLab.Engine.LocalScenerySounds98"/> registers each sample from the retained original files.</summary>
-        private static LocalScenerySound98? ReadLocalScenerySound98(JsonElement row, string root, SurveyorNativeKuid key)
+        private static LocalScenerySound98? ReadLocalScenerySound98(JsonElement row, string root, SurveyorNativeKuid key,
+            string kind = "scenery")
         {
             if (!row.TryGetProperty("sound", out var sound)) return null;
-            if (sound.GetProperty("kind").GetString() != "scenery" || sound.GetProperty("groups").ValueKind != JsonValueKind.Object ||
+            if (sound.GetProperty("kind").GetString() != kind || sound.GetProperty("groups").ValueKind != JsonValueKind.Object ||
                 sound.GetProperty("files").ValueKind != JsonValueKind.Object ||
                 sound.GetProperty("missingSamples").ValueKind != JsonValueKind.Array)
                 throw new InvalidDataException("Invalid imported scenery SoundScript.");
@@ -226,7 +238,7 @@ namespace TrainzLab.Assets
             var definition = new JsonObject
             {
                 ["name"] = sound.TryGetProperty("name", out var name) && name.ValueKind == JsonValueKind.String ? name.GetString() : "",
-                ["kind"] = "scenery",
+                ["kind"] = kind,
                 ["groups"] = JsonNode.Parse(sound.GetProperty("groups").GetRawText()),
                 ["files"] = new JsonObject(),
                 ["missingSamples"] = JsonNode.Parse(sound.GetProperty("missingSamples").GetRawText()),
@@ -238,9 +250,9 @@ namespace TrainzLab.Assets
         /// <summary>Records a validated SoundScript under the catalogue's version-less KUID; the highest imported
         /// revision owns it, as one placed resource resolves to one sound definition.</summary>
         private static void BindLocalScenerySound98(JsonElement row, string root, SurveyorNativeKuid key,
-            LocalKuidAddons98 loaded)
+            LocalKuidAddons98 loaded, string kind = "scenery")
         {
-            if (ReadLocalScenerySound98(row, root, key) is not { } sound) return;
+            if (ReadLocalScenerySound98(row, root, key, kind) is not { } sound) return;
             string kuid = TrainzLab.Engine.NativeDomainBytes93.Kuid(key);
             if (!loaded.Sounds98.TryGetValue(kuid, out var previous) || previous.Key.Version < key.Version)
                 loaded.Sounds98[kuid] = sound;

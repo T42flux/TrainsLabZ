@@ -18,6 +18,7 @@ internal static class InstalledSignals98
         internal bool SurveyorOnly98 { get; init; }
         internal IReadOnlyList<string>? MeshFiles98 { get; init; }
         internal TrainzLab.Assets.LocalTrackSignal98? LocalSignal98 { get; init; }
+        internal int[][]? JunctionModeParts98 { get; init; }
     }
 
     internal static byte[] ReadBlankAssembly(string assets)

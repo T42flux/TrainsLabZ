@@ -15,7 +15,7 @@ string output = Path.GetFullPath(args[1]);
 string assets = Path.GetFullPath(Environment.GetEnvironmentVariable("B98_RAW_QUEUE_ASSETS") ?? args[2]);
 bool baseline = args.Contains("--baseline") || Environment.GetEnvironmentVariable("B98_RAW_QUEUE_BASELINE") == "1";
 string? windowReceipt = Environment.GetEnvironmentVariable("B98_RAW_QUEUE_COLD_WINDOW_RECEIPT");
-bool coldReplay = args.Contains("--cold-replay") || windowReceipt is not null;
+bool coldReplay = args.Contains("--cold-replay") || !string.IsNullOrEmpty(windowReceipt);
 string manifest = Environment.GetEnvironmentVariable("B98_RAW_QUEUE_MANIFEST") ?? "fixture.json";
 using var specification = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(fixture, manifest)));
 var spec = specification.RootElement;
@@ -30,7 +30,7 @@ var loader = typeof(AssetLoader).GetMethod("LoadPreparedVehicles98", PrivateStat
 var results = new List<object>();
 TrainPhysicsCatalog.Load(assets);
 string? windowState = null, windowProduct = null, savedTrainBank = null, savedTrainHash = null;
-if (windowReceipt is not null)
+if (!string.IsNullOrEmpty(windowReceipt))
 {
     using var visible = JsonDocument.Parse(File.ReadAllBytes(windowReceipt));
     var run = visible.RootElement;

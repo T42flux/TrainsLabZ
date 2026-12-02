@@ -15,7 +15,7 @@ internal static class SurveyorManualJunctionWire98
 
     internal static bool IsRecord(byte[] bytes, SurveyorNativeRecord row)
     {
-        if (row.Tag != Tag || row.PayloadLength != 67 || !Supports(row.Asset) || bytes[row.PayloadOffset + 48] != 0)
+        if (row.Tag != Tag || row.PayloadLength != 67 || bytes[row.PayloadOffset + 48] != 0)
             return false;
         try
         {
@@ -45,7 +45,9 @@ internal static class SurveyorManualJunctionWire98
     internal static bool IsManual(SurveyorJunctionWire25 frame, bool session)
     {
         var prefix = frame.MapObjectPrefix;
-        if (!Supports(new(frame.Content, frame.PackedUser)) || prefix.Length != 44 ||
+        // The factory writes the same no-window wire for installed legacy junction resources.
+        // Presence and type of a new owner are checked by the loaded palette and projection.
+        if (new SurveyorNativeKuid(frame.Content, frame.PackedUser).IsNullResource97f11 || prefix.Length != 44 ||
             frame.Id >= 1000000 || frame.HasPrimaryWindow || frame.Policy != 0 || frame.SecondaryPolicy != 0 ||
             frame.Handle >= int.MaxValue || !float.IsFinite(BitConverter.UInt32BitsToSingle(frame.DistanceBits)) ||
             BitConverter.UInt32BitsToSingle(frame.DistanceBits) < 0 ||

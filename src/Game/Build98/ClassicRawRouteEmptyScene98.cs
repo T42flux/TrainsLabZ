@@ -61,7 +61,8 @@ internal static partial class ClassicRawRouteNative98
             row => new
             {
                 kind = row.Value.Config.GetProperty("kind").GetString(), @class = row.Value.Class,
-                roleEvidence = "exact installed spline declaration", bindingKuid = row.Value.BindingKuid, source = row.Value.Source
+                roleEvidence = row.Value.Supplied ? "exact original rail in route companion" : "exact installed spline declaration",
+                bindingKuid = row.Value.BindingKuid, source = row.Value.Source
             }, StringComparer.Ordinal));
 
         var declared = new Dictionary<string, object>(StringComparer.Ordinal);
