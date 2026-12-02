@@ -6,6 +6,8 @@ public sealed class ShellRoute
     public string? Reason, SourceIdentity;
     internal BrowserAssetOrigin98 BrowserOrigin98;
     public int SessionCount;
+    internal ClassicLocalFreeDrive98? ClassicFreeDrive98;
+    internal string? ClassicFreeDriveRefusal98;
     public bool Hidden97f1;            // build97-fix1: the blank New Route template (not listed)
     public string? UserRouteName97f1;  // build97-fix1: a player's own route published on the template
     public string? Region97f1;
@@ -22,6 +24,7 @@ public sealed class ShellSession
     public int TrainCount, VehicleCount, RuleCount, UnresolvedRules;
     public string? AuthoredProfileId;
     public bool RouteQuickDrive115;
+    internal string? ClassicFreeDriveSha98;
     public bool IsTutorial121;
 }
 /// <summary>Reads registered manifests and exported sessions. Driving a
@@ -55,6 +58,12 @@ public sealed class ShellMenuModel
             route.SourceIdentity=map.RootElement.TryGetProperty("sourceRoute",out var routeSource) && routeSource.ValueKind==JsonValueKind.Object ? Text(routeSource,"kuid") : Text(map.RootElement,"sourceRoute");
             route.BrowserOrigin98 = origins.InstalledRoute(route.Id, route.SourceIdentity);
             string dir=Path.GetDirectoryName(path)!;
+            try { route.ClassicFreeDrive98 = ClassicLocalFreeDrive98.Read(root, route.Id, path); }
+            catch (Exception error) when (TrainzLab.Assets.PreparedLocalVehicleStore98.DataError(error))
+            {
+                route.ClassicFreeDriveRefusal98 = "Local Free Drive unavailable: " + error.Message;
+                Console.WriteLine($"local-free-drive: {route.Id}: {error.Message}");
+            }
             string source=Path.Combine(dir,"source_session.json");
             if (File.Exists(source))
             {
@@ -130,6 +139,16 @@ public sealed class ShellMenuModel
         }
         if (state is not null)
             LoadPartitionedProfileCaptures98(state);
+        foreach (var route in Routes)
+        {
+            if (route.ClassicFreeDrive98 is not { } local) continue;
+            var sessions = _sessions[route.Id];
+            var session = local.Session(route.BrowserOrigin98);
+            if (sessions.Any(row => row.Id == session.Id)) continue;
+            sessions.Insert(0, session);
+            route.State = "playable";
+            route.SessionCount = sessions.Count;
+        }
     }
 
     private void LoadPartitionedProfileCaptures98(string state)
@@ -251,6 +270,8 @@ public sealed class ShellMenuModel
             var route=Routes.SingleOrDefault(r=>r.Id==routeId);
             if(route is null||nativeRoute.MapId!=routeId||nativeRoute.RouteKuid!=route.SourceIdentity||
                 nativeRoute.NativeDefaultsSha256!=NativeRouteQuickDriveIdentity115.NativeDefaultsCodeSha256)return null;
+            if (identity.FileSha256.TryGetValue(ClassicLocalFreeDrive98.FileName, out string? sha))
+                return route.ClassicFreeDrive98 is { } local && local.Sha256 == sha ? local.Session(route.BrowserOrigin98) : null;
             return new(){Id="route-quickdrive:"+routeId,RouteId=routeId,Name="Quick Drive",SourceIdentity=route.SourceIdentity??"",
                 State="playable",Kind="native-route-quickdrive",RouteQuickDrive115=true};
         }

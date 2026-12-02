@@ -827,6 +827,8 @@ public static class SnapshotIdentityBuilder
                     identity.FileSha256[Path.GetRelativePath(mapDir,path).Replace('\\','/')]=Sha256(path);
             }
         }
+        if (assets.ClassicFreeDrive98 is { } local)
+            identity.FileSha256[ClassicLocalFreeDrive98.FileName] = local.Sha256;
         if(assets.RouteQuickDrive115 is{}routeDefaults115)
         {routeDefaults115.Validate(assets);identity.RouteQuickDrive115=routeDefaults115;identity.SessionKuid=null;}
         Assembly assembly = typeof(SnapshotIdentityBuilder).Assembly;

@@ -428,13 +428,17 @@ def unsupported(source):
         return "For a supported powered traincar, use --powered-vehicle with its original binary-config sources"
     if any(scalar(cfg, name, "") for name in ("script", "class")):
         return "Authored script or runtime class requires its own port"
-    if source.kind in ("mosignal", "mospeedboard"):
+    if source.kind == "mosignal":
         return "Track Objects need an original track-attached placement frame and runtime binding"
+    if source.kind == "mospeedboard" and ("speedlimit" not in cfg or "trackside" not in cfg):
+        return "Speedboards require authored speedlimit and trackside numbers; crossing signs need their own runtime support"
     if conversion_kind(source) == "trackside":
         fields = {"kuid", "kind", "username", "asset-filename", "description", "author", "contact-email",
                   "contact-website", "license", "organisation", "trainz-build", "category-class", "category-era",
                   "category-region", "thumbnails", "trackside", "mesh-table", "kuid-table", "optional-kuid-table",
                   "__chump_version", "__declared_len"}
+        if source.kind == "mospeedboard":
+            fields.add("speedlimit")
         active = sorted(field for field in cfg if field not in fields and
                         not re.fullmatch(r"(?:username|description)-[a-z]{2,3}", field))
         if active:
@@ -444,7 +448,7 @@ def unsupported(source):
                 "for an exact native donor when its model is already installed")
     if source.kind in ("map", "profile"):
         return "Use import_local_route98.py with a complete TrainzLab New Route export, including its paired profile"
-    if source.kind not in ("groundtexture", "scenery", "track", "consist"):
+    if source.kind not in ("groundtexture", "scenery", "track", "consist", "mospeedboard"):
         return f"Kind {source.kind or '(unspecified)'} needs a dedicated importer"
     fields = ("track", "track-lod-tree", "bridgetrack", "nightmode", "attached-track",
               "snapgrid", "snapmode", "rotate-yz", "animation-loop-speed", "soundscript")
@@ -456,7 +460,9 @@ def unsupported(source):
 
 
 def conversion_kind(source):
-    return "trackside" if source.kind == "scenery" and "trackside" in source.config else source.kind
+    if source.kind == "mospeedboard" or (source.kind == "scenery" and "trackside" in source.config):
+        return "trackside"
+    return source.kind
 
 
 class Conversion:
@@ -703,22 +709,26 @@ def scenery_meshes(cfg):
     return entries
 
 
-def trackside_offset(source):
+def trackside_number(source, field):
     raw = source.config_bytes
     if raw and raw.startswith(b"ACS$"):
-        # The display decoder rounds floats to six decimal places. The mount
-        # uses the exact original f32 word from the authored binary tag.
-        fields = [(kind, data) for name, kind, data, _ in chunks(raw[16:]) if name == "trackside"]
+        # The display decoder rounds floats to six decimal places. Mounts and
+        # speed restrictions use the exact word from the authored binary tag.
+        fields = [(kind, data) for name, kind, data, _ in chunks(raw[16:]) if name == field]
         if len(fields) != 1 or fields[0][0] not in (1, 2) or len(fields[0][1]) != 4:
-            raise ValueError("Track Object needs one authored binary trackside number")
+            raise ValueError(f"Track Object needs one authored binary {field} number")
         kind, data = fields[0]
         value, = struct.unpack("<f" if kind == 2 else "<i", data)
     else:
-        value = float(scalar(source.config, "trackside"))
-    offset, = struct.unpack("<f", struct.pack("<f", value))
-    if not math.isfinite(offset):
-        raise ValueError("Track Object needs a finite binary32 lateral offset")
-    return offset
+        value = float(scalar(source.config, field))
+    message = f"Track Object needs a finite binary32 {field} number"
+    try:
+        number, = struct.unpack("<f", struct.pack("<f", value))
+    except OverflowError as error:
+        raise ValueError(message) from error
+    if not math.isfinite(number):
+        raise ValueError(message)
+    return number
 
 
 def consist_cars(config):
@@ -783,7 +793,13 @@ def convert(source, payload, output):
                 raise ValueError("No authored scenery mesh reference")
             parts = [part for ref in refs for part in c.add_mesh(ref, source.name, plain_trackside=trackside)]
             if trackside:
-                row["trackside"] = {"offset": trackside_offset(source), "meshFiles": [part["file"] for part in parts]}
+                row["trackside"] = {"offset": trackside_number(source, "trackside"),
+                                    "meshFiles": [part["file"] for part in parts]}
+                if source.kind == "mospeedboard":
+                    speed = trackside_number(source, "speedlimit")
+                    if speed <= 0:
+                        raise ValueError("Speedboard needs a positive authored speedlimit in metres per second")
+                    row["trackside"]["speedMps"] = speed
             else:
                 row["rotationRadians"] = math.radians(float(scalar(cfg, "rotstep", 1)))
                 if not math.isfinite(row["rotationRadians"]) or row["rotationRadians"] < 0:

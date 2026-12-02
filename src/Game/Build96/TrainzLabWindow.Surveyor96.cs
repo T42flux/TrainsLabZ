@@ -263,7 +263,8 @@ public sealed partial class TrainzLabWindow
         }
         if (HealSurveyorTouch97f4(any)) return false; // build97-fix4: drop a phantom contact with no finger down
         if (!any && touch.Count == 0 && !_svTouchNav96 && !_svTouchSingle96) return false;
-        bool singleTouchCamera = desktop.OriginalMode93 && (!desktop.PanelOpen96 || !desktop.WorldToolArmed98);
+        bool singleTouchCamera = desktop.OriginalMode93 && !desktop.WorldOriginToolArmed98 &&
+            (!desktop.PanelOpen96 || !desktop.WorldToolArmed98);
         if (touch.SuppressTap)
         {
             if (!_svTouchNav96)

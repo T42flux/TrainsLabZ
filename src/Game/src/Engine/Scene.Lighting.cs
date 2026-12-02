@@ -108,6 +108,7 @@ public sealed partial class SceneLightingSystem
                 target[row.Name]=new(pts.ToArray(),aspects,ditchColor);
             }
         }
+        string? supplementalDefinitions98 = null;
         Load(doc.RootElement,"signals",signals,scene.Assets.AssetsDir);
         Load(doc.RootElement,"vehicles",vehicles,scene.Assets.AssetsDir);
 #if TRAINZLAB_SURVEYOR_90S1
@@ -117,6 +118,7 @@ public sealed partial class SceneLightingSystem
         {
             using var source98 = JsonDocument.Parse(File.ReadAllBytes(supplemental98));
             Load(source98.RootElement,"signals",signals,Path.GetDirectoryName(catalogue98)!);
+            supplementalDefinitions98 = Path.Combine(Path.GetDirectoryName(supplemental98)!, "signal-defaults.json");
         }
 #endif
         // Vehicle point order is immutable for this Scene. Preserve the stable
@@ -162,7 +164,7 @@ public sealed partial class SceneLightingSystem
                     throw new InvalidDataException("Lighting placement outside scene: "+row.Name);
                 instances[row.Name]=new(row.Value.GetProperty("kuid").GetString()!,index);
             }
-        if(edited is null) LoadClassicMounts98(doc.RootElement.GetProperty("signals"));
+        if(edited is null) LoadClassicMounts98(doc.RootElement.GetProperty("signals"), supplementalDefinitions98);
         if(edited is not null)
         {
             foreach(var (alias,key) in edited.ActorAliases)

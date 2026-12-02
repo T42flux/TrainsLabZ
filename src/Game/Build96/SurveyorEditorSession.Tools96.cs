@@ -425,8 +425,8 @@ public sealed partial class SurveyorEditorSession
     internal SurveyorNativeCoordinate? WorldOriginMarker98()
     {
         Ready(false);
-        var markers = Source(false).WorldOriginMarkers98().Concat(Source(true).WorldOriginMarkers98()).Take(2).ToArray();
-        return markers.Length == 1 ? markers[0] : null;
+        var markers = WorldOriginActors98().Take(2).ToArray();
+        return markers.Length == 1 ? markers[0].Position : null;
     }
 
     internal (SurveyorEditorActor Actor,string Name,Vector3 World)[] FindIndustryRows98(bool session)

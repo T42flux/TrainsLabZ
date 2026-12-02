@@ -9,7 +9,12 @@ public sealed partial class TrainzLabWindow
         if(_shellLoad is null&&_scene?.Assets.MapId==route.Id&&_sim is not null&&
             _nativeSession is not null&&ReferenceEquals(_nativeSession.World,_sim))
         {SetShellState(ShellStateKind.Driver,"reuse route QuickDrive");return;}
-        BeginShellLoad(RouteQuickDriveSession115(route));
+        if (route.ClassicFreeDriveRefusal98 is { } refusal)
+        {
+            _shellMessage = refusal;
+            return;
+        }
+        BeginShellLoad(route.ClassicFreeDrive98?.Session(route.BrowserOrigin98) ?? RouteQuickDriveSession115(route));
     }
     private static ShellSession RouteQuickDriveSession115(ShellRoute route)=>new()
     {Id="route-quickdrive:"+route.Id,RouteId=route.Id,Name="Quick Drive",SourceIdentity=route.SourceIdentity??"",

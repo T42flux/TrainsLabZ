@@ -16,7 +16,7 @@ public sealed partial class SceneLightingSystem
         ["44482:23006"] = "77fc47bd4531766d1d12ddc75ad49e4f87ff2589df6250824ddd6b31c54e01f8",
     };
 
-    private void LoadClassicMounts98(JsonElement signalAssets)
+    private void LoadClassicMounts98(JsonElement signalAssets, string? supplement)
     {
         string map = scene.Assets.MapId;
         var entry = RouteCatalogues98.Find(map)?.Catalogues.GetValueOrDefault("signalAdmission");
@@ -24,13 +24,23 @@ public sealed partial class SceneLightingSystem
         string path = Path.Combine(scene.Assets.AssetsDir, "maps", map, entry.File);
         using var document = JsonDocument.Parse(PreparedLocalVehicleStore98.Read(path, 32 * 1024 * 1024, entry.Sha256));
         if (!document.RootElement.TryGetProperty("lightingJoins", out var joins)) return;
+        var hashes = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var row in signalAssets.EnumerateObject())
+            if (row.Value.TryGetProperty("configSha256", out var pin) && pin.GetString() is string digest)
+                hashes[row.Name] = digest;
+        if (supplement != null && File.Exists(supplement))
+        {
+            using var bank = JsonDocument.Parse(File.ReadAllBytes(supplement));
+            foreach (var row in bank.RootElement.GetProperty("assets").EnumerateObject())
+                if (signals.ContainsKey(row.Name))
+                    hashes[row.Name] = row.Value.GetProperty("config").GetProperty("sha256").GetString()!;
+        }
         foreach (var property in joins.EnumerateObject())
         {
             string kuid = property.Value.GetProperty("kuid").GetString()!;
             string digest = property.Value.GetProperty("configSha256").GetString()!;
             bool legacy = LegacyConfigHashes98.TryGetValue(kuid, out var expected);
-            if (!legacy && signalAssets.TryGetProperty(kuid, out var definition))
-                expected = definition.GetProperty("configSha256").GetString();
+            if (!legacy) hashes.TryGetValue(kuid, out expected);
             if (expected != digest || expected is null) continue;
 
             int index = property.Value.GetProperty("primary").GetInt32();

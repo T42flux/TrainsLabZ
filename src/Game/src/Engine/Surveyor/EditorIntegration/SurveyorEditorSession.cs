@@ -1237,9 +1237,22 @@ public SurveyorLocalContent18.Registration SaveAs18(SurveyorLocalContent18 actua
         return hit;
     }
     public void Select(SurveyorEditorActor actor){Ready();_=Source(actor.Session).Actor(actor.Id);Selection=actor;}
+    private IEnumerable<(SurveyorEditorActor Actor,SurveyorNativeCoordinate? Position)> WorldOriginActors98()
+    {
+        foreach (var row in _route.WorldOriginMarkers98()) yield return (new(false,row.Id),row.Position);
+        foreach (var row in _session.WorldOriginMarkers98()) yield return (new(true,row.Id),row.Position);
+    }
+
+    private void RequireSingleWorldOrigin98(SurveyorNativeKuid asset)
+    {
+        if (asset == SurveyorS1Source.WorldOriginResource98 && WorldOriginActors98().Any())
+            throw new InvalidOperationException("A World Origin marker already exists. Use Add/Move World Origin to move it.");
+    }
+
     public SurveyorEditorActor Create(bool session,SurveyorNativeKuid resource,SurveyorNativeCoordinate actualPosition,uint requestedYaw,byte layer)
     {
         Ready();
+        RequireSingleWorldOrigin98(resource);
         Destination(session, layer);
         LoadedPosition(actualPosition);
         var original = _resources.Resolve(resource);
@@ -1253,6 +1266,7 @@ public SurveyorLocalContent18.Registration SaveAs18(SurveyorLocalContent18 actua
         Ready();
         Editable(actor);
         var current = Source(actor.Session).Actor(actor.Id);
+        RequireSingleWorldOrigin98(current.Asset);
         if (SurveyorCompositeObs98.IsSupportedTag(current.Tag))
             return Create(actor.Session, current.Asset, actualPosition, current.YawBits, layer);
         Destination(actor.Session,layer);LoadedPosition(actualPosition);SurveyorEditorActor created=default;
@@ -1297,13 +1311,44 @@ public SurveyorLocalContent18.Registration SaveAs18(SurveyorLocalContent18 actua
             Selection = actor;
             return;
         }
-        var domain = actor.Session ? Domain.Session : Domain.Route;
+        BeginSceneryStroke98(actor.Session);
+        Selection = actor;
+    }
+
+    private void BeginSceneryStroke98(bool session)
+    {
+        var domain = session ? Domain.Session : Domain.Route;
         Source(domain).BeginStroke();
         _strokeBefore = _expected;
         _strokeSelection = Selection;
-        Selection = actor;
         _strokeDomain = domain;
     }
+
+    internal void BeginWorldOriginStroke98(bool session,byte layer,SurveyorNativeCoordinate position)
+    {
+        Ready();
+        Destination(session,layer);
+        LoadedPosition(position);
+        var markers = WorldOriginActors98().Take(2).ToArray();
+        if (markers.Length > 1 || markers.Length == 1 && markers[0].Position is null)
+            throw new NotSupportedException("The saved World Origin marker is ambiguous or unsupported.");
+        _ = _resources.Resolve(SurveyorS1Source.WorldOriginResource98);
+        if (markers.Length == 1)
+        {
+            BeginPoseStroke(markers[0].Actor);
+            PreviewPose(position);
+            return;
+        }
+
+        // Use the same native constructor and owner as normal scenery. Keep the
+        // new marker and any held movement in a single undoable OBS stroke.
+        BeginSceneryStroke98(session);
+        var source = Source(session);
+        Selection = new SurveyorEditorActor(session,source.Create(SurveyorS1Source.WorldOriginResource98,position,0,layer));
+        Observe(Capture());
+        Publish();
+    }
+
     public void PreviewPose(SurveyorNativeCoordinate position,uint? requestedYaw=null)
     {
         Ready(false);if(_strokeDomain is not {} domain||domain==Domain.Terrain||Selection is not {} actor)throw new InvalidOperationException("No selected scenery stroke.");Editable(actor);LoadedPosition(position);

@@ -47,8 +47,10 @@ public static class RouteCatalogues98
         IReadOnlyDictionary<string, string> Pending);
     public sealed record Gap(string Kind, string File, string Problem);
 
-    private static readonly ConcurrentDictionary<string, Declaration> declared = new(StringComparer.Ordinal);
-    private static readonly ConcurrentDictionary<string, byte> seenDirectories = new(StringComparer.OrdinalIgnoreCase);
+    private sealed record Selection(string Directory, Declaration? Declaration);
+    private static readonly ConcurrentDictionary<string, Selection> active = new(StringComparer.Ordinal);
+    private static readonly StringComparison PathComparison = OperatingSystem.IsWindows()
+        ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
     // Stock routes and the two imported routes with their own readers are complete by construction.
     private static readonly HashSet<string> dedicated = new(StringComparer.Ordinal)
@@ -58,7 +60,7 @@ public static class RouteCatalogues98
         HighlandProfile4Placement98.Map, HighlandCompoundDriver98.Map,
     };
 
-    public static Declaration? Find(string map) => declared.TryGetValue(map, out var value) ? value : null;
+    public static Declaration? Find(string map) => active.TryGetValue(map, out var value) ? value.Declaration : null;
 
     /// <summary>Read and verify a route's declaration, or forget an earlier one when the route has none.
     /// AssetLoader calls this for every route it loads.</summary>
@@ -66,30 +68,32 @@ public static class RouteCatalogues98
     {
         string assets = Path.GetFullPath(assetsDir);
         string mapDirectory = Path.Combine(assets, "maps", map);
-        seenDirectories[mapDirectory] = 0;
         string path = Path.Combine(mapDirectory, FileName);
-        if (!System.IO.File.Exists(path))
+        active.TryGetValue(map, out var previous);
+        try
         {
-            declared.TryRemove(map, out _);
-            return null;
+            var declaration = System.IO.File.Exists(path) ? Read(assets, map, path) : null;
+            active[map] = new(mapDirectory, declaration);
+            return declaration;
         }
-        var declaration = Read(assets, map, path);
-        declared[map] = declaration;
-        return declaration;
+        catch
+        {
+            if (previous != null && string.Equals(mapDirectory, previous.Directory, PathComparison))
+                ((ICollection<KeyValuePair<string, Selection>>)active).Remove(new(map, previous));
+            throw;
+        }
     }
 
     /// <summary>Register once for callers that receive only a <c>maps/&lt;id&gt;</c> folder.</summary>
     public static void EnsureRegistered(string mapDirectory)
     {
         string full = Path.GetFullPath(Path.TrimEndingDirectorySeparator(mapDirectory));
-        if (seenDirectories.ContainsKey(full)) return;
         string? parent = Path.GetDirectoryName(full);
-        if (parent is null || !string.Equals(Path.GetFileName(parent), "maps", StringComparison.OrdinalIgnoreCase))
-        {
-            seenDirectories[full] = 0;
+        if (parent is null || !string.Equals(Path.GetFileName(parent), "maps", PathComparison)) return;
+        string map = Path.GetFileName(full);
+        if (active.TryGetValue(map, out var previous) && string.Equals(full, previous.Directory, PathComparison))
             return;
-        }
-        Register(Path.GetDirectoryName(parent)!, Path.GetFileName(full));
+        Register(Path.GetDirectoryName(parent)!, map);
     }
 
     /// <summary>The declared file for <paramref name="kind"/>, relative to that kind's stock directory,
@@ -235,7 +239,7 @@ public static class RouteCatalogues98
 
     private static (string Relative, string Sha256)? Resolve(string map, string kind)
     {
-        if (!declared.TryGetValue(map, out var declaration) || !declaration.Catalogues.TryGetValue(kind, out var entry))
+        if (Find(map) is not { } declaration || !declaration.Catalogues.TryGetValue(kind, out var entry))
             return null;
         var info = Kinds.First(item => item.Name == kind);
         return (string.Concat(Enumerable.Repeat("../", info.Depth)) + "maps/" + map + "/" + entry.File, entry.Sha256);

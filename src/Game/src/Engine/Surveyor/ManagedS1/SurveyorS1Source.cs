@@ -153,20 +153,22 @@ public sealed partial class SurveyorS1Source : IDisposable
         return result;
     }
 
-    internal IEnumerable<SurveyorNativeCoordinate?> WorldOriginMarkers98()
+    // ANG1 startup 0x181f58 binds this exact stock scenery asset.
+    internal static readonly SurveyorNativeKuid WorldOriginResource98 = new(60014, 44179);
+
+    internal IEnumerable<(uint Id, SurveyorNativeCoordinate? Position)> WorldOriginMarkers98()
     {
         Ready();
         foreach (var row in _currentObsRows98)
         {
-            // ANG1 startup 0x181f58 binds this exact stock scenery asset.
-            if (row.Asset is not { Content: 60014, PackedUser: 44179 }) continue;
+            if (row.Asset != WorldOriginResource98) continue;
             SurveyorNativeCoordinate? position = null;
             if (row.Tag is 0x6d4f424a or 0x6d6f6273)
             {
                 try { position = SurveyorNativeRecords.ReadActorFrame98(_bytes, row).Position; }
                 catch (Exception error) when (error is InvalidDataException or NotSupportedException or ArgumentException) { }
             }
-            yield return position;
+            yield return (row.Id, position);
         }
     }
 

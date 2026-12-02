@@ -16,7 +16,7 @@ numbered "bogeys" entries in that order. A single entry goes on every a.bogN poi
 declare one "bogey" tag and the port's stock catalogue; otherwise entry i goes on a.bog<i>. Reversed entries and any
 other count are refused until traced.
 
-Scope: unpowered traincars with the stock enginespec, original static or animated trucks, and no additional scripted,
+Scope: unpowered traincars with an original Classic enginespec, static or animated trucks, and no additional scripted,
 cab, sound or mesh-slot receivers. The preparer supports empty queues with one accepted Product each and records
 approved substitutions. Each refusal identifies the unsupported source data.
 
@@ -37,7 +37,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from check_vehicle_import98 import CLASSIC_MAX_BUILD, Locator, kuid_of, safe, truthy  # noqa: E402
+from check_vehicle_import98 import CLASSIC_MAX_BUILD, Locator, kuid_of, parse_full_kuid, safe, truthy  # noqa: E402
 from import_local_kuid98 import SOURCE_ERRORS, checked_key, label, rights_restricted, safe_member, scalar, write_json  # noqa: E402
 from classic_vehicle_materials98 import ClassicVehicleConversion  # noqa: E402
 from prepare_local_vehicle98 import gl, levels  # noqa: E402
@@ -135,7 +135,7 @@ def bogey_entries(cfg):
         index += 1
 
 
-def prepare(vehicle, output, stock_physics=STOCK_PHYSICS, product_bindings=None):
+def prepare(vehicle, output, stock_physics=STOCK_PHYSICS, product_bindings=None, engine_providers=()):
     from build55_crossing_anim import Kin
     from build_vehicle_animation_resources74 import skeleton
 
@@ -145,10 +145,12 @@ def prepare(vehicle, output, stock_physics=STOCK_PHYSICS, product_bindings=None)
     receipt = {"vehicle": label(vehicle), "resolutions": {}}
     with ExitStack() as scope, tempfile.TemporaryDirectory(prefix=".fresh-vehicle-") as scratch:
         locator = Locator(scope)
+        obsolete_engines = locator.obsolete_bindings(engine_providers)
         scratch = Path(scratch)
 
         def source(role, key, kind):
-            found, how, where = locator.resolve(key, maximum_build=CLASSIC_MAX_BUILD)
+            found, how, where = locator.resolve_dependency(key, obsolete_engines) if role == "engine" else (
+                locator.resolve(key, maximum_build=CLASSIC_MAX_BUILD))
             if found is None:
                 detail = "is in no indexed source" if how == "missing" else how
                 raise ValueError(f"{role} {label(key)} {detail}")
@@ -211,8 +213,11 @@ def prepare(vehicle, output, stock_physics=STOCK_PHYSICS, product_bindings=None)
         engine, engine_cfg, engine_key, engine_prepared = source("engine", engine_ref, "engine")
         stock_engine = engines.get(f"{engine_key[0]}:{engine_key[1]}")
         engine_sha = digest(engine.read("config.chump"))
-        if stock_engine is None or stock_engine.get("sha256") != engine_sha:
-            raise ValueError(f"Enginespec {label(engine_key)} is not the stock physics catalogue's (step 4)")
+        aliases = engine_cfg.get("obsolete-table", {})
+        if engine_key != engine_ref and (
+                not isinstance(aliases, dict) or engine_ref not in {kuid_of(value) for value in aliases.values()}):
+            raise ValueError(f"Enginespec {label(engine_key)} omits the authored obsolete binding for {label(engine_ref)}")
+        prepared_engine = engine_key != engine_ref or stock_engine is None or stock_engine.get("sha256") != engine_sha
 
         entries = bogey_entries(cfg)
         if not entries:
@@ -334,7 +339,7 @@ def prepare(vehicle, output, stock_physics=STOCK_PHYSICS, product_bindings=None)
         for role, (product, owner) in queue_sources.items():
             sources[role] = dict(owner.provenance(), members={"config.chump": product.pins["config.chump"]})
         spec = {"schema": "trainzlab-local-vehicle-preparation/2", "kuid": list(vehicle),
-                "name": scalar(cfg, "username", scalar(cfg, "name")), "massKg": mass, "enginespec": list(engine_key),
+                "name": scalar(cfg, "username", scalar(cfg, "name")), "massKg": mass, "enginespec": list(engine_ref),
                 "origin": scalar(cfg, "origin", ""), "company": scalar(cfg, "company", ""),
                 "description": scalar(cfg, "description", ""), "engineConfigSha256": engine_sha,
                 "materials": cv.materials, "meshesSha256": digest((stage / "meshes.bin").read_bytes()),
@@ -344,6 +349,8 @@ def prepare(vehicle, output, stock_physics=STOCK_PHYSICS, product_bindings=None)
                 "bogeyMounts": {"entries": len(entries), "points": count, "rule": "single entry on every point"
                                 if len(entries) == 1 else "entry i on a.bog<i>"},
                 "resolutions": receipt["resolutions"]}
+        if prepared_engine:
+            spec["engineProvider"] = list(engine_key)
         if cv.bump_bank:
             (stage / "bump_tangents.bin").write_bytes(cv.bump_bank)
             spec["bumpTangentsSha256"] = digest(cv.bump_bank)
@@ -360,13 +367,15 @@ def main(argv=None):
     parser.add_argument("--vehicle", required=True, help="user:content:revision")
     parser.add_argument("--out", required=True, type=Path, help="fresh package folder, named user-content-revision")
     parser.add_argument("--product-bindings", type=Path, help="original Product resolver selections with config hashes")
+    parser.add_argument("--engine-provider", action="append", type=parse_full_kuid, default=[],
+                        help="exact Classic Engine source with the authored obsolete-table")
     args = parser.parse_args(argv)
     key = checked_key(*map(int, args.vehicle.split(":")))
     if args.out.name != "-".join(map(str, key)):
         parser.error("The package folder must be named user-content-revision")
     try:
         choices = json.loads(args.product_bindings.read_bytes())["providers"] if args.product_bindings else None
-        spec = prepare(key, args.out, product_bindings=choices)
+        spec = prepare(key, args.out, product_bindings=choices, engine_providers=args.engine_provider)
     except SOURCE_ERRORS as error:
         print(json.dumps({"vehicle": args.vehicle, "refused": str(error)}))
         return 2

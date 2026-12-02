@@ -146,6 +146,9 @@ public static partial class AssetLoader
         string mapDir = Path.GetDirectoryName(Path.Combine(assetsDir,
             mapManifestRel.Replace('/', Path.DirectorySeparatorChar)))!;
 
+        var classicFreeDrive = routeQuickDrive115
+            ? TrainzLab.Engine.ClassicLocalFreeDrive98.Read(assetsDir, wantedMap, Path.Combine(mapDir, "manifest.json"))
+            : null;
         bool overlap = wantedMap == "rosworth-vale-sp2" && TrainzLab.Engine.RoutePreparation926.AllowPreparedGeometry97f11;
         using var nativeMap = overlap
             ? new TrainzLab.Engine.RoutePreparation926.Joined<(AuthoredRouteData? Route, AuthoredTerrainData? Terrain)>(() =>
@@ -671,6 +674,7 @@ public static partial class AssetLoader
         if(scene.NativeVehicleInitialInputs is {} vehicleInputs)
             TrainzLab.Engine.NativeProductionVehicleInputs.BindSidecarContacts(scene,vehicleInputs);
         if(routeQuickDrive115)scene.BindRouteQuickDrive115(exportedModels115);
+        scene.ClassicFreeDrive98 = classicFreeDrive;
         if (groundSourcePin?.Result is { } pin)
             TrainzLab.Engine.PreparedGeometry97f11.StoreSourcePin(scene, pin);
         return scene;

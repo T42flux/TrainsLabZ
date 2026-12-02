@@ -85,6 +85,13 @@ public sealed partial class SurveyorEditorDesktop
 
     private void ClearTool96() { CancelPointer96(); _tool96 = null; CurveRadius96 = null; }
     private void SelectTool96(string com) { Cancel(); ClearTrackDraft90(); _tool96 = com; Status = ""; }
+
+    internal bool WorldOriginToolArmed98 => _tool96 == "WOAD";
+    internal void ArmWorldOriginTool98()
+    {
+        SelectTool96("WOAD");
+        Status = "Point at the terrain to position World Origin.";
+    }
     private (Action? Run, bool Enabled, bool On) Tool96Command(string com, bool enabled = true) => (() =>
     {
         if (_tool96 == com) DeactivateWorldTool98();
@@ -171,6 +178,7 @@ public sealed partial class SurveyorEditorDesktop
         "ESEC" => "Add section", "DSEC" => "Delete section", "DSBX" => "Select area", "DGET" => "Get displacement",
         "PGET" => "Get texture", "SLBX" => "Select area", "AUTO" => "Toggle traffic", "OAHT" => "Adjust height", "OPRO" => "Edit properties",
         "SPRO" => "Spline properties", "TPRO" => "Track properties", "TMPR" => "Define name", "TOGJ" => "Junction direction", "GECU" => "Show curve radius",
+        "WOAD" => "Add/Move World Origin",
         "OSHT" or "TSHT" => "Adjust spline height", "OSPD" or "TSPD" => "Delete spline point", "OSPI" or "TSPI" => "Insert spline point",
         "OSPF" or "TSPF" => "Smooth spline height", "OGVH" or "GEVH" => "Get vertex height", "OAVH" or "APVH" => "Apply vertex height",
         "ORGR" or "CGRA" => "Remove gradient", "GEGR" => "Get gradient", "APGR" => "Apply gradient", "TRGT" => "Get trigger radius",
@@ -311,6 +319,12 @@ public sealed partial class SurveyorEditorDesktop
         switch (tool)
         {
             case "TPLC": PlaceTrackside97Tool(ray); return true; // build97
+            case "WOAD":
+                if (Ground(ray) is not { } origin) { Status = "No current terrain triangle under pointer."; return true; }
+                _pointer96 = _stroke96Pose = true;
+                try { _editor.BeginWorldOriginStroke98(SessionScope,ActiveLayer,origin); }
+                catch (Exception error) when (InputError(error)) { CancelPointer96(); throw; }
+                return true;
             case "HTGT":
                 if (hit is null) { Status = "No terrain under the pointer."; return true; }
                 HeightValue96 = hit.Position.Y; Status = "Height: " + HeightValue96.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + " m"; return true;
@@ -480,6 +494,9 @@ public sealed partial class SurveyorEditorDesktop
         switch (_tool96)
         {
             case "XMOV": PreviewTrainMove98(ray); return;
+            case "WOAD":
+                if (moved && Ground(ray) is { } origin) _editor.PreviewPose(origin);
+                return;
             case "TracksideMove":
                 if (moved) _editor.PreviewTracksideMove98(ray,_viewCamera90,_viewSize90);
                 return;

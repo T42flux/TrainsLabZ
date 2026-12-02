@@ -987,6 +987,8 @@ public sealed partial class TrainzLabWindow
                 string stateRoot93 = UserSessionSourceCoordinator93.StateRoot(_options.StateDir);
                 var assets=AssetLoader.Load(actualAssets93,session.RouteId,session.RouteQuickDrive115 || northbayFirstSave94,
                     stateRoot93);
+                if (session.ClassicFreeDriveSha98 is { } localSha && assets.ClassicFreeDrive98?.Sha256 != localSha)
+                    throw new InvalidDataException("The selected Local Free Drive preparation has changed.");
                 string? actualProfile93=userPlan93?.Row.Base.RuntimeSessionId??session.AuthoredProfileId;
                 if (northbayFirstSave94)
                     assets=NorthbayFirstSaveEditor98.Bind(assets,stateRoot93);

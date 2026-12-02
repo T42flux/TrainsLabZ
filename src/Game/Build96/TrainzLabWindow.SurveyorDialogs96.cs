@@ -1516,7 +1516,7 @@ public sealed partial class TrainzLabWindow
             };
             ShowSurveyorDialog96(warning, environmentChild: true);
         };
-        d.Commands["WOAD"] = () => { CloseSurveyorDialog96(false); OpenSurveyorDialog96("Origin", null); };
+        d.Commands["WOAD"] = () => { CloseSurveyorDialog96(false); desktop.ArmWorldOriginTool98(); };
         d.Commands["WOED"] = () => { CloseSurveyorDialog96(false); OpenSurveyorDialog96("Origin", null); };
         d.Commands["WOFD"] = () => { CloseSurveyorDialog96(false); FindSurveyorWorldOrigin98(); };
         foreach (string tool in new[] { "CL_A", "CL_M", "CL_D" })
