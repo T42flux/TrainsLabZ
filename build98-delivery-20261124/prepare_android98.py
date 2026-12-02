@@ -245,7 +245,7 @@ if revision98.isdecimal() and int(revision98) >= 492:
     apply_android_prepared_kuid_folder_host98(out, desktop)
     apply_android_raw_classic_consist_host98(out, desktop)
     apply_android_raw_classic_ground_host98(out, desktop)
-if revision98.isdecimal() and int(revision98) >= 756:
+if revision98.isdecimal() and int(revision98) >= 757:
     apply_android_folder_only_import_picker98(out)
 """ + anchor)
 anchor = "newProps.write(out/'NewContent.props', encoding='utf-8')"

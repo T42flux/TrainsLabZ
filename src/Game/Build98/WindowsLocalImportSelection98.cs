@@ -11,15 +11,15 @@ internal static class WindowsLocalImportSelection98
     private static readonly Guid FileOpenDialogClass = new("DC1C5A9C-E88A-4DDE-A5A1-60F82A20AEF7");
 
     [SupportedOSPlatform("windows")]
-    internal static Task<string?> PickAndStage(string? state, nint owner, bool folder)
+    internal static Task<string?> PickAndStage(string? state, nint owner)
     {
         var completion = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var picker = new Thread(() =>
         {
             try
             {
-                string? startingFolder = folder ? PlayerDataLayout98.ClassicHashWorkspace98(state) : null;
-                string? selected = Pick(owner, folder, startingFolder);
+                string startingFolder = PlayerDataLayout98.ClassicHashWorkspace98(state);
+                string? selected = Pick(owner, startingFolder);
                 completion.SetResult(selected is null ? null : StageSelection(state, selected));
             }
             catch (Exception error) { completion.SetException(error); }
@@ -30,27 +30,22 @@ internal static class WindowsLocalImportSelection98
     }
 
     [SupportedOSPlatform("windows")]
-    private static string? Pick(nint owner, bool folder, string? startingFolder)
+    private static string? Pick(nint owner, string startingFolder)
     {
         var dialog = (IFileDialog)Activator.CreateInstance(Type.GetTypeFromCLSID(FileOpenDialogClass, throwOnError: true)!)!;
         try
         {
             dialog.GetOptions(out uint options);
-            dialog.SetOptions(options | ForceFileSystem | (folder ? PickFolders : 0));
-            dialog.SetTitle(folder ? "Import asset folder" : "Import asset file");
+            dialog.SetOptions(options | ForceFileSystem | PickFolders);
+            dialog.SetTitle("Import KUID or hash folder");
             dialog.SetOkButtonLabel("Import");
-            if (startingFolder is not null)
+            Guid shellItem = typeof(IShellItem).GUID;
+            int hr = SHCreateItemFromParsingName(startingFolder, 0, in shellItem, out nint defaultFolder);
+            if (hr >= 0)
             {
-                Guid shellItem = typeof(IShellItem).GUID;
-                int hr = SHCreateItemFromParsingName(startingFolder, 0, in shellItem, out nint defaultFolder);
-                if (hr >= 0)
-                {
-                    try { dialog.SetDefaultFolder(defaultFolder); }
-                    finally { Marshal.Release(defaultFolder); }
-                }
+                try { dialog.SetDefaultFolder(defaultFolder); }
+                finally { Marshal.Release(defaultFolder); }
             }
-            if (!folder)
-                dialog.SetFileTypes(1, [new() { Name = "Trainz asset files", Pattern = "*.cdp;*.cdp2;*.tlkuid;*.zip;*.chump" }]);
             int result = dialog.Show(owner);
             if (result == Cancelled) return null;
             Marshal.ThrowExceptionForHR(result);
@@ -71,22 +66,21 @@ internal static class WindowsLocalImportSelection98
         string source = Path.TrimEndingDirectorySeparator(Path.GetFullPath(selected));
         UserSessionRegistry93.NoLinks(source);
         string name = Path.GetFileName(source);
-        bool folder = Directory.Exists(source);
-        if (name.Length == 0 || !folder && (!File.Exists(source) || !IsArchive(source)))
-            throw new InvalidDataException("Choose a Trainz asset file, an asset folder or a hash folder.");
-        bool scene = folder && PreparedRuntimeScenes98.IsWindowsSceneDrop98(source);
-        bool prepared = scene || folder && (File.Exists(Path.Combine(source, "package.json")) ||
+        if (name.Length == 0 || !Directory.Exists(source))
+            throw new InvalidDataException("Choose a KUID folder or a Trainz hash folder.");
+        bool scene = PreparedRuntimeScenes98.IsWindowsSceneDrop98(source);
+        bool prepared = scene || File.Exists(Path.Combine(source, "package.json")) ||
             File.Exists(Path.Combine(source, PartitionedNativeProfileImports98.CaptureName)) ||
-            File.Exists(Path.Combine(source, PreparedLegacyMapImports98.ReceiptName)));
-        if (folder && !prepared && !PartitionedNativeProfileImports98.IsClassicSourceDrop98(source))
-            throw new InvalidDataException("This folder contains no supported asset, hash bucket or prepared package.");
+            File.Exists(Path.Combine(source, PreparedLegacyMapImports98.ReceiptName));
+        if (!prepared && !PartitionedNativeProfileImports98.IsClassicSourceDrop98(source))
+            throw new InvalidDataException("This folder contains no supported KUID content or hash bucket.");
 
         string editing = PlayerDataLayout98.Editing(state);
         string inbox = Path.Combine(editing, "kuid-inbox");
         string destination = Path.Combine(inbox, name);
         if (string.Equals(source, Path.GetFullPath(destination), StringComparison.OrdinalIgnoreCase))
             return name;
-        if (folder && IsWithin(source, inbox))
+        if (IsWithin(source, inbox))
             throw new InvalidDataException("Choose the asset or hash folder inside the selected directory.");
         UserSessionRegistry93.NoLinks(inbox);
         Directory.CreateDirectory(inbox);
@@ -98,18 +92,9 @@ internal static class WindowsLocalImportSelection98
         try
         {
             string copy = Path.Combine(staging, name);
-            if (folder)
-            {
-                Directory.CreateDirectory(copy);
-                CopyMembers(source, copy, prepared, scene);
-                Directory.Move(copy, destination);
-            }
-            else
-            {
-                using (var input = File.OpenRead(source))
-                    CopyMember(input, copy, LocalKuidPackage98.MaximumArchiveBytes);
-                File.Move(copy, destination);
-            }
+            Directory.CreateDirectory(copy);
+            CopyMembers(source, copy, prepared, scene);
+            Directory.Move(copy, destination);
         }
         finally { Directory.Delete(staging, recursive: true); }
         return name;
@@ -150,25 +135,15 @@ internal static class WindowsLocalImportSelection98
             !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal);
     }
 
-    private static bool IsArchive(string path) => Path.GetExtension(path).ToLowerInvariant()
-        is ".cdp" or ".cdp2" or ".tlkuid" or ".zip" or ".chump";
-
     [DllImport("shell32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
     private static extern int SHCreateItemFromParsingName(string path, nint bindContext, in Guid type, out nint item);
-
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct FilterSpec
-    {
-        [MarshalAs(UnmanagedType.LPWStr)] public string Name;
-        [MarshalAs(UnmanagedType.LPWStr)] public string Pattern;
-    }
 
     // IFileDialog inherits IModalWindow.Show. Keep the COM vtable order.
     [ComImport, Guid("42F85136-DB7E-439C-85F1-E4075D135FC8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface IFileDialog
     {
         [PreserveSig] int Show(nint owner);
-        void SetFileTypes(uint count, [MarshalAs(UnmanagedType.LPArray, SizeParamIndex = 0)] FilterSpec[] types);
+        void SetFileTypes(uint count, nint types);
         void SetFileTypeIndex(uint index);
         void GetFileTypeIndex(out uint index);
         void Advise(nint events, out uint cookie);

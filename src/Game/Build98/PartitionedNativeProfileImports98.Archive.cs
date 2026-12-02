@@ -114,10 +114,6 @@ public static partial class PartitionedNativeProfileImports98
 
     internal static bool IsClassicSourceDrop98(string source)
     {
-        if (File.Exists(source))
-            return Path.GetExtension(source).Equals(".cdp", StringComparison.OrdinalIgnoreCase) ||
-                Path.GetExtension(source).Equals(".cdp2", StringComparison.OrdinalIgnoreCase) ||
-                Path.GetExtension(source).Equals(".chump", StringComparison.OrdinalIgnoreCase);
         if (!Directory.Exists(source) || (File.GetAttributes(source) & FileAttributes.ReparsePoint) != 0) return false;
         if (HashBucket(Path.GetFileName(source)) || File.Exists(Path.Combine(source, "config.txt")) ||
             File.Exists(Path.Combine(source, "config.chump"))) return true;
