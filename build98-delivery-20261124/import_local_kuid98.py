@@ -569,10 +569,12 @@ class Conversion:
         self.images.setdefault(name, png)
         return "addons/textures/" + name
 
-    def add_material(self, name, texture, color, double_sided=False):
+    def add_material(self, name, texture, color, double_sided=False, finish=None):
         material = {"name": name, "texture": texture, "baseColor": color, "doubleSided": double_sided}
+        if finish is not None:
+            material["classicFinish"] = finish
         for prior in self.materials:
-            if all(prior[key] == value for key, value in material.items()):
+            if prior == dict(material, id=prior["id"]):
                 return prior["id"]
         index = len(self.materials)
         self.materials.append(dict(material, id=index))
@@ -589,8 +591,24 @@ class Conversion:
             return matches[0]
         raise ValueError(f"Expected one authored IM/PM mesh at {reference}")
 
+    def add_classic_finish(self, material, terms, parent):
+        bindings = terms["textures"]
+        roles = {entry["type"]: entry for entry in bindings}
+        specular = terms.get("specular", ())
+        shininess = terms.get("shininess", -1)
+        if (len(bindings) != 2 or roles.keys() != {1, 9} or roles[1]["amount"] != 1 or
+                not 0 <= roles[9]["amount"] <= 1 or len(specular) != 3 or not all(0 <= value <= 1 for value in specular) or
+                not math.isfinite(shininess) or shininess < 0 or terms.get("props") or terms.get("opacity") != 1 or
+                terms.get("ambient") != terms.get("diffuse") or tuple(terms.get("emissive", ())) != (0, 0, 0)):
+            raise ValueError(f"Unsupported authored diffuse/finish contract for {material['name']}")
+        routed = [dict(type=entry["type"], source=entry["path"], amount=entry["amount"],
+                       texture=self.texture(entry["path"], parent)) for entry in bindings]
+        diffuse, = (entry["texture"] for entry in routed if entry["type"] == 1)
+        return self.add_material(material["name"], diffuse, material["color"], material["doubleSided"],
+                                 dict(textures=routed, specular=specular, shininess=shininess))
+
     def add_mesh(self, reference, name, *, shared_texture_binding=False, typed_bumps=None, rigid_root=None,
-                 plain_trackside=False, signal_lamps=None):
+                 plain_trackside=False, signal_lamps=None, typed_finishes=False):
         path = self.resolve_mesh(reference)
         blob = self.files[path].read_bytes()
         if len(blob) < 8 or struct.unpack_from("<I", blob, 4)[0] != len(blob) - 8:
@@ -613,7 +631,8 @@ class Conversion:
             if plain_trackside and material_type != "onetex":
                 raise ValueError(f"Track Object material requires its own renderer contract: {material['name']}")
             bump = typed_bumps is not None and material_type == "tbumptex"
-            if not bump and (len(textures) > 1 or material_type not in ("onetex", "notex", "reflect", "gloss")):
+            finish = typed_finishes and material_type in ("reflect", "gloss") and len(chunk["material"]["textures"]) > 1
+            if not (bump or finish) and (len(textures) > 1 or material_type not in ("onetex", "notex", "reflect", "gloss")):
                 raise ValueError(f"Material requires its own renderer contract: {material['name']}")
             if material_type == "onetex" and not textures:
                 raise ValueError(f"Missing authored texture binding for {material['name']} in {path}")
@@ -636,6 +655,8 @@ class Conversion:
                                         tangents=[(x, z, -y) for x, y, z in tangents],
                                         terms={field: terms[field] for field in ("ambient", "diffuse", "specular",
                                                                                 "emissive", "opacity", "shininess")}))
+            elif finish:
+                mid = self.add_classic_finish(material, chunk["material"], parent)
             else:
                 texture = self.texture(textures[0] if textures else None, parent)
                 mid = self.add_material(material["name"], texture, material["color"], material["doubleSided"])
@@ -883,7 +904,7 @@ def convert(source, payload, output):
                 raise ValueError("No authored scenery mesh reference")
             lamps = [] if source.kind == "mosignal" else None
             parts = [part for ref in refs for part in c.add_mesh(
-                ref, source.name, plain_trackside=trackside, signal_lamps=lamps)]
+                ref, source.name, plain_trackside=trackside, signal_lamps=lamps, typed_finishes=not trackside)]
             if trackside:
                 row["trackside"] = {"offset": trackside_number(source, "trackside"),
                                     "meshFiles": [part["file"] for part in parts]}
@@ -920,7 +941,7 @@ def convert(source, payload, output):
             references = {"body": simple_track[0]} if simple_track is not None else {
                 role: scalar(cfg, field) for role, field in (("body", "asset-filename"), ("initiator", "initiator"),
                                                            ("divider", "divider"), ("terminator", "terminator"))}
-            roles = {role: c.add_mesh(ref, source.name) for role, ref in references.items() if ref}
+            roles = {role: c.add_mesh(ref, source.name, typed_finishes=not river) for role, ref in references.items() if ref}
             if "body" not in roles:
                 raise ValueError("Legacy spline has no authored body mesh reference")
             if river and scalar(cfg, "light", 1) in (0, "0"):

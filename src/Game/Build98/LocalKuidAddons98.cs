@@ -143,12 +143,21 @@ public static partial class AssetLoader
             kind == "scenery" && SurveyorGlobalPalette97f10.TryGet(key, out _))
             throw new InvalidDataException("KUID is already present in installed content.");
 
-        var localMaterials = ParseMaterials(row.GetProperty("materials"));
+        var materialRows = row.GetProperty("materials");
+        var localMaterials = ParseMaterials(materialRows);
+        var authoredFinishes = ReadClassicMeshFinishes98(materialRows, localMaterials);
+        if (authoredFinishes.Count != 0 && kind is not ("scenery" or "track"))
+            throw new InvalidDataException("Classic mesh finishes require ordinary scenery or spline geometry.");
         if (localMaterials.Count == 0 || localMaterials.Any(m => !LocalTexturePath98(m.Texture) ||
             !float.IsFinite(m.BaseColor.X) || !float.IsFinite(m.BaseColor.Y) ||
             !float.IsFinite(m.BaseColor.Z) || !float.IsFinite(m.BaseColor.W)))
             throw new InvalidDataException("Invalid add-on material or texture path.");
         var missing = localMaterials.Where(m => !textures.ContainsKey(m.Texture!)).ToList();
+        missing.AddRange(authoredFinishes.Where(finish => !textures.ContainsKey(finish.Value.Map))
+            .Select(finish => new MaterialData
+            {
+                Id = finish.Key, Name = localMaterials[finish.Key].Name, Texture = finish.Value.Map
+            }));
 #if TRAINZLAB_SURVEYOR_90S1
         LocalTrackSignal98? localSignal = null;
         if (kind == "trackside" && row.GetProperty("trackside").TryGetProperty("signal", out var definition))
@@ -231,7 +240,10 @@ public static partial class AssetLoader
             {
                 Id = materials.Count, Name = material.Name, Texture = material.Texture,
                 BaseColor = material.BaseColor, DoubleSided = material.DoubleSided,
-                UnlitAlphaSurface98 = material.UnlitAlphaSurface98
+                UnlitAlphaSurface98 = material.UnlitAlphaSurface98,
+                InstalledSceneryFinish98 = authoredFinishes.TryGetValue(material.Id, out var finish)
+                    ? finish.Bind(localImages.TryGetValue(finish.Map, out var environmentImage) ? environmentImage : textures[finish.Map])
+                    : null
             });
         foreach (var (path, image) in localImages) textures.Add(path, image);
     }

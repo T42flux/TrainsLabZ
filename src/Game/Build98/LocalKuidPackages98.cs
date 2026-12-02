@@ -256,7 +256,8 @@ public static partial class AssetLoader
 
             // Validate every destination before the first move. Any orphan from an interrupted publication
             // is reused only if every path and byte agrees with this exact package.
-            var textureReferences = previewMaterials.Select(material => material.Texture);
+            var textureReferences = previewMaterials.Select(material => material.Texture)
+                .Concat(previewMaterials.Select(material => material.InstalledSceneryFinish98?.Map?.Path));
 #if TRAINZLAB_SURVEYOR_90S1
             textureReferences = textureReferences.Concat(preview.Trackside.Values
                 .SelectMany(entry => entry.LocalSignal98?.Lamps ?? [])

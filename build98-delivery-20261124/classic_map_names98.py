@@ -98,7 +98,7 @@ def build_map_names(obs: bytes, track: bytes, route_kuid: str) -> dict:
         rows, cameras = map_names8(obs, handles)
     else:
         raise ValueError("Expected an original Classic OBS8 or OBS9 v5 bank")
-    if not 1 <= len(rows) <= 150000 or any(len(row[4]) > 4096 for row in rows):
+    if len(rows) > 150000 or any(len(row[4]) > 4096 for row in rows):
         raise ValueError("Original actor names exceed the external Map catalogue bounds")
     return dict(schema="trainzlab-external-map-names/1", routeKuid=route_kuid, trackSha256=sha256(track).hexdigest(),
                 sourceObsSha256=sha256(obs).hexdigest(), actors=rows, cameras=cameras)

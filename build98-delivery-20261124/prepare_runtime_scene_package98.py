@@ -36,6 +36,8 @@ def prepare(plan_path, output):
         source = (plan_path.parent / archive).resolve(strict=True)
         if source.suffix.lower() != ".tlkuid" or not re.fullmatch("[a-f0-9]{64}", digest):
             raise ValueError(f"Invalid companion package declaration: {archive}")
+        if source.stat().st_size > 256 * 1024 * 1024:
+            raise ValueError(f"Companion archive exceeds the portable package size limit: {archive}")
         pinned(source, digest)
         relative = (map_dir / "companion-packages" / f"{digest}.tlkuid").as_posix()
         if relative in originals:

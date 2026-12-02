@@ -405,6 +405,9 @@ def build(assets, map_id, config_paths, elf, scene_changes=None, compound_layout
     except ValueError as error:
         registry_changed = False
         signal_registry_error = error
+    windows = []
+    if not trackside:
+        receipt["triggers"] = dict(windows=0, byKuid={}, legacyTrackmarkAliases=0, held=[], refused=[])
     if instances:
         existing = {row["id"]: row for row in registry["objects"]}
         by_attachment = {row["recordOffset"]: row for row in attachments}
@@ -414,7 +417,7 @@ def build(assets, map_id, config_paths, elf, scene_changes=None, compound_layout
         aliases = match_legacy_trackmark_owners(registry, instances, attachments, legacy_rows)
         if aliases:
             name_data["trackmarkAliases"] = [[owner["routeId"], actor] for actor, owner in aliases.items()]
-        windows, held, refused = [], [], []
+        held, refused = [], []
         for row in instances:
             role = row["role"]
             if role in ("speedboard", "nullResource", "crossingBoard"):
@@ -490,7 +493,7 @@ def build(assets, map_id, config_paths, elf, scene_changes=None, compound_layout
         junctionSourceMembers={name: effective_digest(name) for name in ("source_scenery.json", "source_attachments.json")})
     scene_changes["manifest.json"] = compact_bytes(manifest)
 
-    if instances:
+    if instances or not trackside:
         bank, reason = restriction_bank(mounts, by_offset, configs, classified, receipt["obsSha256"],
                                         receipt["trackSha256"], effective_digest(LEDGER[0]), route_kuid)
         if bank is not None:
@@ -502,7 +505,7 @@ def build(assets, map_id, config_paths, elf, scene_changes=None, compound_layout
             gaps.append(reason)
             instances = []
 
-    if instances:
+    if instances or not trackside:
         roles = Counter(row["role"] for row in instances)
         ledger = {name: effective_digest(name) for name in LEDGER}
         colocated = [dict(wireKuid=wire, handle=handle, distanceBits=distance, actors=owners)

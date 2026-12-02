@@ -37,7 +37,9 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from check_vehicle_import98 import CLASSIC_MAX_BUILD, Locator, kuid_of, parse_full_kuid, safe, single_product_queue, truthy  # noqa: E402
+from check_vehicle_import98 import (  # noqa: E402
+    CLASSIC_MAX_BUILD, Locator, kuid_of, parse_full_kuid, safe, single_product_queue, truthy, validate_queue_product,
+)
 from import_local_kuid98 import SOURCE_ERRORS, checked_key, label, rights_restricted, safe_member, scalar, write_json  # noqa: E402
 from classic_vehicle_materials98 import ClassicVehicleConversion  # noqa: E402
 from prepare_local_vehicle98 import gl, levels  # noqa: E402
@@ -191,9 +193,10 @@ def prepare(vehicle, output, stock_physics=STOCK_PHYSICS, product_bindings=None,
                 raise ValueError(f"Approved Product config differs from its original resolver selection for {label(reference)}")
             if not binding and physical[:2] != reference[:2]:
                 raise ValueError("A vehicle queue provider changed its original Product without a binding")
-            mass = scalar(product_cfg, "mass")
-            if type(mass) not in (int, float) or not math.isfinite(mass) or mass < 0:
-                raise ValueError(f"{label(physical)} has no supported original unit mass")
+            try:
+                validate_queue_product(product_cfg, reference, physical)
+            except ValueError as error:
+                raise ValueError(f"{name} {label(physical)}: {error}") from error
             queue_sources[role] = product, owner
             queue_references.add(reference)
             prepared_queue = dict(name=name, capacity=capacity, requested=list(reference), provider=list(physical))

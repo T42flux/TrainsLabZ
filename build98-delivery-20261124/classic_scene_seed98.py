@@ -28,7 +28,7 @@ def seed_classic_scene(directory, actors):
             for row in actors])
         report["actors"] = len(actors)
         if not bank.is_file():
-            changes["scenery.bin"] = struct.pack("<4sIII", b"TLSP", 2, 0, 0)
+            changes["scenery.bin"] = struct.pack("<4sIIII", b"TLSP", 2, 0, 1, 0)
         if not (directory / "scenery_assembly.json").is_file():
             changes["scenery_assembly.json"] = dict(schema="source-scenery-assembly/1", assets={}, instances=[], unresolved=[])
     if mounts in missing:

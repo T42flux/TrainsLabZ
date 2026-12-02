@@ -20,6 +20,7 @@ from collections import Counter
 from contextlib import ExitStack
 from decimal import Decimal, InvalidOperation
 import json
+import math
 from pathlib import Path
 import re
 import sqlite3
@@ -49,8 +50,8 @@ BOGEY_FIELD = re.compile(r"^bogey(?:-\d+)?$")
 # What the current prepared vehicle formats carry. Each entry names the code that owns it.
 FORMATS = {
     "body": ("generic", "prepare_local_vehicle98.py body mesh, LOD levels and textures"),
-    "bogeys": ("generic", "prepare_local_vehicle98.py default-slot bogeys with anim.kin"),
-    "nativePlacement": ("donor only", "/2 needs an original train bank holding the exact traincar; /3 and /4 synthesize it"),
+    "bogeys": ("generic", "prepare_fresh_vehicle98.py static or animated default-slot bogeys"),
+    "nativePlacement": ("generic", "PreparedFreshNativeStock98 passive config placement; powered, scripted and other feature receivers are listed separately"),
     "extraMeshSlots": ("one-off", "only the private older Highland Daylight stagers"),
     "animatedSlots": ("one-off", "only the private older Highland Daylight stagers (doors)"),
     "mountedAssets": ("one-off", "only the private Daylight chair mounts (stage_older_highland_daylight_chair_mounts98.py)"),
@@ -268,6 +269,16 @@ def single_product_queue(queue):
     return reference, capacity, quantity
 
 
+def validate_queue_product(config, requested, physical):
+    if requested != physical:
+        obsolete = config.get("obsolete-table")
+        if not isinstance(obsolete, dict) or requested not in {kuid_of(value) for value in obsolete.values()}:
+            raise ValueError("resolved Product omits its original obsolete binding")
+    mass = safe(config, "mass")
+    if type(mass) not in (int, float) or not math.isfinite(mass) or mass < 0:
+        raise ValueError("resolved Product has no supported original unit mass")
+
+
 def queue_inventory(locator, queues, product_sources, dependencies):
     if not isinstance(queues, dict) or not queues:
         return {"queues": {"status": "unsupported", "reason": "requires a nonempty typed queue container"}}
@@ -285,6 +296,11 @@ def queue_inventory(locator, queues, product_sources, dependencies):
             continue
         if product.kind != "product":
             row.update(status="unsupported", reason="resolved source is not a Product")
+            continue
+        try:
+            validate_queue_product(product.config, reference, product.key)
+        except ValueError as error:
+            row.update(status="unsupported", reason=str(error))
             continue
         if quantity == 0:
             continue
@@ -440,6 +456,16 @@ def markdown(rows):
                      f"| {', '.join(row.get('missingDependencies', [])) or '-'} "
                      f"| {', '.join(row.get('unavailableDependencies', [])) or '-'} "
                      f"| {', '.join(row.get('providerRevisions', [])) or '-'} | {', '.join(row['blocking']) or 'none'} |")
+    queue_rows = [(row["request"], name, entry)
+                  for row in rows for name, entry in row.get("queueAdmission", {}).items()]
+    if queue_rows:
+        lines += ["", "## Product queue admission", "",
+                  "| Vehicle | Queue | Status | Capacity | Initial count | Product | Category | Reason |",
+                  "|---|---|---|---|---|---|---|---|"]
+        for key, name, entry in queue_rows:
+            lines.append(f"| {key} | {name} | {entry['status']} | {entry.get('capacity', '-')} | "
+                         f"{entry.get('initialCount', '-')} | {entry.get('product', '-')} | "
+                         f"{entry.get('activeCategory', '-')} | {entry.get('reason', '-')} |")
     counts = Counter(name for row in rows for name in row["blocking"])
     lines += ["", "## Features that block vehicles, most common first", "",
               "| Feature | Vehicles | Current owner |", "|---|---|---|"]

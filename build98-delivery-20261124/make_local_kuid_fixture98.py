@@ -21,7 +21,7 @@ def png(path, width, height, colors):
                      + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
 
 
-def im(path, texture, bounds, *, material_type="onetex"):
+def im(path, texture, bounds, *, material_type="onetex", environment=None, specular=(0, 0, 0), shininess=0):
     def chunk(tag, data):
         return tag + struct.pack("<I", len(data)) + data
     def string(value):
@@ -29,9 +29,13 @@ def im(path, texture, bounds, *, material_type="onetex"):
         return struct.pack("<I", len(raw)) + raw
     mat = (struct.pack("<I", 102) + string(f"local-fixture*m.{material_type}")
            + struct.pack("<IIf13fII", 0, 1, 1,
-                         1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, int(texture is not None), 0))
+                          1, 1, 1, 1, 1, 1, *specular, 0, 0, 0, shininess,
+                          int(texture is not None) + int(environment is not None), int(environment is not None)))
     if texture is not None:
         mat += string(texture) + struct.pack("<f", 1)
+    if environment is not None:
+        reference, strength = environment
+        mat += struct.pack("<I", 9) + string(reference) + struct.pack("<f", strength)
     x, y, z = bounds
     faces = [
         ((0, 0, 1), [(-x, -y, z), (x, -y, z), (-x, y, z), (x, y, z)]),
@@ -73,7 +77,34 @@ def create(root):
             im(target / "local.im", "local.texture", (1.75, 4, 0.08) if kind == "track" else (1.25, 1.25, 3))
 
 
+def create_finishes(root):
+    for content, kind, material in ((193151, "scenery", "gloss"), (193152, "track", "reflect"),
+                                    (193153, "scenery", "onetex")):
+        target = root / source_folder((USER, content, 2))
+        target.mkdir(parents=True)
+        fields = 'asset-filename "local"\n'
+        if kind == "track":
+            fields += 'type "Road"\nisroad 1\nlength 8\nupright 0\n'
+        cfg = f'kuid <kuid2:{USER}:{content}:2>\nkind "{kind}"\nusername "Authored fixture {material}"\n{fields}'
+        (target / "config.txt").write_bytes(cfg.encode())
+        diffuse = b"Primary=local.png\n"
+        environment = None
+        if material != "onetex":
+            diffuse += b"Alpha=mask.png\n"
+            png(target / "mask.png", 32, 32, ((32, 32, 32), (224, 224, 224)))
+            (target / "environment.texture.txt").write_bytes(b"Primary=environment.png\n")
+            png(target / "environment.png", 32, 32, ((15, 207, 196), (227, 36, 19)))
+            environment = ("environment.texture", 0.25 if material == "reflect" else 0.75)
+        (target / "local.texture.txt").write_bytes(diffuse)
+        png(target / "local.png", 32, 32, ((77, 35, 200), (215, 206, 73)))
+        options = dict(environment=environment, specular=(0.75, 0.5, 0.25), shininess=0.125) if environment else {}
+        im(target / "local.im", "local.texture", (1.75, 4, 0.08) if kind == "track" else (1.25, 1.25, 3),
+           material_type=material, **options)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("destination", type=Path)
-    create(parser.parse_args().destination)
+    parser.add_argument("--finishes", action="store_true", help="Create Gloss, Reflective and ordinary textured controls")
+    args = parser.parse_args()
+    (create_finishes if args.finishes else create)(args.destination)

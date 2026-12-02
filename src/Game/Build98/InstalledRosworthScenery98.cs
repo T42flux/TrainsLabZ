@@ -36,6 +36,7 @@ public static partial class AssetLoader
         if (materialTable.ValueKind == JsonValueKind.Object)
             materialTable = materialTable.GetProperty("materials");
         var local = ParseMaterials(materialTable);
+        var authoredFinishes = ReadClassicMeshFinishes98(materialTable, local);
         var (parts, _) = LoadCatalogMeshes(root, "meshes.bin");
         if (local.Count == 0 || parts.Count == 0 ||
             parts.Any(mesh => (uint)mesh.MaterialId >= (uint)local.Count))
@@ -58,11 +59,13 @@ public static partial class AssetLoader
                     specular[2].GetSingle(), row.GetProperty("shininess").GetSingle());
                 float amount = row.GetProperty("amount").GetSingle();
                 if (!float.IsFinite(terms.X) || !float.IsFinite(terms.Y) || !float.IsFinite(terms.Z) ||
-                    !float.IsFinite(terms.W) || !float.IsFinite(amount) || !finishes.TryAdd(id, (map, amount, terms)))
+                    !float.IsFinite(terms.W) || !float.IsFinite(amount) || authoredFinishes.ContainsKey(id) ||
+                    !finishes.TryAdd(id, (map, amount, terms)))
                     throw new InvalidDataException("Invalid original portable gloss material terms.");
             }
         foreach (string texture in local.Select(material => material.Texture!)
-            .Concat(finishes.Values.Select(finish => finish.Map)).Distinct(StringComparer.Ordinal))
+            .Concat(finishes.Values.Select(finish => finish.Map))
+            .Concat(authoredFinishes.Values.Select(finish => finish.Map)).Distinct(StringComparer.Ordinal))
         {
             if (!LocalTexturePath98(texture))
                 throw new InvalidDataException("Invalid Rosworth Surveyor catalogue texture key.");
@@ -100,8 +103,10 @@ public static partial class AssetLoader
                 Id = materials.Count, Name = material.Name, Texture = material.Texture,
                 BaseColor = material.BaseColor, DoubleSided = material.DoubleSided,
                 UnlitAlphaSurface98 = material.UnlitAlphaSurface98,
-                InstalledSceneryFinish98 = finishes.TryGetValue(material.Id, out var finish)
-                    ? new(WorldFinishMode.Gloss, textures[finish.Map], finish.Amount, finish.Terms) : null
+                InstalledSceneryFinish98 = authoredFinishes.TryGetValue(material.Id, out var authored)
+                    ? authored.Bind(textures[authored.Map])
+                    : finishes.TryGetValue(material.Id, out var finish)
+                        ? new(WorldFinishMode.Gloss, textures[finish.Map], finish.Amount, finish.Terms) : null
             });
 
         count = parts.Count;
