@@ -103,6 +103,7 @@ public sealed partial class TrainzLabWindow
             string? envelope=SaveSurveyorCopy98();
             desktop.SetModal(true);
             if (envelope is null) return;
+            if (_surveyorCurrentContent90 is { RouteOnly98: true }) { Exit(); return; }
             _svExitEnvelope98=envelope;
             _svExitAfterSave98=Exit;
         }

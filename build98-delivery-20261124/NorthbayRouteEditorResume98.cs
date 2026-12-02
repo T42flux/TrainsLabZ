@@ -1,0 +1,59 @@
+#if TRAINZLAB_SURVEYOR_90S1
+using System.Globalization;
+using System.Text;
+
+namespace TrainzLab.Engine;
+
+internal static class NorthbayRouteEditorResume98
+{
+    private const string Marker = "northbay-route-editor98";
+    private const string SaveNameFormat = "yyyyMMdd-HHmmss-fffffff";
+
+    internal static (string Path, string ManifestSha256)? Read(string? stateDirectory)
+    {
+        string root = Path.Combine(PlayerDataLayout98.LocalRoutes(stateDirectory), "surveyor");
+        string marker = Path.Combine(root, Marker);
+        UserSessionRegistry93.NoLinks(marker);
+        if (!File.Exists(marker)) return null;
+        if (new FileInfo(marker).Length > 128) throw new InvalidDataException("Northbay's editor locator is too large.");
+        string[] values = File.ReadAllLines(marker);
+        if (values.Length != 2 || !IsSaveName(values[0]) || !IsHash(values[1]))
+            throw new InvalidDataException("Northbay's editor locator has an invalid save name or manifest.");
+        string folder = Path.Combine(root, values[0]);
+        UserSessionRegistry93.NoLinks(folder);
+        return (folder, values[1]);
+    }
+
+    internal static void Write(string root, string folder, string manifest)
+    {
+        var name = Path.GetFileName(folder);
+        if (!IsSaveName(name) || !IsHash(manifest) ||
+            Path.GetFullPath(folder) != Path.GetFullPath(Path.Combine(root, name)))
+            throw new InvalidDataException("Northbay's editor save is outside the normal local route directory.");
+        string marker = Path.Combine(root, Marker);
+        string temporary = Path.Combine(root, Marker + "." + Guid.NewGuid().ToString("N"));
+        UserSessionRegistry93.NoLinks(folder);
+        UserSessionRegistry93.NoLinks(marker);
+        try
+        {
+            using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                stream.Write(Encoding.ASCII.GetBytes(name + "\n" + manifest + "\n"));
+                stream.Flush(true);
+            }
+            File.Move(temporary, marker, overwrite: true);
+        }
+        finally
+        {
+            if (File.Exists(temporary)) File.Delete(temporary);
+        }
+    }
+
+    private static bool IsSaveName(string name) =>
+        DateTime.TryParseExact(name, SaveNameFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed) &&
+        parsed.ToString(SaveNameFormat, CultureInfo.InvariantCulture) == name;
+
+    private static bool IsHash(string value) => value.Length == 64 &&
+        value.All(character => (character >= '0' && character <= '9') || (character >= 'a' && character <= 'f'));
+}
+#endif

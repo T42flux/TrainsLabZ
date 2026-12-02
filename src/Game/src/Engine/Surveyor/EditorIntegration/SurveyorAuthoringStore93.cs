@@ -57,8 +57,8 @@ public static partial class SurveyorAuthoringStore93
     internal static SurveyorAuthoringDocument93 PreflightRecovery98(string directory)
         => ReadEnvelope98(directory,hashNative:false).Document;
 
-    internal static (SurveyorAuthoringDocument93 Document, string NativeDirectory) OpenEnvelope98(string directory)
-        => ReadEnvelope98(directory,hashNative:true);
+    internal static (SurveyorAuthoringDocument93 Document, string NativeDirectory) OpenEnvelope98(string directory,
+        string? expectedManifest = null) => ReadEnvelope98(directory,hashNative:true,expectedManifest:expectedManifest);
 
     internal static (SurveyorAuthoringDocument93 Document,string NativeDirectory,Dictionary<string,byte[]> Files,Dictionary<string,string> Hashes)
         OpenDriverEnvelope04(string directory,Func<string,Dictionary<string,byte[]>> readNative,string? expectedManifest=null)

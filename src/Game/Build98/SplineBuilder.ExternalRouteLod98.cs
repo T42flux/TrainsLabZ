@@ -27,89 +27,96 @@ public static partial class SplineBuilder
         {
             if (!context.Styles.TryGetValue(link.Kuid, out var asset)) continue;
             covered.Add(link.Kuid);
-            if (link.Kind == "rBkt")
-            {
-                if (asset.WireKuid != "63290:38022:0" || link.Children.Count != 1 ||
-                    source.Links[link.Children[0].Link].Kuid != "63290:38023")
-                    throw new InvalidDataException("Authored LOD bridge has a different carried-track owner.");
-            }
-            else if ((asset.WireKuid == "63290:38023:0") != source.CompositeParents.ContainsKey(link.Id))
-                throw new InvalidDataException("Authored LOD rail has a different source placement owner.");
-
             var state = binding.Catalog.Build(link.Id);
-            var curve = state.Curve ?? throw new InvalidDataException("External LOD source link has no native curve.");
             int handle = checked((int)link.Id);
-            if (!(state.TraversalLength > 0f) || !float.IsFinite(state.TraversalLength) || !(curve.Length > 0f))
-                throw new InvalidDataException("External LOD source link has an invalid native length.");
-            // Fit the source module period over this link using the rounded
-            // repeat convention from ANG1 0x1a5950. The live seam check uses
-            // the original owner to compare the generated module boundaries.
-            int count = Math.Max(1, checked((int)(state.TraversalLength / asset.ModuleLength + .5f)));
-            float pitch = curve.Length / count;
-            var parts = asset.Leaves.Values.SelectMany(leaf => leaf.Parts.Select(part => (leaf, part)))
-                .DistinctBy(pair => pair.part.MeshId).ToArray();
-            float floorThreshold = asset.SourceTrack.TryGetProperty("adjust-height-to-ground-threshold", out var threshold)
-                ? threshold[0].GetSingle() : float.MinValue;
-
-            Vector3 Position(float arc) => binding.Route.Position(new NativeTrackCoordinate(handle, arc, true));
-            for (int i = 0; i < count; i++)
-            {
-                float start = i * pitch;
-                float end = i == count - 1 ? curve.Length : (i + 1) * pitch;
-                Vector3 from = Position(start), to = Position(end);
-                var projected = new Dictionary<int, ExternalSplineLodProjection98>();
-                var frames = new Dictionary<float, (Vector3 Base, Matrix4 Rotation)>();
-                foreach (var (leaf, part) in parts)
-                {
-                    MeshData shape = asset.Meshes[part.MeshId];
-                    Matrix4 bind = ExternalSplineLodDraw98.RigidModel(leaf, part, Matrix4.Identity);
-                    float[] geometry = new float[shape.Vertices.Length];
-                    var originalTangents = asset.BumpMaterials.GetValueOrDefault(part.MeshId)?.Tangents;
-                    float[]? tangents = originalTangents is null ? null : new float[originalTangents.Length];
-                    Vector3 min = new(float.PositiveInfinity), max = new(float.NegativeInfinity);
-                    for (int v = 0; v < shape.Vertices.Length; v += MeshData.VertexStrideFloats)
-                    {
-                        var vertex = Vector3.TransformPosition(Read(shape.Vertices, v), bind);
-                        if (!frames.TryGetValue(vertex.Z, out var frame))
-                        {
-                            float arc = start + vertex.Z / asset.ModuleLength * (end - start);
-                            // These source tracks omit follows-spline-gradient. Their
-                            // cross sections use the native planar tangent and route altitude.
-                            var direction = NativeVehicleRenderPlacement.ToRender(curve.PlanarTangentAt(arc));
-                            frame = (Position(arc), Orient(direction));
-                            frames.Add(vertex.Z, frame);
-                        }
-                        Vector3 point = frame.Base + Vector3.TransformVector(new Vector3(vertex.X, vertex.Y, 0f), frame.Rotation);
-                        if (vertex.Y < floorThreshold)
-                        {
-                            float ground = assets.Terrain.SampleSurfaceHeight(point.X, point.Z) ??
-                                throw new InvalidDataException("Authored spline ground-adjust vertex leaves source terrain.");
-                            point.Y = ground + vertex.Y + asset.GroundOffset.GetValueOrDefault();
-                        }
-                        point -= from;
-                        Vector3 normal = Vector3.TransformVector(Vector3.TransformVector(Read(shape.Vertices, v + 3), bind), frame.Rotation);
-                        Write(geometry, v, point);
-                        Write(geometry, v + 3, normal);
-                        geometry[v + 6] = shape.Vertices[v + 6];
-                        geometry[v + 7] = shape.Vertices[v + 7];
-                        if (tangents is not null)
-                        {
-                            int at = (v / MeshData.VertexStrideFloats) * 3;
-                            var tangent = Vector3.TransformVector(Vector3.TransformVector(Read(originalTangents!, at), bind), frame.Rotation);
-                            Write(tangents, at, tangent);
-                        }
-                        min = Vector3.ComponentMin(min, point);
-                        max = Vector3.ComponentMax(max, point);
-                    }
-                    projected.Add(part.MeshId, new(new MeshData { Name = shape.Name, MaterialId = shape.MaterialId,
-                        Vertices = geometry, Indices = shape.Indices, AabbMin = min, AabbMax = max }, tangents,
-                        Matrix4.CreateTranslation(from)));
-                }
-                modules.Add(new(asset, from, to, projected));
-            }
+            EmitExternalRouteLodLink98(source, link, asset, assets.Terrain, state,
+                arc => binding.Route.Position(new NativeTrackCoordinate(handle, arc, true)), modules);
         }
         if (!covered.SetEquals(context.Styles.Keys)) throw new InvalidDataException("Authored route did not consume all three verified spline LOD styles.");
         return modules;
+    }
+
+    internal static void EmitExternalRouteLodLink98(AuthoredRouteData source, AuthoredRouteLink link,
+        ExternalSplineLodAsset98 asset, TerrainData terrain, NativePortCurveState state,
+        Func<float, Vector3> position, List<ExternalSplineLodModule98> modules)
+    {
+        if (link.Kind == "rBkt")
+        {
+            if (asset.WireKuid != "63290:38022:0" || link.Children.Count != 1 ||
+                source.Links[link.Children[0].Link].Kuid != "63290:38023")
+                throw new InvalidDataException("Authored LOD bridge has a different carried-track owner.");
+        }
+        else if ((asset.WireKuid == "63290:38023:0") != source.CompositeParents.ContainsKey(link.Id))
+            throw new InvalidDataException("Authored LOD rail has a different source placement owner.");
+
+        var curve = state.Curve ?? throw new InvalidDataException("External LOD source link has no native curve.");
+        if (!(state.TraversalLength > 0f) || !float.IsFinite(state.TraversalLength) || !(curve.Length > 0f))
+            throw new InvalidDataException("External LOD source link has an invalid native length.");
+        // Fit the source module period over this link using the rounded
+        // repeat convention from ANG1 0x1a5950. The live seam check uses
+        // the original owner to compare the generated module boundaries.
+        int count = Math.Max(1, checked((int)(state.TraversalLength / asset.ModuleLength + .5f)));
+        float pitch = curve.Length / count;
+        var parts = asset.Leaves.Values.SelectMany(leaf => leaf.Parts.Select(part => (leaf, part)))
+            .DistinctBy(pair => pair.part.MeshId).ToArray();
+        float floorThreshold = asset.SourceTrack.TryGetProperty("adjust-height-to-ground-threshold", out var threshold)
+            ? threshold[0].GetSingle() : float.MinValue;
+
+        for (int i = 0; i < count; i++)
+        {
+            float start = i * pitch;
+            float end = i == count - 1 ? curve.Length : (i + 1) * pitch;
+            Vector3 from = position(start), to = position(end);
+            var projected = new Dictionary<int, ExternalSplineLodProjection98>();
+            var frames = new Dictionary<float, (Vector3 Base, Matrix4 Rotation)>();
+            foreach (var (leaf, part) in parts)
+            {
+                MeshData shape = asset.Meshes[part.MeshId];
+                Matrix4 bind = ExternalSplineLodDraw98.RigidModel(leaf, part, Matrix4.Identity);
+                float[] geometry = new float[shape.Vertices.Length];
+                var originalTangents = asset.BumpMaterials.GetValueOrDefault(part.MeshId)?.Tangents;
+                float[]? tangents = originalTangents is null ? null : new float[originalTangents.Length];
+                Vector3 min = new(float.PositiveInfinity), max = new(float.NegativeInfinity);
+                for (int v = 0; v < shape.Vertices.Length; v += MeshData.VertexStrideFloats)
+                {
+                    var vertex = Vector3.TransformPosition(Read(shape.Vertices, v), bind);
+                    if (!frames.TryGetValue(vertex.Z, out var frame))
+                    {
+                        float arc = start + vertex.Z / asset.ModuleLength * (end - start);
+                        // These source tracks omit follows-spline-gradient. Their
+                        // cross sections use the native planar tangent and route altitude.
+                        var direction = NativeVehicleRenderPlacement.ToRender(curve.PlanarTangentAt(arc));
+                        frame = (position(arc), Orient(direction));
+                        frames.Add(vertex.Z, frame);
+                    }
+                    Vector3 point = frame.Base + Vector3.TransformVector(new Vector3(vertex.X, vertex.Y, 0f), frame.Rotation);
+                    if (vertex.Y < floorThreshold)
+                    {
+                        float ground = terrain.SampleSurfaceHeight(point.X, point.Z) ??
+                            throw new InvalidDataException("Authored spline ground-adjust vertex leaves source terrain.");
+                        point.Y = ground + vertex.Y + asset.GroundOffset.GetValueOrDefault();
+                    }
+                    point -= from;
+                    Vector3 normal = Vector3.TransformVector(Vector3.TransformVector(Read(shape.Vertices, v + 3), bind), frame.Rotation);
+                    Write(geometry, v, point);
+                    Write(geometry, v + 3, normal);
+                    geometry[v + 6] = shape.Vertices[v + 6];
+                    geometry[v + 7] = shape.Vertices[v + 7];
+                    if (tangents is not null)
+                    {
+                        int at = (v / MeshData.VertexStrideFloats) * 3;
+                        var tangent = Vector3.TransformVector(Vector3.TransformVector(Read(originalTangents!, at), bind), frame.Rotation);
+                        Write(tangents, at, tangent);
+                    }
+                    min = Vector3.ComponentMin(min, point);
+                    max = Vector3.ComponentMax(max, point);
+                }
+                projected.Add(part.MeshId, new(new MeshData { Name = shape.Name, MaterialId = shape.MaterialId,
+                    Vertices = geometry, Indices = shape.Indices, AabbMin = min, AabbMax = max }, tangents,
+                    Matrix4.CreateTranslation(from)));
+            }
+            modules.Add(new(asset, from, to, projected));
+        }
 
         static Vector3 Read(float[] stream, int at) => new(stream[at], stream[at + 1], stream[at + 2]);
         static void Write(float[] stream, int at, Vector3 value)
@@ -120,6 +127,7 @@ public static partial class SplineBuilder
 public sealed partial class Scene
 {
     internal ExternalSplineLodDraw98? ExternalSplineLodDraw { get; private set; }
+    internal ExternalSplineLodDraw98? SurveyorExternalSplineLod98 { get; set; }
 }
 
 public sealed partial class Renderer
@@ -131,7 +139,8 @@ public sealed partial class Renderer
     private void DrawExternalRouteLod98(Scene scene, Vector3 eye, Frustum frustum, bool debugFlat,
         NativeWorldSettings? settings)
     {
-        if (scene.ExternalSplineLodDraw is null && scene.HighlandProceduralDraw98 is null)
+        var externalDraw = scene.SurveyorExternalSplineLod98 ?? scene.ExternalSplineLodDraw;
+        if (externalDraw is null && scene.HighlandProceduralDraw98 is null)
         {
             _externalLodCameraScene98 = null;
             return;
@@ -145,7 +154,7 @@ public sealed partial class Renderer
         _externalLodSample98 = now;
         // The port exposes low, medium and high discrete Track Detail settings.
         var view = ExternalSplineLodView98.FromObserver(eye, 0, TrackDetail94 * .5f, speed);
-        if (scene.ExternalSplineLodDraw is { } draw && scene.Assets.ExternalSplineLod98 is { } lod)
+        if (externalDraw is { } draw && scene.Assets.ExternalSplineLod98 is { } lod)
         {
             var climate = settings is null ? lod.Climate : lod.Climate with { SnowLine = settings.SnowLine97f11 };
             DrawExternalSplineLod98(draw, view, frustum, debugFlat, climate);

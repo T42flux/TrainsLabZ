@@ -16,14 +16,15 @@ public sealed partial class TrainzLabWindow
     private static string SurveyorFileHash22(string path)
     {using var stream=File.OpenRead(path);return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();}
 
-    private SurveyorSavedContext22 ResolveSurveyorSavedContext22(string directory, bool? sessionScope = null)
+    private SurveyorSavedContext22 ResolveSurveyorSavedContext22(string directory, bool? sessionScope = null,
+        string? expectedManifest = null)
     {
         string nativeDirectory93=Path.GetFullPath(directory);
         SurveyorAuthoringDocument93? authoring93=null;
         SurveyorRecoveryMetadata93? recovery93=null;
-        if(SurveyorAuthoringStore93.IsEnvelope(directory))
+        if(expectedManifest is not null || SurveyorAuthoringStore93.IsEnvelope(directory))
         {
-            (authoring93,nativeDirectory93)=SurveyorAuthoringStore93.OpenEnvelope98(directory);
+            (authoring93,nativeDirectory93)=SurveyorAuthoringStore93.OpenEnvelope98(directory, expectedManifest);
             if(File.Exists(Path.Combine(directory,SurveyorAutosave93.MetadataFile)))
             {
                 recovery93=SurveyorAutosave93.ReadMetadata(directory);
@@ -31,6 +32,8 @@ public sealed partial class TrainzLabWindow
             }
         }
         bool routeOnly98=SurveyorNorthbayRouteOnly98.Matches(authoring93);
+        if (expectedManifest is not null && !routeOnly98)
+            throw new InvalidDataException("The saved Northbay route locator points to a different editor document.");
         var loaded=SurveyorEditorContent.LoadBundle(nativeDirectory93,routeOnly98);var files=loaded.Bundle.EncodeFiles();
         if(!files.TryGetValue(SurveyorBoardConstruction22.RelativeFile,out var dependency))
             throw new InvalidDataException("Saved editor handoff has no actual board-construction provenance; it is not a packaged-original entry.");

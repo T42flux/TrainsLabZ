@@ -21,6 +21,7 @@ public sealed partial class SurveyorSourcePublication21 : IDisposable
     private readonly List<(Mesh Mesh,SceneMaterial Material)> _originalMeshes;
     private readonly List<SceneryBatch> _originalBatches;
     private List<(Mesh Mesh,SceneMaterial Material)> _active=new();
+    private ExternalSplineLodModule98[][]? _visibleExternalLods98;
     private bool _installed,_disposed;
     private sealed record CellBatch98(List<SurveyorSourceMesh20> Sources, Mesh Mesh);
     private Dictionary<SplineMerge97f10.CellKey, CellBatch98> _mergedCells98 = new();
@@ -52,6 +53,7 @@ public sealed partial class SurveyorSourcePublication21 : IDisposable
     {
         Context();
         if (_publishedPacket is { } previous && ReferenceEquals(packet.Meshes, previous.Meshes) &&
+            ReferenceEquals(packet.ExternalLodModules98, previous.ExternalLodModules98) &&
             _publishedLayers is { } previousLayers && _publishedVisibility!.SetEquals(actualVisibleLayers) &&
             previousLayers.Count == actualLayers.Count &&
             actualLayers.All(pair => previousLayers.TryGetValue(pair.Key, out byte layer) && layer == pair.Value))
@@ -65,8 +67,8 @@ public sealed partial class SurveyorSourcePublication21 : IDisposable
         if(packet.Links.Keys.Any(h=>!actualLayers.ContainsKey(h)))throw new InvalidDataException("Current native source handle has no actual layer owner.");
         var produced=packet.Meshes.Where(m=>m.Handle.HasValue).Select(m=>m.Handle!.Value).ToHashSet();
         foreach(var carried in packet.CarriedRenderOwners)
-            if(!packet.Links.TryGetValue(carried.Key,out var parent)||carried.Value.Length==0||carried.Value.Any(id=>!parent.Children.Any(c=>c.Link==id)||!produced.Contains(id)&&!packet.ExternallyRendered.Contains(id)))throw new InvalidDataException("Native Rails guide has no actual carried render owner.");
-        if(packet.Links.Keys.Any(h=>!packet.HasPointLink97f11(h)&&!packet.ExternallyRendered.Contains(h)&&!produced.Contains(h)&&!packet.CarriedRenderOwners.ContainsKey(h)))throw new InvalidDataException("A current native spline lacks reconstructed geometry and a real external/carried owner.");
+            if(!packet.Links.TryGetValue(carried.Key,out var parent)||carried.Value.Length==0||carried.Value.Any(id=>!parent.Children.Any(c=>c.Link==id)||!produced.Contains(id)&&!packet.HasSeparateMesh98(id)))throw new InvalidDataException("Native Rails guide has no actual carried render owner.");
+        if(packet.Links.Keys.Any(h=>!packet.HasPointLink97f11(h)&&!packet.HasSeparateMesh98(h)&&!produced.Contains(h)&&!packet.CarriedRenderOwners.ContainsKey(h)))throw new InvalidDataException("A current native spline lacks reconstructed geometry and a real external/carried owner.");
         if(packet.Meshes.Any(m=>m.Handle is {} id&&!packet.Links.ContainsKey(id)))throw new InvalidDataException("Foreign native handle in source geometry.");
         if(_installed)
         {if(!_scene.SplineStructureMeshes.SequenceEqual(_active)||_scene.SplineBatches.Count!=0)throw new InvalidOperationException("Another owner changed the actual current spline namespace.");}
@@ -181,6 +183,17 @@ public sealed partial class SurveyorSourcePublication21 : IDisposable
                 mergedCells.Add(key, batch);
                 stage.Add((batch.Mesh, _scene.Materials[key.Material]));
             }
+            ExternalSplineLodModule98[][]? visibleLods = null;
+            ExternalSplineLodDraw98? stagedLod = _scene.SurveyorExternalSplineLod98;
+            if (_scene.ExternalSplineLodDraw is not null)
+            {
+                visibleLods = packet.ExternalLodModules98 is { } modules
+                    ? modules.Where(row => Visible(row.Key)).OrderBy(row => packet.Links[row.Key].RecordOffset)
+                        .Select(row => row.Value).ToArray()
+                    : Array.Empty<ExternalSplineLodModule98[]>();
+                if (_visibleExternalLods98 is null || !_visibleExternalLods98.SequenceEqual(visibleLods))
+                    stagedLod = stagedOwners.Own(_scene.CreateExternalSplineLodDraw98(visibleLods.SelectMany(row => row)));
+            }
             var retained = new HashSet<Mesh>(stage.Select(entry => entry.Mesh), ReferenceEqualityComparer.Instance);
             _scene.SplineStructureMeshes.EnsureCapacity(stage.Count);
             var retired=_active;_scene.SplineStructureMeshes.Clear();_scene.SplineStructureMeshes.AddRange(stage);_scene.SplineBatches.Clear();
@@ -195,8 +208,12 @@ public sealed partial class SurveyorSourcePublication21 : IDisposable
             bool stableSlots = indexPacked && packedCount == packedSources.Count;
             _packedSlots98 = stableSlots ? packedSlots : null;
             _packedHandleSlots98 = stableSlots ? handleSlots : null;
+            var retiredLod = _scene.SurveyorExternalSplineLod98;
+            _scene.SurveyorExternalSplineLod98 = stagedLod;
+            _visibleExternalLods98 = visibleLods;
             stagedOwners.TransferAll();
             using var retiredOwners = new SurveyorOwnedResources21();
+            if (retiredLod is not null && !ReferenceEquals(retiredLod, stagedLod)) retiredOwners.Own(retiredLod);
             foreach (var gpu in retired.Select(entry => entry.Mesh).Distinct<Mesh>(ReferenceEqualityComparer.Instance))
                 if (!retained.Contains(gpu)) retiredOwners.Own(gpu);
         }
@@ -213,6 +230,9 @@ public sealed partial class SurveyorSourcePublication21 : IDisposable
                 _scene.SplineStructureMeshes.EnsureCapacity(_originalMeshes.Count);_scene.SplineBatches.EnsureCapacity(_originalBatches.Count);
                 _scene.SplineStructureMeshes.Clear();_scene.SplineStructureMeshes.AddRange(_originalMeshes);_scene.SplineBatches.AddRange(_originalBatches);
                 using var retired = new SurveyorOwnedResources21();
+                if (_scene.SurveyorExternalSplineLod98 is { } externalDraw) retired.Own(externalDraw);
+                _scene.SurveyorExternalSplineLod98 = null;
+                _visibleExternalLods98 = null;
                 foreach (var gpu in _active.Select(entry => entry.Mesh).Distinct<Mesh>(ReferenceEqualityComparer.Instance))
                     retired.Own(gpu);
                 _active.Clear();

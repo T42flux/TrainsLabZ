@@ -51,6 +51,10 @@ public sealed record SurveyorSourcePacket20(string TrkSha256,string GndSha256,st
     // Set only by the graph transaction after exact link and knot-membership comparison.
     internal string? SameLinkRowsBeforeMove98 { get; set; }
     internal SurveyorHighlandEndpointMove98[]? HighlandEndpoints98 { get; init; }
+    internal IReadOnlyDictionary<uint, ExternalSplineLodModule98[]>? ExternalLodModules98 { get; init; }
+
+    internal bool HasSeparateMesh98(uint handle) =>
+        ExternallyRendered.Contains(handle) || ExternalLodModules98?.ContainsKey(handle) == true;
 
     internal bool MatchesHighlandEndpoints98(SurveyorHighlandEndpointMove98[]? edits) =>
         ReferenceEquals(HighlandEndpoints98, edits) ||
@@ -622,6 +626,8 @@ public sealed partial class SurveyorSourceGeometry20
             Func<SourceMaterialEffects96.AuthoredShadeIndex98> readAuthoredShades = () => authoredShades.Value;
             var driverMeshOwners = driverMeshBasis?.Meshes.Where(mesh => mesh.Handle.HasValue)
                 .GroupBy(mesh => mesh.Handle!.Value).ToDictionary(group => group.Key,group => group.ToArray());
+            var externalStyles = _actual.ExternalSplineLod98?.Styles;
+            var externalModules = externalStyles is null ? null : new Dictionary<uint, ExternalSplineLodModule98[]>();
             int emitterCount = 0, parallelBatches = 0, reusedDriverOwners = 0;
             // Only a small group of links can hold raw geometry at once. Their
             // finished meshes have the same compressed backing as the serial path.
@@ -685,6 +691,30 @@ public sealed partial class SurveyorSourceGeometry20
                 // An actual coincident stretch retains both native sockets and
                 // its zero traversal length. There is no span to emit triangles for.
                 if (point || _external.Contains(link.Id)) continue;
+                if (externalStyles is not null && externalStyles.TryGetValue(link.Kuid, out var lodStyle))
+                {
+                    if (_lastBuildPacket98 is { } priorLod && priorLod.TerrainSha256 == terrainHash &&
+                        priorLod.ExternalLodModules98 is { } oldModules && oldModules.TryGetValue(link.Id, out var retainedLod) &&
+                        retainedLod.Length != 0 && ReferenceEquals(retainedLod[0].Asset, lodStyle) &&
+                        priorLod.CurveWords[link.Id].AsSpan().SequenceEqual(words[link.Id]) &&
+                        priorLod.Projection!.Owners[link.Id] == projection.Owners[link.Id])
+                        externalModules!.Add(link.Id, retainedLod);
+                    else
+                    {
+                        var sampled = state.Cache.SamplingCurve();
+                        Vector3 Position(float arc)
+                        {
+                            var p = sampled.PositionAt(arc);
+                            uint sector = state.Sector;
+                            p = projection.Projection.Project(link.Id, ref sector, p);
+                            return new(p.X + (short)sector * 720f, p.Z, -(p.Y + (short)(sector >> 16) * 720f));
+                        }
+                        var modules = new List<ExternalSplineLodModule98>();
+                        SplineBuilder.EmitExternalRouteLodLink98(source, link, lodStyle, _terrain, state, Position, modules);
+                        externalModules!.Add(link.Id, modules.ToArray());
+                    }
+                    continue;
+                }
                 if(!_actual.SplineAssets.TryGetValue(link.Kuid,out var asset))throw new InvalidDataException("Actual original spline resource is missing: "+link.Kuid);
                 if(link.Kind=="rBkt"&&asset.SourceType.Equals("Rails",StringComparison.OrdinalIgnoreCase)&&asset.CarriedTrackContent is int content)
                 {
@@ -821,7 +851,7 @@ public sealed partial class SurveyorSourceGeometry20
             _previousCurveSamples98 = curves;
             _heldKnotBasis98=new(actualTrk,_terrain,terrain,assetsByHandle,branches,bridge,bridgePorts);
             return _lastBuildPacket98 = new(hash,gnd,terrainHash,points,source.Links,words,bounds,packetMeshes,_external.ToHashSet(),carriedOwners,source,projection,curves)
-                { HighlandEndpoints98 = highlandEndpoints };
+                { HighlandEndpoints98 = highlandEndpoints, ExternalLodModules98 = externalModules };
         }
         finally{foreach(uint id in source.Links.Keys){var entry=resources[id];if(entry.Initialized)entry.Remove(entry.Asset,null);}}
     }

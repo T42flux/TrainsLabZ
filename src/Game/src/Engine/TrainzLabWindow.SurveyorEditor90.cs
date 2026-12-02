@@ -264,6 +264,12 @@ public sealed partial class TrainzLabWindow
         {
             if(_shellState is not(ShellStateKind.Routes or ShellStateKind.Sessions)||_shellLoad is not null)throw new InvalidOperationException("Select content in the route/session browser first.");
             var session=explicitSource??SurveyorBrowserSession90(routes)??throw new InvalidOperationException("No selected source profile.");
+            if (routes && SurveyorNorthbayRouteOnly98.Matches(session) &&
+                NorthbayRouteEditorResume98.Read(_options.StateDir) is { } saved)
+            {
+                ReopenSurveyorBundleScoped98(saved.Path, false, saved.ManifestSha256);
+                return;
+            }
             var content = ReadSurveyorContent90(session, true, out var verifiedBundle);
             if (verifiedBundle is null) throw new InvalidDataException("Verified editor bundle is missing.");
             var layers = new SurveyorLayerDocument(verifiedBundle.OriginalFile("route/mapfile.lyr"),
@@ -513,9 +519,9 @@ public sealed partial class TrainzLabWindow
         }
     }
 
-    private void ReopenSurveyorBundleScoped98(string directory, bool? sessionScope)
+    private void ReopenSurveyorBundleScoped98(string directory, bool? sessionScope, string? expectedManifest = null)
     {
-        var resolved=ResolveSurveyorSavedContext22(directory, sessionScope);
+        var resolved=ResolveSurveyorSavedContext22(directory, sessionScope, expectedManifest);
         _surveyorDiscardAuthorized90=true;
         if (resolved.SourceSession.RouteId == NativeRouteContent111.Rosworth && _scene is { } scene &&
             _surveyorSceneSession90 is { } current && current.RouteId == resolved.SourceSession.RouteId &&
@@ -562,6 +568,13 @@ public sealed partial class TrainzLabWindow
             string parent=Path.Combine(PlayerDataLayout98.LocalRoutes(_options.StateDir), "surveyor");Directory.CreateDirectory(parent);
             string destination=Path.Combine(parent,DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fffffff",System.Globalization.CultureInfo.InvariantCulture));
             var receipt=desktop.SaveNewDirectory(destination);_shellMessage="Editor bundle written: "+receipt.Destination;
+            if (_surveyorCurrentContent90 is { RouteOnly98: true })
+            {
+                NorthbayRouteEditorResume98.Write(parent, receipt.Destination, receipt.EnvelopeManifestSha25698!);
+                _svLatestManualSave98 = null;
+                _shellMessage = "Northbay County route saved.";
+                return receipt.Destination;
+            }
             OnManualSurveyorEnvelopeSaved93(receipt.Destination,receipt.EnvelopeManifestSha25698!);
             _svLatestManualSave98=new(receipt.Destination,_surveyorEditor90!.ManualSaveGeneration93,_surveyorEditor90.Revision);
             return receipt.Destination;
