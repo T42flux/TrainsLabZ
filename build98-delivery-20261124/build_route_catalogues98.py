@@ -71,12 +71,6 @@ INPUTS = ("source_attachments.json", "trackside_scripts.json", "authored_route.t
 ALL_KINDS = ("trackDirection", "trackTriggerRanges", "junctionTriggerRanges", "signalAdmission",
              "commodityProducts", "industryAttachments", "portalAttachments", "scenerySounds",
              "lighting", "lightingProfiles", "bufferSpeeds", INSTALLED_TRACKSIDE)
-# Kinds this tool does not derive yet. Declared pending so every run lists them.
-NOT_YET = {
-    "signalAdmission": "default MOSignal admission is not derived by build_route_catalogues98.py yet",
-    "commodityProducts": "Industry products are not derived by build_route_catalogues98.py yet",
-    "scenerySounds": "placed SoundScripts are not derived by build_route_catalogues98.py yet",
-}
 
 
 def digest(path):
@@ -282,7 +276,7 @@ def authored_buffer_speeds(providers):
 
 def build(assets, map_id, config_paths, elf, scene_changes=None, compound_layout=None,
           industry_source=None, product_bindings=None, sound_samples=None, attachment_projections=(),
-          installed_trackside_reference=None):
+          installed_trackside_reference=None, industry_candidates=()):
     if Path(map_id).name != map_id or map_id in ("", ".", ".."):
         raise ValueError("Expected a single map folder name")
     scene_changes = {} if scene_changes is None else scene_changes
@@ -298,7 +292,7 @@ def build(assets, map_id, config_paths, elf, scene_changes=None, compound_layout
     by_offset = {row["recordOffset"]: row for row in actors}
     receipt = dict(map=map_id, routeKuid=route_kuid, obsSha256=digest(obs_path), trackSha256=digest(track_path),
                    actors=len(actors), tags=dict(Counter(row["tag"] for row in actors)))
-    files, pending, gaps = {}, dict(NOT_YET), []
+    files, pending, gaps = {}, {}, []
 
     def effective_bytes(name):
         return scene_changes[name] if name in scene_changes else (directory / name).read_bytes()
@@ -328,7 +322,7 @@ def build(assets, map_id, config_paths, elf, scene_changes=None, compound_layout
     installed = retained_installed_trackside(directory, map_id, effective_bytes)
     if installed is None and installed_trackside_reference is not None:
         installed, changes, receipt["installedTrackside"] = prepare_installed_trackside(
-            map_id, effective_bytes, installed_trackside_reference)
+            map_id, effective_bytes, installed_trackside_reference, attachment_projections)
         scene_changes.update(changes)
     if installed is not None:
         files[INSTALLED_TRACKSIDE] = (INSTALLED_TRACKSIDE_BANK, installed, None)
@@ -574,22 +568,30 @@ def build(assets, map_id, config_paths, elf, scene_changes=None, compound_layout
     try:
         if signal_registry_error is not None:
             raise signal_registry_error
+        lighting_joins = {}
         signal = build_signal_admission(map_id, raw, track, {name: effective_bytes(name) for name in SIGNAL_INPUTS},
-                                        signal_sources)
+                                        signal_sources, lighting_joins=lighting_joins)
     except ValueError as error:
         pending["signalAdmission"] = str(error)
         gaps.append("signalAdmission: " + str(error))
     else:
         pending.pop("signalAdmission", None)
+        signal["lightingJoins"] = lighting_joins
         files["signalAdmission"] = ("catalogues/signal-admission.json", signal, None)
         receipt["signalAdmission"] = signal["population"][map_id]
     commodity, compound_metadata, receipt["commodity"] = prepare_commodity_scene(assets, directory, map_id,
         route_kuid, raw, track, config_paths, scene_changes, prepared_source=industry_source,
-        product_bindings=product_bindings)
+        product_bindings=product_bindings, industry_candidates=industry_candidates)
     scene_changes.update(compound_metadata)
     files.update(commodity)
-    for kind in commodity:
-        pending.pop(kind, None)
+    held = receipt["commodity"]["held"]
+    if held:
+        reason = "; ".join(f"actor {row['actor']} ({row['kuid']}): {row['reason']}" if "actor" in row
+                           else row["reason"] for row in held)
+        gaps.append("Industry/Portal: " + reason)
+        for kind in ("commodityProducts", "industryAttachments", "portalAttachments"):
+            if kind not in commodity:
+                pending[kind] = reason
     if sound_samples is not None:
         scenery = effective_bytes("source_scenery.json")
         with load_sound_providers(config_paths, raw, scenery, provider_choices=providers) as sounds:
@@ -597,9 +599,10 @@ def build(assets, map_id, config_paths, elf, scene_changes=None, compound_layout
                 source_path="native-source/route/mapfile.obs")
         sound_samples.update(samples)
         files["scenerySounds"] = ("catalogues/scenery-sounds.json", catalogue, None)
-        pending.pop("scenerySounds", None)
         receipt["scenerySounds"] = dict(placements=len(catalogue["placements"][map_id]),
             assets=len(catalogue["assets"]), uniqueSamples=len(samples), missingAssets=catalogue.get("missingAssets", []))
+    else:
+        pending["scenerySounds"] = "Scenery audio sample output was not requested"
     return files, pending, gaps, receipt
 
 
@@ -679,10 +682,12 @@ def main(argv=None):
     parser.add_argument("--elf", type=Path, default=ELF)
     parser.add_argument("--compound-layout", type=Path, help="installed turntable layout captured from this source route and catalogue")
     parser.add_argument("--attachment-projection", type=Path, action="append", default=[],
-                        help="original Junction coordinates projected by the native route traversal")
+                        help="original Junction or signal coordinates projected by the native route traversal")
     parser.add_argument("--installed-trackside-reference", type=Path,
                         help="verified same-map scene with captured installed Trackside placement poses")
     parser.add_argument("--industry-source", type=Path, help="typed industry source evidence bound to this original route")
+    parser.add_argument("--industry-provider", action="append", default=[], metavar="KUID",
+                        help="installed industry KUID to check for an explicitly declared obsolete source KUID")
     parser.add_argument("--product-bindings", type=Path, help="product revision selections bound to this original route")
     parser.add_argument("--replace", action="store_true")
     args = parser.parse_args(argv)
@@ -690,7 +695,7 @@ def main(argv=None):
     scene_changes, sound_samples = {}, {}
     files, pending, gaps, receipt = build(args.assets, args.map, config_paths, args.elf, scene_changes,
         args.compound_layout, args.industry_source, args.product_bindings, sound_samples,
-        [read(path) for path in args.attachment_projection], args.installed_trackside_reference)
+        [read(path) for path in args.attachment_projection], args.installed_trackside_reference, args.industry_provider)
     declaration, receipt = write(args.assets, args.map, files, pending, receipt, args.replace, scene_changes, sound_samples)
     print(json.dumps(dict(map=args.map, catalogues={k: v["file"] for k, v in declaration["catalogues"].items()},
                           pending=declaration["pending"], gaps=gaps,

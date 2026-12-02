@@ -32,16 +32,24 @@ def prepare_attached_scene(assets, directory, actors, config_paths, resolve_conf
         obs = sha256(data("native-source/route/mapfile.obs")).hexdigest()
         track_hash = sha256(data("authored_route.trk")).hexdigest()
         for document in projections:
-            if (document["schema"] != "trainzlab-classic-junction-projection/1" or document["obsSha256"] != obs or
-                    document["trackSha256"] != track_hash):
-                raise ValueError("Prepared Junction projection differs from its original OBS/TRK")
+            schema = document["schema"]
+            if schema == "trainzlab-classic-junction-projection/1":
+                tag = "bOnj"
+            elif schema == "trainzlab-classic-attachment-projection/1" and document["tag"] == "bOgs":
+                tag = document["tag"]
+                if not isinstance(document["configSha256"], str) or len(document["configSha256"]) != 64:
+                    raise ValueError("Prepared signal projection needs its original config hash")
+            else:
+                raise ValueError("Unknown Classic attachment projection")
+            if document["obsSha256"] != obs or document["trackSha256"] != track_hash:
+                raise ValueError("Prepared attachment projection differs from its original OBS/TRK")
             for pose in document["mounts"]:
                 offset = pose["recordOffset"]
                 actor = source.get(offset)
-                if (offset in projected or actor is None or actor["tag"] != "bOnj" or
+                if (offset in projected or actor is None or actor["tag"] != tag or
                         actor["recordId"] != pose["actor"] or actor["kuid"] != document["kuid"]):
                     raise ValueError("Duplicate or foreign source in the prepared Junction projection")
-                projected[offset] = (pose, document["trackside"])
+                projected[offset] = (pose, document)
     todo = [row for row in mounts["instances"] if row["tag"] in ("2Ost", "bOnj", "bOgs") and not row["placementIndices"]]
     if not todo:
         return {}, dict(admittedActors=0, addedParts=0, unresolved=[])
@@ -56,11 +64,13 @@ def prepare_attached_scene(assets, directory, actors, config_paths, resolve_conf
     donors = [row["id"] for row in stock_manifest["maps"]
               if all((stock / "maps" / row["id"] / member).is_file() for member in required)]
     wanted = {(row["sourceKuid"], row["tag"]) for row in todo}
-    prototypes, bindings, pins = model_sources(stock, folders=donors, wanted=wanted, include_assembly=True)
+    prototypes, bindings, pins = model_sources(stock, folders=donors, wanted=wanted, include_assembly=True,
+                                               resolve_signal_offsets=True)
     by_key = {}
     for (wire, _), model in prototypes.items():
         by_key.setdefault(tuple(map(int, wire.split(":"))), []).append(model["assembly"])
-    configs, archives, errors = resolve_configs(config_paths, by_key.keys(),
+    source_bytes = {}
+    configs, archives, errors = resolve_configs(config_paths, by_key.keys(), source_bytes=source_bytes,
         accept=lambda key, origin: any(same_provider(asset, origin) for asset in by_key[key])) if by_key else ({}, {}, [])
 
     track = data("track.bin")
@@ -96,7 +106,8 @@ def prepare_attached_scene(assets, directory, actors, config_paths, resolve_conf
         asset = model["assembly"] if model else None
         side = scalar(config, "trackside")
         if (asset is None or not same_provider(asset, origin) or not isinstance(side, (int, float)) or
-                not math.isfinite(side) or side != model["trackside"] or asset.get("attachmentEntries") or
+                not math.isfinite(side) or source_bytes[fields][1]["sha256"] != model["configSha256"] or
+                (model["trackside"] is not None and side != model["trackside"]) or asset.get("attachmentEntries") or
                 any(not 0 <= mesh < mesh_count for mesh in model["meshes"])):
             unresolved[(wire, actor["tag"], "exact installed attachment mesh/config unavailable")] += 1
             continue
@@ -105,8 +116,9 @@ def prepare_attached_scene(assets, directory, actors, config_paths, resolve_conf
             continue
         position_source = "original saved track coordinate and installed offset"
         if offset in projected:
-            witness, offset_source = projected[offset]
-            if (offset_source != side or witness["sourceHandle"] != mount["handle"] or
+            witness, document = projected[offset]
+            if (document["trackside"] != side or document.get("configSha256", model["configSha256"]) != model["configSha256"] or
+                    witness["sourceHandle"] != mount["handle"] or
                     struct.pack("<f", witness["sourceDistance"]) != struct.pack("<f", mount["distance"]) or
                     witness["sourceForward"] != mount["forward"] or witness["displayHandle"] not in links or
                     not math.isfinite(witness["yaw"]) or
@@ -116,7 +128,7 @@ def prepare_attached_scene(assets, directory, actors, config_paths, resolve_conf
             pose = witness["position"], witness["yaw"], witness["centre"]
             position_source = "original saved track coordinate and native span traversal"
         elif mount["handle"] not in links or str(mount["handle"]) not in paths or not (
-                pose := fitted_mount(actor, model, vertices, links, paths)):
+                pose := fitted_mount(actor, {"trackside": side}, vertices, links, paths)):
             unresolved[(wire, actor["tag"], "original attachment does not fit a prepared rail path")] += 1
             continue
         position, yaw, center = pose

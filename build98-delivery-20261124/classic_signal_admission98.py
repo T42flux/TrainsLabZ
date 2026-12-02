@@ -199,7 +199,7 @@ def add_default_signal_aliases(registry, obs, mounts, providers):
     return len(added)
 
 
-def build_signal_admission(map_id, obs, track, scene_inputs, providers, *, previous_owners=None):
+def build_signal_admission(map_id, obs, track, scene_inputs, providers, *, previous_owners=None, lighting_joins=None):
     """Return admission JSON data. Each provider is (raw config bytes, pinned provenance).
 
     The caller selects approved physical revisions and verifies archive integrity.
@@ -247,6 +247,7 @@ def build_signal_admission(map_id, obs, track, scene_inputs, providers, *, previ
                 raise ValueError(f"Duplicate or invalid MOSignal placement index {value}")
             pieces[value] = (actor, mount, spec)
     groups, owner_kinds, legacy_bases = {}, {}, set()
+    bindings = {}
     for placement, (actor, mount, spec), entry in owner_aliases(aliases, pieces, owners):
         group = owners[actor]
         base = group["kuid"]
@@ -271,6 +272,9 @@ def build_signal_admission(map_id, obs, track, scene_inputs, providers, *, previ
             raise ValueError(f"Signal {actor} needs a supported registry receiver for its original selector")
         if owner_kinds.setdefault(actor, owner_kind) != owner_kind:
             raise ValueError(f"Signal {actor} spans different runtime receiver kinds")
+        if lighting_joins is not None:
+            bindings[entry["id"]] = dict(kuid=base, primary=group["primaryPlacementIndex"],
+                                         configSha256=spec["config"]["sha256"])
     if legacy_bases & assets.keys():
         raise ValueError("One MOSignal KUID has both registered and default-admission owners")
     ordered = {}
@@ -283,6 +287,8 @@ def build_signal_admission(map_id, obs, track, scene_inputs, providers, *, previ
     counts.update(owner_kinds.values())
     counts.update(placementAliases=sum(len(row["scriptRecordIds"]) for row in ordered.values()),
                   historicalOwners=len(previous_owners or {}), originalOwners=len(owners))
+    if lighting_joins is not None:
+        lighting_joins.update(bindings)
     return dict(schema="original-default-signal-admission83/1", originalNativeSha256=NATIVE,
                 originalSelector=dict(SELECTOR), assets=dict(sorted(assets.items())), instances={map_id: ordered},
                 sourceInputs={f"assets/maps/{map_id}/{name}": sha256(scene_inputs[name]).hexdigest() for name in INPUTS},

@@ -180,15 +180,17 @@ public sealed partial class TrainzLabWindow
         DriverImage("hud_native_scrollbar.png",x,knobY,size,size);
     }
 
-    private void UpdateBrowserListWheel78(Vector2 point,float delta)
+    private bool UpdateBrowserListWheel78(Vector2 point,float delta)
     {
-        if(!float.IsFinite(delta)||delta==0||!BrowserListOwnsInput78||BrowserScrollCovered98(UiControlAt(point)))return;
+        if(!float.IsFinite(delta)||delta==0||_pointerRouter.Cancelled||!BrowserListOwnsInput78||BrowserScrollCovered98(UiControlAt(point)))return false;
         var b=BrowserListBounds78(ShellUiW,ShellUiH);
-        if(point.X<b.X||point.X>=b.X+b.W||point.Y<b.Y||point.Y>=b.Y+b.H)return;
+        if(point.X<b.X||point.X>=b.X+b.W||point.Y<b.Y||point.Y>=b.Y+b.H)return false;
         // An old drag anchor must not overwrite the scroll from this wheel sample.
         _browserListGesture78=null;
-        SetBrowserListScroll78(BrowserListScroll78(ShellUiW,ShellUiH)-delta*b.Pitch);
+        float before=BrowserListScroll78(ShellUiW,ShellUiH);
+        SetBrowserListScroll78(before-delta*b.Pitch);
         _shellClickConsumed=true;
+        return BrowserListScroll78(ShellUiW,ShellUiH)!=before;
     }
 
     private bool HandleBrowserListPointer78(Vector2 point,UiControl? hit,bool pressed,bool down)

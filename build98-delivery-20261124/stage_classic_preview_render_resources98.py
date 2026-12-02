@@ -32,6 +32,12 @@ def stage(preview, stock, output, commands=False, native_runtime=False):
             if not native_runtime or path != manifest_path:
                 link(source / path, assets / path, pin)
         required = {DIRECTORY / name: pin for name, pin in TEXTURES.items()}
+        lighting = stock / "lighting"
+        if (lighting / "profiles-v2.json").is_file():
+            for file in sorted(lighting.rglob("*")):
+                path = file.relative_to(stock)
+                if file.is_file() and path.as_posix() not in members:
+                    required[path] = digest(file)
         if commands or native_runtime:
             required[Path("ui/command_catalog.json")] = "2dd0f560da298e1c4fb9293b0ab4648cfcaf71197e8671b610b928ff3dc4a4eb"
         if native_runtime:

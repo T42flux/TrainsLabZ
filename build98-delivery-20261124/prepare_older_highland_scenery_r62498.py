@@ -33,7 +33,7 @@ def compact(path, value):
         target.write("\n")
 
 
-def model_sources(stock, *, folders=STOCK, wanted=None, include_assembly=False):
+def model_sources(stock, *, folders=STOCK, wanted=None, include_assembly=False, resolve_signal_offsets=False):
     models = defaultdict(list)
     script_types = defaultdict(list)
     evidence = []
@@ -64,8 +64,11 @@ def model_sources(stock, *, folders=STOCK, wanted=None, include_assembly=False):
             mount = attachments.get(row["recordOffset"])
             if tag in ATTACHED:
                 owner = (mount or {}).get("resolvedAsset")
-                if owner is None or "trackside" not in mount or checked_key(
+                if owner is None or checked_key(
                         owner["user"], owner["content"], owner["version"]) != key:
+                    continue
+                if "trackside" not in mount and not (resolve_signal_offsets and tag == "bOgs"
+                                                      and owner.get("configSha256")):
                     continue
             parts = [placed[index] for index in indices]
             own = {part["meshId"]: part for part in asset["meshes"]}
@@ -78,7 +81,7 @@ def model_sources(stock, *, folders=STOCK, wanted=None, include_assembly=False):
             models[(label(key), tag)].append(dict(
                 prototype=folder, assetName=name, meshes=[row[0] for row in parts],
                 geometry=asset_dir, archive=asset["archive"],
-                trackside=mount["trackside"] if tag in ATTACHED else None,
+                trackside=mount.get("trackside") if tag in ATTACHED else None,
                 configSha256=mount["resolvedAsset"]["configSha256"] if tag in ATTACHED else None,
             ))
             if include_assembly:

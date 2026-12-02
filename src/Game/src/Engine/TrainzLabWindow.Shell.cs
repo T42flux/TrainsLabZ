@@ -506,7 +506,7 @@ public sealed partial class TrainzLabWindow
         }
         SetPlatformFocus121(focused);
         if(!focused)ReleaseCabControlPointer89();
-        if(!focused){_uiPressedControl=null;CancelQuickDriveWindowGesture83();}
+        if(!focused)CancelUiPointerCaptures98();
         if(!focused)
         {
             _hornHeldActive=false;HornUp(immediate:true);
@@ -822,7 +822,7 @@ public sealed partial class TrainzLabWindow
         if(!_shellClickConsumed)
         {
         UpdateBrowserDescriptionWheel78(UiPointer,MouseState.ScrollDelta.Y);
-        UpdateBrowserListWheel78(UiPointer,MouseState.ScrollDelta.Y);
+        if(UpdateBrowserListWheel78(UiPointer,MouseState.ScrollDelta.Y))LayoutShellControls();
         ImportedContentWheel98(UiPointer, MouseState.ScrollDelta.Y);
         UpdateSourceVehicleDetailsWheel78(UiPointer,MouseState.ScrollDelta.Y);
         UpdateSourceAchievementsWheel78(UiPointer,MouseState.ScrollDelta.Y);

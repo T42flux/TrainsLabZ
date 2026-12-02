@@ -274,7 +274,7 @@ def product_provider_choices(document, route_kuid, obs, track, wanted):
 
 
 def prepare_commodity_scene(assets, directory, map_id, route_kuid, obs, track, config_paths,
-                            scene_changes=None, prepared_source=None, product_bindings=None):
+                            scene_changes=None, prepared_source=None, product_bindings=None, industry_candidates=()):
     """Return builder catalogue definitions, scene bytes and exact source coverage."""
     def effective(name, default=None):
         if scene_changes is not None and name in scene_changes:
@@ -291,6 +291,25 @@ def prepare_commodity_scene(assets, directory, map_id, route_kuid, obs, track, c
     wanted = {tuple(map(int, row["wire"].split(":"))) for row in actors if row["wire"] != NULL_RESOURCE and
               row["id"] not in providers}
     local, errors = read_assets(config_paths, wanted, frames=True) if wanted else ({}, [])
+    replacements = {}
+    missing = {label(key) for key in wanted} - local.keys()
+    if missing and industry_candidates:
+        keys = {tuple(map(int, wire.split(":"))) for wire in industry_candidates}
+        if any(len(key) != 3 for key in keys):
+            raise ValueError("Industry provider selection requires full KUID revisions")
+        candidates, provider_errors = read_assets(config_paths, keys, frames=True)
+        errors.extend(provider_errors)
+        for physical, candidate in candidates.items():
+            config = candidate["config"]
+            if scalar(config, "kind") != "industry":
+                continue
+            for value in config.get("obsolete-table", {}).values():
+                saved = label(config_key(value))
+                if saved not in missing:
+                    continue
+                if replacements.setdefault(saved, physical) != physical:
+                    raise ValueError(f"Multiple supplied industries claim obsolete KUID {saved}")
+                local[physical] = candidate
     available = {**local, **prepared}
     scenery = effective(SCENERY)
     if scenery is None:
@@ -317,7 +336,7 @@ def prepare_commodity_scene(assets, directory, map_id, route_kuid, obs, track, c
         if wire == NULL_RESOURCE:
             held.append(dict(claim, reason="original null compound resource"))
             continue
-        provider = providers.get(actor["id"], wire)
+        provider = providers.get(actor["id"], replacements.get(wire, wire))
         asset = available.get(provider)
         if asset is None:
             held.append(dict(claim, reason="exact original industry config or prepared provider is unavailable"))
@@ -420,4 +439,7 @@ def prepare_commodity_scene(assets, directory, map_id, route_kuid, obs, track, c
                    products=resolved, unresolvedProducts=unresolved,
                    productProviders={label(key): label(value) for key, value in product_providers.items()},
                    sourceErrors=[*errors, *product_errors][:20])
+    if replacements:
+        receipt["obsoleteIndustryProviders"] = {saved: dict(physicalKuid=physical, sha256=local[physical]["sourceSha256"])
+                                               for saved, physical in sorted(replacements.items())}
     return files, changes, receipt

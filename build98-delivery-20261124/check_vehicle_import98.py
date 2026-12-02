@@ -18,6 +18,7 @@ Read-only: no archive, package or state is changed.
 import argparse
 from collections import Counter
 from contextlib import ExitStack
+from decimal import Decimal, InvalidOperation
 import json
 from pathlib import Path
 import re
@@ -31,7 +32,7 @@ LAB = WORKSPACE / "TrainsLabZ"
 sys.path[:0] = [str(HERE)] + [str(LAB / relative) for relative in (
     "tools/content", "tools/research/scripts", "artifacts/build92-fix2-20261105")]
 
-from import_local_kuid98 import (SOURCE_ERRORS, JaArchive, config_key, folder_key, label, scalar,  # noqa: E402
+from import_local_kuid98 import (SOURCE_ERRORS, JaArchive, checked_key, config_key, folder_key, label, scalar,  # noqa: E402
                                  parse_jirf, scan_cdp, scan_folder, scan_ja)
 from classic_vehicle_materials98 import material_gap, material_kind  # noqa: E402
 
@@ -41,6 +42,7 @@ STOCK_PHYSICS = LAB / "artifacts/build93-validation-20261109/stage-r98-528/Train
 # Installed Trainz 12 builtin archives, when present. The wq.py index covers only the mobile archives.
 TS12_BUILTIN = Path("D:/SteamLibrary/steamapps/common/TS2012/Builtin")
 DEFAULT_ARCHIVES = sorted(TS12_BUILTIN.glob("ts12*.ja")) if TS12_BUILTIN.is_dir() else []
+CLASSIC_MAX_BUILD = Decimal("3.8")
 NAMED = ("enginespec", "enginesound", "hornsound", "interior", "soundscript-kuid", "smoke-kuid")
 BOGEY_FIELD = re.compile(r"^bogey(?:-\d+)?$")
 
@@ -65,6 +67,20 @@ FORMATS = {
     "script": ("none", "authored script/class needs its GS port"),
     "pantograph": ("format", "PreparedElectricVehicle98 /3"),
 }
+
+
+def incompatible_build(config, maximum):
+    if "trainz-build" not in config:
+        return None
+    try:
+        build = Decimal(str(scalar(config, "trainz-build")))
+    except (InvalidOperation, ValueError):
+        return "invalid authored Trainz build"
+    if not build.is_finite() or build <= 0:
+        return "invalid authored Trainz build"
+    if build > maximum:
+        return f"Trainz build {build} exceeds {maximum}"
+    return None
 
 
 class Locator:
@@ -126,14 +142,21 @@ class Locator:
             self.loaded[cache] = sources
         return self.loaded[cache]
 
-    def resolve(self, key):
-        """Exact revision when installed; otherwise the highest installed revision of the same asset."""
-        found = {}
-        for origin, path, rev, member in self.candidates(*key[:2]):
+    def resolve(self, key, *, maximum_build=None):
+        """Choose the exact eligible revision, then the highest eligible same-asset revision."""
+        found, rejected = {}, {}
+        for origin, path, _, member in self.candidates(*key[:2]):
             for source_key, source in self.load(origin, path, member).items():
-                if source_key[:2] == key[:2]:
+                if source_key[:2] != key[:2]:
+                    continue
+                if maximum_build is not None and (reason := incompatible_build(source.config, maximum_build)):
+                    rejected.setdefault(source_key, reason)
+                else:
                     found.setdefault(source_key[2], (source, origin, path))
         if not found:
+            if rejected:
+                summary = ", ".join(f"{label(key)} ({reason})" for key, reason in sorted(rejected.items()))
+                return None, "incompatible source: " + summary, None
             return None, "missing", None
         if key[2] in found:
             source, origin, path = found[key[2]]
@@ -143,11 +166,42 @@ class Locator:
         return source, f"provider revision {revision}", f"{origin}:{Path(path).name}"
 
 
+    def obsolete_bindings(self, providers):
+        """Index only obsolete-table entries from explicitly selected exact Classic providers."""
+        result = {}
+        for key in dict.fromkeys(providers):
+            source, rule, origin = self.resolve(key, maximum_build=CLASSIC_MAX_BUILD)
+            if source is None or source.key != key:
+                raise ValueError(f"Obsolete provider {label(key)} is unavailable at its exact revision ({rule})")
+            table = source.config.get("obsolete-table")
+            if not isinstance(table, dict):
+                raise ValueError(f"Obsolete provider {label(key)} has no authored obsolete-table")
+            for value in table.values():
+                if (request := kuid_of(value)) is not None:
+                    result.setdefault(request, {})[key] = (source, origin)
+        return result
+
+    def resolve_dependency(self, key, obsolete_bindings):
+        direct = self.resolve(key, maximum_build=CLASSIC_MAX_BUILD)
+        if direct[0] is not None or not (matches := obsolete_bindings.get(key)):
+            return direct
+        if len(matches) != 1:
+            candidates = ", ".join(label(key) for key in sorted(matches))
+            return None, "ambiguous obsolete providers: " + candidates, None
+        (source, origin), = matches.values()
+        return source, "provider obsolete-table", origin
+
+
 def kuid_of(value):
     try:
         return config_key(value)
     except (ValueError, TypeError, KeyError, AttributeError):
         return None
+
+
+def parse_full_kuid(text):
+    user, content, revision = map(int, text.split(":"))
+    return checked_key(user, content, revision)
 
 
 def references(cfg):
@@ -172,6 +226,20 @@ def references(cfg):
         for name, entry in slots.items():
             if isinstance(entry, dict) and "mesh-asset" in entry and (key := kuid_of(entry["mesh-asset"])) is not None:
                 seen.append((f"mesh-table.{name}.mesh-asset", key))
+    queues = cfg.get("queues")
+    if isinstance(queues, dict):
+        for name, entry in queues.items():
+            if not isinstance(entry, dict):
+                continue
+            if (key := kuid_of(entry.get("product-kuid"))) is not None:
+                seen.append((f"queues.{name}.product-kuid", key))
+            for group in ("allowed-products", "allowed-categories"):
+                items = entry.get(group)
+                if not isinstance(items, dict):
+                    continue
+                for slot, value in items.items():
+                    if (key := kuid_of(value)) is not None:
+                        seen.append((f"queues.{name}.{group}.{slot}", key))
     return seen
 
 
@@ -259,18 +327,18 @@ def mesh_material_inventory(locator, source):
     return rows
 
 
-def inspect(locator, key, stock_engines):
-    source, how, where = locator.resolve(key)
+def inspect(locator, key, stock_engines, obsolete_bindings=None):
+    source, how, where = locator.resolve(key, maximum_build=CLASSIC_MAX_BUILD)
     row = dict(request=label(key), resolution=how, source=where)
     if source is None:
-        row["blocking"] = ["vehicle config not found in any indexed source"]
+        row["blocking"] = ["vehicle config not found in any indexed source" if how == "missing" else how]
         return row
     cfg = source.config
     row.update(provider=label(source.key), name=source.name, kind=source.kind)
     dependencies, kinds = [], {}
     material_sources = {source.key: source}
     for field, ref in references(cfg):
-        dep, dep_how, dep_where = locator.resolve(ref)
+        dep, dep_how, dep_where = locator.resolve_dependency(ref, obsolete_bindings or {})
         entry = dict(field=field, request=label(ref), resolution=dep_how, source=dep_where)
         if dep is not None:
             entry.update(provider=label(dep.key), kind=dep.kind, name=dep.name)
@@ -286,6 +354,9 @@ def inspect(locator, key, stock_engines):
                              if FORMATS.get(name, ("none",))[0] not in ("generic",))
     row["missingDependencies"] = sorted({f"{entry['request']} ({entry['field']})" for entry in dependencies
                                          if entry["resolution"] == "missing"})
+    row["unavailableDependencies"] = sorted({f"{entry['request']} ({entry['field']}) {entry['resolution']}"
+                                              for entry in dependencies
+                                              if "provider" not in entry and entry["resolution"] != "missing"})
     row["providerRevisions"] = sorted({f"{entry['request']} -> {entry['provider']}" for entry in dependencies
                                        if entry["resolution"].startswith("provider")})
     material_rows = []
@@ -305,11 +376,12 @@ def markdown(rows):
     lines = ["# Vehicle import inventory", "",
              "Generated by `check_vehicle_import98.py`. *generic* means a current prepared vehicle format carries "
              "the feature for any vehicle; *one-off* means only code written for one vehicle carries it.", "",
-             "| Vehicle | Resolved | Missing deps | Provider revisions | Needs beyond generic formats |",
-             "|---|---|---|---|---|"]
+             "| Vehicle | Resolved | Missing deps | Other unavailable deps | Providers | Needs beyond generic formats |",
+             "|---|---|---|---|---|---|"]
     for row in rows:
         lines.append(f"| `{row['request']}` {row.get('name', '')} ({row.get('kind', '?')}) | {row['resolution']} "
                      f"| {', '.join(row.get('missingDependencies', [])) or '-'} "
+                     f"| {', '.join(row.get('unavailableDependencies', [])) or '-'} "
                      f"| {', '.join(row.get('providerRevisions', [])) or '-'} | {', '.join(row['blocking']) or 'none'} |")
     counts = Counter(name for row in rows for name in row["blocking"])
     lines += ["", "## Features that block vehicles, most common first", "",
@@ -333,6 +405,7 @@ def main(argv=None):
                         help="prepare_legacy_route_import98 receipt.json; adds every vehicle of its trains")
     parser.add_argument("--all-cdp-traincars", action="store_true", help="add every traincar in the indexed CDPs")
     parser.add_argument("--out", type=Path)
+    parser.add_argument("--dependency-provider", action="append", default=[], help="exact Classic KUID with an authored obsolete-table")
     args = parser.parse_args(argv)
     keys = []
     for text in args.kuid:
@@ -352,7 +425,11 @@ def main(argv=None):
     stock = json.loads(STOCK_PHYSICS.read_bytes()).get("engines", {}) if STOCK_PHYSICS.is_file() else {}
     with ExitStack() as scope:
         locator = Locator(scope)
-        rows = [inspect(locator, key, stock) for key in keys]
+        try:
+            obsolete = locator.obsolete_bindings(parse_full_kuid(text) for text in args.dependency_provider)
+        except SOURCE_ERRORS as error:
+            parser.error(str(error))
+        rows = [inspect(locator, key, stock, obsolete) for key in keys]
         errors = locator.errors
     report = dict(schema="trainzlab-vehicle-import-inventory/1", vehicles=rows, sourceErrors=errors[:50],
                   formats={name: dict(status=s, owner=o) for name, (s, o) in FORMATS.items()})

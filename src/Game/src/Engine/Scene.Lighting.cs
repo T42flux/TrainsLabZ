@@ -38,7 +38,7 @@ public sealed partial class Scene
 /// consume their real decided aspect. Mode0 lamps consume retained native
 /// policy and enabled454, including the actual fresh policy0. No fitted points
 /// or fabricated script decisions supply emitters.</summary>
-public sealed class SceneLightingSystem
+public sealed partial class SceneLightingSystem
 {
     private static readonly ConditionalWeakTable<Scene, SceneLightingSystem> Owners = new();
     private readonly Scene scene;
@@ -162,6 +162,7 @@ public sealed class SceneLightingSystem
                     throw new InvalidDataException("Lighting placement outside scene: "+row.Name);
                 instances[row.Name]=new(row.Value.GetProperty("kuid").GetString()!,index);
             }
+        if(edited is null) LoadClassicMounts98(doc.RootElement.GetProperty("signals"));
         if(edited is not null)
         {
             foreach(var (alias,key) in edited.ActorAliases)
@@ -210,6 +211,10 @@ public sealed class SceneLightingSystem
             {
                 int placement = DriverMode0SignalLamps98.FindPlacement(
                     scene.Assets.MapId, scene.Assets.NativeRemainingPlan93?.Scenery, info);
+                if(placement < 0 && scene.Assets.NativeRemainingPlan93?.Scenery is null)
+                    foreach(string alias in info.RecordIds)
+                        if(instances.TryGetValue(alias,out var mount) && mount.Kuid == info.Kuid)
+                        { placement=mount.Placement; break; }
 #else
             if(legacySignals83 is not null&&legacySignals83.TryFind(info.RecordIds,out var legacy))
             {

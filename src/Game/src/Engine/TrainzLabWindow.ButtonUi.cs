@@ -224,6 +224,12 @@ public sealed partial class TrainzLabWindow
 
     private void CancelUiPointerCaptures98()
     {
+        _driverTrainPick=null;
+        _quickDriveRoutePick=null;
+        _junctionTap.Cancel();
+        _turntableTapSide=0;
+        _driverDccDragging=false;
+        CancelDriverMapPointer98();
         _driverToolbarRelease98=null;
         _uiPressedControl=_uiPressActivatedControl=null;
         ResetUiArrowRepeat93();

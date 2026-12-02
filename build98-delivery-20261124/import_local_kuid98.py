@@ -236,7 +236,7 @@ def reparse(path):
     return bool(getattr(path.lstat(), "st_file_attributes", 0) & 0x400) or path.is_symlink()
 
 
-def scan_folder(path):
+def scan_folder(path, *, skip_directory=None):
     files = {}
     for leaf in path.iterdir():
         if not leaf.is_file() or reparse(leaf):
@@ -249,10 +249,12 @@ def scan_folder(path):
     if cfg is None:
         raise ValueError("KUID folder has no config.chump or config.txt")
     def extract(dest):
+        excluded = {skip_directory, Path(os.path.abspath(dest))}
+
         def members():
             for root, dirs, names in os.walk(path):
                 root = Path(root)
-                dirs[:] = [d for d in dirs if not reparse(root / d)]
+                dirs[:] = [d for d in dirs if Path(os.path.abspath(root / d)) not in excluded and not reparse(root / d)]
                 for name in names:
                     file = root / name
                     if not reparse(file) and not is_tzarc_name(file.name):
@@ -338,7 +340,11 @@ def scan_ja(path, scope, *, requested=None, errors=None):
         table = {name.casefold(): row for name, row in rows}
         cfg = next((name for name in ("config.chump", "config.txt") if name in table), None)
         if cfg is None:
+            if errors is not None:
+                errors.append({"source": f"{path}/{root}", "status": "unreadable",
+                               "reason": "KUID folder has no config.chump or config.txt"})
             continue
+
         def extract(dest, rows=rows):
             put_members(dest, ((name, lambda row=row: read(row)) for name, row in rows
                                if not is_tzarc_name(name)))
@@ -373,7 +379,7 @@ def scan_inputs(paths, scope, errors, *, archive_limit=None, skip_directory=None
                 children = sorted(path.iterdir(), key=lambda child: (child.name.casefold(), child.name))
                 if folder_key(path.name) is not None or any(child.name.casefold() in ("config.chump", "config.txt")
                                                           for child in children):
-                    yield scan_folder(path)
+                    yield scan_folder(path, skip_directory=skip_directory)
                 else:
                     inputs = (child for child in children if not reparse(child) and (child.is_dir() or
                               child.suffix.lower() in (".cdp", ".cdp2", ".ja") or is_tzarc_name(child.name)))
@@ -422,8 +428,17 @@ def unsupported(source):
         return "For a supported powered traincar, use --powered-vehicle with its original binary-config sources"
     if any(scalar(cfg, name, "") for name in ("script", "class")):
         return "Authored script or runtime class requires its own port"
-    if (source.kind == "scenery" and "trackside" in cfg) or source.kind in ("mosignal", "mospeedboard"):
+    if source.kind in ("mosignal", "mospeedboard"):
         return "Track Objects need an original track-attached placement frame and runtime binding"
+    if conversion_kind(source) == "trackside":
+        fields = {"kuid", "kind", "username", "asset-filename", "description", "author", "contact-email",
+                  "contact-website", "license", "organisation", "trainz-build", "category-class", "category-era",
+                  "category-region", "thumbnails", "trackside", "mesh-table", "kuid-table", "optional-kuid-table",
+                  "__chump_version", "__declared_len"}
+        active = sorted(field for field in cfg if field not in fields and
+                        not re.fullmatch(r"(?:username|description)-[a-z]{2,3}", field))
+        if active:
+            return "Track Object fields require their own runtime support: " + ", ".join(active)
     if source.kind == "traincar":
         return ("Use prepare_local_vehicle98.py for a supported prepared vehicle, or import_local_stock98.py "
                 "for an exact native donor when its model is already installed")
@@ -438,6 +453,10 @@ def unsupported(source):
     if active:
         return "Authored fields require their own runtime support: " + ", ".join(active)
     return None
+
+
+def conversion_kind(source):
+    return "trackside" if source.kind == "scenery" and "trackside" in source.config else source.kind
 
 
 class Conversion:
@@ -557,12 +576,15 @@ class Conversion:
             return matches[0]
         raise ValueError(f"Expected one authored IM/PM mesh at {reference}")
 
-    def add_mesh(self, reference, name, *, shared_texture_binding=False, typed_bumps=None, rigid_root=None):
+    def add_mesh(self, reference, name, *, shared_texture_binding=False, typed_bumps=None, rigid_root=None,
+                 plain_trackside=False):
         path = self.resolve_mesh(reference)
         blob = self.files[path].read_bytes()
         if len(blob) < 8 or struct.unpack_from("<I", blob, 4)[0] != len(blob) - 8:
             raise ValueError(f"Invalid native mesh extent: {path}")
         parsed = parse_jirf(blob)
+        if plain_trackside and parsed["attachments"]:
+            raise ValueError(f"Track Object mesh attachments require their own runtime owner: {path}")
         if any(raw["geom"].get("weights") or raw["geom"].get("influences") or
                (raw["geom"].get("parent") or None) not in (None, rigid_root) for raw in parsed["meshes"]):
             raise ValueError(f"Mesh hierarchy or skinning requires runtime support: {path}")
@@ -573,6 +595,8 @@ class Conversion:
             if shared_texture_binding:
                 textures = list(dict.fromkeys(textures))
             material_type = material["name"].lower().rsplit("m.", 1)[-1]
+            if plain_trackside and material_type != "onetex":
+                raise ValueError(f"Track Object material requires its own renderer contract: {material['name']}")
             bump = typed_bumps is not None and material_type == "tbumptex"
             if not bump and (len(textures) > 1 or material_type not in ("onetex", "notex", "reflect", "gloss")):
                 raise ValueError(f"Material requires its own renderer contract: {material['name']}")
@@ -679,6 +703,24 @@ def scenery_meshes(cfg):
     return entries
 
 
+def trackside_offset(source):
+    raw = source.config_bytes
+    if raw and raw.startswith(b"ACS$"):
+        # The display decoder rounds floats to six decimal places. The mount
+        # uses the exact original f32 word from the authored binary tag.
+        fields = [(kind, data) for name, kind, data, _ in chunks(raw[16:]) if name == "trackside"]
+        if len(fields) != 1 or fields[0][0] not in (1, 2) or len(fields[0][1]) != 4:
+            raise ValueError("Track Object needs one authored binary trackside number")
+        kind, data = fields[0]
+        value, = struct.unpack("<f" if kind == 2 else "<i", data)
+    else:
+        value = float(scalar(source.config, "trackside"))
+    offset, = struct.unpack("<f", struct.pack("<f", value))
+    if not math.isfinite(offset):
+        raise ValueError("Track Object needs a finite binary32 lateral offset")
+    return offset
+
+
 def consist_cars(config):
     entries = config.get("consist-list")
     if not isinstance(entries, dict) or not 1 <= len(entries) <= 4096:
@@ -718,7 +760,8 @@ def convert(source, payload, output):
     from texture_decode import TextureError
     cfg = source.config
     c = Conversion(payload)
-    row = {"kind": source.kind, "name": source.name, "materials": c.materials}
+    kind = conversion_kind(source)
+    row = {"kind": kind, "name": source.name, "materials": c.materials}
     if source.download_station_id:
         row["downloadStationId"] = source.download_station_id
     try:
@@ -729,15 +772,22 @@ def convert(source, payload, output):
                 raise ValueError(f"Ground texture {image.width}x{image.height} cannot join the 128x128 terrain palette")
             c.add_material(source.name, texture, [1, 1, 1, 1])
             row["dimensions"] = list(image.size)
-        elif source.kind == "scenery":
+        elif kind in ("scenery", "trackside"):
+            trackside = kind == "trackside"
+            table = cfg.get("mesh-table")
+            if trackside and table is not None and (not isinstance(table, dict) or any(
+                    not isinstance(entry, dict) or entry.keys() - {"mesh", "auto-create"} for entry in table.values())):
+                raise ValueError("Track Object mesh-table needs passive mesh slots")
             refs = scenery_meshes(cfg)
             if not refs or any(not ref for ref in refs):
                 raise ValueError("No authored scenery mesh reference")
-            for ref in refs:
-                c.add_mesh(ref, source.name)
-            row["rotationRadians"] = math.radians(float(scalar(cfg, "rotstep", 1)))
-            if not math.isfinite(row["rotationRadians"]) or row["rotationRadians"] < 0:
-                raise ValueError("Invalid authored rotation increment")
+            parts = [part for ref in refs for part in c.add_mesh(ref, source.name, plain_trackside=trackside)]
+            if trackside:
+                row["trackside"] = {"offset": trackside_offset(source), "meshFiles": [part["file"] for part in parts]}
+            else:
+                row["rotationRadians"] = math.radians(float(scalar(cfg, "rotstep", 1)))
+                if not math.isfinite(row["rotationRadians"]) or row["rotationRadians"] < 0:
+                    raise ValueError("Invalid authored rotation increment")
         else:
             classification = dict(cfg, istrack=int(scalar(cfg, "istrack", 0)), isroad=int(scalar(cfg, "isroad", 0)))
             clazz, reason = spline_class(classification)
@@ -761,7 +811,7 @@ def convert(source, payload, output):
             roles = {role: c.add_mesh(ref, source.name) for role, ref in references.items() if ref}
             if "body" not in roles:
                 raise ValueError("Legacy spline has no authored body mesh reference")
-            if river and scalar(cfg, "light", 1) == 0:
+            if river and scalar(cfg, "light", 1) in (0, "0"):
                 for material in c.materials:
                     material["unlitAlphaSurface"] = True
             # The original legacy spline reader supplies binary32 +0 when
@@ -915,10 +965,10 @@ def legacy_root(state):
     return Path(configured).absolute() if configured else state if state != data_root(state) else None
 
 
-def selected_sources(paths, scope, records):
+def selected_sources(paths, scope, records, *, skip_directory):
     for path in paths:
         before = len(records)
-        yield from scan_inputs([path], scope, records)
+        yield from scan_inputs([path], scope, records, skip_directory=skip_directory)
         if len(records) == before:
             records.append({"source": str(path), "status": "unreadable",
                             "reason": "No KUID asset folders or supported package files found"})
@@ -1027,11 +1077,11 @@ def add_sources(paths, state, assets, *, include_legacy=True, dependency_state=N
             if legacy_path.is_file():
                 known.update(stored_addon_keys(json.loads(legacy_path.read_bytes())))
         batch = {}
-        for source in selected_sources(paths, scope, result):
+        for source in selected_sources(paths, scope, result, skip_directory=Path(os.path.abspath(user_data))):
             record = {"source": source.origin, "kuid": label(source.key)}
             result.append(record)
             try:
-                record.update(name=source.name, kind=source.kind)
+                record.update(name=source.name, kind=conversion_kind(source))
                 if source.key in known:
                     record.update(status="duplicate", reason="This KUID is already present")
                 elif reason := unsupported(source):
@@ -1051,9 +1101,8 @@ def add_sources(paths, state, assets, *, include_legacy=True, dependency_state=N
                     viable = []
                     for option in options:
                         _, deps, record = option
-                        missing = sorted(set(deps["kuid-table"]).difference(available))
-                        if missing:
-                            record.update(status="missing-dependencies", missing=[label(value) for value in missing])
+                        if any(dep not in available for dep in deps["kuid-table"]):
+                            record["status"] = "missing-dependencies"
                             changed = True
                         else:
                             viable.append(option)
@@ -1064,7 +1113,7 @@ def add_sources(paths, state, assets, *, include_legacy=True, dependency_state=N
                 if not changed:
                     return candidates
 
-        selected = exclude_missing(batch)
+        selected = exclude_missing(batch.copy())
         converted = {}
         temporary = Path(scope.enter_context(tempfile.TemporaryDirectory(dir=user_data, prefix="import-")))
         texture_dir = addons / "textures"
@@ -1100,6 +1149,10 @@ def add_sources(paths, state, assets, *, include_legacy=True, dependency_state=N
 
         selected = exclude_missing(valid)
         available = dependency_keys(known | provided, selected) | aliases
+        for options in batch.values():
+            for _, deps, record in options:
+                if record.get("status") == "missing-dependencies":
+                    record["missing"] = [label(dep) for dep in deps["kuid-table"] if dep not in available]
         for key in sorted(selected):
             first, *duplicates = selected[key]
             for _, _, record in duplicates:
@@ -1115,7 +1168,7 @@ def add_sources(paths, state, assets, *, include_legacy=True, dependency_state=N
             install_tree(output, addons / "converted" / output.name)
             user, content, version = key
             index["assets"].append({"user": user, "content": content, "version": version,
-                                    "name": source.name, "kind": source.kind, "source": source.origin,
+                                    "name": source.name, "kind": record["kind"], "source": source.origin,
                                     "folder": target.as_posix(), "converted": f"converted/{output.name}",
                                     "dependencies": [label(dep) for dep in deps["kuid-table"]]})
             record.update(status="installed", original=target.as_posix(), converted=f"converted/{output.name}",

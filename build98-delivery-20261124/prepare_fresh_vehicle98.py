@@ -37,7 +37,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from check_vehicle_import98 import Locator, kuid_of, safe, truthy  # noqa: E402
+from check_vehicle_import98 import CLASSIC_MAX_BUILD, Locator, kuid_of, safe, truthy  # noqa: E402
 from import_local_kuid98 import SOURCE_ERRORS, checked_key, label, rights_restricted, safe_member, scalar, write_json  # noqa: E402
 from classic_vehicle_materials98 import ClassicVehicleConversion  # noqa: E402
 from prepare_local_vehicle98 import gl, levels  # noqa: E402
@@ -148,9 +148,10 @@ def prepare(vehicle, output, stock_physics=STOCK_PHYSICS, product_bindings=None)
         scratch = Path(scratch)
 
         def source(role, key, kind):
-            found, how, where = locator.resolve(key)
+            found, how, where = locator.resolve(key, maximum_build=CLASSIC_MAX_BUILD)
             if found is None:
-                raise ValueError(f"{role} {label(key)} is in no indexed source")
+                detail = "is in no indexed source" if how == "missing" else how
+                raise ValueError(f"{role} {label(key)} {detail}")
             prepared = PreparedSource(found, scratch / role)
             if str(scalar(prepared.config, "kind", "")).lower() != kind:
                 raise ValueError(f"{role} {label(found.key)} is a {scalar(prepared.config, 'kind', '')}, not {kind}")

@@ -230,14 +230,15 @@ public sealed partial class TrainzLabWindow
                 if (!_pointerRouter.SecondaryDown || overUi) _svRightHeld96 = false;
                 else { _svRightHeldSeconds96 += seconds; if (_svRightHeldSeconds96 > NativeRoamingCamera.PointerRetargetDelay) SurveyorTravelTo96(_pointerRouter.Pixel); }
             }
-            bool middle = MouseState.IsButtonDown(MouseButton.Middle);
-            if (middle && _svMiddle96 && !overUi)
+            if (!MouseState.IsButtonDown(MouseButton.Middle) || overUi) _svMiddle96 = false;
+            else if (MouseState.IsButtonPressed(MouseButton.Middle)) _svMiddle96 = true;
+            else if (_svMiddle96)
             {
                 var delta = MouseState.Position - _svMiddleLast96;
                 if (delta != Vector2.Zero)
                     TurnSurveyorRoam98(delta.X * _camera.LookSensitivity, -delta.Y * _camera.LookSensitivity);
             }
-            _svMiddle96 = middle && !overUi; _svMiddleLast96 = MouseState.Position;
+            _svMiddleLast96 = MouseState.Position;
             if (MouseState.ScrollDelta.Y != 0 && !overUi) SurveyorRoamZoom96(MouseState.ScrollDelta.Y);
         }
         PublishSurveyorRoam96(seconds);

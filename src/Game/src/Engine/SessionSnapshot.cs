@@ -911,14 +911,12 @@ public static class SnapshotStore
         error = "";
         try
         {
-            if (!File.Exists(path))
-            {
-                error = $"snapshot not found: {path}";
-                return null;
-            }
-            string text = File.ReadAllText(path);
+            // A reader keeps its opened snapshot while an atomic writer replaces the path.
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read,
+                FileShare.Read | FileShare.Delete);
+            using var reader = new StreamReader(stream);
             SessionSnapshotDoc? doc =
-                JsonSerializer.Deserialize<SessionSnapshotDoc>(text,
+                JsonSerializer.Deserialize<SessionSnapshotDoc>(reader.ReadToEnd(),
                     SessionSnapshotDoc.Json);
             if (doc is null)
             {
@@ -943,6 +941,11 @@ public static class SnapshotStore
                 return null;
             }
             return doc;
+        }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+        {
+            error = $"snapshot not found: {path}";
+            return null;
         }
         catch (JsonException e)
         {

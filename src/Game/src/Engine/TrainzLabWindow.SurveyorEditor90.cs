@@ -961,7 +961,7 @@ public sealed partial class TrainzLabWindow
         if(_shellState!=ShellStateKind.Surveyor||_surveyorDesktop90 is not{}desktop||_camera is null){_surveyorNativeNavigation93.Block();CancelSurveyorThumbsticks93();return;}
         desktop.AdvanceDrawer98(seconds);
         bool cameraButton=_surveyorHostCapture90?.StartsWith("editor-camera:",StringComparison.Ordinal)==true;
-        if (!IsFocused || desktop.ModalOpen || desktop.TextEntryActive90 || _surveyorDiscard90 ||
+        if (!IsFocused || _pointerRouter.Cancelled || desktop.ModalOpen || desktop.TextEntryActive90 || _surveyorDiscard90 ||
             _svMenuOpen93 || _shellSettingsOpen || _driverSettingsOpen ||
             AchievementsOwnsInput98 || SourceHelpOwnsInput78 || _surveyorNavigationHelp93 ||
             _surveyorEditor90 is not { HasFault: false } || (_surveyorHostCapture90 is not null && !cameraButton))
