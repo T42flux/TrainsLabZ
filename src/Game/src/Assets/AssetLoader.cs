@@ -542,6 +542,8 @@ public static partial class AssetLoader
         AppendNorthbayWaterFilling98(assetsDir, mapDir, catalogDir, materials, meshes, textures, placements);
         var northbayNightMeshes98 = AppendNorthbayNightScenery98(mapDir, catalogDir, mapMan, authoredTerrain,
             materials, meshes, textures, placements);
+        AppendClassicScenerySupplement98(mapId, mapDir, catalogDir, mapMan, authoredRoute, authoredTerrain,
+            materials, meshes, textures, placements);
         Snapshot(Contract.SceneryPlacements, placements.Count, "contract scenery placements");
 
         var stockBogieRigs = StockBogieAnimation98.Read(catalogDir).Values

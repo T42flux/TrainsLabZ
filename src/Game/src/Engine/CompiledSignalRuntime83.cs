@@ -1513,10 +1513,7 @@ public sealed partial class CompiledSignalRuntime83
             !scene.Actors.TryGetValue(key, out var projected) || projected.DormantTrackside98 ||
             projected.Actor.Tag != Surveyor.ManagedS1.SurveyorTrackside97.Signal)
             return false;
-        var resource = projected.Actor.Resource;
-        if (assets.LocalAddons98.Trackside.GetValueOrDefault(resource)?.LocalSignal98 is not null)
-            return Surveyor.ManagedS1.SurveyorTrackside97.Wire(resource) == info.Kuid;
-        return NativeDomainBytes93.Kuid(resource) == info.Kuid;
+        return TrainzLab.Assets.LocalTrackSignal98.ScriptKuid(assets, projected.Actor.Resource) == info.Kuid;
     }
 #endif
 

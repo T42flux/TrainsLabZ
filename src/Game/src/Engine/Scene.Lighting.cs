@@ -188,10 +188,10 @@ public sealed partial class SceneLightingSystem
                     !edited.Actors.TryGetValue(key,out var signal) || signal.DormantTrackside98 ||
                     signal.Actor.Tag != 0x73674f62 || signal.PlacementIndices.Count==0)continue;
                 var resource = signal.Actor.Resource;
-                string kuid=NativeDomainBytes93.Kuid(resource);
 #if TRAINZLAB_SURVEYOR_90S1
-                if (scene.Assets.LocalAddons98.Trackside.GetValueOrDefault(resource)?.LocalSignal98 is not null)
-                    kuid = Surveyor.ManagedS1.SurveyorTrackside97.Wire(resource);
+                string kuid = LocalTrackSignal98.ScriptKuid(scene.Assets, resource);
+#else
+                string kuid = NativeDomainBytes93.Kuid(resource);
 #endif
                 if(!signals.ContainsKey(kuid))continue;
                 var instance=new Instance(kuid,signal.PlacementIndices[0]);

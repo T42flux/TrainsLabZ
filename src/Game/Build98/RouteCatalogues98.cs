@@ -40,6 +40,7 @@ public static class RouteCatalogues98
         new("lightingProfiles", "lighting", 1, null, "simulator-lighting-profiles/2", false),
         new("bufferSpeeds", "backend", 1, "maps", "original-route-buffer-speeds/1", true),
         new("installedTracksidePlacements", "catalog", 1, null, "trainzlab-classic-installed-trackside-placements/1", true),
+        new("classicScenerySupplement", "catalog", 1, null, "trainzlab-classic-scenery-supplement/1", true),
     ];
 
     public sealed record Entry(string Kind, string File, string Sha256, string? Format);

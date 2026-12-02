@@ -81,7 +81,18 @@ public static class TracksideObjectSource
             var coordinate=projected.ResolvedCoordinate??projected.Actor.Coordinate??throw new InvalidDataException("Current trackside actor has no saved coordinate: "+id);
             if(coordinate.Edge<0){withoutHandle++;continue;}
             if(!route.Links.ContainsKey((uint)coordinate.Edge)){foreign.Add(coordinate.Edge.ToString());continue;}
-            if(host.GetProperty("source_handle").GetUInt32()!=(uint)coordinate.Edge||BitConverter.SingleToUInt32Bits(host.GetProperty("source_distance").GetSingle())!=BitConverter.SingleToUInt32Bits(coordinate.Distance)||host.GetProperty("facing").GetInt32()!=(coordinate.Flipped?1:-1)||row.GetProperty("asset").GetProperty("kuid").GetString()!=NativeDomainBytes93.Kuid(projected.Actor.Resource))throw new InvalidDataException("Current script metadata differs from its native actor resource/coordinate: "+id);
+            var resource = projected.Actor.Resource;
+#if TRAINZLAB_SURVEYOR_90S1
+            string scriptKuid = LocalTrackSignal98.ScriptKuid(assets, resource);
+#else
+            string scriptKuid = NativeDomainBytes93.Kuid(resource);
+#endif
+            if (host.GetProperty("source_handle").GetUInt32() != (uint)coordinate.Edge ||
+                BitConverter.SingleToUInt32Bits(host.GetProperty("source_distance").GetSingle()) !=
+                    BitConverter.SingleToUInt32Bits(coordinate.Distance) ||
+                host.GetProperty("facing").GetInt32() != (coordinate.Flipped ? 1 : -1) ||
+                row.GetProperty("asset").GetProperty("kuid").GetString() != scriptKuid)
+                throw new InvalidDataException("Current script metadata differs from its native actor resource/coordinate: " + id);
             loaded.Add(new(){Id=id,Kind=Str(row,"kind"),Class=Str(row,"class"),AssetKuid=row.TryGetProperty("asset",out var asset)?Str(asset,"kuid"):"",AssetUsername=row.TryGetProperty("asset",out var caption)?Str(caption,"username"):"",Coordinate=coordinate,Facing=coordinate.Flipped?1:-1,SourceDistance=coordinate.Distance,WorldPosition=Floats(row,"world_pos"),Yaw=Num(row,"yaw"),NativeSlots=Slots(row),EntryPoints=Entries(row)});
         }
         if(includeMissingTriggers118)foreach(var row in NativeMissingMapTriggers118.Load(directory,route,plan.Scenery))if(!loaded.Any(o=>o.Id==row.Object.Id))loaded.Add(row.Object);

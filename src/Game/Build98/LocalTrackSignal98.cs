@@ -4,6 +4,8 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using OpenTK.Mathematics;
 using TrainzLab.Engine;
+using TrainzLab.Engine.Surveyor.ManagedS1;
+using TrainzLab.Engine.Surveyor.Native;
 
 namespace TrainzLab.Assets;
 
@@ -13,6 +15,10 @@ internal sealed record LocalTrackSignal98(string Root, LocalTrackSignal98.Lamp[]
     internal sealed record Lamp(int Index, Vector3 Position, Vector3 Facing, string Texture);
 
     internal string TexturePath(Lamp lamp) => Path.Combine(Root, lamp.Texture["addons/".Length..]);
+
+    internal static string ScriptKuid(SceneAssets assets, SurveyorNativeKuid resource)
+        => assets.LocalAddons98.Trackside.GetValueOrDefault(resource)?.LocalSignal98 is not null
+            ? SurveyorTrackside97.Wire(resource) : NativeDomainBytes93.Kuid(resource);
 }
 
 public static partial class AssetLoader

@@ -270,7 +270,8 @@ public sealed partial class NativeObsSceneProjection93
             bool serializedBase97=attachment is null||attachment["trackside"] is null&&attachment["positionSource"]?.GetValue<string>()=="serialized-scenery-base";
             string? poseSource = attachment?["positionSource"]?.GetValue<string>();
             bool originalModePose = actor.Tag == 0x6a6e4f62 && poseSource == "original-saved-rail-and-mode-config";
-            bool originalClassicAttachment = actor.Tag == 0x74734f32 && poseSource == "original OBS8 attachment";
+            bool originalClassicAttachment = actor.Tag == 0x74734f32 &&
+                poseSource is "original OBS8 attachment" or "original saved pose and coordinate";
             bool retainedLegacyPose = existing && attachment is not null &&
                 (originalModePose || originalClassicAttachment || poseSource == "original serialized scenery pose; native coordinate retained independently") &&
                 attachment["trackside"] is null && actor.Position == prototype.Position && actor.YawBits == prototype.YawBits &&
