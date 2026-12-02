@@ -49,6 +49,21 @@ public sealed partial class TrainzLabWindow
             BrowserListBounds78(ShellUiW,ShellUiH).Pitch;
         _uiPressedControl=null;_uiPressActivatedControl=null;
     }
+    private void RevealSelectedBrowserRoute78()
+    {
+        if (_shellRoute is not { } selected) return;
+        var routes = BrowserRoutes97f1;
+        int index = routes.FindIndex(route => route.Id == selected.Id);
+        var bounds = BrowserListBounds78(ShellUiW, ShellUiH);
+        if (index < 0 || routes.Count * bounds.Pitch <= bounds.H) return;
+
+        // Original RoutesMenu.ScrollListForSelection divides the integer
+        // source pane height before writing the selected route's scroll.
+        var (density, _, _) = BrowserSourceSpace78(ShellUiW, ShellUiH);
+        int sourceHeight = (int)MathF.Round(bounds.H / density);
+        SetBrowserListScroll78(index * bounds.Pitch - (sourceHeight / 2) * density);
+    }
+
     private static bool IsBrowserRow78(string id)=>!id.StartsWith("session-browser83-",StringComparison.Ordinal)&&(
         id.StartsWith("route-",StringComparison.Ordinal)||id.StartsWith("session-",StringComparison.Ordinal)||id.StartsWith("saved-row-",StringComparison.Ordinal)||
         id.StartsWith("browser-open-route-",StringComparison.Ordinal)||id.StartsWith("browser-open-session-",StringComparison.Ordinal)||

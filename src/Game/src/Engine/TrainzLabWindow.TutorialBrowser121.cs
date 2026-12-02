@@ -29,6 +29,12 @@ public sealed partial class TrainzLabWindow
             _browserTutorials121=false;
             SetShellState(ShellStateKind.MainMenu,"tutorials-back");
         }
-        else SetShellState(ShellStateKind.Routes,"back");
+        else
+        {
+            _browserSession = null;
+            _browserSave = null;
+            SetShellState(ShellStateKind.Routes, "back");
+            RevealSelectedBrowserRoute78();
+        }
     }
 }
