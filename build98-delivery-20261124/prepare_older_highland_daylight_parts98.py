@@ -47,7 +47,7 @@ def verify_binding(asset, converter, source, binding, material):
     return texture_pixels(asset, converter, source, binding, texture)
 
 
-def build_managed_probe(work, port_dll):
+def build_managed_probe(work, port_dll, source_name="DaylightVehiclePartsReadback98.cs.txt"):
     work.mkdir()
     dll = port_dll.resolve()
     references = [dll, dll.with_name("OpenTK.Mathematics.dll")]
@@ -67,7 +67,7 @@ def build_managed_probe(work, port_dll):
 """, encoding="utf-8")
     (work / "NuGet.Config").write_text("<configuration><packageSources><clear /></packageSources></configuration>",
                                       encoding="utf-8")
-    source = Path(__file__).with_name("DaylightVehiclePartsReadback98.cs.txt")
+    source = Path(__file__).with_name(source_name)
     (work / "Program.cs").write_bytes(source.read_bytes())
     build = subprocess.run(["dotnet", "build", "-c", "Release", "--nologo", "-v:q"],
                            cwd=work, timeout=40, capture_output=True, text=True)
