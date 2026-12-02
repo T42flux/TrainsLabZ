@@ -34,7 +34,7 @@ internal sealed class HighlandSavedScenery98
         string directory = Path.Combine(sceneRoot, "maps", HighlandProfile4Placement98.Map, SurveyorHighlandObsEditor98.SceneInputRoot98);
         byte[] ReadPinned(string name, int maximum, string? expected = null)
         {
-            string path = Path.Combine(directory, name);
+            string path = Path.GetFullPath(Path.Combine(directory, name));
             UserSessionRegistry93.NoLinks(path);
             if (!pins.TryGetValue(path, out string? pin) || expected is not null && pin != expected)
                 throw new InvalidDataException("Highland Driver scenery input is not pinned: " + name);

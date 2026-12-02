@@ -93,22 +93,38 @@ def parse_text_config(blob):
             raise ValueError("Invalid config.txt token")
         end = match.end()
         if not match[0].startswith("//"):
-            tokens.append(match[0])
+            tokens.append(match)
     if text[end:].strip():
         raise ValueError("Invalid config.txt tail")
-    tokens = iter(tokens)
+    cursor = 0
 
     def read(depth):
+        nonlocal cursor
         if depth > 40:
             raise ValueError("Config nesting exceeds supported depth")
         output = {}
-        for raw in tokens:
+        while cursor < len(tokens):
+            field = tokens[cursor]
+            raw = field[0]
+            cursor += 1
             if raw == "}" and depth:
                 return output
             if raw in ("{", "}"):
                 raise ValueError("Unbalanced config.txt container")
             name = raw.strip('"').lower()
-            value = next(tokens, None)
+            next_token = tokens[cursor] if cursor < len(tokens) else None
+            value = next_token[0] if next_token is not None else None
+            # Authored profiles can leave description blank before a named container or closing brace.
+            if name == "description":
+                if next_token is None:
+                    value = ""
+                elif re.search(r"[\r\n]", text[field.end():next_token.start()]):
+                    following_container = (value not in ("{", "}") and not value.startswith(('"', '<')) and
+                                           cursor + 1 < len(tokens) and tokens[cursor + 1][0] == "{")
+                    if value == "}" or following_container:
+                        value = ""
+            if value is not None and value != "":
+                cursor += 1
             if name in output or value in (None, "}"):
                 raise ValueError(f"Duplicate or incomplete config.txt tag {name}")
             if value == "{":
@@ -1104,7 +1120,7 @@ def check_package_target(target, directory):
         raise ValueError("Choose a new prepared folder destination" if directory else "Choose a new .tlkuid destination")
 
 
-def publish_package(local, records, scratch, target, directory):
+def publish_package(local, records, scratch, target, directory, *, expected_members=None):
     if len(records) > 256:
         raise ValueError("Prepared package exceeds 256 KUIDs")
     if any(len(record["dependencies"]) > 4096 for record in records):
@@ -1141,6 +1157,8 @@ def publish_package(local, records, scratch, target, directory):
             members[name] = {"size": len(raw), "sha256": digest}
             if output is not None:
                 output.writestr(ZipInfo(name), raw, compress_type=ZIP_DEFLATED)
+        if expected_members is not None and members != expected_members:
+            raise ValueError("A prepared traincar member changed during packaging")
         descriptor = json.dumps({"schema": "trainzlab-prepared-kuid/1", "assets": records, "members": members},
                                 ensure_ascii=True, separators=(",", ":")).encode()
         if len(descriptor) > 4 * MIB:
@@ -1178,26 +1196,28 @@ def package_sources(paths, assets, target, *, directory=False, dependency_state=
     return rows
 
 
-def publish_traincar_package(path, key, name, local, work, target, directory):
-    folder = path.relative_to(local).as_posix()
-    user, content, version = key
-    record = {"user": user, "content": content, "version": version, "name": name, "kind": "traincar",
-              "folder": folder, "converted": folder, "dependencies": []}
-    publish_package(local, [record], work, target, directory)
-    return {"kuid": label(key), "name": name, "kind": "traincar", "status": "prepared", "package": str(target)}
+def publish_traincar_package(descriptor, local, work, target, directory):
+    record, = descriptor["assets"]
+    publish_package(local, [record], work, target, directory, expected_members=descriptor["members"])
+    key = (record["user"], record["content"], record["version"])
+    return {"kuid": label(key), "name": record["name"], "kind": record["kind"], "status": "prepared", "package": str(target)}
 
 
 def package_powered_sources(paths, key, target, red_archive=None, *, directory=False):
+    from pack_prepared_traincar98 import describe_vehicle
     from prepare_powered_vehicle98 import install
 
     check_package_target(target, directory)
     with tempfile.TemporaryDirectory(dir=target.parent, prefix=".prepare-kuid-") as scratch:
         work = Path(scratch)
-        prepared, path = install(paths, key, work, red_archive)
-        return publish_traincar_package(path, key, prepared["name"], data_root(work) / "local", work, target, directory)
+        _, path = install(paths, key, work, red_archive)
+        descriptor, _ = describe_vehicle(path)
+        return publish_traincar_package(descriptor, data_root(work) / "local", work, target, directory)
 
 
 def package_prepared_traincar(source, target, *, directory=False):
+    from pack_prepared_traincar98 import describe_vehicle
+
     check_package_target(target, directory)
     key, row = read_prepared_vehicle(source)
     with (source / "meshes.bin").open("rb") as meshes:
@@ -1224,32 +1244,15 @@ def package_prepared_traincar(source, target, *, directory=False):
             if hashlib.file_digest(bank, "sha256").hexdigest() != row["donor"]["bankSha256"]:
                 raise ValueError("Prepared traincar donor differs from its manifest")
 
-    def members():
-        total = count = 0
-        for item in sorted(source.rglob("*")):
-            if reparse(item):
-                raise ValueError(f"Prepared traincar source contains a filesystem link: {item.name}")
-            if not item.is_file():
-                continue
-            name = item.relative_to(source).as_posix()
-            if name not in {"vehicle.json", "meshes.bin", "donor.trc", "cab-sidecar/cab.json", "cab-sidecar/meshes.bin"} and not name.startswith(
-                    ("original/", "textures/", "cab-sidecar/original/", "cab-sidecar/textures/")):
-                raise ValueError(f"Unknown prepared traincar member: {name}")
-            size = item.stat().st_size
-            total += size
-            count += 1
-            if size > 64 * MIB or total > 256 * MIB or count > 8192:
-                raise ValueError("Prepared traincar exceeds its member or unpacked size limit")
-            yield name, item.read_bytes
-
+    descriptor, files = describe_vehicle(source)
     with tempfile.TemporaryDirectory(dir=target.parent, prefix=".prepare-kuid-") as scratch:
         work = Path(scratch)
         local = work / "local"
         vehicles = local / "vehicles"
         vehicles.mkdir(parents=True)
         staged = vehicles / source.name
-        put_members(staged, members())
-        return publish_traincar_package(staged, key, row["name"], local, work, target, directory)
+        put_members(staged, ((item.relative_to(source).as_posix(), item.read_bytes) for item in files.values()))
+        return publish_traincar_package(descriptor, local, work, target, directory)
 
 
 def main():
