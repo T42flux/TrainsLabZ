@@ -78,12 +78,29 @@ public static partial class PartitionedNativeProfileImports98
                     QueueWindowsFolder(state, source, CaptureName);
                 else if (Directory.Exists(source) && File.Exists(Path.Combine(source, PreparedLegacyMapImports98.ReceiptName)))
                     QueueWindowsFolder(state, source, PreparedLegacyMapImports98.ReceiptName);
+                else if (IsClassicSourceDrop98(source))
+                    DebugLog.Add(DebugSeverity.Warning, "local-asset-import",
+                        Path.GetFileName(source) + ": " + LocalKuidPackage98.PrepareClassicSource98);
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
             {
                 DebugLog.Add(DebugSeverity.Warning, "partitioned-profile-import", Path.GetFileName(source) + ": " + error.Message);
             }
         }
+    }
+
+    private static bool IsClassicSourceDrop98(string source)
+    {
+        if (File.Exists(source))
+            return Path.GetExtension(source).Equals(".cdp", StringComparison.OrdinalIgnoreCase) ||
+                Path.GetExtension(source).Equals(".cdp2", StringComparison.OrdinalIgnoreCase);
+        if (!Directory.Exists(source) || (File.GetAttributes(source) & FileAttributes.ReparsePoint) != 0) return false;
+        if (HashBucket(Path.GetFileName(source)) || File.Exists(Path.Combine(source, "config.txt")) ||
+            File.Exists(Path.Combine(source, "config.chump"))) return true;
+        return Directory.EnumerateDirectories(source, "hash-*").Any(directory => HashBucket(Path.GetFileName(directory)));
+
+        static bool HashBucket(string name) => name.Length == 7 && name.StartsWith("hash-", StringComparison.OrdinalIgnoreCase) &&
+            Uri.IsHexDigit(name[5]) && Uri.IsHexDigit(name[6]);
     }
 
     private static void QueueWindowsFolder(string state, string source, string receiptName)

@@ -12,7 +12,7 @@ public static partial class AssetLoader
         cancellation.ThrowIfCancellationRequested();
         using var manifest = new MemoryStream();
         using (var source = openMember("package.json") ??
-            throw new InvalidDataException("Choose a prepared folder containing package.json. Prepare a raw Trainz folder on Windows first."))
+            throw new InvalidDataException("Choose a prepared folder containing package.json. " + LocalKuidPackage98.PrepareClassicSource98))
         {
             byte[] buffer = new byte[64 * 1024];
             int count;

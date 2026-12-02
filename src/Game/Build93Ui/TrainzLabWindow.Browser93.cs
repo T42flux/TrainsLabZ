@@ -26,7 +26,10 @@ public sealed partial class TrainzLabWindow
             string inbox = Path.Combine(PlayerDataLayout98.Editing(_options.StateDir), "kuid-inbox");
             Directory.CreateDirectory(Path.Combine(inbox, "prepared-scenes"));
             using var folder = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(inbox) { UseShellExecute = true });
-            _importedStatus98 = "Copy a .tlkuid package or prepared map or profile here. For a prepared runtime scene, place its folder in prepared-scenes. Restart TrainzLab to apply changes.";
+            _importedStatus98 = "Copy prepared content here, then restart TrainzLab. Raw CDP or hash folders need preparation.";
+            DebugLog.Add(DebugSeverity.Info, "local-asset-import",
+                "Use the inbox for .tlkuid packages and prepared maps or profiles. Put prepared runtime scene folders in prepared-scenes. " +
+                global::TrainzLab.Assets.LocalKuidPackage98.PrepareClassicSource98);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {

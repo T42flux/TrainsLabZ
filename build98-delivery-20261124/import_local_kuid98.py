@@ -2,6 +2,7 @@
 
 import argparse
 from contextlib import ExitStack, contextmanager, nullcontext
+from collections.abc import Callable
 from dataclasses import dataclass
 import hashlib
 import io
@@ -199,6 +200,7 @@ class Source:
     config_bytes: bytes | None = None
     config_member: str | None = None
     config_crc: int | None = None
+    archive_digest: Callable[[], str] | None = None
 
     @property
     def name(self):
@@ -274,6 +276,10 @@ def scan_cdp(path, errors):
     containers = [raw for name, kind, raw, _ in chunks(data[16:]) if name == "assets" and kind == 0]
     if len(containers) != 1:
         raise ValueError("Expected one CDP assets container")
+    scanned_digest = hashlib.sha256(data).hexdigest()
+    def archive_digest():
+        return scanned_digest
+
     for name, kind, raw, _ in chunks(containers[0]):
         try:
             if kind != 0:
@@ -297,6 +303,7 @@ def scan_cdp(path, errors):
             source = make_source(str(path), checked_key(*cdp_key(name)), asset["config"], extract)
             source.config_bytes = config
             source.config_member = name + "/config.chump"
+            source.archive_digest = archive_digest
             ids = [value for field, field_kind, value, _ in nodes if field == "dsid" and field_kind == 3]
             if len(ids) == 1 and re.fullmatch(rb"[0-9]{1,10}:-?[0-9]{1,10}\x00", ids[0]):
                 source.download_station_id = ids[0][:-1].decode("ascii")
@@ -308,6 +315,33 @@ def scan_cdp(path, errors):
 
 def scan_ja(path, scope, *, requested=None, errors=None):
     archive = scope.enter_context(JaArchive(path))
+    # JA members are read lazily. Hash the same open file once, only if a
+    # vehicle manifest needs it, and reject an archive modified during import.
+    stream = archive._f
+    def stamp():
+        info = os.fstat(stream.fileno())
+        return info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+    initial_stamp = stamp()
+    cached_digest = None
+    def archive_digest():
+        nonlocal cached_digest
+        if stamp() != initial_stamp:
+            raise ValueError(f"Source archive changed during import: {path}")
+        if cached_digest is None:
+            position = stream.tell()
+            digest = hashlib.sha256()
+            try:
+                stream.seek(0)
+                for block in iter(lambda: stream.read(MIB), b""):
+                    digest.update(block)
+            finally:
+                stream.seek(position)
+            if stamp() != initial_stamp:
+                raise ValueError(f"Source archive changed during import: {path}")
+            cached_digest = digest.hexdigest()
+        return cached_digest
+
     groups = {}
     invalid_roots = set()
     for row in archive.records:
@@ -353,6 +387,7 @@ def scan_ja(path, scope, *, requested=None, errors=None):
             source = make_source(f"{path}/{root}", folder_key(root.rsplit("/", 1)[-1]), read_config(cfg, raw), extract)
             source.archive_path = path
             source.archive_directory = root
+            source.archive_digest = archive_digest
             source.config_bytes = raw
             source.config_member = table[cfg]["name"]
             source.config_crc = table[cfg]["chk"]

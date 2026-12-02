@@ -1,6 +1,7 @@
 """Add the read-only Android document-tree option after the existing picker."""
 
 import json
+from pathlib import Path
 
 
 def apply_android_prepared_kuid_folder_host98(output, desktop):
@@ -228,4 +229,12 @@ def apply_android_prepared_kuid_folder_host98(output, desktop):
             string runtimeAssets = await Task.Run(() => TrainzLab.Engine.PreparedRuntimeScenes98.Resolve(deployment.AssetRoot, userData), token);''',
                     '''            string runtimeAssets = await Task.Run(() => TrainzLab.Engine.PreparedRuntimeScenes98.Resolve(deployment.AssetRoot, userData), token);
             await Task.Run(() => TrainzLab.Assets.AssetLoader.ApplyAndroidLocalContentAtStartup98(runtimeAssets, userData), token);''')
+    if any(row["logical"].endswith("/LocalKuidPackages98.cs") and
+           "ValidatePreparedLocalKuidDocument98(" in Path(row["source"]).read_text(encoding="utf-8-sig")
+           for row in manifest["sources"]):
+        replace('                File.Move(temporary, name + TrainzLab.Assets.LocalKuidPackage98.Extension);',
+                '''            {
+                TrainzLab.Assets.AssetLoader.ValidatePreparedLocalKuidDocument98(temporary, cancellation);
+                File.Move(temporary, name + TrainzLab.Assets.LocalKuidPackage98.Extension);
+            }''')
     path.write_text(text, encoding="utf-8")

@@ -88,13 +88,14 @@ class PreparedSource:
         package = self.source.archive_path or Path(self.source.origin)
         members = {member: {"sha256": digest(path.read_bytes()), "bytes": path.stat().st_size}
                    for member, path in sorted(self.files.items())}
-        if self.archive_asset is None and package.is_dir():
+        if self.archive_asset is None and self.source.archive_digest is None and package.is_dir():
             tree = json.dumps(members, sort_keys=True, separators=(",", ":")).encode("utf-8")
             return {"sourceKind": "loose", "directory": package.name, "sourceTreeSha256": digest(tree),
                     "kuid": list(self.source.key), "members": members}
         result = {"archive": package.name, "kuid": list(self.source.key), "members": members}
         if self.archive_asset is None:
-            result["archiveSha256"] = file_sha256(package)
+            result["archiveSha256"] = (self.source.archive_digest() if self.source.archive_digest is not None
+                                       else file_sha256(package))
             if self.source.archive_directory is not None:
                 result["directory"] = self.source.archive_directory
         else:

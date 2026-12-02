@@ -13,6 +13,8 @@ public static class LocalKuidPackage98
 {
     public const string Extension = ".tlkuid";
     public const long MaximumArchiveBytes = 256L * 1024 * 1024;
+    internal const string PrepareClassicSource98 =
+        "Prepare Classic source on Windows with import_local_kuid98.py --package, then import the .tlkuid.";
 }
 
 public static partial class AssetLoader
@@ -157,26 +159,8 @@ public static partial class AssetLoader
     {
         UserSessionRegistry93.NoLinks(package);
         using var input = File.OpenRead(package);
-        if (input.Length > LocalKuidPackage98.MaximumArchiveBytes) throw new InvalidDataException("Archive exceeds 256 MiB.");
-        using var archive = new ZipArchive(input, ZipArchiveMode.Read);
-        if (archive.Entries.Count > 8193) throw new InvalidDataException("Archive has too many members.");
-        var entries = new Dictionary<string, ZipArchiveEntry>(StringComparer.OrdinalIgnoreCase);
-        foreach (var entry in archive.Entries)
-            if (!PortableMemberPath98(entry.FullName) || !entries.TryAdd(entry.FullName, entry))
-                throw new InvalidDataException("Invalid or duplicate archive member name.");
-        if (!entries.Remove("package.json", out var manifest) || manifest.FullName != "package.json" ||
-            manifest.Length > 4 * KuidMiB98)
-            throw new InvalidDataException("Missing or oversized package.json.");
-
-        using var manifestStream = manifest.Open();
-        using var manifestBytes = new MemoryStream();
-        ReadPortableMember98(manifestStream, manifestBytes, manifest.Length);
-        using var document = JsonDocument.Parse(manifestBytes.ToArray());
-        var root = document.RootElement;
-        if (root.GetProperty("schema").GetString() != "trainzlab-prepared-kuid/1")
-            throw new InvalidDataException("Unsupported prepared package format.");
-        var rows = ReadPortableKuids98(root.GetProperty("assets"));
-        var members = ReadPortableMembers98(root.GetProperty("members"), entries, rows);
+        using var archive = OpenPortableKuidArchive98(input);
+        var (rows, members) = ReadPortableKuidArchive98(archive);
         var index = ReadPortableIndex98(localIndex);
         var known = new HashSet<SurveyorNativeKuid>(builtIn);
         known.UnionWith(PortableIndexKeys98(index));
@@ -327,6 +311,61 @@ public static partial class AssetLoader
         {
             Directory.Delete(scratch, recursive: true);
         }
+    }
+
+    // The picker calls this on its private copy after checking route and profile ZIPs.
+    // Admission at startup still verifies the original member bytes and local dependencies.
+    public static void ValidatePreparedLocalKuidDocument98(string package, CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        UserSessionRegistry93.NoLinks(package);
+        using var input = File.OpenRead(package);
+        using var archive = OpenPortableKuidArchive98(input);
+        try
+        {
+            _ = ReadPortableKuidArchive98(archive, cancellation);
+        }
+        catch (Exception error) when (error is JsonException or InvalidOperationException or KeyNotFoundException or FormatException)
+        {
+            throw new InvalidDataException("Invalid prepared asset package manifest.", error);
+        }
+        cancellation.ThrowIfCancellationRequested();
+    }
+
+    private static ZipArchive OpenPortableKuidArchive98(FileStream input)
+    {
+        if (input.Length > LocalKuidPackage98.MaximumArchiveBytes)
+            throw new InvalidDataException("Archive exceeds 256 MiB.");
+        try { return new ZipArchive(input, ZipArchiveMode.Read, leaveOpen: true); }
+        catch (InvalidDataException error)
+        {
+            throw new InvalidDataException("The document is not a prepared asset ZIP. " +
+                LocalKuidPackage98.PrepareClassicSource98, error);
+        }
+    }
+
+    private static (PortableKuid98[] Rows, Dictionary<string, PortableMember98> Members) ReadPortableKuidArchive98(
+        ZipArchive archive, CancellationToken cancellation = default)
+    {
+        if (archive.Entries.Count > 8193) throw new InvalidDataException("Archive has too many members.");
+        var entries = new Dictionary<string, ZipArchiveEntry>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in archive.Entries)
+            if (!PortableMemberPath98(entry.FullName) || !entries.TryAdd(entry.FullName, entry))
+                throw new InvalidDataException("Invalid or duplicate archive member name.");
+        if (!entries.Remove("package.json", out var manifest) || manifest.FullName != "package.json")
+            throw new InvalidDataException("The asset archive is missing package.json. " + LocalKuidPackage98.PrepareClassicSource98);
+        if (manifest.Length > 4 * KuidMiB98)
+            throw new InvalidDataException("Package manifest exceeds 4 MiB.");
+
+        using var manifestStream = manifest.Open();
+        using var manifestBytes = new MemoryStream();
+        ReadPortableMember98(manifestStream, manifestBytes, manifest.Length, cancellation);
+        using var document = JsonDocument.Parse(manifestBytes.ToArray());
+        var root = document.RootElement;
+        if (root.GetProperty("schema").GetString() != "trainzlab-prepared-kuid/1")
+            throw new InvalidDataException("Unsupported prepared package format.");
+        var rows = ReadPortableKuids98(root.GetProperty("assets"));
+        return (rows, ReadPortableMembers98(root.GetProperty("members"), entries, rows));
     }
 
     private static PortableKuid98[] ReadPortableKuids98(JsonElement rows)
