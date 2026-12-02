@@ -37,6 +37,7 @@ public sealed partial class NativeObsSceneProjection93
 #if TRAINZLAB_SURVEYOR_90S1
     internal IReadOnlyDictionary<int, SurveyorSceneryPart97f11> InstalledSceneryParts98 { get; }
     internal IReadOnlyDictionary<string, IReadOnlyList<string>> InstalledTrackObjectMeshes98 { get; }
+    internal IReadOnlyDictionary<string, float> InstalledTrackObjectBufferSpeeds98 { get; }
     internal IReadOnlySet<string> FreshDwarfSignalAliases98 { get; }
 #endif
     public NativeObsSceneProjection93(NativeDomainBundle93 bundle,IReadOnlyList<SceneryPlacementData> originalPlacements,NativeOriginalDocuments93 originals,NativeAuthoredRouteBinding binding, NativeSceneryTemplateSet93? templates = null,
@@ -65,6 +66,8 @@ public sealed partial class NativeObsSceneProjection93
         var installedSpeedboards98 = new List<JsonObject>();
         var trackObjectMeshes98 = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
         InstalledTrackObjectMeshes98 = trackObjectMeshes98;
+        var trackObjectBufferSpeeds98 = new Dictionary<string, float>(StringComparer.Ordinal);
+        InstalledTrackObjectBufferSpeeds98 = trackObjectBufferSpeeds98;
         var freshDwarfs = new HashSet<NativeDomainKey93>();
         var freshDwarfAliases = new HashSet<string>(StringComparer.Ordinal);
         FreshDwarfSignalAliases98 = freshDwarfAliases;
@@ -201,7 +204,12 @@ public sealed partial class NativeObsSceneProjection93
                                 bundle.Layers.Hidden(actor.Layer),rows,attachedRows,installedScripts,installedSpeedboards98);
                             projected.Add(actor.Key,added);
                             if (installed.MeshFiles98 is { } files)
-                                trackObjectMeshes98.TryAdd(LocalTrackSignal98.ScriptKuid(assets, actor.Resource), files);
+                            {
+                                string effectiveKey = LocalTrackSignal98.ScriptKuid(assets, actor.Resource);
+                                trackObjectMeshes98.TryAdd(effectiveKey, files);
+                                if (installed.BufferSpeed98 is { } buffer)
+                                    trackObjectBufferSpeeds98.TryAdd(effectiveKey, buffer);
+                            }
                             if (added.Hidden) foreach (int index in added.PlacementIndices) hidden.Add(index);
                             continue;
                         }

@@ -162,9 +162,10 @@ public static partial class AssetLoader
             }));
 #if TRAINZLAB_SURVEYOR_90S1
         LocalTrackSignal98? localSignal = null;
-        if (kind == "trackside" && row.GetProperty("trackside").TryGetProperty("signal", out var definition))
+        if (kind == "trackside" && row.GetProperty("trackside") is var trackside &&
+            trackside.TryGetProperty("signal", out var definition))
         {
-            localSignal = ReadLocalTrackSignal98(definition, root);
+            localSignal = ReadLocalTrackSignal98(definition, root, trackside.TryGetProperty("bufferSpeedMps", out _));
             missing.AddRange(localSignal.Lamps.Where(lamp => !textures.ContainsKey(lamp.Texture))
                 .Select(lamp => new MaterialData { Id = lamp.Index, Name = name, Texture = lamp.Texture }));
         }

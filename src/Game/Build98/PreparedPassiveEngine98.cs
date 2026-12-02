@@ -42,6 +42,12 @@ internal static class PreparedPassiveEngine98
         bool diesel = false)
     {
         byte[] bytes = PreparedElectricVehicle98.ReadMember(directory, row, "engine", "config.chump", 1024 * 1024);
+        return ReadOriginal(bytes, requested, provider, diesel);
+    }
+
+    internal static EngineData ReadOriginal(byte[] bytes, SurveyorNativeKuid requested, SurveyorNativeKuid provider,
+        bool diesel = false)
+    {
         var config = new SurveyorNativeConfig(bytes);
         if (!Matches(config, requested, provider))
             throw new InvalidDataException("Prepared passive Engine differs from its original identity or obsolete-table.");

@@ -55,8 +55,16 @@ internal sealed class ClassicSourceSceneryMaterials98(Dictionary<string, byte[]>
     internal (int MaterialIndex, string Name) AddTrackside(ReadOnlySpan<byte> material, string meshRelativePath, bool allowLighting) =>
         AddMaterial(material, meshRelativePath, allowLighting, allowFinishes: false, plainTrackside: true);
 
+    internal (int MaterialIndex, string Name, object Terms) AddVehicle(ReadOnlySpan<byte> material, string meshRelativePath)
+    {
+        object? terms = null;
+        var result = AddMaterial(material, meshRelativePath, allowLighting: true, allowFinishes: false,
+            recordVehicleTerms: value => terms = value);
+        return (result.MaterialIndex, result.Name, terms!);
+    }
+
     private (int MaterialIndex, string Name) AddMaterial(ReadOnlySpan<byte> material, string meshRelativePath,
-        bool allowLighting, bool allowFinishes, bool plainTrackside = false)
+        bool allowLighting, bool allowFinishes, bool plainTrackside = false, Action<object>? recordVehicleTerms = null)
     {
         cancellation.ThrowIfCancellationRequested();
         var input = new MaterialReader(material, meshRelativePath);
@@ -119,6 +127,14 @@ internal sealed class ClassicSourceSceneryMaterials98(Dictionary<string, byte[]>
             throw input.Invalid("unexpected trailing MATL bytes");
 
         string path = reference is null ? "" : ResolveTexture(reference, meshRelativePath);
+        recordVehicleTerms?.Invoke(new
+        {
+            ambient = new[] { ambient.X, ambient.Y, ambient.Z },
+            diffuse = new[] { diffuse.X, diffuse.Y, diffuse.Z },
+            specular = new[] { specular.X, specular.Y, specular.Z },
+            emissive = new[] { emissive.X, emissive.Y, emissive.Z },
+            shininess, opacity,
+        });
         return RowsFor(new(name, PrepareTexture(path), color, sided != 0, authoredLighting, null));
     }
 

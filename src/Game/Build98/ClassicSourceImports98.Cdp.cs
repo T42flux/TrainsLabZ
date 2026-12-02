@@ -1,6 +1,8 @@
 using System.Buffers.Binary;
 using System.Text.RegularExpressions;
 
+using RawVehicle = TrainzLab.Assets.ClassicSourceGroundTextures98.RawPassiveVehicle;
+
 namespace TrainzLab.Assets;
 
 public static partial class ClassicSourceImports98
@@ -113,13 +115,19 @@ public static partial class ClassicSourceImports98
             return;
         }
 
-        var key = ValidateCompanionOwner(kind, name, bytes, ClassicSourceConsists98.ArchiveOwnerKey(owner));
+        var expected = ClassicSourceConsists98.ArchiveOwnerKey(owner);
+        var vehicle = RawVehicle.IsKind(kind) ? RawVehicle.ReadOwner(kind, name, bytes, expected) : null;
+        var key = vehicle?.Key ?? ValidateCompanionOwner(kind, name, bytes, expected);
         ClassicSourceConsists98.RequireArchiveIdentity(owner, key);
-        if (files.IsEmpty || !compressed) throw new InvalidDataException($"Classic CDP {kind} requires an LZSS file bank.");
+        if (kind == "engine" && !files.IsEmpty)
+            throw new InvalidDataException("A raw passive Classic Engine must contain only its original config.chump.");
+        if (kind != "engine" && (files.IsEmpty || !compressed))
+            throw new InvalidDataException($"Classic CDP {kind} requires an LZSS file bank.");
         var input = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase) { [name] = bytes };
         ReadFiles(files, "", input, budget, cancellation);
         CheckFileDirectoryCollisions(input);
-        batch.AddPrepared(ConvertCompanionOwner(kind, input, key, downloadStationId, cancellation));
+        if (vehicle is not null) batch.AddVehicleSource(new(vehicle, input, downloadStationId));
+        else batch.AddPrepared(ConvertCompanionOwner(kind, input, key, downloadStationId, cancellation));
     }
 
     private static void ReadFiles(ReadOnlySpan<byte> remaining, string prefix, Dictionary<string, byte[]> input,

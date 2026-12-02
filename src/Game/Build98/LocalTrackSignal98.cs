@@ -23,11 +23,16 @@ internal sealed record LocalTrackSignal98(string Root, LocalTrackSignal98.Lamp[]
 
 public static partial class AssetLoader
 {
-    private static LocalTrackSignal98 ReadLocalTrackSignal98(JsonElement row, string root)
+    private static LocalTrackSignal98 ReadLocalTrackSignal98(JsonElement row, string root, bool buffer)
     {
         var points = row.GetProperty("lights");
         var states = row.GetProperty("aspects");
-        if (points.GetArrayLength() is < 1 or > 64)
+        if (buffer)
+        {
+            if (points.GetArrayLength() != 0 || states.EnumerateObject().Any())
+                throw new InvalidDataException("A local rail buffer has its original default unlit Signal.");
+        }
+        else if (points.GetArrayLength() is < 1 or > 64)
             throw new InvalidDataException("A local signal needs 1–64 authored lights.");
         var lamps = new List<LocalTrackSignal98.Lamp>();
         var lampIndices = new HashSet<int>();
@@ -61,10 +66,11 @@ public static partial class AssetLoader
                 throw new InvalidDataException("A local signal aspect needs distinct authored lamps.");
             signals.Add(entry.Name, new JsonObject { ["light"] = JsonSerializer.SerializeToNode(indices) });
         }
-        if (aspects.Count == 0)
+        if (!buffer && aspects.Count == 0)
             throw new InvalidDataException("A local signal needs an authored aspect.");
 
-        var config = new JsonObject { ["signals"] = signals };
+        var config = new JsonObject();
+        if (!buffer) config.Add("signals", signals);
         foreach (var option in row.GetProperty("options").EnumerateObject())
         {
             float number = option.Value.GetSingle();

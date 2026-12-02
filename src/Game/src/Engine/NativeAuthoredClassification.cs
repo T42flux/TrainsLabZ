@@ -91,10 +91,23 @@ public sealed class NativeAuthoredClassification
     }
 
 #if TRAINZLAB_SURVEYOR_90S1
-    internal NativeAuthoredClassification WithInstalledMeshes98(IReadOnlyDictionary<string, IReadOnlyList<string>>? installed)
-        => installed is { Count: > 0 }
-            ? new(kuid => installed.TryGetValue(kuid, out var files) ? files : assetMeshes(kuid), bufferSpeeds, northbayJunctions)
-            : this;
+    internal NativeAuthoredClassification WithInstalledMeshes98(
+        IReadOnlyDictionary<string, IReadOnlyList<string>>? installed, IReadOnlyDictionary<string, float>? installedBuffers)
+    {
+        if (installed is not { Count: > 0 }) return this;
+        var speeds = bufferSpeeds;
+        if (installedBuffers is { Count: > 0 })
+        {
+            var merged = bufferSpeeds is null
+                ? new Dictionary<string, float>(StringComparer.Ordinal)
+                : new Dictionary<string, float>(bufferSpeeds, StringComparer.Ordinal);
+            foreach (var (key, speed) in installedBuffers)
+                if (!merged.TryAdd(key, speed) && BitConverter.SingleToUInt32Bits(merged[key]) != BitConverter.SingleToUInt32Bits(speed))
+                    throw new InvalidDataException("A placed Classic rail buffer conflicts with the route threshold for " + key);
+            speeds = merged;
+        }
+        return new(kuid => installed.TryGetValue(kuid, out var files) ? files : assetMeshes(kuid), speeds, northbayJunctions);
+    }
 #endif
 
     /// <summary>True when the authored asset carries a rail-end mesh - the buffer stop whose
@@ -117,6 +130,8 @@ public sealed class NativeAuthoredClassification
             if(mesh.StartsWith("rail_end",StringComparison.OrdinalIgnoreCase))return true;
         return false;
     }
+
+    internal bool HasBufferSpeeds98 => bufferSpeeds is { Count: > 0 };
 
     internal float? BufferSpeed98(string assetKuid)
         => bufferSpeeds?.TryGetValue(assetKuid, out float speed) == true ? speed : null;

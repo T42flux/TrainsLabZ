@@ -1,0 +1,335 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using TrainzLab.Engine.Surveyor.Native;
+using TrainzLab.Engine.Surveyor.TrainAuthoring;
+
+namespace TrainzLab.Assets;
+
+public static partial class ClassicSourceGroundTextures98
+{
+    internal static class RawPassiveVehicle
+    {
+        private static readonly HashSet<string> Metadata = new(StringComparer.Ordinal)
+        {
+            "kuid", "kind", "username", "name", "description", "author", "contact-email", "contact-website",
+            "license", "organisation", "trainz-build", "category-class", "category-era", "category-region",
+            "category-keyword", "thumbnails", "thumbnail", "region", "origin", "company",
+            "kuid-table", "optional-kuid-table", "obsolete-table",
+        };
+        private static readonly HashSet<string> CarFields = new(StringComparer.Ordinal)
+        {
+            "engine", "mass", "enginespec", "bogeys", "bogey", "bogey-1", "asset-filename", "mesh-table",
+            "max-coupler-gap", "max-coupler-compression-stress", "max-coupler-expansion-stress", "max-couple-velocity",
+        };
+        private static readonly HashSet<string> BogeyFields = new(StringComparer.Ordinal)
+        {
+            "asset-filename", "mesh-table", "direct-drive",
+        };
+        private static readonly HashSet<string> EngineFields = new(StringComparer.Ordinal)
+        {
+            "motor", "mass", "pressure", "volume", "flowsize", "throttle-power", "dynamic-brake", "throttle-adjustment-rate",
+        };
+
+        internal sealed record Owner(string Kind, SurveyorNativeKuid Key, string Name, Dictionary<string, object> Config,
+            SurveyorNativeKuid? Engine, SurveyorNativeKuid[] Bogeys);
+
+        internal sealed record Source(Owner Owner, Dictionary<string, byte[]> Members, string? Dsid);
+
+        private sealed record Model(string Path, string Sha256, object[] Parts,
+            Dictionary<string, ClassicStaticIm98.Attachment> Frames);
+
+        private readonly record struct MaterialKey(string Name, string Texture, float Red, float Green, float Blue, float Alpha, bool DoubleSided);
+
+        internal static bool IsKind(string kind) => kind is "traincar" or "bogey" or "engine";
+
+        internal static Owner ReadOwner(string kind, string configName, byte[] bytes, SurveyorNativeKuid? expected)
+        {
+            if (!configName.Equals("config.chump", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException($"Raw Classic {kind} requires original binary config.chump.");
+            var config = BinaryConfig(bytes);
+            var key = OwnerKuid(config.GetValueOrDefault("kuid"), expected);
+            var native = new SurveyorNativeConfig(bytes);
+            if (native.ReadText("kind") != kind || !PreparedFreshNativeStock98.OwnKuid(native, key))
+                throw new InvalidDataException("Raw Classic vehicle config differs from its original identity: " + key);
+
+            var fields = kind switch
+            {
+                "traincar" => CarFields,
+                "bogey" => BogeyFields,
+                "engine" => EngineFields,
+                _ => throw new InvalidDataException("Unsupported raw Classic vehicle kind: " + kind),
+            };
+            foreach (var (field, value) in config)
+                if (!CheckUnrestrictedField($"Classic {kind}", field == "name" ? "username" : field, value) &&
+                    !Metadata.Contains(field) && !fields.Contains(field))
+                    throw new InvalidDataException($"Raw Classic {kind} {key} field requires another receiver: {field}.");
+
+            float build = PreparedElectricVehicle98.Number(native, "trainz-build");
+            if (build <= 0 || build > 3.8f)
+                throw new InvalidDataException("Raw Classic vehicle needs a source build through Trainz 12: " + key);
+            string name = Text(config, "username") ?? Text(config, "name") ?? key.ToString();
+            if (name.Length is < 1 or > 512 || name.Contains('\0'))
+                throw new InvalidDataException("Invalid authored Classic vehicle name: " + key);
+            if (kind == "engine")
+            {
+                _ = PreparedPassiveEngine98.ReadOriginal(bytes, key, key);
+                return new(kind, key, name, config, null, []);
+            }
+            if (kind == "bogey")
+            {
+                if (RawSpline.Integer(config, "direct-drive") != 0)
+                    throw new InvalidDataException("Direct-drive bogey requires its own runtime support: " + key);
+                return new(kind, key, name, config, null, []);
+            }
+            if (config.TryGetValue("engine", out var powered) && powered is not 0)
+                throw new InvalidDataException("Raw Classic traincar requires an unpowered original vehicle: " + key);
+            if (PreparedElectricVehicle98.Number(native, "mass") <= 0)
+                throw new InvalidDataException("Raw Classic traincar needs a positive original mass: " + key);
+            foreach (string field in CarFields)
+                if (field.StartsWith("max-", StringComparison.Ordinal) && config.ContainsKey(field) &&
+                    PreparedElectricVehicle98.Number(native, field) < 0)
+                    throw new InvalidDataException($"Raw Classic traincar {key} has a negative {field}.");
+
+            var engine = native.ReadKuid("enginespec");
+            var bogeys = ReadBogeys(config, key);
+            var declared = Dependencies(config, "kuid-table");
+            var expectedDeps = bogeys.Append(engine).Select(value => value.ToString()).ToHashSet(StringComparer.Ordinal);
+            if (declared.Concat(Dependencies(config, "optional-kuid-table")).Any(dependency => !expectedDeps.Contains(dependency)))
+                throw new InvalidDataException("Raw Classic traincar has dependencies outside its exact engine and bogeys: " + key);
+            return new(kind, key, name, config, engine, bogeys);
+        }
+
+        private static SurveyorNativeKuid[] ReadBogeys(Dictionary<string, object> config, SurveyorNativeKuid key)
+        {
+            if (config.TryGetValue("bogeys", out var value))
+            {
+                if (config.ContainsKey("bogey") || config.ContainsKey("bogey-1") ||
+                    value is not Dictionary<string, object> rows || rows.Count is < 1 or > 2)
+                    throw new InvalidDataException("Ambiguous or unsupported raw Classic bogey declarations: " + key);
+                var requests = new SurveyorNativeKuid[rows.Count];
+                for (int i = 0; i < requests.Length; i++)
+                {
+                    if (rows.GetValueOrDefault(i.ToString(CultureInfo.InvariantCulture)) is not Dictionary<string, object> row ||
+                        row.Keys.Any(field => field is not ("bogey" or "reversed")) ||
+                        RawSpline.Integer(row, "reversed") != 0)
+                        throw new InvalidDataException("Expected an ordinal, unreversed raw Classic bogey declaration: " + key);
+                    requests[i] = Kuid(row.GetValueOrDefault("bogey"));
+                }
+                return requests.Length == 1 ? [requests[0], requests[0]] : requests;
+            }
+            var first = ReadLegacy("bogey");
+            return [first, config.ContainsKey("bogey-1") ? ReadLegacy("bogey-1") : first];
+
+            SurveyorNativeKuid ReadLegacy(string field)
+            {
+                var reference = config.GetValueOrDefault(field);
+                if (reference is not int content) return Kuid(reference);
+                if (content >= 0 && config.GetValueOrDefault("kuid-table") is Dictionary<string, object> table)
+                {
+                    var matches = table.Values.Select(Kuid).Where(candidate => candidate.Content == (uint)content).Distinct().ToArray();
+                    if (matches.Length == 1) return matches[0];
+                }
+                throw new InvalidDataException($"Raw Classic {field} has no unique original dependency KUID: {key}.");
+            }
+        }
+
+        internal static void ValidateSelection(IReadOnlyDictionary<SurveyorNativeKuid, Source> sources)
+        {
+            var used = new HashSet<SurveyorNativeKuid>();
+            var missing = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var source in sources.Values)
+            {
+                if (source.Owner.Engine is not { } engine) continue;
+                Require(engine, "engine");
+                foreach (var request in source.Owner.Bogeys) Require(request, "bogey");
+
+                void Require(SurveyorNativeKuid key, string kind)
+                {
+                    if (sources.TryGetValue(key, out var provider) && provider.Owner.Kind == kind) used.Add(key);
+                    else missing.Add($"{source.Owner.Key} needs exact {kind} {key}");
+                }
+            }
+            if (missing.Count != 0)
+                throw new InvalidDataException("Classic vehicle dependencies must accompany the traincar: " +
+                    string.Join("; ", missing.Order(StringComparer.Ordinal)));
+            foreach (var source in sources.Values)
+                if (source.Owner.Kind != "traincar" && !used.Contains(source.Owner.Key))
+                    throw new InvalidDataException("Classic vehicle dependency has no included traincar owner: " + source.Owner.Key);
+        }
+
+        internal static Package Prepare(Source body, IReadOnlyDictionary<SurveyorNativeKuid, Source> source,
+            int remainingBytes, CancellationToken cancellation)
+        {
+            var owner = body.Owner;
+            var engine = source[owner.Engine!.Value];
+            var trucks = owner.Bogeys.Select(requested => source[requested]).ToArray();
+            var key = owner.Key;
+            string label = FormattableString.Invariant($"{key.User}-{key.Content}-{key.Version}");
+            string folder = "vehicles/" + label;
+            var prepared = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+            var provenance = new Dictionary<string, object>(StringComparer.Ordinal);
+            Retain("body", body);
+            Retain("engine", engine);
+            for (int i = 0; i < trucks.Length; i++) Retain("bogey-" + i, trucks[i]);
+            if (engine.Members.Count != 1)
+                throw new InvalidDataException("A raw passive Classic Engine must contain only its original config.chump.");
+
+            var meshes = new List<(ClassicStaticIm98.Part Geometry, int MaterialIndex, string Name)>();
+            var materialRows = new List<object>();
+            var materialIds = new Dictionary<MaterialKey, int>();
+            var preparedTextures = new HashSet<string>(StringComparer.Ordinal);
+            long meshExtent = 16;
+            string bodyPath = MeshPath(body);
+            var bodyModel = ConvertModel(body, bodyPath, key + "/body/" + bodyPath);
+            if (bodyModel.Frames.Keys.Any(name => name.StartsWith("a.bog", StringComparison.OrdinalIgnoreCase) && name is not ("a.bog0" or "a.bog1")))
+                throw new InvalidDataException("Raw Classic traincar requires exactly two original bogey mounts: " + key);
+            float front = Frame(bodyModel, "a.limfront").Position[2], rear = -Frame(bodyModel, "a.limback").Position[2];
+            if (front <= 0 || rear <= 0)
+                throw new InvalidDataException("Original Classic coupler positions must straddle the body origin: " + key);
+            var firstSeat = Frame(bodyModel, "a.bog0");
+            var secondSeat = Frame(bodyModel, "a.bog1");
+            if (firstSeat.Position[2] <= secondSeat.Position[2] || firstSeat.Position[2] > front || secondSeat.Position[2] < -rear)
+                throw new InvalidDataException("Original Classic bogey seats must follow the body order between its couplers: " + key);
+            var bogeys = new object[trucks.Length];
+            for (int i = 0; i < trucks.Length; i++)
+            {
+                var truck = trucks[i];
+                var truckModel = ConvertModel(truck, MeshPath(truck), key + "/bogey/" + i);
+                var ground = new List<float[]>();
+                while (truckModel.Frames.TryGetValue("a.ground" + ground.Count, out var point))
+                    ground.Add([point.Position[0], -point.Position[2], point.Position[1]]);
+                if (ground.Count != truckModel.Frames.Count)
+                    throw new InvalidDataException("Raw Classic static bogey has a noncontiguous or unsupported attachment: " + truck.Owner.Key);
+                var seat = i == 0 ? firstSeat : secondSeat;
+                bogeys[i] = new
+                {
+                    requested = Wire(owner.Bogeys[i]), source = Wire(truck.Owner.Key), attachmentGl = seat.Position,
+                    orientationTrainz = seat.Orientation, sourceMesh = truckModel.Path, sourceMeshSha256 = truckModel.Sha256,
+                    bones = Array.Empty<object>(), groundTrainz = ground, parts = truckModel.Parts,
+                    animation = (string?)null, directDrive = 0, animationDistanceM = 0, animationFrames = 0,
+                    animationSha256 = (string?)null,
+                };
+            }
+            if (meshExtent > remainingBytes)
+                throw new InvalidDataException("Classic vehicle geometry exceeds the remaining prepared package limit.");
+            var meshBank = ClassicStaticIm98.Pack(meshes);
+            Add("meshes.bin", meshBank);
+            var bodyConfig = new SurveyorNativeConfig(body.Members["config.chump"]);
+            var manifest = new
+            {
+                schema = "trainzlab-local-vehicle-preparation/2", kuid = Wire(key), name = owner.Name,
+                massKg = PreparedElectricVehicle98.Number(bodyConfig, "mass"), enginespec = Wire(owner.Engine.Value),
+                engineProvider = Wire(engine.Owner.Key), engineConfigSha256 = Hash(engine.Members["config.chump"]),
+                origin = Text(owner.Config, "origin") ?? "", company = Text(owner.Config, "company") ?? "",
+                description = Text(owner.Config, "description") ?? "", materials = materialRows, meshesSha256 = Hash(meshBank),
+                bodyLevels = new[] { new { threshold = 0, source = bodyModel.Path, sourceMeshSha256 = bodyModel.Sha256, parts = bodyModel.Parts } },
+                bogeys, frontCouplerM = front, rearCouplerM = rear, nativePlacement = PreparedFreshNativeStock98.Placement,
+                sources = provenance,
+            };
+            var description = JsonSerializer.SerializeToUtf8Bytes(manifest);
+            if (description.Length > 4 * MiB)
+                throw new InvalidDataException("Raw Classic vehicle preparation manifest exceeds 4 MiB.");
+            Add("vehicle.json", description);
+            return new(prepared, [new(key.User, key.Content, key.Version, owner.Name, "traincar", folder, folder, [])]);
+
+            void Add(string name, byte[] bytes)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                if (bytes.Length > remainingBytes || prepared.Count >= ClassicSourceImports98.MaximumMembers)
+                    throw new InvalidDataException("Classic vehicle exceeds the remaining prepared package limits.");
+                remainingBytes -= bytes.Length;
+                prepared.Add(folder + "/" + name, bytes);
+            }
+
+            void Retain(string role, Source original)
+            {
+                var pins = new Dictionary<string, object>(StringComparer.Ordinal);
+                foreach (var (path, bytes) in original.Members.OrderBy(item => item.Key, StringComparer.Ordinal))
+                {
+                    string name = path.Equals("config.chump", StringComparison.OrdinalIgnoreCase) ? "config.chump" : path;
+                    Add("original/" + role + "/" + name, bytes);
+                    pins.Add(name, new { bytes = bytes.Length, sha256 = Hash(bytes) });
+                }
+                provenance.Add(role, new { kuid = Wire(original.Owner.Key), kind = original.Owner.Kind, dsid = original.Dsid, members = pins });
+            }
+
+            Model ConvertModel(Source original, string path, string prefix)
+            {
+                var frames = new List<ClassicStaticIm98.Attachment>();
+                byte[] sourceMesh = original.Members[path];
+                int budget = Math.Min(remainingBytes, ClassicStaticIm98.MaximumMemberBytes) - (int)meshExtent;
+                var geometry = ClassicStaticIm98.ReadBounded(sourceMesh, path, budget, cancellation, frames);
+                var indexed = new Dictionary<string, ClassicStaticIm98.Attachment>(StringComparer.Ordinal);
+                foreach (var frame in frames)
+                    if (!indexed.TryAdd(frame.Name, frame))
+                        throw new InvalidDataException("Repeated raw Classic vehicle attachment: " + frame.Name);
+                var materials = new ClassicSourceSceneryMaterials98(original.Members, cancellation);
+                var parts = new object[geometry.Length];
+                for (int i = 0; i < geometry.Length; i++)
+                {
+                    var part = geometry[i];
+                    var material = materials.AddVehicle(part.Material.Span, path);
+                    string name = prefix + "/" + material.Name;
+                    meshExtent += 20 + Encoding.UTF8.GetByteCount(name) + 4L * (part.Vertices.Length + (long)part.Indices.Length);
+                    if (meshExtent > Math.Min(remainingBytes, ClassicStaticIm98.MaximumMemberBytes) || meshes.Count >= ClassicStaticIm98.MaximumParts)
+                        throw new InvalidDataException("Raw Classic vehicle exceeds the prepared geometry limits.");
+                    parts[i] = new { meshId = meshes.Count, mesh = name, parent = (string?)null, railyard = material.Terms };
+                    var row = materials.Rows[material.MaterialIndex];
+                    var color = row.BaseColor;
+                    var materialKey = new MaterialKey(row.Name, row.Texture, color[0], color[1], color[2], color[3], row.DoubleSided);
+                    if (!materialIds.TryGetValue(materialKey, out int id))
+                    {
+                        id = materialRows.Count;
+                        materialIds.Add(materialKey, id);
+                        materialRows.Add(new { id, name = row.Name, texture = "addons/" + row.Texture,
+                            baseColor = color, doubleSided = row.DoubleSided });
+                    }
+                    meshes.Add((part, id, name));
+                }
+                foreach (var (texturePath, image) in materials.Textures)
+                    if (preparedTextures.Add(texturePath)) Add(texturePath, image);
+                return new(path, Hash(sourceMesh), parts, indexed);
+            }
+        }
+
+        private static ClassicStaticIm98.Attachment Frame(Model model, string name) =>
+            model.Frames.TryGetValue(name, out var frame) ? frame :
+                throw new InvalidDataException($"Raw Classic traincar mesh {model.Path} has no original {name} attachment.");
+
+        private static string MeshPath(Source source)
+        {
+            var config = source.Owner.Config;
+            string path;
+            if (config.TryGetValue("mesh-table", out var value))
+            {
+                if (value is not Dictionary<string, object> slots || slots.Count != 1 ||
+                    slots.GetValueOrDefault("default") is not Dictionary<string, object> slot ||
+                    slot.Keys.Any(field => field is not ("mesh" or "auto-create")) ||
+                    RawSpline.Integer(slot, "auto-create", 1) != 1)
+                    throw new InvalidDataException("Raw Classic vehicle needs a single ordinary visible default mesh: " + source.Owner.Key);
+                path = SourcePath(Text(slot, "mesh") ?? "");
+            }
+            else
+            {
+                string stem = SourcePath(Text(config, "asset-filename") ?? "");
+                string[] roots = source.Owner.Kind == "traincar" && !stem.Contains('/') ? [stem, $"{stem}_body/{stem}_body"] : [stem];
+                string[] matches = roots.Select(root => root + ".im").Where(source.Members.ContainsKey).ToArray();
+                if (matches.Length != 1)
+                    throw new InvalidDataException("Raw Classic vehicle asset-filename must select one original rigid IM: " + source.Owner.Key);
+                path = matches[0];
+            }
+            if (!path.EndsWith(".im", StringComparison.OrdinalIgnoreCase) || !source.Members.ContainsKey(path))
+                throw new InvalidDataException("Raw Classic vehicle is missing an original rigid IM member: " + path);
+            foreach (string name in source.Members.Keys)
+                if (!name.Equals(path, StringComparison.OrdinalIgnoreCase) &&
+                    !name.Equals("config.chump", StringComparison.OrdinalIgnoreCase) &&
+                    Path.GetExtension(name).ToLowerInvariant() is not (".bmp" or ".png" or ".tga" or ".texture" or ".jpg" or ".jpeg") &&
+                    !name.EndsWith(".texture.txt", StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("Unsupported raw Classic vehicle payload: " + name);
+            return source.Members.Keys.Single(name => name.Equals(path, StringComparison.OrdinalIgnoreCase));
+        }
+
+        private static long[] Wire(SurveyorNativeKuid key) => [key.User, key.Content, key.Version];
+    }
+}

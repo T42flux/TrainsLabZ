@@ -927,6 +927,17 @@ public sealed partial class TrackNetwork
     public static int[] ResolveHandleSourceEdges(SceneAssets assets, uint handle,
         out LinkHandle record) => ResolveHandleSourceEdges(assets,handle,out record,null);
 
+    internal static string ImportedSplineBaseStyle98(string wire)
+    {
+        int separator = wire.IndexOf(':');
+        if (separator <= 0 || !int.TryParse(wire.AsSpan(0, separator),
+            System.Globalization.NumberStyles.AllowLeadingSign,
+            System.Globalization.CultureInfo.InvariantCulture, out int packedUser))
+            return wire;
+        var key = new Surveyor.Native.SurveyorNativeKuid(0, unchecked((uint)packedUser));
+        return FormattableString.Invariant($"{key.User}{wire[separator..]}");
+    }
+
     public static int[] ResolveHandleSourceEdges(SceneAssets assets, uint handle,
         out LinkHandle record, SourceLinkEdgeIndex88? index88)
     {
@@ -963,21 +974,18 @@ public sealed partial class TrackNetwork
             }
             // Portable style runs contain only the two base KUID words. The
             // admitted asset still has to match the exact saved revision.
-            string sourceStyle = record.Kuid;
-            if (assets.SplineAssets.TryGetValue(record.Kuid, out var imported) &&
+            string exactStyle = record.Kuid, sourceStyle = exactStyle;
+            if (assets.SplineAssets.TryGetValue(exactStyle, out var imported) &&
                 imported.UsesImportedSplineRoles98 && imported.Class == record.Class &&
-                imported.Kuid == record.Kuid)
-            {
-                int baseSeparator = sourceStyle.IndexOf(':');
-                int revisionSeparator = sourceStyle.IndexOf(':', baseSeparator + 1);
-                if (revisionSeparator >= 0) sourceStyle = sourceStyle[..revisionSeparator];
-            }
+                imported.Kuid == exactStyle)
+                sourceStyle = ImportedSplineBaseStyle98(exactStyle);
+            bool MatchesSourceStyle(string? style) => style == exactStyle || style == sourceStyle;
             var resolved=new List<int>();float length=0;
             for(int i=1;i<authored.Length;i++)
             {
                 int x=authored[i-1],y=authored[i];float segment=(source.Vertex(x)-source.Vertex(y)).Length;
                 if(segment<1e-5f)continue;
-                if(styleAt[x]!=sourceStyle||styleAt[y]!=sourceStyle)
+                if(!MatchesSourceStyle(styleAt[x])||!MatchesSourceStyle(styleAt[y]))
                     throw new InvalidDataException($"handle {handle}: authored path style mismatch");
                 if(!pairs.TryGetValue((Math.Min(x,y),Math.Max(x,y)),out int edge))
                     throw new InvalidDataException($"handle {handle}: authored path has no source edge {x}/{y}");
@@ -988,7 +996,7 @@ public sealed partial class TrackNetwork
             if (record.LengthM == 0 && (record.Class == "road" || record.IsCollapsedRailConnector98))
             {
                 if(resolved.Count==0 && a==b &&
-                    authored.All(v=>source.Vertex(v)==a && styleAt[v]==sourceStyle))
+                    authored.All(v=>source.Vertex(v)==a && MatchesSourceStyle(styleAt[v])))
                     return Array.Empty<int>();
                 throw new InvalidDataException($"handle {handle}: zero-length source path is not exactly collapsed");
             }

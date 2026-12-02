@@ -783,7 +783,7 @@ public sealed partial class NativeNormalSession : IDisposable
             id => CurrentCar(id)?.NativeIdentity??0u,
             extraClassifications,
             id=>CurrentCar(id)is {} car?(NativeAuthoredClassification.VehicleWord,car.NativeIdentity):null);
-        if (assets.MapId is NorthbayFreeDrive98.MapId or HighlandCompoundDriver98.Map)
+        if (classification.HasBufferSpeeds98)
             assembled.Services.BufferSpeed98 = id =>
                 placed.TryGetValue(id, out var actor) ? classification.BufferSpeed98(actor.AssetKuid) : null;
         using (new LoadTiming("native source junction owners"))
@@ -1184,7 +1184,9 @@ public sealed partial class NativeNormalSession : IDisposable
                 : new(original, ClassicRouteBufferData98.Load(assets, mapDir));
         }
 #if TRAINZLAB_SURVEYOR_90S1
-        classification = classification.WithInstalledMeshes98(assets.NativeRemainingPlan93?.Scenery.InstalledTrackObjectMeshes98);
+        var scenery = assets.NativeRemainingPlan93?.Scenery;
+        classification = classification.WithInstalledMeshes98(scenery?.InstalledTrackObjectMeshes98,
+            scenery?.InstalledTrackObjectBufferSpeeds98);
 #endif
         return classification;
     }

@@ -73,19 +73,33 @@ public static partial class SplineBuilder
         }
     }
 
-    private static Dictionary<(int, int), (uint Owner, bool Forward)>? ImportedSplineDirections98(SceneAssets assets, string clazz)
+    private readonly record struct ImportedSplineDirection98(uint Owner, bool Forward, SplineAssetInfo Asset);
+
+    private static Dictionary<(int, int), ImportedSplineDirection98>? ImportedSplineDirections98(
+        SceneAssets assets, string clazz, TrackData source, List<SplineStyleRun> styles, int[] runAt)
     {
         if (!assets.SplineAssets.Values.Any(asset => asset.Class == clazz && UsesClassicImportedRoles98(asset))) return null;
-        var result = new Dictionary<(int, int), (uint, bool)>();
+        var result = new Dictionary<(int, int), ImportedSplineDirection98>();
         foreach (var link in assets.LinkHandles)
         {
             if (link.Class != clazz || !assets.SplineAssets.TryGetValue(link.Kuid, out var asset) ||
-                !UsesClassicImportedRoles98(asset) || !assets.SourceLinkPaths.TryGetValue(link.Handle, out var path)) continue;
+                !UsesClassicImportedRoles98(asset) || !assets.SourceLinkPaths.TryGetValue(link.Handle, out var path) ||
+                path.Length < 2) continue;
+            string sourceStyle = TrackNetwork.ImportedSplineBaseStyle98(link.Kuid);
+            Vector3 authoredStart = new(link.A[0], link.A[1], link.A[2]);
+            bool forward = (source.Vertex(path[0]) - authoredStart).Length < .01f;
             for (int i = 0; i + 1 < path.Length; i++)
             {
                 int first = path[i], second = path[i + 1];
-                result.TryAdd((first, second), (link.Handle, true));
-                result.TryAdd((second, first), (link.Handle, false));
+                if (!MatchesSourceStyle(first) || !MatchesSourceStyle(second)) continue;
+                result.TryAdd((first, second), new(link.Handle, forward, asset));
+                result.TryAdd((second, first), new(link.Handle, !forward, asset));
+            }
+
+            bool MatchesSourceStyle(int vertex)
+            {
+                string style = styles[runAt[vertex]].Kuid;
+                return style == link.Kuid || style == sourceStyle;
             }
         }
         return result;

@@ -15,6 +15,14 @@ public static partial class AssetLoader
         float offset = row.GetProperty("offset").GetSingle();
         if (!float.IsFinite(offset) || string.IsNullOrWhiteSpace(name) || SurveyorTrackside97.IsMark(key))
             throw new InvalidDataException("Invalid passive Track Object identity or lateral offset.");
+        float? bufferSpeed = null;
+        if (row.TryGetProperty("bufferSpeedMps", out var authoredBuffer))
+        {
+            float threshold = authoredBuffer.GetSingle();
+            if (!float.IsFinite(threshold) || threshold <= 0 || signal is null || row.TryGetProperty("speedMps", out _))
+                throw new InvalidDataException("A local rail buffer needs its own positive authored threshold and default Signal.");
+            bufferSpeed = threshold;
+        }
         var declaredFiles = row.GetProperty("meshFiles");
         if (declaredFiles.GetArrayLength() != meshCount)
             throw new InvalidDataException("Passive Track Object mesh names differ from its drawable parts.");
@@ -26,7 +34,7 @@ public static partial class AssetLoader
             if (!PortableMemberPath98(file) ||
                 !(file.EndsWith(".im", StringComparison.Ordinal) || file.EndsWith(".pm", StringComparison.Ordinal)))
                 throw new InvalidDataException("Invalid passive Track Object source mesh name.");
-            if (signal is not null && Path.GetFileName(file).StartsWith("rail_end", StringComparison.OrdinalIgnoreCase))
+            if (signal is not null && bufferSpeed is null && Path.GetFileName(file).StartsWith("rail_end", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("A local rail-end signal requires its own buffer runtime support.");
             files[index++] = file;
         }
@@ -90,7 +98,7 @@ public static partial class AssetLoader
         ];
         return new(template, attachment, scripts)
         {
-            MeshFiles98 = files, Speedboard98 = speedboard, LocalSignal98 = signal
+            MeshFiles98 = files, Speedboard98 = speedboard, LocalSignal98 = signal, BufferSpeed98 = bufferSpeed
         };
     }
 }

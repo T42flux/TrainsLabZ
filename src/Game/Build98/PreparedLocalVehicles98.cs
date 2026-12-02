@@ -382,7 +382,7 @@ public static partial class AssetLoader
         var hornAudio = diesel ? PreparedHornAudio98.Read(directory, row, config, key) : null;
         var spec = new VehiclePhysicsSpec { Name = name, Traincar = key, EngineKuid = engineKey,
             Engine = engine, PreparedSteam98 = steam, MassKg = mass, Powered = powered, Source = "prepared-local-vehicle",
-            VerifiedNoEngineSoundSpec98 = diesel && dieselAudio is null,
+            VerifiedNoEngineSoundSpec98 = !powered || (diesel && dieselAudio is null),
             OriginalDccDisabledByte = garratt || classicSteam || diesel
                 ? NativeDccVehicleSpecification.DisabledFromEngineTag(checked((int)PreparedElectricVehicle98.Number(config, "engine")))
                 : null,

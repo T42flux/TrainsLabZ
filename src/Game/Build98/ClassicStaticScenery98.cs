@@ -94,7 +94,7 @@ public static partial class ClassicSourceGroundTextures98
             }
 
             var materials = new ClassicSourceSceneryMaterials98(files, cancellation);
-            List<ClassicStaticIm98.Attachment>? lamps = owner.Trackside?.Signal is null ? null : [];
+            List<ClassicStaticIm98.Attachment>? lamps = owner.Trackside?.Signal is { Lamps.Length: > 0 } ? [] : null;
             var meshFiles = new List<string>();
             string kind = owner.Trackside is null ? SceneryKind : "trackside";
             var parts = new List<(ClassicStaticIm98.Part Geometry, int MaterialIndex, string Name)>();

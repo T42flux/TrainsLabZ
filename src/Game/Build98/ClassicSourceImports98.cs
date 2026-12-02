@@ -3,6 +3,8 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using TrainzLab.Engine.Surveyor.Native;
 
+using RawVehicle = TrainzLab.Assets.ClassicSourceGroundTextures98.RawPassiveVehicle;
+
 namespace TrainzLab.Assets;
 
 /// <summary>Prepares supported Classic assets through the existing portable KUID queue.</summary>
@@ -93,8 +95,12 @@ public static partial class ClassicSourceImports98
                 continue;
             }
 
-            var key = ValidateCompanionOwner(kind, configName, config, ClassicSourceConsists98.FolderOwnerKey(owner));
+            var expected = ClassicSourceConsists98.FolderOwnerKey(owner);
+            var vehicle = RawVehicle.IsKind(kind) ? RawVehicle.ReadOwner(kind, configName, config, expected) : null;
+            var key = vehicle?.Key ?? ValidateCompanionOwner(kind, configName, config, expected);
             ClassicSourceConsists98.RequireConfigPathIdentity(provenance, key);
+            if (kind == "engine" && filesByName.Count != 1)
+                throw new InvalidDataException("A raw passive Classic Engine must contain only its original config.chump.");
             var source = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase) { [configName] = config };
             foreach (var (name, open) in filesByName)
             {
@@ -102,7 +108,8 @@ public static partial class ClassicSourceImports98
                 using var stream = open();
                 source.Add(name, budget.Read(stream, IsConfig(name) ? MaximumConfigBytes : MaximumMemberBytes, cancellation));
             }
-            batch.AddPrepared(ConvertCompanionOwner(kind, source, key, null, cancellation));
+            if (vehicle is not null) batch.AddVehicleSource(new(vehicle, source, null));
+            else batch.AddPrepared(ConvertCompanionOwner(kind, source, key, null, cancellation));
         }
         batch.Publish(userData, cancellation);
     }
@@ -156,7 +163,8 @@ public static partial class ClassicSourceImports98
         try
         {
             string kind = ClassicSourceGroundTextures98.ReadOwnerKind(configName, bytes);
-            return kind is "groundtexture" or "consist" or "scenery" or "track" or "bridge" or "mospeedboard" or "mosignal" ? kind :
+            return kind is "groundtexture" or "consist" or "scenery" or "track" or "bridge" or "mospeedboard" or "mosignal" ||
+                RawVehicle.IsKind(kind) ? kind :
                 throw new InvalidDataException("Unsupported authored Classic kind: " + kind);
         }
         catch (Exception error) when (error is NotSupportedException or ArgumentException or EndOfStreamException or OverflowException)
@@ -233,8 +241,16 @@ public static partial class ClassicSourceImports98
         private readonly List<ClassicSourceGroundTextures98.Registration> rows = [];
         private readonly Dictionary<string, ClassicSourceConsists98.Member> members = new(StringComparer.OrdinalIgnoreCase);
         private readonly HashSet<SurveyorNativeKuid> keys = [];
+        private readonly Dictionary<SurveyorNativeKuid, RawVehicle.Source> vehicleSources = [];
         private int contentsBytes;
         private long decodedBytes;
+
+        internal void AddVehicleSource(RawVehicle.Source source)
+        {
+            var key = source.Owner.Key;
+            if (keys.Contains(key) || keys.Count + vehicleSources.Count >= MaximumAssets || !vehicleSources.TryAdd(key, source))
+                throw new InvalidDataException("Too many or repeated exact Classic KUIDs: " + key);
+        }
 
         internal void AddConsist(ClassicSourceConsists98.Converted asset)
         {
@@ -249,11 +265,14 @@ public static partial class ClassicSourceImports98
 
         internal void AddPrepared(ClassicSourceGroundTextures98.Package asset)
         {
-            Add(asset.Rows.Single());
+            var row = asset.Rows.Single();
+            Add(row, preparedVehicle: row.Kind == "traincar");
             foreach (var (path, bytes) in asset.Members)
             {
                 if (path == "package.json") continue;
-                if (path.StartsWith("textures/", StringComparison.Ordinal) && !members.ContainsKey(path))
+                bool texture = row.Kind == "traincar" ? path.StartsWith(row.Folder + "/textures/", StringComparison.Ordinal) :
+                    path.StartsWith("textures/", StringComparison.Ordinal);
+                if (texture && !members.ContainsKey(path))
                 {
                     int width = BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(16)), height = BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(20));
                     if ((decodedBytes += (long)width * height * 4) > 128L * MiB)
@@ -265,9 +284,10 @@ public static partial class ClassicSourceImports98
 
         internal void CheckArchiveEnvelope(HashSet<SurveyorNativeKuid>? declared, HashSet<SurveyorNativeKuid> references)
         {
-            if (declared is not null && !declared.SetEquals(keys))
-                throw new InvalidDataException("The Classic CDP contents table differs from the included configs.");
             var available = new HashSet<SurveyorNativeKuid>(keys);
+            available.UnionWith(vehicleSources.Keys);
+            if (declared is not null && !declared.SetEquals(available))
+                throw new InvalidDataException("The Classic CDP contents table differs from the included configs.");
             available.UnionWith(rows.SelectMany(row => row.Dependencies).Select(AssetLoader.ImportedContentKey98));
             if (!references.IsSubsetOf(available))
                 throw new InvalidDataException("The Classic CDP declares package-only dependencies outside the asset configs.");
@@ -275,6 +295,12 @@ public static partial class ClassicSourceImports98
 
         internal void Publish(string userData, CancellationToken cancellation)
         {
+            if (vehicleSources.Count != 0)
+            {
+                RawVehicle.ValidateSelection(vehicleSources);
+                foreach (var body in vehicleSources.Values.Where(source => source.Owner.Kind == "traincar"))
+                    AddPrepared(RawVehicle.Prepare(body, vehicleSources, MaximumSourceBytes - contentsBytes, cancellation));
+            }
             if (rows.Count == 0) throw new InvalidDataException("Classic source contains no supported assets.");
             if (rows.Count == consists.Count)
             {
@@ -296,10 +322,12 @@ public static partial class ClassicSourceImports98
             ClassicSourceConsists98.QueuePreparedMembers(userData, "classic-source-", manifest, ordered, cancellation);
         }
 
-        private void Add(ClassicSourceGroundTextures98.Registration row)
+        private void Add(ClassicSourceGroundTextures98.Registration row, bool preparedVehicle = false)
         {
-            if (rows.Count == MaximumAssets || !keys.Add(Key(row)))
-                throw new InvalidDataException("Too many or repeated exact Classic KUIDs: " + Key(row));
+            var key = Key(row);
+            if (rows.Count == MaximumAssets || !preparedVehicle &&
+                (vehicleSources.ContainsKey(key) || keys.Count + vehicleSources.Count >= MaximumAssets) || !keys.Add(key))
+                throw new InvalidDataException("Too many or repeated exact Classic KUIDs: " + key);
             rows.Add(row);
         }
 

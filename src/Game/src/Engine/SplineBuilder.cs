@@ -714,7 +714,8 @@ public static partial class SplineBuilder
             nativeChunkyEdges.UnionWith(TrackNetwork.ResolveHandleSourceEdges(assets, HighlandProceduralTrackPlan98.Handle, out _));
         var importedDetailEdges = fix23 ? EmitImportedDriverRailDetails98(assets, stats, nativeChunkyEdges, path) : null;
         int[] runAt = RunLookup(track.VertexCount, assets.TrackStyles);
-        int[] drawRun = RailDrawRuns(assets, runAt, stats);
+        var localRuns = importedDetailEdges?.Keys.Select(edge => runAt[(int)track.Edges[edge * 2]]).ToHashSet();
+        int[] drawRun = RailDrawRuns(assets, runAt, stats, localRuns);
         stats.Notes.Add($"rail surfaces: {assets.RailGuideSpanStarts.Count} native Rails layout guides use their carried tSkt surfaces");
         int connectorRun = assets.TrackStyles.FindIndex(r => r.Kuid == "9:50003");
         if (connectorRun < 0)
@@ -1103,12 +1104,12 @@ public static partial class SplineBuilder
     /// rails at the correct lateral offsets on the deck.
     /// </summary>
     private static int[] RailDrawRuns(SceneAssets assets, int[] runAt,
-        SplineBuildStats stats)
+        SplineBuildStats stats, IReadOnlySet<int>? localRuns = null)
     {
         var draw = new int[runAt.Length];
         for (int v = 0; v < runAt.Length; v++)
         {
-            if (IsRailRun(assets, runAt[v]))
+            if (localRuns?.Contains(runAt[v]) == true || IsRailRun(assets, runAt[v]))
             {
                 draw[v] = runAt[v];
                 continue;
@@ -1117,8 +1118,9 @@ public static partial class SplineBuilder
             {
                 draw[v] = -1;
                 string kuid = assets.TrackStyles[runAt[v]].Kuid;
+                string clazz = assets.SplineAssets.TryGetValue(kuid, out var asset) ? asset.Class : "unknown";
                 string note = $"track.bin style {kuid} is class " +
-                              $"'{assets.SplineAssets[kuid].Class}', not rail/bridge: " +
+                              $"'{clazz}', not rail/bridge: " +
                               "no track pieces drawn for its run";
                 if (!stats.Notes.Contains(note))
                     stats.Notes.Add(note);
@@ -1284,7 +1286,9 @@ public static partial class SplineBuilder
         if (spline is null || spline.VertexCount == 0)
             return;
         int[] runAt = RunLookup(spline.VertexCount, styles);
-        int[] drawRun = ClassDrawRuns(assets, styles, clazz, runAt, stats);
+        var importedDirections = fix24 ? ImportedSplineDirections98(assets, clazz, spline, styles, runAt) : null;
+        var localRuns = importedDirections?.Keys.Select(pair => runAt[pair.Item1]).ToHashSet();
+        int[] drawRun = ClassDrawRuns(assets, styles, clazz, runAt, stats, localRuns);
         var roadProjection = clazz == "road"
 #if TRAINZLAB_SURVEYOR_90S1
             ? sourceProjection20??RoadProjectionPreservation(assets,spline,stats) : null;
@@ -1307,7 +1311,6 @@ public static partial class SplineBuilder
                 }
             }
         var carriedRoadPairs = carriedRoadEdges.Select(e => ((int)spline.Edges[e*2],(int)spline.Edges[e*2+1])).ToHashSet();
-        var importedDirections = fix24 ? ImportedSplineDirections98(assets, clazz) : null;
         int emitCount = 0;
         // Native shape/projection ownership is per source stretch. A graph
         // degree-two walk can span several owners; a road cell crossing that
@@ -1383,18 +1386,20 @@ public static partial class SplineBuilder
                     continue;
                 }
                 SplineStyleRun run = styles[runIndex];
-                if (!assets.SplineAssets.TryGetValue(run.Kuid, out SplineAssetInfo? asset))
+                ImportedSplineDirection98 directed = default;
+                bool authored = importedDirections?.TryGetValue((chain[k], chain[k + 1]), out directed) == true;
+                SplineAssetInfo? asset = directed.Asset;
+                if (!authored && !assets.SplineAssets.TryGetValue(run.Kuid, out asset))
                 {
                     stats.Notes.Add($"{clazz} style {run.Kuid} has no asset info");
                     dist += len;
                     nextAt = MathF.Max(nextAt, dist);
                     continue;
                 }
-                if (importedDirections is not null && UsesClassicImportedRoles98(asset) &&
+                if (importedDirections is not null && asset is not null && UsesClassicImportedRoles98(asset) &&
                     !carriedRoadPairs.Contains((chain[k], chain[k + 1])) && !carriedRoadPairs.Contains((chain[k + 1], chain[k])))
                 {
                     int end = k + 1;
-                    bool authored = importedDirections.TryGetValue((chain[k], chain[k + 1]), out var directed);
                     while (end + 1 < cn && drawRun[chain[end]] == runIndex &&
                         !IsRailConnector(clazz, chainPts[end], chainPts[end + 1], connectors) &&
                         !carriedRoadPairs.Contains((chain[end], chain[end + 1])) && !carriedRoadPairs.Contains((chain[end + 1], chain[end])) &&
@@ -1408,7 +1413,7 @@ public static partial class SplineBuilder
                         section.Reverse();
                         if (preserve is not null) Array.Reverse(preserve);
                     }
-                    bool conform = fix23 && clazz == "road" && RunClassEquals(assets, styles, runAt[chain[k]], clazz);
+                    bool conform = fix23 && clazz == "road" && (authored || RunClassEquals(assets, styles, runAt[chain[k]], clazz));
                     EmitImportedClassSpline98(assets, stats, asset, section, preserve, lift, conform, corridor, network);
                     if (conform && assets.Terrain is { Sections.Count: > 0 })
                     {
@@ -2637,12 +2642,12 @@ public static partial class SplineBuilder
     /// no fallback to drawing rails/roads on a foreign-class run.
     /// </summary>
     private static int[] ClassDrawRuns(SceneAssets assets, List<SplineStyleRun> styles,
-        string clazz, int[] runAt, SplineBuildStats stats)
+        string clazz, int[] runAt, SplineBuildStats stats, IReadOnlySet<int>? localRuns = null)
     {
         var draw = new int[runAt.Length];
         for (int v = 0; v < runAt.Length; v++)
         {
-            if (RunClassEquals(assets, styles, runAt[v], clazz))
+            if (localRuns?.Contains(runAt[v]) == true || RunClassEquals(assets, styles, runAt[v], clazz))
             {
                 draw[v] = runAt[v];
                 continue;

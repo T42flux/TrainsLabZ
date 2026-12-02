@@ -24,17 +24,18 @@ public static partial class ClassicSourceGroundTextures98
 
         internal sealed record Signal((int Index, string Corona)[] Lamps, Dictionary<string, int[]> Aspects,
             Dictionary<string, float> Options);
-        internal sealed record Owner(float Offset, float? Speed, Signal? Signal);
+        internal sealed record Owner(float Offset, float? Speed, float? BufferSpeed, Signal? Signal);
 
         internal static Owner Read(Dictionary<string, object> config, string kind, byte[]? binary)
         {
             bool isSignal = kind == "mosignal", isSpeedboard = kind == "mospeedboard";
             // The original MOTrackside spec sets the restriction flag on tag presence.
             bool hasSpeed = isSpeedboard || kind == "scenery" && config.ContainsKey("speedlimit");
+            bool buffer = isSignal && config.ContainsKey("buffer-speed");
             foreach (var (field, value) in config)
             {
                 if (Metadata.Contains(field) || LocalizedMetadata.IsMatch(field) || field == "trackside" ||
-                    hasSpeed && field == "speedlimit" ||
+                    hasSpeed && field == "speedlimit" || buffer && field == "buffer-speed" ||
                     isSignal && (field is "signals" or "lights" or "overlap" || SignalFlags.Contains(field)))
                     continue;
                 if (field == "light" && Number(value, field) == 1 ||
@@ -52,7 +53,16 @@ public static partial class ClassicSourceGroundTextures98
                 if (speed <= 0)
                     throw new InvalidDataException("A Classic Track Object needs a positive authored speedlimit in metres per second.");
             }
-            return new(offset, speed, isSignal ? ReadSignal(config, binary) : null);
+            float? bufferSpeed = null;
+            if (buffer)
+            {
+                bufferSpeed = Number(config["buffer-speed"], "buffer-speed");
+                if (bufferSpeed <= 0)
+                    throw new InvalidDataException("A Classic rail buffer needs a positive authored buffer-speed in metres per second.");
+                if (config.ContainsKey("lights") || config.ContainsKey("signals"))
+                    throw new InvalidDataException("A Classic buffer with authored signal lamps needs its own combined runtime support.");
+            }
+            return new(offset, speed, bufferSpeed, isSignal ? ReadSignal(config, binary, buffer) : null);
         }
 
         internal static Dictionary<string, object> PortableRow(Owner owner, IReadOnlyList<string> meshes,
@@ -64,10 +74,11 @@ public static partial class ClassicSourceGroundTextures98
                 ["meshFiles"] = meshes
             };
             if (owner.Speed is { } speed) result.Add("speedMps", speed);
+            if (owner.BufferSpeed is { } buffer) result.Add("bufferSpeedMps", buffer);
             if (owner.Signal is not { } signal) return result;
 
             var points = new Dictionary<int, ClassicStaticIm98.Attachment>();
-            foreach (var point in attachments ?? throw new InvalidDataException("A Classic signal needs authored lamp attachments."))
+            foreach (var point in attachments ?? [])
             {
                 int index = point.Name.StartsWith("a.light", StringComparison.OrdinalIgnoreCase)
                     ? Index(point.Name[7..], 63, "lamp attachment") : -1;
@@ -90,8 +101,10 @@ public static partial class ClassicSourceGroundTextures98
             return result;
         }
 
-        private static Signal ReadSignal(Dictionary<string, object> config, byte[]? binary)
+        private static Signal ReadSignal(Dictionary<string, object> config, byte[]? binary, bool buffer)
         {
+            var options = ReadSignalOptions(config);
+            if (buffer) return new([], new(StringComparer.Ordinal), options);
             if (config.GetValueOrDefault("lights") is not Dictionary<string, object> lamps || lamps.Count is < 1 or > 64 ||
                 config.GetValueOrDefault("signals") is not Dictionary<string, object> states || states.Count is < 1 or > 16)
                 throw new InvalidDataException("A Classic signal needs 1–64 authored lights and 1–16 authored aspects.");
@@ -117,6 +130,11 @@ public static partial class ClassicSourceGroundTextures98
                 aspects.Add(name, indices);
             }
 
+            return new(declarations, aspects, options);
+        }
+
+        private static Dictionary<string, float> ReadSignalOptions(Dictionary<string, object> config)
+        {
             var options = new Dictionary<string, float>(StringComparer.Ordinal);
             foreach (string field in SignalFlags.Prepend("overlap"))
             {
@@ -126,7 +144,7 @@ public static partial class ClassicSourceGroundTextures98
                     throw new InvalidDataException("Invalid Classic signal overlap or rule flag: " + field);
                 options.Add(field, number);
             }
-            return new(declarations, aspects, options);
+            return options;
         }
 
         private static Dictionary<string, int[]> BinaryMasks(byte[] raw)
