@@ -42,7 +42,7 @@ sys.path.insert(0, str(HERE))
 
 from check_vehicle_import98 import (  # noqa: E402
     CLASSIC_MAX_BUILD, Locator, authored_product_queue, basic_diesel_body_gaps, basic_diesel_engine_gaps,
-    kuid_of, parse_full_kuid, queue_instance_meshes, safe, truthy, validate_queue_product,
+    declared_reference, kuid_of, parse_full_kuid, queue_instance_meshes, safe, truthy, validate_queue_product,
 )
 from import_local_kuid98 import SOURCE_ERRORS, checked_key, file_sha256, label, rights_restricted, safe_member, scalar, write_json  # noqa: E402
 from classic_vehicle_materials98 import ClassicVehicleConversion  # noqa: E402
@@ -103,40 +103,33 @@ def mesh_slots(cfg, original):
 
 def bogey_entries(cfg):
     """Bogey requests in the original converter's order, as (requested KUID, reversed)."""
+    declared = {kuid_of(value) for value in (cfg.get("kuid-table") or {}).values()} - {None}
+
+    def resolve(field, value):
+        if (key := declared_reference(value, declared)) is None:
+            raise ValueError(f"{field} has no unique full KUID in its original dependency table")
+        return key
+
     container = cfg.get("bogeys")
     if isinstance(container, dict):
         rows = []
         for name in sorted(container, key=lambda value: int(value) if str(value).isdigit() else 1 << 30):
             entry = container[name]
-            key = kuid_of(entry.get("bogey")) if isinstance(entry, dict) else None
-            if key is None:
-                raise ValueError(f"bogeys.{name} has no bogey KUID")
+            value = entry.get("bogey-kuid", entry.get("bogey")) if isinstance(entry, dict) else None
+            key = resolve(f"bogeys.{name}", value)
             rows.append((key, truthy(safe(entry, "reversed", 0))))
         return rows
-    declared = {kuid_of(value) for value in (cfg.get("kuid-table") or {}).values()} - {None}
-
-    def legacy_key(field):
-        value = cfg[field]
-        key = kuid_of(value)
-        if key is not None:
-            return key
-        content = scalar(cfg, field)
-        if type(content) is int:
-            matches = {key for key in declared if key[1] == content}
-            if len(matches) == 1:
-                return matches.pop()
-        raise ValueError(f"{field} has no unique full KUID in its original dependency table")
 
     rows = []
     for field, reversed_ in (("bogey", False), ("bogey-r", True)):
         if field in cfg:
-            rows.append((legacy_key(field), reversed_))
+            rows.append((resolve(field, cfg[field]), reversed_))
     index = 1
     while True:
         found = False
         for field, reversed_ in ((f"bogey-{index}", False), (f"bogey-{index}-r", True)):
             if field in cfg:
-                rows.append((legacy_key(field), reversed_))
+                rows.append((resolve(field, cfg[field]), reversed_))
                 found = True
         if not found:
             return rows
@@ -181,12 +174,15 @@ def prepare(vehicle, output, stock_physics=STOCK_PHYSICS, product_bindings=None,
     output.parent.mkdir(parents=True, exist_ok=True)
     with ExitStack() as scope, tempfile.TemporaryDirectory(dir=output.parent, prefix=".fresh-vehicle-") as scratch:
         locator = Locator(scope) if source_locator is None else source_locator
-        obsolete_engines = locator.obsolete_bindings(engine_providers)
+        obsolete_by_kind = {"engine": locator.obsolete_bindings(engine_providers),
+                            "product": getattr(locator, "product_obsoletes", {})}
         scratch = Path(scratch)
 
         def source(role, key, kind):
-            found, how, where = locator.resolve_dependency(key, obsolete_engines) if role == "engine" else (
-                locator.resolve(key, maximum_build=CLASSIC_MAX_BUILD))
+            if aliases := obsolete_by_kind.get(kind):
+                found, how, where = locator.resolve_dependency(key, aliases)
+            else:
+                found, how, where = locator.resolve(key, maximum_build=CLASSIC_MAX_BUILD)
             if found is None:
                 detail = how
                 if how == "missing":
@@ -233,8 +229,6 @@ def prepare(vehicle, output, stock_physics=STOCK_PHYSICS, product_bindings=None,
             product, product_cfg, physical, owner = source(role, requested, "product")
             if binding and (physical != requested or digest(product.read("config.chump")) != binding["configSha256"]):
                 raise ValueError(f"Approved Product config differs from its original resolver selection for {label(reference)}")
-            if not binding and physical[:2] != reference[:2]:
-                raise ValueError("A vehicle queue provider changed its original Product without a binding")
             try:
                 validate_queue_product(product_cfg, reference, physical)
                 instance_meshes = queue_instance_meshes(product_cfg, explicit_filter, attachments, capacity)

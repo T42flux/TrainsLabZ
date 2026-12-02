@@ -38,6 +38,8 @@ internal sealed record PreparedLocalVehicle98(
             $"{queue.Value} {(queue.Value == 1 ? "unit" : "units")} in {queue.Key}"))
         : null;
     internal CabControlSources.Interior? GarrattCabSource98 { get; init; }
+    internal (CabControlSources.Interior Source, string Digest)? ClassicSteamCab98 { get; init; }
+    internal PreparedClassicCabAudio98? ClassicSteamCabAudio98 { get; init; }
     internal GarrattCabNamedSound98? GarrattCabSounds98 { get; init; }
     internal PreparedElectricLamps98? ElectricLamps98 { get; init; }
 }
@@ -79,7 +81,8 @@ internal static class PreparedLocalVehicleStore98
             try
             {
                 using var document = Open(directory, out var resource, out _);
-                if (Text(document.RootElement, "schema") != PreparedGarrattVehicle98.Schema)
+                if (Text(document.RootElement, "schema") is not (PreparedGarrattVehicle98.Schema or
+                    PreparedClassicSteamComponent98.VehicleSchema))
                     result.Add(ReadDonor(directory, document.RootElement, resource));
             }
             catch (Exception error) when (DataError(error))
@@ -110,10 +113,11 @@ internal static class PreparedLocalVehicleStore98
             var row = document.RootElement;
             string schema = Text(row, "schema");
             if (classicSteamComponent ? schema != PreparedClassicSteamComponent98.Schema :
-                schema is not ("trainzlab-local-vehicle-preparation/2" or PreparedElectricVehicle98.Schema or PreparedGarrattVehicle98.Schema))
+                schema is not ("trainzlab-local-vehicle-preparation/2" or PreparedElectricVehicle98.Schema or
+                    PreparedGarrattVehicle98.Schema or PreparedClassicSteamComponent98.VehicleSchema))
                 throw new InvalidDataException("Unknown prepared vehicle format for this admission path.");
-            if (classicSteamComponent && row.TryGetProperty("donor", out _))
-                throw new InvalidDataException("The Classic steam model component cannot grant native stock placement.");
+            if (PreparedClassicSteamComponent98.HasSteamGeometry(schema) && row.TryGetProperty("donor", out _))
+                throw new InvalidDataException("A Classic steam preparation cannot grant Surveyor donor authority.");
             resource = Kuid(row.GetProperty("kuid"));
             if (Path.GetFileName(directory) != FormattableString.Invariant($"{resource.User}-{resource.Content}-{resource.Version}"))
                 throw new InvalidDataException("Prepared vehicle directory differs from its exact resource KUID.");
@@ -271,14 +275,18 @@ public static partial class AssetLoader
                 string key = FormattableString.Invariant($"{resource.User}:{resource.Content}");
                 if (occupied.Contains(key)) throw new InvalidDataException("Prepared vehicle duplicates an installed model.");
                 var row = document.RootElement;
-                bool garratt = PreparedLocalVehicleStore98.Text(row, "schema") == PreparedGarrattVehicle98.Schema;
-                var donor = garratt || classicSteamComponent ? null : PreparedLocalVehicleStore98.ReadDonor(directory, row, resource);
+                string schema = PreparedLocalVehicleStore98.Text(row, "schema");
+                bool garratt = schema == PreparedGarrattVehicle98.Schema;
+                bool classicSteam = PreparedClassicSteamComponent98.HasSteamGeometry(schema);
+                if (schema == PreparedClassicSteamComponent98.VehicleSchema)
+                    _ = PreparedClassicSteamComponent98.ReadPlacement(directory, row, resource);
+                var donor = garratt || classicSteam ? null : PreparedLocalVehicleStore98.ReadDonor(directory, row, resource);
                 _ = PreparedLocalVehicleStore98.Read(Path.Combine(directory, "meshes.bin"), 64 * 1024 * 1024,
                     PreparedLocalVehicleStore98.Text(row, "meshesSha256"));
                 var (localMeshes, _) = LoadCatalogMeshes(directory, "meshes.bin");
                 var materialRows = row.GetProperty("materials");
                 var localMaterials = ParseMaterials(materialRows);
-                var textureOwners = localMaterials.Where(material => !classicSteamComponent || material.Texture is not null ||
+                var textureOwners = localMaterials.Where(material => !classicSteam || material.Texture is not null ||
                         !material.Name.EndsWith("m.notex", StringComparison.OrdinalIgnoreCase))
                     .Concat(PreparedGarrattVehicle98.ReflectionMaps(row))
                     .Concat(PreparedVehicleMaterials98.NormalMaps(materialRows)).ToList();
@@ -295,7 +303,11 @@ public static partial class AssetLoader
                 var vehicle = BindPreparedVehicle98(directory, row, resource, manifestSha256, key, donor, localMeshes, meshes.Count);
                 var cab = garratt ? LoadGarrattCab98(directory, row, key, meshes.Count + localMeshes.Count,
                     materials.Count + localMaterials.Count, textures, localImages) : null;
-                if (preparedDirectory is not null && Directory.Exists(Path.Combine(directory, "cab-sidecar")) && cab is null)
+                var steamCab = schema == PreparedClassicSteamComponent98.VehicleSchema ?
+                    ReadClassicSteamCab98(directory, row, key, meshes.Count + localMeshes.Count,
+                        materials.Count + localMaterials.Count, textures, localImages) : null;
+                if (preparedDirectory is not null && Directory.Exists(Path.Combine(directory, "cab-sidecar")) &&
+                    cab is null && steamCab is null)
                     throw new InvalidDataException("Could not admit the prepared traincar cab sidecar.");
                 var finishes = materialRows.EnumerateArray().Select(material =>
                     PreparedGarrattVehicle98.Finish(material, textures, localImages)).ToArray();
@@ -316,6 +328,14 @@ public static partial class AssetLoader
                     foreach (var (path, image) in cab.NewTextures) textures.Add(path, image);
                     vehicle = vehicle with { Interior = cab.Interior, RenderAttachment = cab.Attachments,
                         GarrattCabSource98 = cab.Controls, GarrattCabSounds98 = cab.Sound };
+                }
+                if (steamCab is not null)
+                {
+                    meshes.AddRange(steamCab.Meshes);
+                    materials.AddRange(steamCab.Materials);
+                    foreach (var (path, image) in steamCab.Textures) textures.Add(path, image);
+                    vehicle = vehicle with { Interior = steamCab.Interior, RenderAttachment = steamCab.Mount,
+                        ClassicSteamCab98 = (steamCab.Controls, steamCab.ControlsSha256), ClassicSteamCabAudio98 = steamCab.Audio };
                 }
                 occupied.Add(key);
                 vehicles.Add(vehicle);
@@ -345,7 +365,7 @@ public static partial class AssetLoader
         string schema = PreparedLocalVehicleStore98.Text(row, "schema");
         bool electric = schema == PreparedElectricVehicle98.Schema;
         bool garratt = schema == PreparedGarrattVehicle98.Schema;
-        bool classicSteam = schema == PreparedClassicSteamComponent98.Schema;
+        bool classicSteam = PreparedClassicSteamComponent98.HasSteamGeometry(schema);
         bool diesel = PreparedPassiveEngine98.IsBasicDiesel(row);
         bool powered = electric || garratt || classicSteam || diesel;
         if (diesel) PreparedPassiveEngine98.ValidateDieselBody(row, config);

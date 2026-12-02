@@ -1,8 +1,8 @@
-"""Prepare a loose Classic map and its exact authored profile for portable admission."""
+"""Prepare a loose Classic map and its exact authored profiles for portable admission."""
 
 import argparse
 from collections import Counter
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from decimal import Decimal, InvalidOperation
 import json
 from pathlib import Path
@@ -13,11 +13,14 @@ from types import SimpleNamespace
 
 from audit_trainz22_route_sources98 import restricted
 from bind_classic_profile_rules98 import bind_rules
+from classic_profile_obs98 import bind_profile_obs
+from prepare_classic_route_spline_inputs98 import companion_spline_role, prepare_route_spline_packages
+from classic_profile_scenery98 import bind_profile_scenery, prepare_supplied_scenery, scenery_keys
 from build_external_route_splines98 import export_geometry, track_members
 from classic_route_bridge_lanes98 import bind_bridge_lanes, verify_bridge_projection, wire_key
 from build_route_catalogues98 import main as build_catalogues
 from import_local_kuid98 import config_key, label, read_config, reparse, scalar, scan_cdp, scan_folder
-from normalize_local_route_track98 import normalize_track
+from classic_profile_track98 import mate_profile_track
 from plan_official_route_bindings98 import actor_records
 from prepare_classic_route_ground98 import prepare as prepare_terrain
 from classic_route_water98 import has_water_header, prepare_water
@@ -29,7 +32,8 @@ from prepare_classic_profile_vehicle_inputs98 import bind_profile_vehicles, prep
 from prepare_route_authored_population98 import prepare_population
 from prepare_runtime_scene_package98 import prepare as seal
 from stage_prepared_classic_playtest98 import sha
-from native_session import decode_session, profile_packets
+from native_session import decode_session, editable_profile_envelope
+from normalize_local_route_track98 import normalize_track
 from source_semantics62 import session_inventory
 from spline_semantics import validate_trk
 
@@ -70,6 +74,42 @@ def config_identity(bank, kind):
     return config, key
 
 
+def distinct_profile_families(keys):
+    families = {}
+    for key in keys:
+        previous = families.get(key[:2])
+        if previous == key:
+            raise ValueError(f"Duplicate authored profile identity: {label(key)}")
+        if previous is not None:
+            raise ValueError(f"Select one revision of the authored profile family: {label(previous)} and {label(key)} "
+                             "share one runtime session identity")
+        families[key[:2]] = key
+
+
+@dataclass(frozen=True)
+class AuthoredProfileSource:
+    key: tuple
+    config: dict
+    bank: dict
+
+    @property
+    def session(self):
+        return "-".join(map(str, self.key[:2]))
+
+
+def read_profile(root, route_key):
+    extra = sorted(member.name for member in root.iterdir()
+                   if member.name.casefold().startswith(("profile.", "profile_")) and
+                   member.name.casefold() not in PROFILE_FILES)
+    if extra:
+        raise ValueError("Unsupported native profile banks: " + ", ".join(extra))
+    bank = {name: exact_member(root, name) for name in PROFILE_FILES}
+    config, key = config_identity(bank, "profile")
+    if route_key == key or config_key(config["map-kuid"]) != route_key:
+        raise ValueError(f"Profile {label(key)} must have its own identity and link to this exact map revision")
+    return AuthoredProfileSource(key, config, bank)
+
+
 def local_paint(paths, wanted):
     providers, faults = {}, []
     for path in paths:
@@ -93,11 +133,14 @@ def local_paint(paths, wanted):
     return providers
 
 
-def spline_roles(assets, links):
+def spline_roles(assets, links, companion_roles=None):
     layers = ("catalog", "catalog/surveyor-splines98")
     registered = {name: read(assets / name / "spline_assets.json") for name in layers}
     roles, missing = {}, []
     for key, count in sorted(Counter(key for _, key in links.values()).items()):
+        if local := companion_spline_role(companion_roles, key, count):
+            roles[key] = local
+            continue
         candidates = (key, wire_key(key))
         source = next(((name, k, data[k]) for k in candidates for name, data in registered.items() if k in data), None)
         if (source is None or source[2]["class"] not in (*SPLINE_FILES, "bridge") or
@@ -113,12 +156,9 @@ def spline_roles(assets, links):
 
 def profile_inputs(path):
     raw = (path / "profile.dat").read_bytes()
-    packets = list(profile_packets(raw, 6))
-    clock_start, clock_end = packets[-1]
-    if len(raw) - clock_end != clock_end - clock_start or raw[clock_start:clock_end] != raw[clock_end:]:
-        raise ValueError("Profile does not retain the matching native clock suffix")
+    version, _, packets = editable_profile_envelope(raw)
     native = decode_session(path / "profile.dat", include_evidence=True, require_editor_trailer=True)
-    semantics = session_inventory(path)
+    semantics = session_inventory(path, rule_extent=packets[0] if version == 4 else None)
     return native, semantics
 
 
@@ -126,20 +166,21 @@ def source_identity_ceiling(frames, route_obs, profile_dat, profile, semantics):
     track = max((frame[2] for frame in frames), default=0)
     route_actors = max((row[0] for row in actor_records(route_obs)), default=0)
     profile_actors = max((row["recordId"] for row in semantics["objects"]), default=0)
+    profile_scenery = max((row["id"] for row in semantics.get("staticScenery", {}).get("actors", [])), default=0)
     profile_rules = max((row["recordId"] for row in semantics["rules"]), default=0)
     managers = max((struct.unpack_from("<I", profile_dat, train["sourceTrainOffset"] - 4)[0]
                     for train in profile["trains"]), default=0)
     # Prepared profile metadata stores the largest source ID. The runtime
     # allocator starts at the next ID and persists that exclusive cursor.
-    ceiling = max(track, route_actors, profile_actors, profile_rules, managers)
+    ceiling = max(track, route_actors, profile_actors, profile_scenery, profile_rules, managers)
     if ceiling >= 0xfffffffe:
         raise ValueError("Classic authored source identities leave no room for runtime allocation")
     return ceiling
 
 
-def authored_banks(assets, route, map_id, route_key, profile_key, profile_id, config, bundle, ceiling, semantics,
-                   contacts, bound_rules):
-    prefix = f"maps/{map_id}/authored"
+def authored_profile(assets, route, map_id, route_key, profile_key, profile_id, config, bundle, ceiling, semantics,
+                     contacts, bound_rules, profile_topology, separate):
+    prefix = f"maps/{map_id}/authored" + (f"/{profile_id}" if separate else "")
     title, description = scalar(config, "username"), scalar(config, "description", "")
     descriptors, programs, native_programs, categories = bound_rules
     count = len(descriptors)
@@ -147,7 +188,8 @@ def authored_banks(assets, route, map_id, route_key, profile_key, profile_id, co
     dat = bundle / "session/profile.dat"
     source_sha = sha(dat)
     placement, inputs, train_count, vehicle_count = prepare_population(
-        route, map_id, dat, profile_key, semantics, contacts.__getitem__)
+        route if profile_topology is None else route / "authored-track" / profile_id,
+        map_id, dat, profile_key, semantics, contacts.__getitem__)
     parts = {}
 
     def emit(name, data):
@@ -156,16 +198,14 @@ def authored_banks(assets, route, map_id, route_key, profile_key, profile_id, co
         parts[path] = digest(data)
         return path
 
-    (assets / prefix).mkdir()
+    (assets / prefix).mkdir(parents=True)
     place, initial = emit("placement.json", placement), emit("vehicle-inputs.json", inputs)
-    inventory = emit("inventory.json", encoded(dict(schema="original-authored-sessions/1", routes={
-        map_id: dict(defaultSession=profile_id, sessions=[dict(id=profile_id, kuid=profile_key, name=title,
-            description=description, trainCount=train_count, vehicleCount=vehicle_count, ruleCount=count,
-            unresolvedRules=0, tutorial=False)])})))
-    placements = emit("placements.json", encoded(dict(schema="original-authored-session-placements/1", profiles=[
-        dict(mapId=map_id, id=profile_id, kuid=profile_key, sourceSha256=source_sha, identityCeiling=ceiling,
-             placementPath=place, placementSha256=parts[place], inputsPath=initial, inputsSha256=parts[initial],
-             trains=train_count, vehicles=vehicle_count)])))
+    inventory = dict(id=profile_id, kuid=profile_key, name=title, description=description, trainCount=train_count,
+                     vehicleCount=vehicle_count, ruleCount=count, unresolvedRules=0, tutorial=False)
+    population = dict(mapId=map_id, id=profile_id, kuid=profile_key, sourceSha256=source_sha,
+                      identityCeiling=ceiling, placementPath=place, placementSha256=parts[place],
+                      inputsPath=initial, inputsSha256=parts[initial], trains=train_count, vehicles=vehicle_count,
+                      **({"trackTopology98": profile_topology} if profile_topology is not None else {}))
     data = emit("session.json", encoded(dict(schema="original-authored-session/1", id=profile_id,
         kuid=profile_key, name=title, routeKuid=route_key, sourceSha256=source_sha, config={}, semantics=semantics)))
     entry = dict(sessionId=profile_id, route=map_id, routeKuid=route_key, kuid=profile_key, name=title,
@@ -177,12 +217,62 @@ def authored_banks(assets, route, map_id, route_key, profile_key, profile_id, co
                      classes=sorted({row["scriptClass"] for row in descriptors}),
                      programRefs=[program["programKey"] for program in programs])
     entry["contentSha256"] = digest(encoded(entry))
-    compiled = dict(schema="avd-m5-compiled-sessions/1", sessions=[entry], programs=programs, blockedPrograms=native_programs,
-        coverage=dict(catalogSchema="original-authored-sessions/1", ok=True, sessionCount=1, ruleCount=count,
-                      compiledRules=count-native_count, blockedRules=native_count))
+    return inventory, population, entry, programs, native_programs
+
+
+def authored_catalogues(route, map_id, profiles):
+    inventory, placements, sessions, programs, blocked = zip(*profiles, strict=True)
+
+    def program_index(groups):
+        entries = {}
+        for program in (item for group in groups for item in group):
+            key = program["programKey"]
+            if entries.setdefault(key, program) != program:
+                raise ValueError(f"Conflicting compiled program shared by authored profiles: {key}")
+        return entries
+
+    admitted, native = program_index(programs), program_index(blocked)
+    if duplicates := admitted.keys() & native.keys():
+        raise ValueError("Authored profiles disagree on compiled program admission: " + ", ".join(sorted(duplicates)))
+    compiled = dict(schema="avd-m5-compiled-sessions/1", sessions=sessions,
+                    programs=[admitted[key] for key in sorted(admitted)],
+                    blockedPrograms=[native[key] for key in sorted(native)],
+                    coverage=dict(catalogSchema="original-authored-sessions/1", ok=True, sessionCount=len(sessions),
+                                  **{name: sum(row[name] for row in sessions)
+                                     for name in ("ruleCount", "compiledRules", "blockedRules")}))
     compiled["contentSha256"] = digest(encoded(compiled))
-    programs = emit("programs.json", encoded(compiled))
-    return [assets / path for path in (inventory, placements, programs)], source_sha
+    documents = {
+        "inventory.json": dict(schema="original-authored-sessions/1", routes={
+            map_id: dict(defaultSession=inventory[0]["id"], sessions=inventory)}),
+        "placements.json": dict(schema="original-authored-session-placements/1", profiles=placements),
+        "programs.json": compiled,
+    }
+    paths = []
+    for name, document in documents.items():
+        path = route / "authored" / name
+        path.write_bytes(encoded(document))
+        paths.append(path)
+    return paths
+
+
+def write_profile_topology(stock, route, sources, base, route_bank, profile, track, roles, scratch):
+    if track is None:
+        return None
+    graph_source = scratch / "profile-graph.trk"
+    graph_source.write_bytes(track.graph)
+    geometry = scratch / "profile-projected"
+    export_geometry(sources, graph_source, geometry, roles, bridge_lanes={})
+    projected_members = ("track.bin", "curve_geometry.json", "link_handles.json")
+    placement = route / "authored-track" / profile.session
+    placement.mkdir(parents=True)
+    for member in projected_members:
+        (geometry / member).rename(placement / member)
+    exact_banks = {f"{scope}/{name}": digest(data) for scope, bank in (
+        ("route", route_bank), ("session", profile.bank)) for name, data in bank.items()}
+    return dict(schema="classic-authored-profile-track/1", graphSha256=digest(track.graph),
+                baseTrackSha256=digest(base), bundleMembers=exact_banks,
+                stockBridgeCatalogueSha256=sha(stock / "catalog/source_bridge_specs.json"),
+                placementGeometry={member: sha(placement / member) for member in projected_members})
 
 
 def prepare(options):
@@ -190,22 +280,17 @@ def prepare(options):
         raise ValueError("Choose a new output directory beneath an existing parent")
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,79}", options.map_id):
         raise ValueError("Map ID must contain lowercase ASCII letters, digits or hyphens")
-    if any(reparse(root) or not root.is_dir() for root in (options.map_source, options.profile_source)):
+    profile_roots = (options.profile_source, *getattr(options, "additional_profiles", ()))
+    if any(reparse(root) or not root.is_dir() for root in (options.map_source, *profile_roots)):
         raise ValueError("Map and profile inputs must be original loose folders")
     map_members = source_members(options.map_source)
     route_bank = {name: exact_member(options.map_source, member.name) for name, member in sorted(map_members.items())}
     if missing := set(ROUTE_EDITOR_FILES) - route_bank.keys():
         raise ValueError("Missing native editor map members: " + ", ".join(sorted(missing)))
-    extra_profile = sorted(member.name for member in options.profile_source.iterdir()
-                           if member.name.casefold().startswith(("profile.", "profile_")) and
-                           member.name.casefold() not in PROFILE_FILES)
-    if extra_profile:
-        raise ValueError("Unsupported native profile banks: " + ", ".join(extra_profile))
-    session_bank = {name: exact_member(options.profile_source, name) for name in PROFILE_FILES}
     route_config, route_key = config_identity(route_bank, "map")
-    profile_config, profile_key = config_identity(session_bank, "profile")
-    if route_key == profile_key or config_key(profile_config["map-kuid"]) != route_key:
-        raise ValueError("Profile must have its own identity and link to this exact map revision")
+    profiles = sorted((read_profile(root, route_key) for root in profile_roots), key=lambda profile: profile.key)
+    distinct_profile_families(profile.key for profile in profiles)
+    separate = len(profiles) > 1
     stock = options.assets
     stock_registry = (stock / "manifest.json").read_bytes()
     map_id = options.map_id
@@ -218,21 +303,40 @@ def prepare(options):
         for slot in style_materials.values()
     ):
         raise ValueError("Track materials must name three valid installed catalogue material IDs")
-    profile_id = "-".join(map(str, profile_key[:2]))
-    route_kuid, profile_kuid = label(route_key), label(profile_key)
+    route_kuid = label(route_key)
     with TemporaryDirectory(dir=options.output.parent, prefix=".classic-route-pair-") as scratch:
         home = Path(scratch) / "prepared"
         assets = home / "source"
         route = assets / "maps" / map_id
         sources = route / "native-source/route"
-        bundle = route / "surveyor/bundles" / profile_id
-        for path, bank in ((sources, route_bank), (bundle / "route", route_bank), (bundle / "session", session_bank)):
+        def write_bank(path, bank):
             path.mkdir(parents=True)
             for name, data in bank.items():
                 (path / name).write_bytes(data)
+
+        write_bank(sources, route_bank)
+        bundles, profile_tracks, native_profiles = {}, {}, {}
+        for profile in profiles:
+            bundle = route / "surveyor/bundles" / profile.session
+            bundles[profile.session] = bundle
+            write_bank(bundle / "route", route_bank)
+            write_bank(bundle / "session", profile.bank)
+            try:
+                profile_tracks[profile.session] = mate_profile_track(route_bank, profile.bank)
+                native_profiles[profile.session] = profile_inputs(bundle / "session")
+            except (ValueError, KeyError, struct.error) as error:
+                raise ValueError(f"Classic profile {label(profile.key)}: {error}") from error
+
         (assets / "manifest.json").write_bytes(stock_registry)
+        projected = [track.map_track for track in profile_tracks.values() if track is not None]
+        map_track = projected[0] if projected else None
+        if separate and map_track is not None:
+            if len(projected) < len(profiles):
+                projected.append(normalize_track(route_bank["mapfile.trk"]))
+            if any(track != map_track for track in projected[1:]):
+                raise ValueError("Authored profiles require different map track projections; no common native route graph")
         native = {}
-        for descriptor, data in native_inputs(sources):
+        for descriptor, data in native_inputs(sources, map_track=map_track):
             binary = Path(descriptor["file"])
             native[binary.name] = data
             descriptor.pop("originalSource")
@@ -244,11 +348,13 @@ def prepare(options):
         track = route / "authored_route.trk"
         raw = native[track.name]
         links, bridges = track_members(raw)
-        roles, missing_splines = spline_roles(stock, links)
+        profile_links = {key: track_members(value.graph)[0] for key, value in profile_tracks.items() if value is not None}
+        spline_overlay, spline_companions = prepare_route_spline_packages(stock, (links, *profile_links.values()),
+            getattr(options, "spline_sources", {}), getattr(options, "spline_package", ()), home, Path(scratch))
+        roles, missing_splines = spline_roles(stock, links, spline_overlay)
         installed_paint = installed_ground(stock)
         needed_paint = ground["paintResources"].keys() - installed_paint.keys()
         paint = local_paint(options.paint_source, needed_paint)
-        profile, semantics = profile_inputs(bundle / "session")
         gaps = {}
         if missing_splines:
             gaps["missing spline catalogue KUIDs"] = missing_splines
@@ -262,22 +368,52 @@ def prepare(options):
                 gaps["source bridge lane owners"] = str(error)
         if trains := train_usage(route_bank["mapfile.trc"], {handle: key for handle, (_, key) in links.items()}):
             gaps["map train owners need domain-specific preparation"] = trains
+        population = {"trains": [train for profile, _ in native_profiles.values() for train in profile["trains"]]}
         vehicle_packages = list(getattr(options, "vehicle_package", ()))
         vehicle_packages.extend(prepare_profile_vehicle_packages(
-            profile, getattr(options, "vehicle_sources", {}), stock, Path(scratch)))
-        contacts, companions, missing_vehicles = bind_profile_vehicles(profile, vehicle_packages, home, Path(scratch))
+            population, getattr(options, "vehicle_sources", {}), stock, Path(scratch)))
+        contacts, companions, missing_vehicles = bind_profile_vehicles(population, vehicle_packages, home, Path(scratch))
         if missing_vehicles:
             gaps["missing exact prepared profile traincar KUIDs"] = missing_vehicles
-        try:
-            bound_rules = bind_rules(stock, semantics)
-        except ValueError as error:
-            gaps["profile rules"] = str(error)
-        if semantics["objects"]:
-            gaps["profile-local object membership needs prepared bindings"] = sorted({
-                row["kuid"] for row in semantics["objects"]})
-        _, profile_track_counts = normalize_track(session_bank["profile.trk"])
-        if profile_track_counts["links"] or profile_track_counts["knots"]:
-            gaps["profile-local track requires prepared graph bindings"] = profile_track_counts
+        scenery = set().union(*(scenery_keys(profile.bank["profile.obs"]) for profile in profiles))
+        scenery_sources, scenery_companions = prepare_supplied_scenery(
+            scenery, getattr(options, "profile_scenery_sources", {}), getattr(options, "scenery_source", ()),
+            stock, home, Path(scratch))
+        companions.update(scenery_companions)
+        companions.update(spline_companions)
+        profile_roles, profile_rules = {}, {}
+        for profile in profiles:
+            cohort_gaps = {} if separate else gaps
+            _, semantics = native_profiles[profile.session]
+            try:
+                profile_rules[profile.session] = bind_rules(stock, semantics)
+            except ValueError as error:
+                cohort_gaps["profile rules"] = str(error)
+            actor_links, actor_roles = links, roles
+            if profile.session in profile_links:
+                actor_links = profile_links[profile.session]
+                actor_roles, missing_profile_splines = spline_roles(stock, actor_links, spline_overlay)
+                profile_roles[profile.session] = actor_roles
+                if missing_profile_splines:
+                    cohort_gaps["missing profile graph spline catalogue KUIDs"] = missing_profile_splines
+            try:
+                bundle_path = bundles[profile.session].relative_to(assets).as_posix()
+                static, missing_static = bind_profile_scenery(profile.bank, scenery_sources, bundle_path)
+                handled = frozenset(row["id"] for row in static["actors"]) if static else frozenset()
+                if handled:
+                    semantics["staticScenery"] = static
+                semantics["objects"], missing_objects = bind_profile_obs(
+                    profile.bank["profile.obs"], stock, actor_links, actor_roles, handled_static=handled)
+                if missing_static:
+                    cohort_gaps["profile-local scenery"] = missing_static
+                    missing_ids = {row["recordId"] for row in missing_static}
+                    missing_objects = [row for row in missing_objects if row["recordId"] not in missing_ids]
+                if missing_objects:
+                    cohort_gaps["profile-local objects"] = missing_objects
+            except (OSError, ValueError) as error:
+                cohort_gaps["profile-local objects"] = str(error)
+            if separate and cohort_gaps:
+                gaps[label(profile.key)] = cohort_gaps
         water = None
         if (any(board["sourceWaterBytes"] > 4 for board in ground["sections"]) or
                 has_water_header(route_bank["mapfile.gnd"], len(ground["sections"]))):
@@ -321,12 +457,30 @@ def prepare(options):
             splineClasses={key: dict(file=stem + ".bin", stylesFile=stem + "_styles.bin") for key, stem in SPLINE_FILES.items()},
             externalGroundCatalogue98=dict(manifestSha256=sha(paint_dir / "manifest.json"),
                                            sourceGndSha256=digest(route_bank["mapfile.gnd"]))))
-        _, frames = validate_trk(raw)
-        ceiling = source_identity_ceiling(frames, route_bank["mapfile.obs"], session_bank["profile.dat"],
-                                          profile, semantics)
-        catalogues, dat_sha = authored_banks(assets, route, map_id, route_kuid, profile_kuid, profile_id,
-                                             profile_config, bundle, ceiling, semantics,
-                                             contacts, bound_rules)
+        authored, editors, proof_profiles = [], [], []
+        for profile in profiles:
+            identity = label(profile.key)
+            bundle = bundles[profile.session]
+            track = profile_tracks[profile.session]
+            native, semantics = native_profiles[profile.session]
+            profile_scratch = Path(scratch) / profile.session if separate else Path(scratch)
+            profile_scratch.mkdir(exist_ok=True)
+            topology = write_profile_topology(stock, route, sources, raw, route_bank, profile, track,
+                                              profile_roles.get(profile.session), profile_scratch)
+            _, frames = validate_trk(track.graph if track is not None else raw)
+            ceiling = source_identity_ceiling(frames, route_bank["mapfile.obs"], profile.bank["profile.dat"],
+                                              native, semantics)
+            row = authored_profile(assets, route, map_id, route_kuid, identity, profile.session, profile.config,
+                                   bundle, ceiling, semantics, contacts, profile_rules[profile.session], topology, separate)
+            authored.append(row)
+            dat_sha = row[1]["sourceSha256"]
+            editors.append(dict(sourceIdentity=identity, bundle=bundle.relative_to(assets).as_posix(),
+                                runtimeSessionId=profile.session, profileSha256=dat_sha))
+            proof_profiles.append(dict(profileKuid=identity, session=profile.session, datSha256=dat_sha,
+                name=scalar(profile.config, "username"), nativeProfile={name: digest(data) for name, data in profile.bank.items()},
+                **({"sourceProfileLinks": track.profile_links, "profileGraphSha256": topology["graphSha256"]}
+                   if track is not None else {})))
+        catalogues = authored_catalogues(route, map_id, authored)
         configs = Path(scratch) / "explicit-configs"
         configs.mkdir()
         build_catalogues(["--assets", str(assets), "--map", map_id, "--world-environment", str(options.environment),
@@ -340,8 +494,7 @@ def prepare(options):
         descriptor = route / "surveyor-content.json"
         pins = [assets / "manifest.json", *sorted(path for path in route.rglob("*") if path.is_file())]
         write_json(descriptor, dict(schema="trainslabz-surveyor-content/1", mapId=map_id, user=route_key[0],
-            profiles=[dict(sourceIdentity=profile_kuid, bundle=bundle.relative_to(assets).as_posix(),
-                           runtimeSessionId=profile_id, profileSha256=dat_sha)], resources=f"{prefix}/surveyor/resources",
+            profiles=editors, resources=f"{prefix}/surveyor/resources",
             sceneObs=f"{prefix}/native-source/route/mapfile.obs", sceneGround=f"{prefix}/native-source/route/mapfile.gnd",
             sceneTrack=f"{prefix}/native-source/route/mapfile.trk", mapping=f"{prefix}/source_scenery.json",
             assembly=f"{prefix}/scenery_assembly.json",
@@ -352,10 +505,19 @@ def prepare(options):
             editorDescriptors={descriptor.relative_to(assets).as_posix(): sha(descriptor)},
             **({"kuidPackages": companions} if companions else {})))
         package = seal(plan, home / "scene")
-        write_json(home / "result.json", dict(map=map_id, routeKuid=route_kuid, profileKuid=profile_kuid, session=profile_id,
-            datSha256=dat_sha, nativeMap={name: digest(data) for name, data in route_bank.items()},
-            nativeProfile={name: digest(data) for name, data in session_bank.items()}, boards=len(ground["sections"]),
-            sourceLinks=len(links), sceneSha256=package["hash"], sceneFiles=package["files"]))
+        proof = dict(map=map_id, routeKuid=route_kuid)
+        if separate:
+            proof["profiles"] = proof_profiles
+        else:
+            single, = proof_profiles
+            proof.update((key, single[key]) for key in ("profileKuid", "session", "datSha256"))
+        proof["nativeMap"] = {name: digest(data) for name, data in route_bank.items()}
+        if not separate:
+            proof["nativeProfile"] = single["nativeProfile"]
+        proof.update(boards=len(ground["sections"]), sourceLinks=len(links), sceneSha256=package["hash"], sceneFiles=package["files"])
+        if not separate and "sourceProfileLinks" in single:
+            proof.update((key, single[key]) for key in ("sourceProfileLinks", "profileGraphSha256"))
+        write_json(home / "result.json", proof)
         home.rename(options.output)
         return read(options.output / "result.json")
 
@@ -365,10 +527,11 @@ def main():
     parser.add_argument("map_source", type=Path)
     parser.add_argument("profile_source", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--additional-profile", dest="additional_profiles", type=Path, action="append", default=[])
     parser.add_argument("--map-id", required=True)
     for name in ("assets", "environment", "track-materials"):
         parser.add_argument("--" + name, type=Path, required=True)
-    for name in ("paint-source", "config-source", "vehicle-package"):
+    for name in ("paint-source", "config-source", "vehicle-package", "scenery-source", "spline-package"):
         parser.add_argument("--" + name, type=Path, action="append", default=[])
     try:
         result = prepare(parser.parse_args())

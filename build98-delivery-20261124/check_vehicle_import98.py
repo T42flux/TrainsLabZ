@@ -288,6 +288,7 @@ class SuppliedVehicleSources(VehicleSourceSelection):
     """Resolve only assets from the folders and archives supplied to this import."""
     def __init__(self, sources):
         self.by_asset = {}
+        product_providers = []
         for source in sources.values():
             if source.archive_path is not None:
                 origin, path = "ja", source.archive_path
@@ -296,6 +297,10 @@ class SuppliedVehicleSources(VehicleSourceSelection):
             else:
                 origin, path = "folder", source.origin
             self.by_asset.setdefault(source.key[:2], []).append((source, origin, path))
+            if source.kind == "product" and isinstance(source.config.get("obsolete-table"), dict) and not (
+                    incompatible_build(source.config, CLASSIC_MAX_BUILD) or rights_restricted(source.config)):
+                product_providers.append(source.key)
+        self.product_obsoletes = self.obsolete_bindings(product_providers)
 
     def matching_sources(self, key):
         return self.by_asset.get(key[:2], ())
@@ -306,6 +311,21 @@ def kuid_of(value):
         return config_key(value)
     except (ValueError, TypeError, KeyError, AttributeError):
         return None
+
+
+def declared_reference(value, declarations):
+    """Decode a full KUID or a Classic content-only reference with a unique declared identity."""
+    if (key := kuid_of(value)) is not None:
+        return key
+    if isinstance(value, list) and len(value) == 1:
+        value = value[0]
+    if isinstance(value, str) and value.isascii() and value.isdecimal():
+        value = int(value)
+    if type(value) is int:
+        matches = {key for key in declarations if key[1] == value}
+        if len(matches) == 1:
+            return matches.pop()
+    return None
 
 
 def parse_full_kuid(text):
@@ -321,14 +341,21 @@ def references(cfg):
         for name, value in table.items():
             if (key := kuid_of(value)) is not None:
                 seen.append((f"kuid-table.{name}", key))
+    declarations = {key for _, key in seen}
     for field in list(cfg):
-        if field in NAMED or BOGEY_FIELD.match(field):
-            if (key := kuid_of(scalar(cfg, field) if isinstance(cfg[field], list) else cfg[field])) is not None:
-                seen.append((field, key))
+        if BOGEY_FIELD.fullmatch(field):
+            key = declared_reference(cfg[field], declarations)
+        elif field in NAMED:
+            key = kuid_of(cfg[field])
+        else:
+            continue
+        if key is not None:
+            seen.append((field, key))
     bogeys = cfg.get("bogeys")
     if isinstance(bogeys, dict):
         for name, entry in bogeys.items():
-            if isinstance(entry, dict) and (key := kuid_of(entry.get("bogey-kuid") or entry.get("bogey"))) is not None:
+            if isinstance(entry, dict) and (key := declared_reference(
+                    entry.get("bogey-kuid", entry.get("bogey")), declarations)) is not None:
                 seen.append((f"bogeys.{name}", key))
     slots = cfg.get("mesh-table")
     if isinstance(slots, dict):

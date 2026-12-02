@@ -18,7 +18,9 @@ public static partial class AssetLoader
                 name == owner + "/cab-sidecar/textures/" + hash + ".png";
         string member = name[(owner.Length + 1)..];
         return member is "vehicle.json" or "meshes.bin" or "bump_tangents.bin" or "donor.trc" or
-            "cab-sidecar/cab.json" or "cab-sidecar/meshes.bin" ||
+            "cab-sidecar/cab.json" or "cab-sidecar/meshes.bin" or "cab-sidecar/cab_catalogue.json" or
+            "cab-sidecar/cab_control_sources.json" or "cab-sidecar/cab_materials.json" or
+            "cab-sidecar/bump_tangents.bin" ||
             member.StartsWith("original/", StringComparison.Ordinal) ||
             member.StartsWith("cab-sidecar/original/", StringComparison.Ordinal);
     }

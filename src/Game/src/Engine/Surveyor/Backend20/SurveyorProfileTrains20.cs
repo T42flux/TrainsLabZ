@@ -7,7 +7,7 @@ using TrainzLab.Engine.Surveyor.Native;
 
 namespace TrainzLab.Engine.Surveyor.Backend20;
 
-/// <summary>Original profile3 leading length-delimited blocks: rule records,
+/// <summary>Classic profile leading length-delimited blocks: rule records,
 /// rule-state block, then train records. Walks EXACT boundaries, not signatures.
 /// All outer bytes, rules, later object/global/camera data remain byte-exact.
 /// Unsupported layouts are an explicit retirement/reference hold, never zero
@@ -44,14 +44,9 @@ public sealed class SurveyorProfileTrains20
         }
         try
         {
-            if(NativeBytes.U32(_original,0)!=3)throw new NotSupportedException("Unknown original profile leading version.");
-            int p=4;var blocks=new List<(int Offset,int Length)>();
-            for(int i=0;i<3;i++)
-            {
-                int n=NativeBytes.Size(NativeBytes.U32(_original,p));int start=checked(p+4);NativeBytes.Bounds(_original,start,n);blocks.Add((start,n));p=checked(start+n);
-            }
+            var blocks=TrainzLab.Engine.NativeProfileDat98.EditablePrefix(_original,3);
             var rules=new SurveyorNativeRecords(NativeBytes.Slice(_original,blocks[0].Offset,blocks[0].Length));
-            if(rules.EndOffset!=blocks[0].Length)throw new NotSupportedException("Unknown rule-container suffix in profile3.");
+            if(rules.EndOffset!=blocks[0].Length)throw new NotSupportedException("Unknown rule-container suffix in native profile DAT.");
             // The middle block remains opaque. Its declared enclosing extent,
             // not its contents or coincident train/resource tags, selects block3.
             _offset=blocks[2].Offset;_length=blocks[2].Length;

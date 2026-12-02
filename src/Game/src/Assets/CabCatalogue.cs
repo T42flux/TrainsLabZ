@@ -97,15 +97,28 @@ public sealed class CabCatalogue
             return null;
         using JsonDocument doc = JsonDocument.Parse(File.ReadAllText(path));
         JsonElement root = doc.RootElement;
-        string schema = root.TryGetProperty("schema", out JsonElement s)
-            ? s.GetString() ?? "" : "";
-        if (schema != Schema)
-            throw new InvalidDataException(
-                $"{path}: schema '{schema}', expected '{Schema}'");
-        JsonElement asset = root.GetProperty("asset");
+        ValidateCatalogueSchema98(root, path);
         string catalogDirectory=Path.GetFullPath(Path.Combine(Path.GetDirectoryName(path)!,"..",".."));
         var sourceControls = (catalogue?.Value ?? CabControlSources.Load(catalogDirectory))
-            .Interiors[asset.GetProperty("kuid").GetString()!];
+            .Interiors[root.GetProperty("asset").GetProperty("kuid").GetString()!];
+        return ReadCatalogue98(root, sourceControls, 0, path);
+    }
+
+    internal static CabCatalogue ReadPrepared98(JsonElement root, CabControlSources.Interior controls, int meshBase)
+    {
+        ValidateCatalogueSchema98(root, controls.Kuid);
+        return ReadCatalogue98(root, controls, meshBase, controls.Kuid);
+    }
+
+    private static void ValidateCatalogueSchema98(JsonElement root, string path)
+    {
+        string schema = root.TryGetProperty("schema", out JsonElement s) ? s.GetString() ?? "" : "";
+        if (schema != Schema) throw new InvalidDataException($"{path}: schema '{schema}', expected '{Schema}'");
+    }
+
+    private static CabCatalogue ReadCatalogue98(JsonElement root, CabControlSources.Interior sourceControls, int meshBase, string path)
+    {
+        JsonElement asset = root.GetProperty("asset");
         JsonElement cam = root.GetProperty("camera");
         float[] eye = cam.GetProperty("eyeLocalGl").EnumerateArray()
             .Select(v => v.GetSingle()).ToArray();
@@ -139,7 +152,7 @@ public sealed class CabCatalogue
             parts.Add(new CabPartData
             {
                 SeatCushion97f11 = cushion,
-                MeshId = p.GetProperty("meshId").GetInt32(),
+                MeshId = checked(meshBase + p.GetProperty("meshId").GetInt32()),
                 Opacity=sourceControls.PartOpacity(p.GetProperty("meshId").GetInt32()),
                 ControlName=sourceControls.PartControls[p.GetProperty("meshId").GetInt32()],
                 Name = p.GetProperty("name").GetString()!,

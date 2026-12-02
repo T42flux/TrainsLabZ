@@ -7,6 +7,8 @@ public sealed partial class TrainSim
     private CabControlSources? cabControlSource;
     private VehicleRenderAttachments? cabControlAttachments;
     private CabControlSources.Interior? garrattCabSource98;
+    private readonly Dictionary<string, (CabControlSources.Interior Source, string Digest)> classicSteamCabs98 =
+        new(StringComparer.Ordinal);
     private readonly Dictionary<TrainVehicle,CabControlRuntime> cabControlOwners=new(ReferenceEqualityComparer.Instance);
     public IReadOnlyCollection<CabControlRuntime> NativeCabControls=>cabControlOwners.Values;
     private void AdvanceNativeCabVisuals(float dt)
@@ -26,6 +28,9 @@ public sealed partial class TrainSim
         cabControlAttachments = assets.Cabs?.RenderAttachments ??
             VehicleRenderAttachments.Load(Path.Combine(catalog, "vehicle_render_attachments.json"));
         garrattCabSource98=assets.PreparedVehicles98.Select(vehicle => vehicle.GarrattCabSource98).OfType<CabControlSources.Interior>().SingleOrDefault();
+        classicSteamCabs98.Clear();
+        foreach (var vehicle in assets.PreparedVehicles98)
+            if (vehicle.ClassicSteamCab98 is { } cab) classicSteamCabs98.Add(vehicle.Template.Kuid, cab);
     }
     public CabControlRuntime? CabControlsFor(TrainVehicle car)
     {
@@ -37,6 +42,12 @@ public sealed partial class TrainSim
         if (car.Spec.PreparedSteam98 is not null && garrattCabSource98 is { } garratt)
         {
             owner = new(car, garratt, PreparedGarrattCab98.CabSha256);
+            cabControlOwners.Add(car, owner);
+            return owner;
+        }
+        if (classicSteamCabs98.TryGetValue(car.Spec.Traincar, out var local))
+        {
+            owner = new(car, local.Source, local.Digest);
             cabControlOwners.Add(car, owner);
             return owner;
         }
@@ -65,6 +76,12 @@ public sealed partial class TrainSim
                 .SingleOrDefault(vehicle => vehicle.Template.Kuid == car.Spec.Traincar)?.GarrattCabSource98 is { } garratt)
             {
                 new CabControlRuntime(car, garratt, PreparedGarrattCab98.CabSha256).Validate(row);
+                continue;
+            }
+            var prepared = assets.PreparedVehicles98.SingleOrDefault(vehicle => vehicle.Template.Kuid == car.Spec.Traincar);
+            if (prepared?.ClassicSteamCab98 is { } local)
+            {
+                new CabControlRuntime(car, local.Source, local.Digest).Validate(row);
                 continue;
             }
             string? kuid=attachments.InteriorFor(car.Spec.Traincar);

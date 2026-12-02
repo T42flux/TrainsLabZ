@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using TrainzLab.Engine;
 using TrainzLab.Engine.Surveyor.Native;
+using TrainzLab.Engine.Surveyor.TrainAuthoring;
 
 namespace TrainzLab.Assets;
 
@@ -307,13 +308,15 @@ public sealed class ImportedContentInventory98
             if (!members.TryGetProperty("config.chump", out var digest)) continue;
             string configPath = Path.Combine(directory, "original", source.Name, "config.chump");
             var config = new SurveyorNativeConfig(PreparedLocalVehicleStore98.Read(configPath, 1024 * 1024, Text(digest, "sha256")));
-            var id = config.ReadKuid("kuid");
-            if (source.Value.TryGetProperty("kuid", out var declared) && PreparedLocalVehicleStore98.Kuid(declared) != id)
+            var id = source.Value.TryGetProperty("kuid", out var declared)
+                ? PreparedLocalVehicleStore98.Kuid(declared) : config.ReadKuid("kuid");
+            if (!PreparedFreshNativeStock98.OwnKuid(config, id))
                 throw new InvalidDataException("Prepared dependency source KUID differs.");
             if (source.Name == "body") body = config;
             else embedded.Add(id);
         }
-        if (body is null || body.ReadKuid("kuid") != key) throw new InvalidDataException("Prepared vehicle original identity differs.");
+        if (body is null || !PreparedFreshNativeStock98.OwnKuid(body, key))
+            throw new InvalidDataException("Prepared vehicle original identity differs.");
         var refs = ConfigReferences(body, key);
         foreach (var bogey in row.GetProperty("bogeys").EnumerateArray())
         {

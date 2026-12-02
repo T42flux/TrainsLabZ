@@ -95,6 +95,22 @@ public sealed partial class AudioEngine
             wav.Value.data.Length == (long)frames * channels * (wav.Value.bits / 8);
     }
 
+    internal void BindPreparedClassicCabAudio98(IReadOnlyDictionary<string, byte[]> waves)
+    {
+        foreach (var (voice, bytes) in waves)
+        {
+            if (_preparedWaves98.TryGetValue(voice, out var previous))
+            {
+                if (!bytes.AsSpan().SequenceEqual(previous))
+                    throw new InvalidDataException("Conflicting Classic cab sample: " + voice);
+            }
+            else if (_files.ContainsKey(voice) || _gains.ContainsKey(voice) || _logical.ContainsKey(voice))
+                throw new InvalidDataException("Classic cab sample conflicts with a registered clip: " + voice);
+        }
+        foreach (var (voice, bytes) in waves)
+            if (!_preparedWaves98.ContainsKey(voice)) BindPreparedSample98(voice, bytes);
+    }
+
     private void BindPreparedSample98(string voice, byte[] bytes)
     {
         _preparedWaves98.Add(voice, bytes);

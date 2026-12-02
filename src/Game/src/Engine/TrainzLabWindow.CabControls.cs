@@ -23,6 +23,14 @@ public sealed partial class TrainzLabWindow
                         (_worldRawSounds ?? throw new InvalidOperationException("The Garratt's named world sound owner is absent."))
                             .RequireGarrattCab98(owner);
                 }
+                else if (_scene?.Assets.PreparedVehicles98.SingleOrDefault(vehicle =>
+                    vehicle.Template.Kuid == owner.Vehicle.Spec.Traincar && vehicle.ClassicSteamCab98 is not null) is { } localCab)
+                {
+                    if (localCab.ClassicSteamCabAudio98 is { } prepared)
+                        _cabSoundPlayer = new(_audio, prepared, owner, () => world.NativeCabSoundsEligible(owner.Vehicle));
+                    else
+                        DebugLog.Add(DebugSeverity.Info, "cab-sound", "Classic cab control sound source unavailable: " + owner.Source.Kuid);
+                }
                 else
                 {
                     _cabSoundSources??=new(System.IO.Path.Combine(_options.AssetsDir,"sounds"));

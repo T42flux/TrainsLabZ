@@ -1,9 +1,10 @@
-"""Decode bounded version-3 profile train packets, retaining native offsets and KUIDs."""
+"""Decode bounded Classic DAT envelopes, retaining their original frame offsets."""
 import bisect
 import hashlib
 import math
 import re
 import struct
+from dataclasses import dataclass
 from pathlib import Path
 
 from chump_read import decode_kuid, parse_chump
@@ -11,6 +12,23 @@ from native_attachments import track_coordinate
 
 BLOCK = bytes.fromhex('ebceedfeadfbcade')
 END = 0xffffffff
+
+
+@dataclass(frozen=True)
+class ProfileLayout:
+    packet_count: int
+    train_packet: int
+    clock_packet: int | None = None
+    extension_packet: int | None = None
+
+
+PROFILE_LAYOUTS = {
+    # Retained Classic DAT1 has an older train bank and no duplicated clock.
+    1: ProfileLayout(4, 1),
+    3: ProfileLayout(6, 2, 5),
+    # Trainz 12 has one further length-delimited packet before the clock copy.
+    4: ProfileLayout(7, 2, 5, 6),
+}
 
 
 def bounds(offset, width, end):
@@ -22,9 +40,17 @@ def word(data, offset):
     return struct.unpack_from('<I', data, offset)[0]
 
 
-def profile_packets(data, count):
-    if len(data) < 4 or word(data, 0) != 3:
+def profile_layout(data):
+    version = word(data, 0) if len(data) >= 4 else None
+    if version not in PROFILE_LAYOUTS:
         raise ValueError('Unsupported session profile container version')
+    return version, PROFILE_LAYOUTS[version]
+
+
+def profile_packets(data, count):
+    version, layout = profile_layout(data)
+    if not 0 <= count <= layout.packet_count:
+        raise ValueError(f'Invalid packet count for native profile DAT version {version}')
     offset = 4
     for _ in range(count):
         bounds(offset, 4, len(data))
@@ -33,6 +59,36 @@ def profile_packets(data, count):
         bounds(offset, length, len(data))
         yield offset, offset + length
         offset += length
+
+
+def profile_envelope(data):
+    """Walk each source extent. Keep optional bytes in their original locations."""
+    version, layout = profile_layout(data)
+    packets = tuple(profile_packets(data, layout.packet_count))
+    tail = packets[-1][1]
+    if layout.clock_packet is None:
+        if tail != len(data):
+            raise ValueError(f'Unrecognized trailing data in native profile DAT version {version}')
+    else:
+        start, end = packets[layout.clock_packet]
+        raw = memoryview(data)
+        if raw[start:end] != raw[tail:]:
+            raise ValueError('Profile does not retain the matching native clock suffix')
+    return version, layout, packets
+
+
+def editable_profile_envelope(data):
+    version, layout, packets = profile_envelope(data)
+    if layout.clock_packet is None:
+        raise ValueError(f'Native profile DAT version {version} has no supported editable clock layout')
+    if layout.extension_packet is not None:
+        start, end = packets[layout.clock_packet]
+        if end - start != 20:
+            raise ValueError('Unsupported native profile DAT clock extent')
+        start, end = packets[layout.extension_packet]
+        if data[start:end] != struct.pack('<III', 1, 0, 0):
+            raise ValueError('Unsupported extension in editable native profile DAT')
+    return version, layout, packets
 
 
 def records(data, start, end):
@@ -123,10 +179,13 @@ def check_editor_trailer(data, trailer, end, count, train):
 
 def decode_session(path, *, include_evidence=False, require_editor_trailer=False):
     data = Path(path).read_bytes()
-    start, end = list(profile_packets(data, 3))[2]
+    version, layout = profile_layout(data)
+    start, end = list(profile_packets(data, layout.train_packet + 1))[layout.train_packet]
     blocks = [match.start() for match in re.finditer(re.escape(BLOCK), data)]
     trains = []
     if start != end:
+        if end - start < 8 or data[start:start + 8] != struct.pack('<II', 5, 9):
+            raise ValueError(f'Unsupported train-bank container in native profile DAT version {version}')
         for offset, payload, payload_end in records(data, start, end):
             bounds(payload, 12, payload_end)
             version = word(data, payload + 4)

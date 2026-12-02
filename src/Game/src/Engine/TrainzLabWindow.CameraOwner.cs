@@ -68,7 +68,11 @@ public sealed partial class TrainzLabWindow
         if (_camera is null) return;
         _camera.TeleportTo(target, offset);
         AdoptFreeCameraPose();
-        if(FreeCameraActive)AdoptNativeRoamingPose(target);
+        if (FreeCameraActive)
+        {
+            AdoptNativeRoamingPose(target);
+            _continuousMap93?.AdoptWorldPose();
+        }
     }
 
     /// <summary>Direct pose writes from the non-free camera modes are re-published by

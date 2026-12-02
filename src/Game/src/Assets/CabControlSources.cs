@@ -55,6 +55,9 @@ public sealed class CabControlSources
         }
         Interiors=result;
     }
+    internal static CabControlSources ReadPrepared98(byte[] bytes, string directory) =>
+        new(bytes, Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant(), directory);
+
     public static CabControlSources Load(string catalogDirectory)
     {
         byte[] bytes=File.ReadAllBytes(Path.Combine(catalogDirectory,"cab_control_sources.json"));
