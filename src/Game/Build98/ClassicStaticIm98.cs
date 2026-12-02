@@ -84,7 +84,7 @@ internal static class ClassicStaticIm98
         if (version != 1 && version is not (100 or 101))
             throw Invalid(name, $"Unsupported CHNK version {version}");
         uint id = BinaryPrimitives.ReadUInt32LittleEndian(header[4..]);
-        ReadOnlyMemory<byte> material = default, geometry = default;
+        ReadOnlyMemory<byte> material = default, geometry = default, neighbors = default;
         var remaining = part[8..];
         while (!remaining.IsEmpty)
         {
@@ -93,12 +93,26 @@ internal static class ClassicStaticIm98
             {
                 case "MATL" when material.IsEmpty && !section.Body.IsEmpty: material = section.Body; break;
                 case "GEOM" when geometry.IsEmpty && !section.Body.IsEmpty: geometry = section.Body; break;
+                case "NINF" when !material.IsEmpty && !geometry.IsEmpty && remaining.IsEmpty && !section.Body.IsEmpty:
+                    neighbors = section.Body;
+                    break;
                 default: throw Invalid(name, $"Unexpected or repeated CHNK section {section.Tag}");
             }
         }
         if (material.IsEmpty || geometry.IsEmpty) throw Invalid(name, "CHNK requires one MATL and one GEOM section");
         var (vertices, indices, tangents, parent) = ReadGeometry(geometry.Span, name, ref packedBytes, meshBudget, cancellation, allowTangents, allowParent);
+        if (!neighbors.IsEmpty) CheckNeighborTable(neighbors.Span, indices.Length, name);
         return new(id, material, vertices, indices) { Tangents = tangents, Parent = parent };
+    }
+
+    private static void CheckNeighborTable(ReadOnlySpan<byte> data, int cornerCount, string name)
+    {
+        if (data.Length != 4 + cornerCount * 4L || BinaryPrimitives.ReadUInt32LittleEndian(data) != 100)
+            throw Invalid(name, "Invalid NINF version or triangle neighbor extent");
+        // Original mesh-instance neighbor accessors (native 0x2c078c and 0x2c07fc)
+        // return the same no-reference result for an absent table and a 0xffffffff entry.
+        if (data[4..].IndexOfAnyExcept(byte.MaxValue) >= 0)
+            throw Invalid(name, "Populated NINF triangle neighbors require their own receiver");
     }
 
     private static (float[] Vertices, uint[] Indices, float[]? Tangents, string? Parent) ReadGeometry(ReadOnlySpan<byte> data, string name,
