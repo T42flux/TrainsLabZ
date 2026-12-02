@@ -255,10 +255,19 @@ def truthy(value):
     return value not in (None, "", 0, "0", 0.0, [], [0], ["0"])
 
 
-def single_product_queue(queue):
-    if not isinstance(queue, dict) or set(queue) - {"size", "initial-count", "product-kuid"}:
+def authored_product_queue(queue):
+    fields = {"size", "initial-count", "product-kuid", "allowed-products", "attachment-points"}
+    if not isinstance(queue, dict) or set(queue) - fields:
         raise ValueError("requires an alternate filter or attachment receiver")
-    reference = kuid_of(queue.get("product-kuid"))
+    default_product = kuid_of(queue.get("product-kuid"))
+    reference = default_product
+    explicit_filter = "allowed-products" in queue
+    if explicit_filter:
+        allowed = queue["allowed-products"]
+        if not isinstance(allowed, dict) or set(allowed) != {"0"} or (reference := kuid_of(allowed["0"])) is None:
+            raise ValueError("requires an alternate filter receiver for multiple or nonnumbered Products")
+        if "product-kuid" in queue and default_product != reference:
+            raise ValueError("requires an alternate filter receiver for a different default Product")
     capacity, quantity = safe(queue, "size"), safe(queue, "initial-count", 0)
     if reference is None or type(capacity) is not int or not 0 < capacity <= 0x7fffffff:
         raise ValueError("requires one Product and a positive integer capacity")
@@ -266,7 +275,30 @@ def single_product_queue(queue):
         quantity = 0
     if type(quantity) is not int or not 0 <= quantity <= capacity:
         raise ValueError("requires an integer initial count within capacity")
+    if quantity and default_product is None:
+        raise ValueError("requires an authored default Product for a positive initial count")
+    attachments = []
+    if "attachment-points" in queue:
+        points = queue["attachment-points"]
+        if not isinstance(points, dict) or not 0 < len(points) <= capacity or set(points) != {str(i) for i in range(len(points))}:
+            raise ValueError("requires numbered attachment points within capacity")
+        attachments = [safe(points, str(i)) for i in range(len(points))]
+        if any(not isinstance(name, str) or not 0 < len(name) <= 1024 or "\0" in name
+               for name in attachments) or len(set(attachments)) != len(attachments):
+            raise ValueError("requires unique nonempty attachment names")
+    return reference, capacity, quantity, explicit_filter, attachments
+
+
+def single_product_queue(queue):
+    reference, capacity, quantity, _, _ = authored_product_queue(queue)
     return reference, capacity, quantity
+
+
+def validate_resource_queue_product(config, explicit_filter, attachments):
+    if not explicit_filter and not attachments:
+        return
+    if safe(config, "instance-type") != "resource" or config.get("mesh-table", {}) or config.get("product-texture"):
+        raise ValueError("requires an item-mesh or product-texture receiver for this Product")
 
 
 def validate_queue_product(config, requested, physical):
@@ -285,12 +317,16 @@ def queue_inventory(locator, queues, product_sources, dependencies):
     rows = {}
     for name, queue in queues.items():
         try:
-            reference, capacity, quantity = single_product_queue(queue)
+            reference, capacity, quantity, explicit_filter, attachments = authored_product_queue(queue)
         except ValueError as error:
             rows[name] = dict(status="unsupported", reason=str(error))
             continue
         row = rows[name] = dict(status="supported", capacity=capacity, initialCount=quantity, product=label(reference))
-        product = product_sources.get(f"queues.{name}.product-kuid")
+        if explicit_filter:
+            row["allowedProducts"] = [label(reference)]
+        if attachments:
+            row["attachmentPoints"] = attachments
+        product = product_sources.get(f"queues.{name}.product-kuid") or product_sources.get(f"queues.{name}.allowed-products.0")
         if product is None:
             row.update(status="dependency", reason="Product source unavailable")
             continue
@@ -299,6 +335,7 @@ def queue_inventory(locator, queues, product_sources, dependencies):
             continue
         try:
             validate_queue_product(product.config, reference, product.key)
+            validate_resource_queue_product(product.config, explicit_filter, attachments)
         except ValueError as error:
             row.update(status="unsupported", reason=str(error))
             continue
@@ -410,7 +447,7 @@ def inspect(locator, key, stock_engines, obsolete_bindings=None):
         if dep is not None:
             entry.update(provider=label(dep.key), kind=dep.kind, name=dep.name)
             kinds[field] = dep.kind
-            if field.startswith("queues.") and field.endswith(".product-kuid"):
+            if field.startswith("queues.") and (field.endswith(".product-kuid") or field.endswith(".allowed-products.0")):
                 product_sources[field] = dep
             if dep.kind in ("bogey", "mesh", "mesh-library"):
                 material_sources.setdefault(dep.key, dep)

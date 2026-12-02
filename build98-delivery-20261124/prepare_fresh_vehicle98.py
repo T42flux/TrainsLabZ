@@ -38,7 +38,8 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 from check_vehicle_import98 import (  # noqa: E402
-    CLASSIC_MAX_BUILD, Locator, kuid_of, parse_full_kuid, safe, single_product_queue, truthy, validate_queue_product,
+    CLASSIC_MAX_BUILD, Locator, authored_product_queue, kuid_of, parse_full_kuid, safe, truthy,
+    validate_queue_product, validate_resource_queue_product,
 )
 from import_local_kuid98 import SOURCE_ERRORS, checked_key, label, rights_restricted, safe_member, scalar, write_json  # noqa: E402
 from classic_vehicle_materials98 import ClassicVehicleConversion  # noqa: E402
@@ -182,7 +183,7 @@ def prepare(vehicle, output, stock_physics=STOCK_PHYSICS, product_bindings=None,
         queue_rows, queue_sources, queue_references = [], {}, set()
         for name, queue in source_queues.items():
             try:
-                reference, capacity, quantity = single_product_queue(queue)
+                reference, capacity, quantity, explicit_filter, attachments = authored_product_queue(queue)
             except ValueError as error:
                 raise ValueError(f"{name} {error}") from error
             role = f"product-{len(queue_rows)}"
@@ -195,11 +196,14 @@ def prepare(vehicle, output, stock_physics=STOCK_PHYSICS, product_bindings=None,
                 raise ValueError("A vehicle queue provider changed its original Product without a binding")
             try:
                 validate_queue_product(product_cfg, reference, physical)
+                validate_resource_queue_product(product_cfg, explicit_filter, attachments)
             except ValueError as error:
                 raise ValueError(f"{name} {label(physical)}: {error}") from error
             queue_sources[role] = product, owner
             queue_references.add(reference)
             prepared_queue = dict(name=name, capacity=capacity, requested=list(reference), provider=list(physical))
+            if attachments:
+                prepared_queue["attachmentPoints"] = attachments
             if quantity:
                 category = kuid_of(product_cfg.get("product-category"))
                 if category is None:
@@ -299,6 +303,10 @@ def prepare(vehicle, output, stock_physics=STOCK_PHYSICS, product_bindings=None,
             parts, parsed, model_sha = cv.mesh(body, PurePosixPath("body"), ref, f"{label(vehicle)}/body/{ref}", False)
             levels_out.append({"threshold": threshold, "sourceMeshSha256": model_sha, "source": ref, "parts": parts})
             body_attachments = {value["name"]: value for value in parsed["attachments"]}
+        for queue in queue_rows:
+            missing = [name for name in queue.get("attachmentPoints", []) if name not in body_attachments]
+            if missing:
+                raise ValueError(f"{queue['name']} requires original body attachment points: {', '.join(missing)}")
         if not all(name in body_attachments for name in ("a.limfront", "a.limback")):
             raise ValueError("Missing original coupler attachment")
         bogeys = []

@@ -100,9 +100,8 @@ public static partial class PreparedRuntimeScenes98
     {
         var withdrawals = ApplyLibraryRemovals98(inbox);
         var folders = Directory.EnumerateDirectories(inbox).Where(path => !Path.GetFileName(path).StartsWith('.'));
-        string[] sources = folders.Concat(SelectedFolders(inbox)).Order(StringComparer.Ordinal).Take(65).ToArray();
+        var sources = folders.Concat(SelectedFolders(inbox)).Order(StringComparer.Ordinal).ToArray();
         if (sources.Length == 0) return stock;
-        if (sources.Length > 64) throw new InvalidDataException("Too many prepared scenes in the inbox.");
         stock = Path.TrimEndingDirectorySeparator(Path.GetFullPath(stock));
         if (UserSessionRegistry93.Within(stock, store))
             throw new InvalidDataException("Prepared runtime scene storage must be outside installed assets.");
@@ -117,6 +116,12 @@ public static partial class PreparedRuntimeScenes98
         var edits = new Dictionary<string, JsonObject>(StringComparer.OrdinalIgnoreCase);
         foreach (string source in sources)
         {
+            if (packages.Count == 64)
+            {
+                DebugLog.Add(DebugSeverity.Warning, "prepared-runtime-scene",
+                    "64 prepared routes are active. Further inbox entries are deferred until a slot is available.");
+                break;
+            }
             try
             {
                 var package = ReadPackage(source);
