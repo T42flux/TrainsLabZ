@@ -72,7 +72,12 @@ public sealed class ImportedContentInventory98
             ? root : Path.Combine(root, "UserData");
         var items = new Dictionary<SurveyorNativeKuid, Item>();
         HashSet<SurveyorNativeKuid> builtIn = [];
-        TryRead(() => builtIn = AssetLoader.ImportedContentBuiltIns98(assetsDirectory));
+        (SurveyorNativeKuid Requested, SurveyorNativeKuid Selected)? bridgeRoadAlias = null;
+        TryRead(() =>
+        {
+            builtIn = AssetLoader.ImportedContentBuiltIns98(assetsDirectory);
+            bridgeRoadAlias = AssetLoader.PortableBridgeRoadAlias98(assetsDirectory, builtIn);
+        });
         string local = Path.Combine(userData, "local");
         ReadAddons(Path.Combine(local, "addons", "index.json"), Path.Combine(local, "addons"), items, builtIn);
         ReadAddons(Path.Combine(userData, "assets-index.json"), local, items, builtIn);
@@ -83,7 +88,7 @@ public sealed class ImportedContentInventory98
 
         var rows = items.Values.Select(item => new ImportedContentRow98(item.Key.ToString(), item.Name, item.Kind,
             Section(item.Kind, item.Powered), item.Bytes, Array.AsReadOnly(item.References.OrderBy(pair => pair.Key.ToString(), StringComparer.Ordinal)
-                .Select(pair => Dependency(pair.Key, pair.Value, item.EmbeddedReferences.Contains(pair.Key), items, builtIn)).ToArray()),
+                .Select(pair => Dependency(pair.Key, pair.Value, item.EmbeddedReferences.Contains(pair.Key), items, builtIn, bridgeRoadAlias)).ToArray()),
             item.Thumbnail, item.Model)
             {
                 Description = item.Description, RailyardManifestSha256 = item.RailyardManifestSha256,
@@ -96,12 +101,15 @@ public sealed class ImportedContentInventory98
     }
 
     private static ImportedContentDependency98 Dependency(SurveyorNativeKuid asked, SurveyorNativeKuid selected, bool embedded,
-        IReadOnlyDictionary<SurveyorNativeKuid, Item> items, HashSet<SurveyorNativeKuid> builtIn)
+        IReadOnlyDictionary<SurveyorNativeKuid, Item> items, HashSet<SurveyorNativeKuid> builtIn,
+        (SurveyorNativeKuid Requested, SurveyorNativeKuid Selected)? bridgeRoadAlias)
     {
         // A differing key here is an explicit, verified as-bundled binding in the vehicle manifest.
         if (embedded) return new(asked.ToString(), ImportedContentDependencyStatus98.Installed) { ResolvedKuid = selected.ToString() };
         var status = items.ContainsKey(asked) ? ImportedContentDependencyStatus98.Installed : builtIn.Contains(asked)
             ? ImportedContentDependencyStatus98.BuiltIn : ImportedContentDependencyStatus98.Missing;
+        if (status == ImportedContentDependencyStatus98.Missing && bridgeRoadAlias is { } alias && alias.Requested == asked)
+            return new(asked.ToString(), ImportedContentDependencyStatus98.BuiltIn) { ResolvedKuid = alias.Selected.ToString() };
         return new(asked.ToString(), status) { ResolvedKuid = status == ImportedContentDependencyStatus98.Missing ? null : asked.ToString() };
     }
 

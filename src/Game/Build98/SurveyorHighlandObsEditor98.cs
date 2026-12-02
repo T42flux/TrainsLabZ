@@ -216,10 +216,7 @@ internal sealed partial class SurveyorHighlandObsEditor98
         {
             if (!owned.Add(move.Actor) || !EditableScenery.TryGetValue(move.Actor, out var actor) || actor.Source != move.Source ||
                 MovableActorIds98?.Contains(move.Actor) == false ||
-                view.ReadActor(move.Actor).Position != move.Before || move.Before == move.After ||
-                (move.Before.SectorX, move.Before.SectorY) != (move.After.SectorX, move.After.SectorY) ||
-                !float.IsFinite(move.After.X) || !float.IsFinite(move.After.Y) || !float.IsFinite(move.After.Z) ||
-                move.After.X is < 0 or >= 720 || move.After.Y is < 0 or >= 720)
+                view.ReadActor(move.Actor).Position != move.Before || !ValidMovePosition98(move.Before, move.After))
                 throw new InvalidDataException("Highland scenery move escaped its original actor or board.");
             view.SetActorPose(move.Actor, move.After);
         }
@@ -230,19 +227,35 @@ internal sealed partial class SurveyorHighlandObsEditor98
     {
         if (!profileView.AsSpan().SequenceEqual(_profileView))
             throw new InvalidDataException("Highland profile OBS references have no session-local placement owner.");
-        var original = new SurveyorNativeRecords(_routeView, 0, 9);
+        return ReviewMovePositions98(_routeView, routeView, MovableActorIds98 ?? EditableScenery.Keys.ToHashSet())
+            .Select(move => new Move(move.Actor, EditableScenery[move.Actor].Source, move.Before, move.After)).ToArray();
+    }
+
+    internal static IReadOnlyList<(uint Actor, SurveyorNativeCoordinate Before, SurveyorNativeCoordinate After)>
+        ReviewMovePositions98(byte[] originalView, byte[] routeView, IReadOnlySet<uint> movable)
+    {
+        var replay = new SurveyorNativeRecords(originalView, 0, 9);
         var current = new SurveyorNativeRecords(routeView, 0, 9);
-        var moves = new List<Move>();
-        foreach (var actor in EditableScenery.Values.OrderBy(row => row.Id))
+        var moves = new List<(uint, SurveyorNativeCoordinate, SurveyorNativeCoordinate)>();
+        foreach (uint actor in movable.OrderBy(id => id))
         {
-            var before = original.ReadActor(actor.Id).Position;
-            var after = current.ReadActor(actor.Id).Position;
-            if (before != after) moves.Add(new(actor.Id, actor.Source, before, after));
+            var before = replay.ReadActor(actor).Position;
+            var after = current.ReadActor(actor).Position;
+            if (before == after) continue;
+            if (!ValidMovePosition98(before, after))
+                throw new InvalidDataException("Highland scenery move escaped its original actor or board.");
+            replay.SetActorPose(actor, after);
+            moves.Add((actor, before, after));
         }
-        if (!routeView.AsSpan().SequenceEqual(ReplayMoves(moves)))
+        if (!routeView.AsSpan().SequenceEqual(replay.Encode()))
             throw new InvalidDataException("Highland OBS view changed outside the proven scenery position fields.");
         return moves.AsReadOnly();
     }
+
+    private static bool ValidMovePosition98(SurveyorNativeCoordinate before, SurveyorNativeCoordinate after) =>
+        before != after && (before.SectorX, before.SectorY) == (after.SectorX, after.SectorY) &&
+        float.IsFinite(after.X) && float.IsFinite(after.Y) && float.IsFinite(after.Z) &&
+        after.X is >= 0 and < 720 && after.Y is >= 0 and < 720;
 
     private static uint Word(JsonElement row, string field) => row.GetProperty(field).GetUInt32();
     private static Origin Frame(string member, byte[] data, int at, int bytes) =>

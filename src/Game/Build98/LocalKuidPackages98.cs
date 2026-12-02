@@ -48,6 +48,7 @@ public static partial class AssetLoader
                 UserSessionRegistry93.NoLinks(lockPath);
                 using var importLock = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
                 var builtIn = PortableBuiltIns98(assets);
+                var bridgeRoadAlias = PortableBridgeRoadAlias98(assets, builtIn)?.Requested;
                 while (packages.Length != 0)
                 {
                     var deferred = new List<(string Path, PortableDependencyUnavailable98 Error)>();
@@ -56,7 +57,7 @@ public static partial class AssetLoader
                     {
                         try
                         {
-                            AdmitLocalKuidPackage98(package, local, localIndex, legacyIndex, builtIn, textures, ground, startup, assets);
+                            AdmitLocalKuidPackage98(package, local, localIndex, legacyIndex, builtIn, textures, ground, startup, assets, bridgeRoadAlias);
                             admitted = true;
                             // The inbox owns this staged copy. Leave the picker source alone.
                             File.Delete(package);
@@ -95,8 +96,40 @@ public static partial class AssetLoader
         Console.Error.WriteLine(message);
     }
 
+    internal static (SurveyorNativeKuid Requested, SurveyorNativeKuid Selected)? PortableBridgeRoadAlias98(
+        string assets, HashSet<SurveyorNativeKuid> builtIn)
+    {
+        // mobile-1.ja config of -1:9100614 explicitly obsoletes -1:100614:127.
+        // The typed original spline supplement exposes the old key to the stock bridge.
+        var physical = PortableKey98(-1, 9100614, 127);
+        if (!builtIn.Contains(physical) ||
+            OriginalSplineSupplementDirectory98(Path.Combine(assets, "catalog")) is not { } directory)
+            return null;
+
+        string catalog = Path.Combine(directory, "spline_assets.json");
+        string meshes = Path.Combine(directory, "meshes.bin");
+        try
+        {
+            UserSessionRegistry93.NoLinks(catalog);
+            UserSessionRegistry93.NoLinks(meshes);
+            if (!File.Exists(catalog) || !File.Exists(meshes) || new FileInfo(catalog).Length > 2 * KuidMiB98)
+                return null;
+            using var document = JsonDocument.Parse(File.ReadAllBytes(catalog));
+            if (document.RootElement.TryGetProperty("-1:100614", out var road) &&
+                road.GetProperty("class").GetString() == "road" &&
+                road.GetProperty("meshes").EnumerateArray().Any(mesh => mesh.GetProperty("file").GetString() == "road_bridge.im"))
+                return (PortableKey98(-1, 100614, 127), physical);
+        }
+        catch (Exception error) when (LocalAddonDataError98(error) || error is InvalidOperationException)
+        {
+            // An unavailable catalogue leaves the authored dependency pending.
+        }
+        return null;
+    }
+
     private static void AdmitLocalKuidPackage98(string package, string local, string localIndex, string legacyIndex,
-        HashSet<SurveyorNativeKuid> builtIn, Dictionary<string, TextureImage> textures, GroundData? ground, bool startup, string assets)
+        HashSet<SurveyorNativeKuid> builtIn, Dictionary<string, TextureImage> textures, GroundData? ground,
+        bool startup, string assets, SurveyorNativeKuid? bridgeRoadAlias)
     {
         UserSessionRegistry93.NoLinks(package);
         using var input = File.OpenRead(package);
@@ -133,6 +166,7 @@ public static partial class AssetLoader
         // Use base identities for dependency checks only; installation and duplicates remain exact.
         var available = new HashSet<SurveyorNativeKuid>(known);
         available.UnionWith(known.Select(key => new SurveyorNativeKuid(key.Content, key.PackedUser & 0x01ffffffu)));
+        if (bridgeRoadAlias is { } obsolete) available.Add(obsolete);
         foreach (var row in incoming)
             foreach (var dependency in row.Dependencies)
                 if (!available.Contains(dependency))

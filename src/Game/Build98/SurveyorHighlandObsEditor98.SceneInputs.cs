@@ -1,6 +1,5 @@
 using System.Collections.Frozen;
 using System.Text.Json;
-using OpenTK.Mathematics;
 using TrainzLab.Assets;
 using TrainzLab.Engine.Surveyor.Native;
 using TrainzLab.Engine.Surveyor.SceneIntegration;
@@ -20,8 +19,7 @@ internal sealed partial class SurveyorHighlandObsEditor98
 
     private (byte[] View, IReadOnlyDictionary<uint, Scenery> Actors) ReadInstalledScenery98(SceneAssets assets, string directory)
     {
-        const string supportTowerSceneSha = "9f1f74cfdd30789d54d71d8bbe051a53581ef19653c5d34241782ccc50d79e15";
-        string expected = assets.Placements.Count == 1161 ? supportTowerSceneSha : SceneInputSha98;
+        string expected = assets.Placements.Count == 1161 ? HighlandSavedScenery98.ExpandedSceneSha : SceneInputSha98;
         using var proof = JsonDocument.Parse(ReadMember(directory, "editor-scene.json", expected, 8192));
         var source = proof.RootElement;
         string? SourceText(string key) => source.GetProperty(key).GetString();
@@ -78,9 +76,7 @@ internal sealed partial class SurveyorHighlandObsEditor98
             byte[] raw = _members[origin.Member];
             int actor = record.PayloadOffset + (record.Tag == MapObject ? 10 : 0);
             var position = SurveyorNativeCoordinate.Read(raw, actor + 1);
-            uint sector = (uint)(ushort)position.SectorX | ((uint)(ushort)position.SectorY << 16);
-            var (board, local) = NativeTerrainProjection.Normalize(sector, new(position.X, position.Y, position.Z));
-            var world = new Vector3(local.X + (short)board * 720f, local.Z, -(local.Y + (short)(board >> 16) * 720f));
+            var world = HighlandSavedScenery98.WorldPosition(position);
             if (indices.Length == 0 || !indices.SequenceEqual(binding.PlacementIndices) || binding.Actor.Asset != record.Asset ||
                 binding.Actor.Tag != record.Tag || binding.Actor.Position != position ||
                 binding.Actor.YawBits != NativeBytes.U32(raw, actor + 17) || binding.Actor.Rotation1Bits != NativeBytes.U32(raw, actor + 21) ||

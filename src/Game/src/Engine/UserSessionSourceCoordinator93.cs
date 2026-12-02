@@ -29,6 +29,8 @@ public sealed class UserSessionLoadPlan93
     internal SceneAssets PrepareTopologySource93(SceneAssets original, RosworthEditorGeometry97f11? closedGeometry)
     {
         var source = PrepareNativeTopology93(original, closedGeometry);
+        if (Native.HighlandScenery98 is { } scenery)
+            source = source.WithHighlandSavedScenery98(scenery, Native.OriginalBundle);
         source = source.WithHighlandSavedDriverSource98(Row.Authoring, Native.OriginalBundle);
         if (Native.HighlandJunctionBranches98 is { } branches)
             source.BindHighlandSavedJunctions98(branches);
@@ -70,6 +72,8 @@ public sealed class UserSessionLoadPlan93
     }
     public void RequireSceneConversionBound(Scene scene)
     {
+        if (Native.HighlandScenery98 is { } scenery && !ReferenceEquals(scenery, scene.Assets.AppliedHighlandScenery98))
+            throw new InvalidDataException("The actual scene did not adopt the reviewed Highland scenery placements.");
         if(Native.Remaining93 is{}remaining)
         {
             var plan=scene.Assets.NativeRemainingPlan93??throw new InvalidOperationException("Typed native train Scene source was not consumed.");

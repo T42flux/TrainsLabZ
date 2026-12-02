@@ -21,7 +21,7 @@ public sealed class UserNativeEnvelopeResult93
     public UserNativeTopologyInput93? Topology93 {get;}
     public NativeRemainingSourceInput93? Remaining93 {get;}
     public UserLayerMetadata93? LayerMetadata93 {get;}
-    public bool CanPrepareDriverSource=>CanUseOriginalPhysicalPopulation||LayerMetadata93 is{OnlyMetadataChanges:true}||SceneryConversion is not null||WaterConversion is not null||TerrainHeight93 is not null||Track93 is not null||Topology93 is not null||Remaining93 is not null;
+    public bool CanPrepareDriverSource=>CanUseOriginalPhysicalPopulation||LayerMetadata93 is{OnlyMetadataChanges:true}||SceneryConversion is not null||HighlandScenery98 is not null||WaterConversion is not null||TerrainHeight93 is not null||Track93 is not null||Topology93 is not null||Remaining93 is not null;
     public UserSessionBase93 Base { get; }
     public string PackagedAssetsRoot { get; }
     public string SceneAssetsRoot { get; }
@@ -34,6 +34,7 @@ public sealed class UserNativeEnvelopeResult93
     public IReadOnlyList<UserNativeDifference93> Differences { get; }
     internal string? RosworthF2Manifest98 { get; init; }
     internal IReadOnlyDictionary<uint,sbyte>? HighlandJunctionBranches98 { get; init; }
+    internal HighlandSavedScenery98? HighlandScenery98 { get; init; }
     internal UserNativeEnvelopeResult93(UserSessionBase93 basis,string assets,string scene,string original,string user,
         string? descriptor,string? originalFingerprint,string? userFingerprint,Dictionary<string,string> members,List<UserNativeDifference93> differences,UserSceneryPoseConversion93? conversion=null,UserWaterConversion93? water=null,UserTerrainHeightConsumer93? height=null,UserTrackSourceInput93? track=null,UserLayerMetadata93? layerMetadata=null,UserNativeTopologyInput93? topology=null,NativeRemainingSourceInput93? remaining=null)
     {Base=basis;PackagedAssetsRoot=assets;SceneAssetsRoot=scene;OriginalBundle=original;UserNativeDirectory=user;DescriptorSha256=descriptor;
@@ -93,6 +94,8 @@ public static class UserNativeEnvelopeAdmission93
         UserLayerMetadata93? layerMetadata=null;
         bool reusableRosworthF298=false;
         IReadOnlyDictionary<uint,sbyte>? highlandBranches = null;
+        HighlandSavedScenery98? highlandScenery = null;
+        bool admittedHighlandScenery = false;
         try
         {
             string descriptor=Member(assets,"maps/"+basis.RuntimeRouteId+"/"+NativeRouteContent111.EditorDescriptor97f11(basis.RuntimeRouteId,basis.RuntimeSessionId));
@@ -212,7 +215,13 @@ public static class UserNativeEnvelopeAdmission93
                     if(!user.ContainsKey(Construction))throw new NotSupportedException("Edited topology requires its actual saved board checkpoint.");
                     topology=new UserNativeTopologyInput93(scene,basis.RuntimeRouteId,original,user,pins);
                 }
-                if(remaining is null&&changed.Contains("route/mapfile.obs")&&changed.All(k=>k is "route/mapfile.gnd" or "route/mapfile.obs"))
+                if (remaining is null && changed.SequenceEqual(new[] { HighlandSavedScenery98.RouteMember }) &&
+                    HighlandProfile4Session98.Matches(basis.RuntimeRouteId, basis.RuntimeSessionId) &&
+                    basis.NativeRouteKuid == HighlandProfile4Placement98.RouteKuid &&
+                    basis.NativeProfileKuid == HighlandProfile4Placement98.ProfileKuid &&
+                    basis.SourceSha256 == HighlandProfile4Placement98.ProfileSha)
+                    highlandScenery = HighlandSavedScenery98.Prepare(scene, pins, physicalOriginal, raw);
+                else if(remaining is null&&changed.Contains("route/mapfile.obs")&&changed.All(k=>k is "route/mapfile.gnd" or "route/mapfile.obs"))
                     conversion=UserSceneryPoseConversion93.Prepare(assets,scene,basis.RuntimeRouteId,root,pins,physicalOriginal,raw,water,height);
             }
             if(user.TryGetValue(Construction,out var companion))
@@ -220,7 +229,7 @@ public static class UserNativeEnvelopeAdmission93
 #if TRAINZLAB_SURVEYOR_90S1
                 if(user.Count!=expectedNativeCount+1||raw.Count!=expectedNativeCount||original.Keys.Any(k=>!raw.ContainsKey(k))||
                     physicalOriginal.Any(p=>p.Key!="route/mapfile.gnd"&&p.Key!="route/mapfile.obs"&&!(p.Key=="route/mapfile.trk"&&track is not null)&&!(remaining is not null&&p.Key is "route/mapfile.trc" or "session/profile.dat" or "route/mapfile.lyr" or "session/profile.lyr")&&!(topology is not null&&p.Key is "route/mapfile.trk" or "session/profile.trk" or "route/mapfile.obs" or "session/profile.obs")&&!p.Value.AsSpan().SequenceEqual(raw[p.Key]))||
-                    !Equal(physicalOriginal,raw)&&water is null&&conversion is null&&height is null&&track is null&&topology is null&&remaining is null)
+                    !Equal(physicalOriginal,raw)&&water is null&&conversion is null&&highlandScenery is null&&height is null&&track is null&&topology is null&&remaining is null)
                     throw new NotSupportedException("Board handoff needs unchanged native content or a concrete separately consumed native conversion.");
                 layerMetadata?.RequireNative(raw);
                 topology?.RequireNative93(user);
@@ -239,10 +248,13 @@ public static class UserNativeEnvelopeAdmission93
                 differences.Add(new(key,Domain(key),!hasOriginal?"Additional native member":!hasUser?"Missing native member":"Native bytes changed",
                     hasOriginal?members[key]:null,hasUser?Hash(b!):null));
             }
+            admittedHighlandScenery = highlandScenery is not null &&
+                differences.All(row => row.Member == HighlandSavedScenery98.RouteMember ||
+                    layerMetadata?.CurrentSha256.ContainsKey(row.Member) == true);
             if ((authored.HighlandEndpoints98 is not null || authored.HighlandRoster98 is not null) &&
                 (basis.RuntimeRouteId != HighlandProfile4Placement98.Map || conversion is not null || water is not null ||
                  height is not null || track is not null || topology is not null || remaining is not null ||
-                 (differences.Count != 0 && layerMetadata is not { OnlyMetadataChanges: true })))
+                 (differences.Count != 0 && !admittedHighlandScenery && layerMetadata is not { OnlyMetadataChanges: true })))
                 throw new NotSupportedException("Saved Highland journals require unchanged physical route and profile members.");
             // With no recorded differences and no admitted bookmark edit, raw contains
             // exactly the original native bytes whose codec roundtrip passed above.
@@ -256,11 +268,12 @@ public static class UserNativeEnvelopeAdmission93
 
         }
         catch(Exception error)when(error is IOException or InvalidDataException or ArgumentException or InvalidOperationException or NotSupportedException or KeyNotFoundException or JsonException or OverflowException)
-        {conversion=null;water=null;height=null;track=null;topology=null;remaining=null;layerMetadata=null;differences.Add(new("admission","source/envelope-validation",error.Message));}
+        {conversion=null;water=null;height=null;track=null;topology=null;remaining=null;layerMetadata=null;admittedHighlandScenery=false;differences.Add(new("admission","source/envelope-validation",error.Message));}
         return new(basis,assets,scene,originalPath,userPath,descriptorSha,originalFingerprint,userFingerprint,members,differences,conversion,water,height,track,layerMetadata,topology,remaining)
         {
             RosworthF2Manifest98=reusableRosworthF298 && topology is not null && remaining is not null ? expectedManifest : null,
-            HighlandJunctionBranches98=differences.Count==0 ||
+            HighlandScenery98=admittedHighlandScenery ? highlandScenery : null,
+            HighlandJunctionBranches98=differences.Count==0 || admittedHighlandScenery ||
                 (layerMetadata is { OnlyMetadataChanges: true } && differences.All(row => row.Member is "route/mapfile.lyr" or "session/profile.lyr"))
                 ? highlandBranches : null
         };
