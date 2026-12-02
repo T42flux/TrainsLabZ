@@ -196,6 +196,9 @@ class Source:
     download_station_id: str | None = None
     archive_path: Path | None = None
     archive_directory: str | None = None
+    config_bytes: bytes | None = None
+    config_member: str | None = None
+    config_crc: int | None = None
 
     @property
     def name(self):
@@ -255,7 +258,11 @@ def scan_folder(path):
                     if not reparse(file) and not is_tzarc_name(file.name):
                         yield file.relative_to(path).as_posix(), file.read_bytes
         put_members(dest, members())
-    return make_source(str(path), folder_key(path.name), read_config(cfg, files[cfg].read_bytes()), extract)
+    raw = files[cfg].read_bytes()
+    source = make_source(str(path), folder_key(path.name), read_config(cfg, raw), extract)
+    source.config_bytes = raw
+    source.config_member = files[cfg].name
+    return source
 
 
 def scan_cdp(path, errors):
@@ -286,6 +293,8 @@ def scan_cdp(path, errors):
                 (dest / "config.json").unlink()
 
             source = make_source(str(path), checked_key(*cdp_key(name)), asset["config"], extract)
+            source.config_bytes = config
+            source.config_member = name + "/config.chump"
             ids = [value for field, field_kind, value, _ in nodes if field == "dsid" and field_kind == 3]
             if len(ids) == 1 and re.fullmatch(rb"[0-9]{1,10}:-?[0-9]{1,10}\x00", ids[0]):
                 source.download_station_id = ids[0][:-1].decode("ascii")
@@ -334,10 +343,13 @@ def scan_ja(path, scope, *, requested=None, errors=None):
             put_members(dest, ((name, lambda row=row: read(row)) for name, row in rows
                                if not is_tzarc_name(name)))
         try:
-            source = make_source(f"{path}/{root}", folder_key(root.rsplit("/", 1)[-1]),
-                                 read_config(cfg, read(table[cfg])), extract)
+            raw = read(table[cfg])
+            source = make_source(f"{path}/{root}", folder_key(root.rsplit("/", 1)[-1]), read_config(cfg, raw), extract)
             source.archive_path = path
             source.archive_directory = root
+            source.config_bytes = raw
+            source.config_member = table[cfg]["name"]
+            source.config_crc = table[cfg]["chk"]
             yield source
         except SOURCE_ERRORS as error:
             if errors is None:

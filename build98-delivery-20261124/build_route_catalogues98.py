@@ -28,6 +28,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import struct
 import sys
 from tempfile import TemporaryDirectory
@@ -38,12 +39,21 @@ sys.path[:0] = [str(HERE)] + [str(LAB / relative) for relative in (
     "tools/content", "tools/research/scripts", "artifacts/build92-fix2-20261105")]
 
 from import_local_kuid98 import SOURCE_ERRORS, label, scalar, scan_inputs, scan_ja  # noqa: E402
-from native_attachments import TRACKSIDE_TAGS, records, special_scenery, track_coordinate  # noqa: E402
+from native_attachments import TRACKSIDE_TAGS, records, track_coordinate  # noqa: E402
 from normalize_local_route_obs98 import packed_kuid  # noqa: E402
 from normalize_local_route_track98 import validate_trk  # noqa: E402
 from source_semantics62 import _base  # noqa: E402
 from stage_northbay_navigation98 import authored_policy, verify_native  # noqa: E402
-from classic_map_names98 import build_map_names  # noqa: E402
+from classic_map_names98 import HEADER8, build_map_names  # noqa: E402
+from classic_attached_scene98 import prepare_attached_scene  # noqa: E402
+from classic_obs8_actor_rows98 import (NULL_RESOURCE, merge_obs8_attachments, obs8_actor_rows,
+                                      validate_trackside_provider_bindings)  # noqa: E402
+from classic_compound_scene98 import prepare_compound_scene  # noqa: E402
+from classic_commodity_scene98 import prepare_commodity_scene  # noqa: E402
+from classic_scene_seed98 import seed_classic_scene  # noqa: E402
+from classic_signal_admission98 import INPUTS as SIGNAL_INPUTS, add_default_signal_aliases, build_signal_admission  # noqa: E402
+from classic_scenery_sounds98 import build_scenery_sounds, load_sound_providers  # noqa: E402
+from classic_trackmark_owners98 import load_pinned_trackmark_ranges, match_legacy_trackmark_owners  # noqa: E402
 from prepare_classic_scene_models98 import prepare_static_scene  # noqa: E402
 
 SCHEMA = "trainzlab-route-catalogues/1"
@@ -58,7 +68,7 @@ LEDGER = ("source_attachments.json", "source_scenery.json", "external-map-names.
 INPUTS = ("source_attachments.json", "trackside_scripts.json", "authored_route.trk")
 ALL_KINDS = ("trackDirection", "trackTriggerRanges", "junctionTriggerRanges", "signalAdmission",
              "commodityProducts", "industryAttachments", "portalAttachments", "scenerySounds",
-             "lighting", "lightingProfiles")
+             "lighting", "lightingProfiles", "bufferSpeeds")
 # Kinds this tool does not derive yet. Declared pending so every run lists them.
 NOT_YET = {
     "signalAdmission": "default MOSignal admission is not derived by build_route_catalogues98.py yet",
@@ -79,12 +89,33 @@ def read(path):
     return json.loads(path.read_bytes())
 
 
+def same_source_legacy_ranges(assets, obs_sha, track_sha):
+    catalogue = read(assets / "manifest.json")["catalog"]
+    stock = (assets / catalogue).resolve().parent.parent
+    path = stock / "backend/track-trigger-ranges83.json"
+    if not path.is_file():
+        return []
+    matches = []
+    for key in read(path)["maps"]:
+        directory = stock / "maps" / key
+        coverage = directory / "import_coverage.json"
+        if (coverage.is_file() and read(coverage).get("sourceHashes", {}).get("mapfile.obs") == obs_sha and
+                (directory / "authored_route.trk").is_file() and digest(directory / "authored_route.trk") == track_sha):
+            matches.append((key, directory))
+    if len(matches) > 1:
+        raise ValueError("More than one stock trigger catalogue names this original OBS and TRK")
+    return load_pinned_trackmark_ranges(path, *matches[0]) if matches else []
+
+
 def word(value):
     return struct.unpack("<I", struct.pack("<f", value))[0]
 
 
 def actor_rows(raw):
     """Every OBS actor with its pose and, for track-attached tags, its saved track coordinate."""
+    if raw.startswith(HEADER8):
+        yield from obs8_actor_rows(raw)
+        return
     seen = set()
     for offset, tag, end in records(raw):
         identity, = struct.unpack_from("<I", raw, offset - 4)
@@ -109,6 +140,8 @@ def actor_rows(raw):
                       if tag in TRACKSIDE_TAGS else None)
         yield dict(recordId=identity, recordOffset=offset, tag=tag.decode("ascii"),
                    kuid=packed_kuid(content, packed), name=name, sourcePoseWords=pose,
+                   sourceBodySha256=sha256(body).hexdigest(),
+                   subclassOffset=offset + 16 + tail,
                    position=(h * 720.0 + x, z, -(v * 720.0 + y)), yaw=math.degrees(yaw),
                    canUseYawOnly=pitch == 0, coordinate=coordinate)
 
@@ -119,7 +152,7 @@ def classify(config):
     if kind == "scenery" and script_class in ("TrackMark", "Trigger"):
         role = script_class.lower()
     elif script_class is None and kind in ("scenery", "mospeedboard"):
-        role = "speedboard" if kind == "mospeedboard" else "decoration"
+        role = {"mospeedboard": "speedboard" if "speedlimit" in config else "crossingBoard"}.get(kind, "decoration")
     else:
         return None
     saved, limit = authored_policy(config)
@@ -128,13 +161,15 @@ def classify(config):
         fields["script"] = scalar(config, "script")
     if script_class is not None:
         fields["class"] = script_class
+    if "speedlimit" in config:
+        fields["speedlimit"] = config["speedlimit"]
     if saved is not None:
         fields["search-limit"] = saved
     return dict(config=fields, navigationRole=role, authoredSearchLimitWord=saved, searchLimit=limit,
                 initializedSearchLimitMask=0x08000000 if limit else 0)
 
 
-def resolve_configs(paths, wanted):
+def resolve_configs(paths, wanted, *, accept=None, source_bytes=None, config_pins=None):
     """Exact configs for the wanted KUIDs from JA archives, CDPs and KUID folders."""
     found, sources, errors = {}, {}, []
     with ExitStack() as scope:
@@ -144,12 +179,21 @@ def resolve_configs(paths, wanted):
             rows = (scan_ja(path, scope, requested=wanted - found.keys(), errors=errors)
                     if path.suffix.lower() == ".ja" else scan_inputs([path], scope, errors))
             for source in rows:
-                if source.key not in wanted:
+                if source.key not in wanted or (accept is not None and not accept(source.key, source.origin)):
+                    continue
+                if config_pins and source.key in config_pins and sha256(source.config_bytes).hexdigest() != config_pins[source.key]:
                     continue
                 if source.key in found:
                     raise ValueError(f"More than one config for {label(source.key)}: {found[source.key][1]}, {source.origin}")
                 found[source.key] = (source.config, source.origin)
                 sources.setdefault(str(path), digest(path) if path.is_file() else "folder")
+                if source_bytes is not None:
+                    raw = source.config_bytes
+                    proof = dict(sourceKuid=label(source.key), archive=path.name, entry=source.config_member,
+                                 sha256=sha256(raw).hexdigest(), bytes=len(raw), archiveSha256=sources[str(path)])
+                    if source.config_crc is not None:
+                        proof.update(crc=source.config_crc, crcVerified=True)
+                    source_bytes[source.key] = (raw, proof)
             if found.keys() >= wanted:
                 break
     return found, sources, errors
@@ -160,8 +204,10 @@ def restriction_bank(mounts, by_offset, configs, classified, obs_sha, track_sha,
     for mount in mounts:
         actor = by_offset[mount["recordOffset"]]
         wire = actor["kuid"]
-        config, _ = configs[tuple(map(int, wire.split(":")))]
+        if wire == NULL_RESOURCE:
+            continue
         policy = classified[wire]
+        config, _ = configs[tuple(map(int, policy["approvedKuid"].split(":")))]
         role = policy["navigationRole"]
         speed = scalar(config, "speedlimit")
         if role == "speedboard":
@@ -173,7 +219,7 @@ def restriction_bank(mounts, by_offset, configs, classified, obs_sha, track_sha,
             return None, f"{wire} has a limit on an unreviewed {role} config"
         rotation = struct.unpack("<f", struct.pack("<I", actor["sourcePoseWords"][4]))[0]
         offset = actor["recordOffset"]
-        objects.append(dict(id=f"speedboard:{offset}", kind="trackside" if role == "decoration" else role,
+        objects.append(dict(id=f"speedboard:{offset}", kind="trackside" if role in ("decoration", "crossingBoard") else role,
                             asset=dict(kuid=mount["kuid"], username=policy["username"]), recordOffset=offset,
                             host=actor["coordinate"]["handle"], position=actor["position"], rotation=rotation,
                             speedLimitKmh=None if speed is None else 3.6 * speed, speedMps=speed))
@@ -182,7 +228,58 @@ def restriction_bank(mounts, by_offset, configs, classified, obs_sha, track_sha,
                 objects=objects), None
 
 
-def build(assets, map_id, config_paths, elf, scene_changes=None):
+def signal_providers(actors, mounts, choices, config_paths):
+    wires = {row["kuid"] for row in actors if row["tag"] == "bOgs" and row["kuid"] != NULL_RESOURCE}
+    approved = {wire: tuple(int(x) for x in choices.get(wire, wire).split(":")) for wire in wires}
+    mounted = defaultdict(set)
+    pinned = defaultdict(set)
+    for row in mounts:
+        if row["tag"] != "bOgs" or "resolvedAsset" not in row or row.get("sourceKuid") not in wires:
+            continue
+        asset = row["resolvedAsset"]
+        if not {"user", "content", "version"} <= asset.keys():
+            continue
+        key = tuple(asset[k] for k in ("user", "content", "version"))
+        wire = row["sourceKuid"]
+        mounted[wire].add(key)
+        if asset.get("configSha256"):
+            pinned[wire].add(asset["configSha256"])
+    for wire, keys in mounted.items():
+        if len(keys) != 1 or next(iter(keys))[:2] != approved[wire][:2]:
+            raise ValueError(f"More than one installed or foreign MOSignal provider for {wire}")
+        selected = next(iter(keys))
+        # Loose and JA scanners spell the built-in revision sentinel as 127.
+        if selected[0] >= 0 or not wire.endswith(":127"):
+            approved[wire] = selected
+    pins = {}
+    for wire, values in pinned.items():
+        if len(values) != 1 or pins.setdefault(approved[wire], next(iter(values))) not in values:
+            raise ValueError(f"Conflicting original MOSignal config identities for {wire}")
+    data = {}
+    configs, archives, errors = resolve_configs(config_paths, set(approved.values()), source_bytes=data, config_pins=pins)
+    missing = sorted(wire for wire, key in approved.items() if key not in configs)
+    return {wire: (configs[key], data[key]) for wire, key in approved.items() if key in configs}, dict(
+        configArchives=archives, unavailable=missing, configErrors=errors[:20])
+
+
+def authored_buffer_speeds(providers):
+    entries = {}
+    for wire, ((cfg, origin), (_, proof)) in sorted(providers.items()):
+        if "buffer-speed" not in cfg:
+            continue
+        speed = scalar(cfg, "buffer-speed")
+        if (scalar(cfg, "kind") != "mosignal" or type(speed) not in (int, float) or
+                not math.isfinite(speed) or speed < 0):
+            raise ValueError(f"Unrecognized authored buffer-speed value for {wire}")
+        key = wire.rsplit(":", 1)[0]
+        data = dict(speedBits=word(speed), wireKuid=wire, approvedKuid=proof["sourceKuid"], source=proof)
+        if entries.setdefault(key, data) != data:
+            raise ValueError(f"The route uses more than one original buffer-speed provider for {wire}")
+    return entries
+
+
+def build(assets, map_id, config_paths, elf, scene_changes=None, compound_layout=None,
+          industry_source=None, product_bindings=None, sound_samples=None):
     if Path(map_id).name != map_id or map_id in ("", ".", ".."):
         raise ValueError("Expected a single map folder name")
     scene_changes = {} if scene_changes is None else scene_changes
@@ -196,7 +293,6 @@ def build(assets, map_id, config_paths, elf, scene_changes=None):
     raw, track = obs_path.read_bytes(), track_path.read_bytes()
     actors = list(actor_rows(raw))
     by_offset = {row["recordOffset"]: row for row in actors}
-    attachments = read(directory / "source_attachments.json")["instances"]
     receipt = dict(map=map_id, routeKuid=route_kuid, obsSha256=digest(obs_path), trackSha256=digest(track_path),
                    actors=len(actors), tags=dict(Counter(row["tag"] for row in actors)))
     files, pending, gaps = {}, dict(NOT_YET), []
@@ -210,16 +306,24 @@ def build(assets, map_id, config_paths, elf, scene_changes=None):
     def effective_read(name):
         return json.loads(effective_bytes(name))
 
-    static_changes, static_receipt = prepare_static_scene(assets, directory, actors, config_paths, resolve_configs)
+    seeded, receipt["sceneSeed"] = seed_classic_scene(directory, actors)
+    scene_changes.update({name: value if isinstance(value, bytes) else compact_bytes(value)
+                          for name, value in seeded.items()})
+    if raw.startswith(HEADER8):
+        attachments, added = merge_obs8_attachments(effective_read("source_attachments.json"), actors)
+        scene_changes["source_attachments.json"] = compact_bytes(attachments)
+        receipt["sourceOnlyAttachments"] = added
+    static_changes, static_receipt = prepare_static_scene(assets, directory, actors, config_paths, resolve_configs, scene_changes)
     scene_changes.update(static_changes)
     receipt["staticScene"] = static_receipt
+    attached_changes, receipt["attachedScene"] = prepare_attached_scene(assets, directory, actors, config_paths,
+                                                                        resolve_configs, scene_changes)
+    scene_changes.update(attached_changes)
+    compound_changes, receipt["compounds"] = prepare_compound_scene(assets, directory, route_kuid, raw, track,
+                                                                    scene_changes, compound_layout)
+    scene_changes.update(compound_changes)
+    attachments = effective_read("source_attachments.json")["instances"]
     name_data = build_map_names(raw, track, route_kuid)
-    scene_changes["external-map-names.json"] = compact_bytes(name_data)
-    manifest["sourceRoute"]["config"] = "native-source/route"
-    manifest["externalMapNames98"] = dict(manifest.get("externalMapNames98", {}),
-        manifestSha256=effective_digest("external-map-names.json"),
-        junctionSourceMembers={name: effective_digest(name) for name in ("source_scenery.json", "source_attachments.json")})
-    scene_changes["manifest.json"] = compact_bytes(manifest)
     receipt["names"] = dict(actors=len(name_data["actors"]), cameras=len(name_data["cameras"]))
 
     # trackDirection: every 2Ost Trackside record joined to its mounted attachment and its config role.
@@ -227,19 +331,28 @@ def build(assets, map_id, config_paths, elf, scene_changes=None):
     trackside = {offset: row for offset, row in by_offset.items() if row["tag"] == "2Ost"}
     if {row["recordOffset"] for row in mounts} != trackside.keys():
         raise ValueError("The 2Ost records and the mounted Trackside attachments differ")
-    wanted = {tuple(int(part) for part in row["kuid"].split(":")) for row in trackside.values()}
+    provider_path = directory / "trackside-provider-bindings.json"
+    providers = (validate_trackside_provider_bindings(read(provider_path), route_kuid, raw, track, actors)
+                 if provider_path.is_file() else {})
+    wires = {row["kuid"] for row in trackside.values()} - {NULL_RESOURCE}
+    chosen = {wire: providers.get(wire, wire) for wire in wires}
+    wanted = {tuple(int(part) for part in key.split(":")) for key in chosen.values()}
     configs, config_sources, config_errors = resolve_configs(config_paths, wanted)
     receipt.update(configSources=config_sources, configErrors=config_errors[:20])
     missing = sorted(wanted - configs.keys())
     classified, unsupported = {}, {}
-    for key, (cfg, origin) in configs.items():
+    for wire, approved in sorted(chosen.items()):
+        key = tuple(map(int, approved.split(":")))
+        if key not in configs:
+            continue
+        cfg, origin = configs[key]
         policy = classify(cfg)
         if policy is None:
-            unsupported[label(key)] = f"kind {scalar(cfg, 'kind')!r} class {scalar(cfg, 'class')!r}"
+            unsupported[wire] = f"kind {scalar(cfg, 'kind')!r} class {scalar(cfg, 'class')!r}"
         else:
             # Same display name rule as the KUID importer's Source.name.
-            classified[label(key)] = dict(policy, username=str(scalar(cfg, "username") or scalar(cfg, "asset-filename") or label(key)), origin=origin,
-                                          configKind=scalar(cfg, "kind"))
+            classified[wire] = dict(policy, username=str(scalar(cfg, "username") or scalar(cfg, "asset-filename") or wire),
+                                    origin=origin, configKind=scalar(cfg, "kind"), approvedKuid=approved)
     _, frames = validate_trk(track)
     links = {handle for tag, _, handle in frames if tag in ("tSkt", "rBkt")}
     instances, same_coordinate = [], defaultdict(list)
@@ -248,7 +361,7 @@ def build(assets, map_id, config_paths, elf, scene_changes=None):
             offset = mount["recordOffset"]
             record = trackside[offset]
             native, wire = record["coordinate"], record["kuid"]
-            cfg, actor = classified[wire], record["recordId"]
+            cfg, actor = classified.get(wire), record["recordId"]
             handle, distance, forward = (native[field] for field in ("handle", "distance", "forward"))
             if (mount["sourceKuid"] != wire or mount["name"] != record["name"] or handle not in links or
                     not math.isfinite(distance) or distance < 0 or
@@ -256,17 +369,18 @@ def build(assets, map_id, config_paths, elf, scene_changes=None):
                 raise ValueError(f"Trackside cannot join its original placement and rail: {actor}")
             coordinate_offset = native["sourceOffset"]
             end = offset + 16 + struct.unpack_from("<I", raw, offset + 12)[0]
-            subclass = raw[coordinate_offset - (13 if native["legacy"] else 5):end]
+            subclass = raw[record["subclassOffset"]:end]
             distance_bits, = struct.unpack_from("<I", raw, coordinate_offset + 8)
             same_coordinate[(wire, handle, distance_bits)].append(dict(actor=actor, forward=forward))
             instances.append(dict(
                 actor=actor, key=f"native:route:{actor}", tag=record["tag"], recordOffset=offset,
-                wireKuid=wire, approvedKuid=wire, kind=cfg["config"]["kind"], scriptClass=cfg["config"].get("class"),
-                role=cfg["navigationRole"], name=record["name"], handle=handle, distanceBits=distance_bits,
+                wireKuid=wire, approvedKuid=cfg["approvedKuid"] if cfg else None,
+                kind=cfg["config"]["kind"] if cfg else None, scriptClass=cfg["config"].get("class") if cfg else None,
+                role=cfg["navigationRole"] if cfg else "nullResource", name=record["name"], handle=handle, distanceBits=distance_bits,
                 forward=forward, sourcePoseWords=record["sourcePoseWords"], worldPosition=record["position"],
                 rawCoordinateOffset=coordinate_offset, primaryWindowWords=native.get("legacyRangeWords"),
                 subclassHex=subclass.hex(), subclassSha256=sha256(subclass).hexdigest(),
-                specSearchLimitMask=cfg["initializedSearchLimitMask"]))
+                specSearchLimitMask=cfg["initializedSearchLimitMask"] if cfg else None))
     else:
         reasons = [f"no config for {label(key)}" for key in missing[:12]] + \
                   [f"{key}: {why}" for key, why in sorted(unsupported.items())[:12]]
@@ -276,15 +390,27 @@ def build(assets, map_id, config_paths, elf, scene_changes=None):
 
     # trackTriggerRanges: Trigger and TrackMark primary windows. New Trigger owners join trackside_scripts.json.
     registry = effective_read("trackside_scripts.json")
-    registry_changed = False
+    selected_signals, receipt["buffers"] = signal_providers(actors, attachments, providers, config_paths)
+    signal_sources = {wire: data for wire, (_, data) in selected_signals.items()}
+    signal_registry_error = None
+    try:
+        registry_changed = add_default_signal_aliases(registry, raw, attachments, signal_sources) != 0
+    except ValueError as error:
+        registry_changed = False
+        signal_registry_error = error
     if instances:
         existing = {row["id"]: row for row in registry["objects"]}
         by_attachment = {row["recordOffset"]: row for row in attachments}
         names = {row["recordId"]: row for row in effective_read("source_scenery.json")["records"]}
+        legacy_rows = (same_source_legacy_ranges(assets, receipt["obsSha256"], receipt["trackSha256"])
+                       if any(row["kind"] == "trackmark" and "native_source_id" not in row for row in existing.values()) else [])
+        aliases = match_legacy_trackmark_owners(registry, instances, attachments, legacy_rows)
+        if aliases:
+            name_data["trackmarkAliases"] = [[owner["routeId"], actor] for actor, owner in aliases.items()]
         windows, held, refused = [], [], []
         for row in instances:
             role = row["role"]
-            if role == "speedboard":
+            if role in ("speedboard", "nullResource", "crossingBoard"):
                 continue
             actor, offset, coordinate = row["actor"], row["recordOffset"], row["rawCoordinateOffset"]
             source = by_attachment[offset]
@@ -311,18 +437,24 @@ def build(assets, map_id, config_paths, elf, scene_changes=None):
             facing = 1 if forward else -1
             host = dict(source_handle=handle, source_distance=source["resolvedDistance"], facing=facing)
             cfg = classified[row["wireKuid"]]
-            if role == "trigger":
+            has_legacy_contact = any(entry["kind"] == role and entry["asset"]["kuid"] == kuid and
+                entry["host"].get("source_handle") == handle and entry["host"].get("source_distance") == host["source_distance"]
+                for entry in existing.values()) if role == "trackmark" and key not in existing else False
+            if role == "trigger" or role == "trackmark" and key not in existing and not has_legacy_contact:
                 if key in existing:
                     if existing[key]["kind"] != role or existing[key]["asset"]["kuid"] != kuid or existing[key]["host"] != host:
                         raise ValueError(f"Existing trigger owner differs from its original event owner: {actor}")
                 else:
-                    if source["assetName"] != cfg["username"]:
+                    if "assetName" in source and source["assetName"] != cfg["username"]:
                         raise ValueError(f"Trigger name differs from its config: {actor}")
                     registry["objects"].append(dict(id=key, kind=role, **{"class": cfg["config"]["class"]},
                         asset=dict(kuid=kuid, username=cfg["username"], asset_kind=cfg["config"]["kind"]),
                         native_source_member="route/mapfile.obs", native_source_id=actor,
-                        world_pos=source["resolvedPosition"], yaw=source["yaw"], host=host))
+                        world_pos=source.get("resolvedPosition", source["position"]),
+                        yaw=source.get("yaw", source["rotation"]), host=host))
                     registry_changed = True
+            elif owner := aliases.get(actor):
+                key, facing = owner["routeId"], owner["facing"]
             else:
                 def same_owner(entry):
                     return entry["kind"] == role and entry["asset"]["kuid"] == kuid and all(
@@ -338,11 +470,18 @@ def build(assets, map_id, config_paths, elf, scene_changes=None):
             windows.append(dict(routeId=key, kuid=kuid, recordOffset=offset, sourceHandle=handle,
                                 sourceDistanceBits=distance_word, facing=facing, rangeWords=ranges))
         receipt["triggers"] = dict(windows=len(windows), byKuid=dict(Counter(row["kuid"] for row in windows)),
-                                   held=held, refused=refused)
+                                   legacyTrackmarkAliases=len(aliases), held=held, refused=refused)
         if refused:
             gaps.append(f"trackTriggerRanges: {len(refused)} Trigger/TrackMark owner(s) refused")
     if registry_changed:
         scene_changes["trackside_scripts.json"] = compact_bytes(registry)
+
+    scene_changes["external-map-names.json"] = compact_bytes(name_data)
+    manifest["sourceRoute"]["config"] = "native-source/route"
+    manifest["externalMapNames98"] = dict(manifest.get("externalMapNames98", {}),
+        manifestSha256=effective_digest("external-map-names.json"),
+        junctionSourceMembers={name: effective_digest(name) for name in ("source_scenery.json", "source_attachments.json")})
+    scene_changes["manifest.json"] = compact_bytes(manifest)
 
     if instances:
         bank, reason = restriction_bank(mounts, by_offset, configs, classified, receipt["obsSha256"],
@@ -363,10 +502,11 @@ def build(assets, map_id, config_paths, elf, scene_changes=None):
                      for (wire, handle, distance), owners in sorted(same_coordinate.items()) if len(owners) > 1]
         route = dict(routeKuid=route_kuid, originalObsSha256=receipt["obsSha256"],
                      originalTrackSha256=receipt["trackSha256"], attachmentSha256=ledger[LEDGER[0]], ledger=ledger,
-                     records=len(instances), concreteRecords=len(instances),
+                     records=len(instances), concreteRecords=len(instances) - roles["nullResource"],
                      searchLimitedRecords=sum(bool(x["specSearchLimitMask"]) for x in instances),
                      roles=dict(roles), colocatedCoordinates=colocated, instances=instances)
-        assets_out = {key: {k: v for k, v in item.items() if k != "origin"} for key, item in sorted(classified.items())}
+        assets_out = {item["approvedKuid"]: {k: v for k, v in item.items() if k not in ("origin", "approvedKuid")}
+                      for item in classified.values()}
         files["trackDirection"] = ("catalogues/track-direction.json", dict(
             schema="original-track-direction-assets/1", nativeContract=verify_native(elf), maps={map_id: route},
             assets=assets_out, sourceProofs=dict(configSources=config_sources)), CLASSIC_TRACKSIDE)
@@ -383,25 +523,25 @@ def build(assets, map_id, config_paths, elf, scene_changes=None):
     # junctionTriggerRanges: every bOnj lever window joined to its attached route owner.
     wanted_joins = {row["recordOffset"]: row for row in attachments if row["tag"] == "bOnj"}
     junctions, junction_refused, no_primary = [], [], []
-    for offset, tag, end in records(raw):
-        if tag != b"bOnj":
+    for original in actors:
+        if original["tag"] != "bOnj":
             continue
-        original = special_scenery(raw, offset, tag, end)
-        saved = track_coordinate(raw, original, end)
+        offset, saved = original["recordOffset"], original["coordinate"]
+        kuid = original["kuid"].rsplit(":", 1)[0]
         actual = wanted_joins.pop(offset, None)
         range_words = saved.get("legacyRangeWords")
-        if (actual is None or original["kuid"] != actual["kuid"] or
+        if (actual is None or kuid != actual["kuid"] or
                 (saved["handle"], word(saved["distance"]), saved["forward"]) !=
                 (actual["resolvedHandle"], word(actual["resolvedDistance"]), actual["resolvedForward"])):
-            junction_refused.append(dict(recordOffset=offset, kuid=original["kuid"]))
+            junction_refused.append(dict(recordOffset=offset, kuid=kuid))
             continue
         if range_words is None:
             no_primary.append(offset)
             continue
         if not saved["legacy"] or len(range_words) != 2:
-            junction_refused.append(dict(recordOffset=offset, kuid=original["kuid"]))
+            junction_refused.append(dict(recordOffset=offset, kuid=kuid))
             continue
-        junctions.append(dict(kuid=original["kuid"], recordOffset=offset, sourceHandle=saved["handle"],
+        junctions.append(dict(kuid=kuid, recordOffset=offset, sourceHandle=saved["handle"],
                               sourceDistanceBits=word(saved["distance"]), forward=saved["forward"], rangeWords=range_words))
     receipt["junctions"] = dict(windows=len(junctions), noPrimary=no_primary, refused=junction_refused, unjoinedAttachments=sorted(wanted_joins),
                                 rangeWords={f"{a},{b}": n for (a, b), n in
@@ -415,10 +555,45 @@ def build(assets, map_id, config_paths, elf, scene_changes=None):
         files["junctionTriggerRanges"] = ("catalogues/junction-trigger-ranges.json", dict(
             schema="original-map-junction-trigger-ranges/1",
             maps={map_id: dict(inputs=inputs, rows=junctions, unadmitted=[])}), None)
+    speeds = authored_buffer_speeds(selected_signals)
+    receipt["buffers"]["authoredAssets"] = list(speeds)
+    if speeds:
+        files["bufferSpeeds"] = ("catalogues/buffer-speeds.json", dict(schema="original-route-buffer-speeds/1",
+            maps={map_id: dict(inputs={name: effective_digest(name) for name in ("native-source/route/mapfile.obs",
+                "authored_route.trk")}, entries=speeds)}), None)
+    try:
+        if signal_registry_error is not None:
+            raise signal_registry_error
+        signal = build_signal_admission(map_id, raw, track, {name: effective_bytes(name) for name in SIGNAL_INPUTS},
+                                        signal_sources)
+    except ValueError as error:
+        pending["signalAdmission"] = str(error)
+        gaps.append("signalAdmission: " + str(error))
+    else:
+        pending.pop("signalAdmission", None)
+        files["signalAdmission"] = ("catalogues/signal-admission.json", signal, None)
+        receipt["signalAdmission"] = signal["population"][map_id]
+    commodity, compound_metadata, receipt["commodity"] = prepare_commodity_scene(assets, directory, map_id,
+        route_kuid, raw, track, config_paths, scene_changes, prepared_source=industry_source,
+        product_bindings=product_bindings)
+    scene_changes.update(compound_metadata)
+    files.update(commodity)
+    for kind in commodity:
+        pending.pop(kind, None)
+    if sound_samples is not None:
+        scenery = effective_bytes("source_scenery.json")
+        with load_sound_providers(config_paths, raw, scenery, provider_choices=providers) as sounds:
+            catalogue, samples = build_scenery_sounds(map_id, raw, scenery, sounds,
+                source_path="native-source/route/mapfile.obs")
+        sound_samples.update(samples)
+        files["scenerySounds"] = ("catalogues/scenery-sounds.json", catalogue, None)
+        pending.pop("scenerySounds", None)
+        receipt["scenerySounds"] = dict(placements=len(catalogue["placements"][map_id]),
+            assets=len(catalogue["assets"]), uniqueSamples=len(samples), missingAssets=catalogue.get("missingAssets", []))
     return files, pending, gaps, receipt
 
 
-def write(assets, map_id, files, pending, receipt, replace=False, scene_changes=None):
+def write(assets, map_id, files, pending, receipt, replace=False, scene_changes=None, sound_samples=None):
     directory = assets / "maps" / map_id
     declaration_path = directory / "route-catalogues.json"
     if declaration_path.exists() and not replace:
@@ -443,6 +618,19 @@ def write(assets, map_id, files, pending, receipt, replace=False, scene_changes=
             path = stage / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(data)
+        audio = assets / "sounds/scenery"
+        for name, data in (sound_samples or {}).items():
+            if not re.fullmatch(r"[0-9a-f]{64}\.(wav|ogg|mp3)", name) or sha256(data).hexdigest() != Path(name).stem:
+                raise ValueError("Original scenery sample filename does not match its byte identity")
+            target = audio / name
+            if target.is_file():
+                if target.read_bytes() != data:
+                    raise ValueError("Existing scenery sample differs from its byte identity: " + name)
+                continue
+            audio.mkdir(parents=True, exist_ok=True)
+            staged_sample = stage / name
+            staged_sample.write_bytes(data)
+            os.replace(staged_sample, target)
         for name in outputs:
             path = directory / name
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -457,17 +645,24 @@ def main(argv=None):
     parser.add_argument("--configs", type=Path, nargs="*", default=None,
                         help="JA archives, CDPs or KUID folders with the route's asset configs (default: mobile Base.ja and builtin/*.ja)")
     parser.add_argument("--elf", type=Path, default=ELF)
+    parser.add_argument("--compound-layout", type=Path, help="installed turntable layout captured from this source route and catalogue")
+    parser.add_argument("--industry-source", type=Path, help="typed industry source evidence bound to this original route")
+    parser.add_argument("--product-bindings", type=Path, help="product revision selections bound to this original route")
     parser.add_argument("--replace", action="store_true")
     args = parser.parse_args(argv)
     config_paths = args.configs if args.configs else DEFAULT_CONFIGS
-    scene_changes = {}
-    files, pending, gaps, receipt = build(args.assets, args.map, config_paths, args.elf, scene_changes)
-    declaration, receipt = write(args.assets, args.map, files, pending, receipt, args.replace, scene_changes)
+    scene_changes, sound_samples = {}, {}
+    files, pending, gaps, receipt = build(args.assets, args.map, config_paths, args.elf, scene_changes,
+        args.compound_layout, args.industry_source, args.product_bindings, sound_samples)
+    declaration, receipt = write(args.assets, args.map, files, pending, receipt, args.replace, scene_changes, sound_samples)
     print(json.dumps(dict(map=args.map, catalogues={k: v["file"] for k, v in declaration["catalogues"].items()},
                           pending=declaration["pending"], gaps=gaps,
                           names=receipt["names"],
                           staticScene={key: value for key, value in receipt["staticScene"].items()
-                                       if key in ("admittedActors", "addedParts", "pending")},
+                                       if key in ("admittedActors", "addedParts", "animatedParts", "pending")},
+                          attachedScene={key: value for key, value in receipt["attachedScene"].items()
+                                         if key in ("admittedActors", "addedParts", "pending")},
+                          compounds={key: receipt["compounds"][key] for key in ("turntables", "crossings", "gaps")},
                           restrictions=receipt.get("restrictions"),
                           triggers=receipt.get("triggers", {}).get("windows"), junctions=receipt["junctions"]["windows"],
                           trackDirection=receipt.get("trackDirection")), indent=2))

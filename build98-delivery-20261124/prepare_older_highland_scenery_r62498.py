@@ -33,11 +33,11 @@ def compact(path, value):
         target.write("\n")
 
 
-def model_sources(stock):
+def model_sources(stock, *, folders=STOCK, wanted=None, include_assembly=False):
     models = defaultdict(list)
     script_types = defaultdict(list)
     evidence = []
-    for folder in STOCK:
+    for folder in folders:
         route = stock / "maps" / folder
         names = ("scenery.bin", "source_scenery.json", "scenery_assembly.json",
                  "source_attachments.json", "trackside_scripts.json")
@@ -59,6 +59,8 @@ def model_sources(stock):
             key = folder_key(asset_dir.rsplit("/", 1)[-1])
             if key is None or "speedtree" in json.dumps(asset).casefold():
                 continue
+            if wanted is not None and (label(key), tag) not in wanted:
+                continue
             mount = attachments.get(row["recordOffset"])
             if tag in ATTACHED:
                 owner = (mount or {}).get("resolvedAsset")
@@ -79,6 +81,8 @@ def model_sources(stock):
                 trackside=mount["trackside"] if tag in ATTACHED else None,
                 configSha256=mount["resolvedAsset"]["configSha256"] if tag in ATTACHED else None,
             ))
+            if include_assembly:
+                models[(label(key), tag)][-1]["assembly"] = asset
     selected = {}
     for identity, candidates in models.items():
         signatures = {(tuple(row["meshes"]), row["assetName"], row["trackside"], row["configSha256"])

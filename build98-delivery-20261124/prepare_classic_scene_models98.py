@@ -44,11 +44,15 @@ def asset_key(asset):
     return folder_key(folder)
 
 
-def stock_model(asset, config, origin, mesh_count):
+def same_provider(asset, origin):
     directory = asset["directory"].replace("\\", "/")
     archive = asset["archive"].replace("\\", "/")
     origin = str(origin).replace("\\", "/")
-    if not ("/" + origin.casefold()).endswith(f"/{archive}/{directory}".casefold()):
+    return ("/" + origin.casefold()).endswith(f"/{archive}/{directory}".casefold())
+
+
+def stock_model(asset, config, origin, mesh_count):
+    if not same_provider(asset, origin):
         return "config provider differs from the exact installed mesh owner"
     if (scalar(config, "kind") != "scenery" or
             any(field in config for field in ("script", "class", "trackside", "animation", "animations")) or
@@ -57,17 +61,28 @@ def stock_model(asset, config, origin, mesh_count):
     rows = asset["meshes"]
     model = scalar(config, "asset-filename")
     mode = scalar(config, "nightmode", "none")
-    if (not isinstance(model, str) or "mesh-table" in config or
-            asset.get("meshTable") or asset.get("onDemand") or asset.get("attachmentEntries") or
+    table = config.get("mesh-table")
+    expected = ({slot["mesh"].casefold() for slot in table.values() if isinstance(slot, dict) and "mesh" in slot}
+                if isinstance(table, dict) else {model.casefold() + ".im"} if isinstance(model, str) else set())
+    if (bool(table) != bool(asset.get("meshTable")) or asset.get("onDemand") or asset.get("attachmentEntries") or
             mode not in ("none", "home", "lamp") or mode != asset.get("nightMode") or
-            not rows or any(row.get("parent") is not None or not 0 <= row["meshId"] < mesh_count for row in rows)):
+            not rows or any(row.get("parent") is not None and not row.get("frames") or
+                            not 0 <= row["meshId"] < mesh_count for row in rows)):
         return "asset needs an unreviewed mesh table, animation or attachment"
     day = [row["file"].casefold() for row in rows if not row.get("nightMesh")]
     night = [row["file"].casefold() for row in rows if row.get("nightMesh")]
-    if set(day) != {model.casefold() + ".im"} or bool(night) != (mode != "none"):
+    if set(day) != expected or bool(night) != (mode != "none") or not expected:
         return "installed day/night mesh roles differ from the Classic config"
     if any(not name.endswith(".im") for name in night):
         return "unreviewed night mesh format"
+    for row in rows:
+        if not (frames := row.get("frames")):
+            continue
+        fps = row.get("fps")
+        if (not isinstance(fps, (int, float)) or not math.isfinite(fps) or fps < 0 or
+                type(row.get("loop")) is not bool or row["loop"] and fps <= 0 or
+                any(len(frame) != 12 or not all(map(math.isfinite, frame)) for frame in frames)):
+            return "installed animation has an invalid frame or timing"
     return None
 
 
@@ -88,20 +103,28 @@ def appended_placements(raw, placed_count, string_count, rows, strings):
     return bytes(data)
 
 
-def prepare_static_scene(assets, directory, actors, config_paths, resolve_configs):
+def prepare_static_scene(assets, directory, actors, config_paths, resolve_configs, scene_changes=None):
     """Return replacement bytes and a coverage receipt for supported missing draws."""
-    if not (directory / SOURCE).is_file():
+    scene_changes = scene_changes or {}
+
+    def has(name):
+        return name in scene_changes or (directory / name).is_file()
+
+    def data(name):
+        return scene_changes[name] if name in scene_changes else (directory / name).read_bytes()
+
+    if not has(SOURCE):
         return {}, {"pending": "source scenery ledger is absent"}
-    source = read(directory / SOURCE)
-    placement_path, assembly_path = directory / PLACEMENTS, directory / ASSEMBLY
-    if (not placement_path.is_file() or not assembly_path.is_file()) and any(
+    source = json.loads(data(SOURCE))
+    if (not has(PLACEMENTS) or not has(ASSEMBLY)) and any(
             row["placementIndices"] for row in source["records"]):
         return {}, {"pending": "scene projection is absent but the source ledger names existing placements"}
-    raw = placement_path.read_bytes() if placement_path.is_file() else struct.pack("<4sIII", b"TLSP", 2, 0, 0)
+    raw = data(PLACEMENTS) if has(PLACEMENTS) else struct.pack("<4sIII", b"TLSP", 2, 0, 0)
     placed, strings = read_tlsp(raw)
-    if placed and not assembly_path.is_file():
+    if placed and not has(ASSEMBLY):
         return {}, {"pending": "existing scene placement bank has no assembly"}
-    assembly = read(assembly_path) if assembly_path.is_file() else {"assets": {}, "instances": []}
+    assembly = (json.loads(data(ASSEMBLY)) if has(ASSEMBLY) else
+                dict(schema="source-scenery-assembly/1", assets={}, instances=[], unresolved=[]))
     donor = installed_assembly(assets)
     if donor is None:
         return {}, {"pending": "the installed stock catalogue has no pinned scenery assembly"}
@@ -135,10 +158,13 @@ def prepare_static_scene(assets, directory, actors, config_paths, resolve_config
             continue
         eligible.append((actor, row, key, base, asset, yaw))
     wanted = {row[2] for row in eligible}
-    exact_configs, config_sources, errors = resolve_configs(config_paths, wanted) if wanted else ({}, {}, [])
+    providers = {row[2]: row[4] for row in eligible}
+    exact_configs, config_sources, errors = (resolve_configs(config_paths, wanted,
+        accept=lambda key, origin: same_provider(providers[key], origin)) if wanted else ({}, {}, []))
     named = {name: index for index, name in enumerate(strings)}
     new_strings, added = [], []
     owners = {}
+    animation_count = 0
     for actor, row, key, base, asset, yaw in eligible:
         if key not in exact_configs:
             missing[(actor["kuid"], "exact Classic config unavailable")] += 1
@@ -154,14 +180,20 @@ def prepare_static_scene(assets, directory, actors, config_paths, resolve_config
             named[name] = len(strings) + len(new_strings)
             new_strings.append(name)
         first = len(placed) + len(added)
-        added.extend((part["meshId"], actor["position"], yaw, named[name]) for part in asset["meshes"])
+        added.extend((part["meshId"], actor["position"], math.degrees(yaw), named[name]) for part in asset["meshes"])
+        for index, part in enumerate(asset["meshes"], first):
+            if frames := part.get("frames"):
+                assembly["instances"].append(dict(placementIndex=index, meshId=part["meshId"], kuid=base,
+                    frames=frames, fps=part["fps"], loop=part["loop"]))
+                animation_count += 1
         row["placementIndices"] = list(range(first, len(placed) + len(added)))
         assembly["assets"][base] = asset
         owners[actor["kuid"]] = dict(origin=str(origin), meshIds=[part["meshId"] for part in asset["meshes"]],
                                      nightMode=asset["nightMode"])
     receipt = dict(installedAssemblySha256=assembly_pin, installedMeshesSha256=mesh_pin,
                    admittedActors=sum(bool(row[1]["placementIndices"]) for row in eligible),
-                   addedParts=len(added), owners=owners, configSources=config_sources, configErrors=errors[:20],
+                   addedParts=len(added), animatedParts=animation_count, owners=owners,
+                   configSources=config_sources, configErrors=errors[:20],
                    unresolved=[dict(kuid=kuid, reason=reason, actors=count)
                                for (kuid, reason), count in sorted(missing.items())])
     if not added:

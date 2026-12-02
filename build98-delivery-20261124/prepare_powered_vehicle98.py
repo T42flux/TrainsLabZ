@@ -12,8 +12,8 @@ import struct
 import tempfile
 import wave
 
-from import_local_kuid98 import (MIB, SOURCE_ERRORS, Source, checked_key, chunks, config_key, data_root, reparse,
-                                 safe_member, same_tree, scalar, scan_inputs, write_json)
+from import_local_kuid98 import (MIB, SOURCE_ERRORS, Source, checked_key, chunks, config_key, data_root, make_source,
+                                 reparse, safe_member, same_tree, scalar, scan_inputs, write_json)
 from import_local_stock98 import reject_link
 from prepare_local_pantograph98 import attachment_frames, pantograph_files, select_asset
 from prepare_local_vehicle98 import WagonConversion, asset_label, digest, gl, levels
@@ -74,8 +74,7 @@ class PreparedSource:
         if "config.chump" not in self.files:
             raise ValueError("Powered preparation requires its original config.chump")
         self.config = exact_config(self.read("config.chump"))
-        if config_key(self.config["kuid"]) != source.key:
-            raise ValueError("Original binary config KUID differs from its source identity")
+        make_source(source.origin, source.key, self.config, source.extract)
 
     def read(self, member):
         path = self.files[safe_member(member).as_posix().casefold()]
