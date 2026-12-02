@@ -40,6 +40,12 @@ def stage(preview, stock, output, commands=False, native_runtime=False):
             required[Path("backend/track-direction-assets-v1.json")] = "f90b0617ed1b3706dcac66f0a3d408626667e8d07147b17f7b7a6acd20d143e1"
             required[Path("backend/track-trigger-ranges83.json")] = "7d5b8ac92788b4af094c0af0e5efe3e03c524780506501cbc35e495d3192688d"
             required[Path("backend/junction-trigger-ranges83.json")] = "e9899277b977eb199a848368b5e9fc95428ff35af49dd13f43047b3b82163cd6"
+            required[Path("sounds/engine-policy-v1.json")] = "2e77e4effa4862362a2f8959c63f1c421556f8b9366ec0c18aaeb0aa7f272675"
+            required[Path("physics/steam_runtime_metadata.json")] = "963eee3d1058a1e31c09f0a1d8587279908dba562fa5f326d2c0ebf05abee1bf"
+            required[Path("physics/traincar-shape-v1.json")] = "8ec7bbc49789d2c850781295612ad1af71c062a5ebd540892776b854270979a5"
+            required[Path("physics/bogie-ground-v1.json")] = "fae6d451a8f0d909b38d34d0874cca6fbf1d40331c01c59668c65d61aff8062b"
+            required[Path("physics/derail-spark.png")] = "f6d3e96b03970d010be56c51f333840d36a441fa17cb95322288c622d49fb77f"
+            required[Path("catalog/cab_control_sources.json")] = "c555bd2ec0045cba36b6c5ca33b000999b91af9cad1fad6b78130071b6791ab0"
         for path, pin in required.items():
             existing = members.get(path.as_posix())
             if existing is not None:

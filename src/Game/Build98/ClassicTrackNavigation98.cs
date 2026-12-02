@@ -7,7 +7,7 @@ internal static class ClassicTrackNavigation98
 {
     internal const string OlderHighlandMap = "highland-valley-industries-legacy";
     internal const string OlderHighlandFile = "track-direction-assets-older-highland-trainz12.json";
-    internal const string OlderHighlandSha = "48ad5ecc3a54b56fe660f11ed8c6ac4c6cfd81b6aaa2b9097c50032d3156d48a";
+    internal const string OlderHighlandSha = "aa18815d1e573f56a4e31fa49324ecbaee767db4aba1432e42c17a74e1086d19";
     private const uint SearchLimit = 0x08000000;
 
     internal static (NativeTrackNavigationTopology.DirectionMarker[] Markers, Dictionary<string, NativeAuthoredPlacement> Placements)
