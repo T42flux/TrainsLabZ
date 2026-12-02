@@ -113,6 +113,14 @@ internal static class WindowsClassicSourceDrops98
             else
                 ClassicSourceImports98.QueueFolder(userData, name, FolderMembers(source), routeStock: routeStock);
         }
+        catch (InvalidDataException error) when (error.Message == ClassicSourceImports98.PackedHashFolderMessage)
+        {
+            string retained = Path.ChangeExtension(pending, ".unsupported");
+            Directory.Move(pending, retained);
+            DebugLog.Add(DebugSeverity.Warning, "local-asset-import",
+                name + ": " + error.Message + " Inbox copy kept in " + retained);
+            return;
+        }
         catch
         {
             // Preserve both copies if a new drop arrived under the same name.

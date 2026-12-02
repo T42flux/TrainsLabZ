@@ -19,7 +19,7 @@ def main():
     for name in ("stage", "prepared", "state", "output"):
         parser.add_argument(name, type=Path)
     parser.add_argument("phase", choices=("admit", "edit", "resume"))
-    parser.add_argument("--already-queued", action="store_true", help="Use the exact folder already queued by the normal host CLI")
+    parser.add_argument("--already-queued", action="store_true", help="Use the exact folder already staged or queued by normal intake")
     parser.add_argument("--inbox-archive", type=Path, help="Drop the matching scene ZIP in the ordinary Windows inbox")
     parser.add_argument("--profile-kuid", help="Select an exact prepared sibling profile and keep its own test checkpoint proof")
     parser.add_argument("--water-proof", type=Path, help="Check the independent wet-route oracle and its GPU water batches")
@@ -38,7 +38,7 @@ def main():
     if direct:
         queue = state / "authored-state/UserData/editing/kuid-inbox/prepared-scenes"
         selected = options.already_queued and package.parent == queue / ".queued"
-        if not package.is_dir() or (options.already_queued and package.parent != queue and not selected):
+        if not package.is_dir() or (options.already_queued and package.parent not in (queue, queue.parent) and not selected):
             raise ValueError("Use the actual prepared scene folder from the isolated CLI state")
         scene = json.loads((package / "scene.json").read_bytes())
         route = package / "maps" / scene["map"]

@@ -882,16 +882,18 @@ def classic_bridge_metadata(source, declared_dependencies):
             raise ValueError(f"Classic bridge field requires its own runtime support: {name}")
     if number("width", 0) < 0 or number("uncached_alphas", 0) not in (0, 1):
         raise ValueError("Invalid Classic bridge width or alpha-cache flag")
-    if number("length") <= 0:
+    length = number("length")
+    if length <= 0:
         raise ValueError("Classic bridge needs a positive authored segment length")
     offsets = words("trackoffsets")
     directions = words("trackdirections")
     height = number("height", 0)
     bendy = number("bendy", 1)
     if bendy not in (0, 1) or bendy == 0 and (
-            flag("istrack") is not False or flag("isroad") is not True or flag("istunnel") or
-            height >= 0 or end_length <= 0 or sum(offset != 0 for offset in offsets) != 1 or
-            "alias" in cfg or number("upright", 0) != 0 or str(scalar(cfg, "type", "")).strip().casefold() != "bridges"):
+            flag("istrack") is not True or flag("isroad") is True or flag("istunnel") or
+            height >= 0 or end_length <= 0 or length < 0.1 or sum(offset != 0 for offset in offsets) != 1 or
+            "alias" in cfg or number("upright", 0) != 0 or
+            str(scalar(cfg, "type", "")).strip().casefold() not in ("bridge", "bridges")):
         raise ValueError("Classic bridge field requires its own runtime support: bendy")
     carried = cfg.get("bridgetrack")
     if carried is None:
@@ -1021,9 +1023,11 @@ class Conversion:
             return rgba
         if filename.endswith(".texture"):
             blob = self.files[filename].read_bytes()
+            from pc_baked_texture98 import decode_jirf_block_texture, decode_pc_baked_texture, is_jirf_block_texture
             if blob.startswith(b"FT2E"):
-                from pc_baked_texture98 import decode_pc_baked_texture
                 rgba = decode_pc_baked_texture(blob)
+            elif is_jirf_block_texture(blob):
+                rgba = decode_jirf_block_texture(blob)
             else:
                 rgba, _, _, _ = decode_texture(blob)
             return Image.fromarray(rgba)

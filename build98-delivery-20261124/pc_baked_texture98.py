@@ -1,4 +1,4 @@
-"""Decode FT2E v8 block textures present in official local Trainz exports."""
+"""Decode verified FT2E v8 and Trainz 12 JIRF block texture layouts."""
 
 import io
 import struct
@@ -44,20 +44,61 @@ def baked_mips(blob, codec, mode, block_size, *, header_mode=STANDARD_HEADER_MOD
     return mips
 
 
+def decode_bc3(width, height, blocks):
+    import numpy as np
+    from PIL import Image
+
+    # A DDS header provides the same BC3 blocks to the standard decoder.
+    # DXT5 always has four RGB palette entries, independent of endpoint order.
+    fields = [0] * 31
+    fields[:5] = [124, 0x81007, height, width, len(blocks)]
+    fields[18:21] = [32, 4, int.from_bytes(b"DXT5", "little")]
+    fields[26] = 0x1000
+    with Image.open(io.BytesIO(b"DDS " + struct.pack("<31I", *fields) + blocks)) as image:
+        return np.asarray(image.convert("RGBA")).copy()
+
+
 def decode_pc_baked_texture(blob, *, header_mode=STANDARD_HEADER_MODE):
     if blob[28:32] == b"5txd":
-        import numpy as np
-        from PIL import Image
-
         width, height, blocks = baked_mips(blob, b"5txd", 3, 16, header_mode=header_mode)[0]
-        # A DDS header provides the same BC3 blocks to the standard decoder.
-        # DXT5 always has four opaque RGB palette entries, independent of the
-        # endpoint order. Its alpha table is separate from these colors.
-        fields = [0] * 31
-        fields[:5] = [124, 0x81007, height, width, len(blocks)]
-        fields[18:21] = [32, 4, int.from_bytes(b"DXT5", "little")]
-        fields[26] = 0x1000
-        with Image.open(io.BytesIO(b"DDS " + struct.pack("<31I", *fields) + blocks)) as image:
-            return np.asarray(image.convert("RGBA")).copy()
+        return decode_bc3(width, height, blocks)
     width, height, blocks = baked_dxt1_mips(blob, header_mode=header_mode)[0]
+    return decode_dxt1({"width": width, "height": height, "mips": [blocks]})
+
+
+def is_jirf_block_texture(blob):
+    return (len(blob) >= 40 and blob[:4] == b"JIRF" and blob[8:16] == b"MMTFINFO"
+            and struct.unpack_from("<I", blob, 36)[0] in (10, 12))
+
+
+def decode_jirf_block_texture(blob):
+    if (len(blob) < 116 or not is_jirf_block_texture(blob)
+            or struct.unpack_from("<I", blob, 4)[0] != len(blob) - 8
+            or struct.unpack_from("<I", blob, 16)[0] != 96):
+        raise ValueError("Invalid JIRF baked texture frame")
+    flags, reserved, levels, alpha, codec, width, height = struct.unpack_from("<7I", blob, 20)
+    if flags != 0x108 or reserved != 0 or alpha > 1:
+        raise ValueError("Unsupported JIRF baked texture header mode")
+    if any(size < 1 or size > 4096 or size & (size - 1) for size in (width, height)):
+        raise ValueError("Unsupported JIRF baked texture dimensions")
+    if levels != max(width, height).bit_length():
+        raise ValueError("Unsupported JIRF baked texture mip count")
+    cursor = 116
+    block_size = 16 if codec == 12 else 8
+    for level in range(levels - 1, -1, -1):
+        if len(blob) - cursor < 8 or blob[cursor:cursor + 4] != b"MMAP":
+            raise ValueError(f"Missing JIRF baked texture mip {level}")
+        size = struct.unpack_from("<I", blob, cursor + 4)[0]
+        cursor += 8
+        w, h = max(1, width >> level), max(1, height >> level)
+        extent = ((w + 3) // 4) * ((h + 3) // 4) * block_size
+        if size != extent or extent > len(blob) - cursor:
+            raise ValueError(f"Invalid JIRF baked texture mip {level} extent")
+        if level == 0:
+            blocks = blob[cursor:cursor + extent]
+        cursor += extent
+    if cursor != len(blob):
+        raise ValueError("Unexpected JIRF baked texture tail")
+    if codec == 12:
+        return decode_bc3(width, height, blocks)
     return decode_dxt1({"width": width, "height": height, "mips": [blocks]})
