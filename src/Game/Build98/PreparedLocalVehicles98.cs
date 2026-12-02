@@ -247,7 +247,8 @@ public static partial class AssetLoader
                 var (localMeshes, _) = LoadCatalogMeshes(directory, "meshes.bin");
                 var materialRows = row.GetProperty("materials");
                 var localMaterials = ParseMaterials(materialRows);
-                var textureOwners = garratt ? localMaterials.Concat(PreparedGarrattVehicle98.ReflectionMaps(row)).ToList() : localMaterials;
+                var textureOwners = localMaterials.Concat(PreparedGarrattVehicle98.ReflectionMaps(row))
+                    .Concat(PreparedVehicleMaterials98.NormalMaps(materialRows)).ToList();
                 if (localMeshes.Any(mesh => (uint)mesh.MaterialId >= (uint)localMaterials.Count || mesh.Vertices.Any(v => !float.IsFinite(v))) ||
                     textureOwners.Any(material => !LocalTexturePath98(material.Texture)))
                     throw new InvalidDataException("Invalid prepared vehicle mesh or material binding.");
@@ -263,8 +264,10 @@ public static partial class AssetLoader
                     materials.Count + localMaterials.Count, textures, localImages) : null;
                 if (preparedDirectory is not null && Directory.Exists(Path.Combine(directory, "cab-sidecar")) && cab is null)
                     throw new InvalidDataException("Could not admit the prepared traincar cab sidecar.");
-                var finishes = garratt ? materialRows.EnumerateArray().Select(material =>
-                    PreparedGarrattVehicle98.Finish(material, textures, localImages)).ToArray() : null;
+                var finishes = materialRows.EnumerateArray().Select(material =>
+                    PreparedGarrattVehicle98.Finish(material, textures, localImages)).ToArray();
+                var bump = PreparedVehicleMaterials98.BumpParts(directory, row, localMeshes, meshes.Count, textures, localImages);
+                if (bump.Length != 0) vehicle = vehicle with { BumpParts98 = bump };
                 foreach (var mesh in localMeshes)
                     meshes.Add(new MeshData { Name = mesh.Name, MaterialId = materials.Count + mesh.MaterialId,
                         Vertices = mesh.Vertices, Indices = mesh.Indices, AabbMin = mesh.AabbMin, AabbMax = mesh.AabbMax });
@@ -373,10 +376,9 @@ public static partial class AssetLoader
         if (front != -couplers.Single(frame => frame.Name == "a.limfront").Position.Y ||
             rear != couplers.Single(frame => frame.Name == "a.limback").Position.Y)
             throw new InvalidDataException("The prepared coupler offsets differ from the original attachment frames.");
-        var bodyFrames = electric || garratt ? PreparedLocalVehicleStore98.ReadAttachmentFrames(directory, sourceBody, bodySha) : couplers;
-        if (garratt)
-            spec.PreparedBodyAttachments98 = bodyFrames.ToDictionary(frame => frame.Name,
-                frame => NativeVehicleRenderPlacement.ToRender(frame.Position), StringComparer.Ordinal);
+        var bodyFrames = PreparedLocalVehicleStore98.ReadAttachmentFrames(directory, sourceBody, bodySha);
+        spec.PreparedBodyAttachments98 = bodyFrames.ToDictionary(frame => frame.Name,
+            frame => NativeVehicleRenderPlacement.ToRender(frame.Position), StringComparer.Ordinal);
         skeletons.Add(bodyKey, new(sourceBody, bodySha, Array.Empty<VehicleAnimationCatalogue.Bone>(), bodyFrames));
         foreach (var part in high.GetProperty("parts").EnumerateArray())
         {
