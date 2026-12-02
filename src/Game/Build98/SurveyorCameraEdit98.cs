@@ -91,7 +91,7 @@ public sealed partial class SurveyorAuthoring93
             ValidatePowerStationRule98(original,edited);
             return;
         }
-        if (identity == InputTableRule98.Asset)
+        if (InputTableRule98.IsRevision(identity))
         {
             ValidateInputTable98(original,edited);
             return;

@@ -21,6 +21,8 @@ public sealed partial class TrainzLabWindow
     private Vector3 SurveyorGroundColour96(SurveyorNativeKuid? key)
     {
         if (key is not { } k) return SvDefaultGround96;
+        if (_scene?.Assets.LocalAddons98.ClassicGround98.GetValueOrDefault(k).Minimap is { } authoredColour)
+            return authoredColour;
         if (_svGroundColours96.TryGetValue(k, out var colour)) return colour;
         colour = SvDefaultGround96;
         try

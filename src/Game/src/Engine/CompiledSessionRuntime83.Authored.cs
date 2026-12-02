@@ -97,6 +97,11 @@ public sealed partial class CompiledSessionRuntime83
         if (HighlandAuthoredRules98.SourceLibrary(descriptor.ScriptClass, descriptor.LibrarySha256) &&
             (!highlandSource || descriptor.ProgramKey is not null || descriptor.ProgramSha256 is not null))
             throw new InvalidDataException("The original Highland rule requires its exact typed source binding.");
+        if (descriptor.ScriptClass == InputTableRule98.Class &&
+            ClassicTypedRuleProvider98.RequiredFor(descriptor) &&
+            (descriptor.ProgramKey is not { } providerKey || !Catalog.ProgramMap.TryGetValue(providerKey, out var provider) ||
+             provider.TypedProvider is not { } typedSource || !typedSource.Matches(provider) || !typedSource.Binds(provider, descriptor)))
+            throw new InvalidDataException("InputTable requires its exact verified source provider.");
         if (descriptor.ProgramKey is null && !HasDirectNativeRule98(descriptor.ScriptClass, descriptor.LibrarySha256))
             throw new InvalidDataException("No compiled authored program for " + descriptor.ScriptClass + ": " + descriptor.Refusal);
         var rule = new CompiledSessionRuleInstance83

@@ -15,7 +15,7 @@ public static partial class ClassicSourceGroundTextures98
     internal static class RawScenerySmoke98
     {
         internal static readonly Regex Field = new(@"^smoke[0-9]+$", RegexOptions.CultureInvariant);
-        private static readonly Regex UnusedSmokeAnchor = new(@"^a\.smoke[0-9]+$",
+        private static readonly Regex UnboundRigidLocator = new(@"^(?:a\.smoke[0-9]+|a\.steam\.[a-z0-9]+|point[0-9]+)$",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         private static readonly HashSet<string> Supported = new(StringComparer.Ordinal)
         {
@@ -64,7 +64,11 @@ public static partial class ClassicSourceGroundTextures98
                 }
                 string attachment = TextField("attachment"), mode = TextField("mode");
                 bool timed = mode == "time";
-                var color = Values("color", 4);
+                // The original scalar color reader keeps RGB, supplies opaque alpha,
+                // and uses opaque white when the array has fewer than three channels.
+                var color = Values("color", 2, maximum: 4);
+                if (color.Length == 2) color = [255, 255, 255, 255];
+                if (color.Length == 3) color = [.. color, 255];
                 var accel = Values("accel", 3, [0, 0, 0]);
                 // Original mode 3 supplies the same omitted start and duration as mode 0.
                 var starts = Values("start", 1, [0], timed ? 1 : MaximumWindows);
@@ -117,9 +121,9 @@ public static partial class ClassicSourceGroundTextures98
         internal static object Bind(Definition[] definitions, List<ClassicStaticIm98.Attachment> anchors)
         {
             var requested = definitions.Select(row => row.Attachment).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            // Classic meshes can retain additional numbered smoke points with no
-            // smoke container bound to them. Only config attachment names emit.
-            if (anchors.Any(anchor => !requested.Contains(anchor.Name) && !UnusedSmokeAnchor.IsMatch(anchor.Name)))
+            // Scriptless scenery can retain unused smoke, steam and modelling locators.
+            // The numbered source containers supply every live emitter attachment.
+            if (anchors.Any(anchor => !requested.Contains(anchor.Name) && !UnboundRigidLocator.IsMatch(anchor.Name)))
                 throw Invalid("smoke", "the source mesh declares an attachment with another runtime owner");
             return definitions.Select(row =>
             {

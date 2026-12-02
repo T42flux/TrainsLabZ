@@ -33,6 +33,7 @@ public static partial class ClassicSourceGroundTextures98
         "kuid", "kind", "username", "asset-filename", "description", "author", "contact-email", "contact-website",
         "license", "organisation", "trainz-build", "category-class", "category-era", "category-region", "thumbnails",
         "kuid-table", "optional-kuid-table", "obsolete-table", "texture", "texture-variants",
+        "name", "thumbnail", "region", "rgb",
     };
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 
@@ -96,6 +97,7 @@ public static partial class ClassicSourceGroundTextures98
         var config = configName.Equals("config.chump", StringComparison.OrdinalIgnoreCase)
             ? BinaryConfig(bytes) : TextConfig(bytes);
         RequireEligible(config);
+        _ = ReadLegacyGround(config);
         _ = Dependencies(config, "kuid-table");
         _ = Dependencies(config, "optional-kuid-table");
         return OwnerKuid(config.GetValueOrDefault("kuid"), expected);
@@ -123,7 +125,8 @@ public static partial class ClassicSourceGroundTextures98
             var key = OwnerKuid(config.GetValueOrDefault("kuid"), source.Expected);
             if (source.Expected is { } expected && key != expected || !keys.Add(key))
                 throw new InvalidDataException("Repeated or conflicting Classic ground KUID " + key);
-            string name = FirstText(config, "username", "asset-filename") ?? key.ToString();
+            var (region, minimapRgb) = ReadLegacyGround(config);
+            string name = FirstText(config, "username", "asset-filename") ?? Text(config, "name") ?? key.ToString();
             if (name.Length is < 1 or > 512 || name.Contains('\0'))
                 throw new InvalidDataException("Invalid Classic ground texture name.");
 
@@ -143,6 +146,13 @@ public static partial class ClassicSourceGroundTextures98
                     baseColor = new[] { 1, 1, 1, 1 }, doubleSided = false } },
                 ["dimensions"] = new[] { image.Width, image.Height },
             };
+            if (region is not null || minimapRgb is not null)
+            {
+                var groundMetadata = new Dictionary<string, object>();
+                if (region is not null) groundMetadata.Add("region", region);
+                if (minimapRgb is not null) groundMetadata.Add("minimapRgb", minimapRgb);
+                description.Add("classicGround", groundMetadata);
+            }
             if (source.DownloadStationId is { } dsid) description.Add("downloadStationId", dsid);
             foreach (var (path, bytes) in files) Add(original + "/" + path, bytes);
             Add(target + "/asset.json", JsonSerializer.SerializeToUtf8Bytes(description));
@@ -204,6 +214,39 @@ public static partial class ClassicSourceGroundTextures98
         foreach (var (name, value) in config)
             if (!CheckUnrestrictedField("Classic ground texture", name, value) && !Metadata.Contains(name))
                 throw new InvalidDataException("Unsupported authored ground texture field: " + name);
+    }
+
+    private static (string? Region, float[]? MinimapRgb) ReadLegacyGround(Dictionary<string, object> config)
+    {
+        _ = Text(config, "name");
+        _ = Text(config, "thumbnail");
+        string? region = Text(config, "region");
+        if (region is not null) RequireLegacyGroundRegion98(region);
+        if (!config.TryGetValue("rgb", out var value)) return (region, null);
+
+        float[] rgb = value switch
+        {
+            float[] numbers => numbers,
+            string text => text.Split(',').Select(component =>
+                double.TryParse(component, System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out double number) && number is >= 0 and <= 255
+                    ? (float)number : float.NaN).ToArray(),
+            _ => [],
+        };
+        RequireLegacyGroundRgb98(rgb);
+        return (region, rgb);
+    }
+
+    internal static void RequireLegacyGroundRegion98(string? region)
+    {
+        if (string.IsNullOrWhiteSpace(region) || Utf8.GetByteCount(region) > 512 || region.Any(char.IsControl))
+            throw new InvalidDataException("Invalid Classic ground texture region.");
+    }
+
+    internal static void RequireLegacyGroundRgb98(float[] rgb)
+    {
+        if (rgb.Length != 3 || rgb.Any(channel => !(channel is >= 0 and <= 255)))
+            throw new InvalidDataException("Classic ground texture rgb needs three components in 0–255.");
     }
 
     private static string GroundBinding(Dictionary<string, object> config, Dictionary<string, byte[]> files)
@@ -272,7 +315,9 @@ public static partial class ClassicSourceGroundTextures98
             !settings.Remove("Primary", out string? color))
             throw new InvalidDataException("Classic ground texture requires a repeating primary image.");
         settings.Remove("Alpha", out var alpha);
-        if (settings.Remove("AlphaHint", out string? alphaHint) &&
+        settings.Remove("AlphaHint", out string? alphaHint);
+        bool masked = string.Equals(alphaHint, "masked", StringComparison.OrdinalIgnoreCase);
+        if (alphaHint is not null && !masked &&
             !string.Equals(alphaHint, alpha is null ? "opaque" : "semitransparent", StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("Unsupported Classic texture AlphaHint: " + alphaHint);
         if (settings.Count != 0)
@@ -285,9 +330,10 @@ public static partial class ClassicSourceGroundTextures98
             throw new InvalidDataException("Ground texture's declared alpha dimensions disagree.");
         for (int offset = 0; offset < image.Pixels.Length; offset += 4)
         {
-            image.Pixels[offset + 3] = mask is null ? (byte)255 : mask.HasAlpha ? mask.Pixels[offset + 3] :
+            byte coverage = mask is null ? (byte)255 : mask.HasAlpha ? mask.Pixels[offset + 3] :
                 (byte)((19595 * mask.Pixels[offset] + 38470 * mask.Pixels[offset + 1] +
                     7471 * mask.Pixels[offset + 2] + 32768) >> 16);
+            image.Pixels[offset + 3] = masked ? (coverage >= 128 ? (byte)255 : (byte)0) : coverage;
         }
         return image;
 

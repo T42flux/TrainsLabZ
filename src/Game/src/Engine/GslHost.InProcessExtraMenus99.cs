@@ -40,7 +40,7 @@ public sealed partial class GslHost
         if(driver.VehicleKey is not{}vehicle||!world.TryCurrentQuickDriveVehicle(vehicle,out _,out _))return null;
         var rules=CurrentSession is{Bound:true}profile&&compiledSessions83?.Sessions.TryGetValue(profile.Id,out var session)==true
             ?session.Entry.Rules:Array.Empty<CompiledSessionRuleDescriptor83>().AsEnumerable();
-        var input=rules.Where(rule=>rule.ResolvedScriptAsset is InputTableRule98.LegacyAsset or InputTableRule98.Asset).Select(rule=>
+        var input=rules.Where(rule=>rule.ResolvedScriptAsset == InputTableRule98.LegacyAsset || InputTableRule98.IsRevision(rule.ResolvedScriptAsset)).Select(rule=>
             ArgumentsInProcess83(rule.Properties??new Dictionary<string,JsonElement>()));
         return BuildOriginalUntilRows99(input);
     }

@@ -139,6 +139,7 @@ public sealed class CompiledSessionProgram83
     public List<string> UnsupportedCodes { get; init; } = new();
     public bool Terminal { get; init; }
     public string? Container { get; init; }
+    public ClassicTypedRuleProvider98? TypedProvider { get; init; }
     public string ContentSha256 { get; init; } = "";
 
     private Dictionary<string, int>? _methodPc;
@@ -358,6 +359,8 @@ public sealed class CompiledSessionCatalog83
                 errors.Add("duplicate program " + program.ProgramKey);
             if (program.ContentSha256.Length != 64)
                 errors.Add("program hash length " + program.ProgramKey);
+            if (program.TypedProvider is { } provider && !provider.Matches(program))
+                errors.Add("invalid exact typed source provider " + program.ProgramKey);
         }
         var sessionIds = new HashSet<string>(StringComparer.Ordinal);
         foreach (var session in Sessions)
@@ -372,6 +375,12 @@ public sealed class CompiledSessionCatalog83
             {
                 if (rule.ProgramKey is not null && !programKeys.Contains(rule.ProgramKey))
                     errors.Add(session.SessionId + ": missing program " + rule.ProgramKey);
+                if (ClassicTypedRuleProvider98.RequiredFor(rule))
+                {
+                    var provider = Programs.FirstOrDefault(program => program.ProgramKey == rule.ProgramKey);
+                    if (provider?.TypedProvider is not { } typedSource || !typedSource.Binds(provider, rule))
+                        errors.Add(session.SessionId + ": missing exact typed source binding for rule " + rule.RuleIndex);
+                }
                 if (rule.ProgramKey is null && string.IsNullOrEmpty(rule.Refusal) &&
                     !CompiledSessionRuntime83.HasAuthoredDirectSource98(rule))
                     errors.Add(session.SessionId + ": rule " + rule.RuleIndex + " has no verdict");
