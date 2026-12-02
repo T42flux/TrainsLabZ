@@ -161,7 +161,7 @@ public sealed partial class SurveyorS1Source : IDisposable
             // ANG1 startup 0x181f58 binds this exact stock scenery asset.
             if (row.Asset is not { Content: 60014, PackedUser: 44179 }) continue;
             SurveyorNativeCoordinate? position = null;
-            if (row.Tag == 0x6d4f424a)
+            if (row.Tag is 0x6d4f424a or 0x6d6f6273)
             {
                 try { position = SurveyorNativeRecords.ReadActorFrame98(_bytes, row).Position; }
                 catch (Exception error) when (error is InvalidDataException or NotSupportedException or ArgumentException) { }

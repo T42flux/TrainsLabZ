@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Compile the live World Origin selector and Find callback against source cases."""
 
+import argparse
 import json
 from pathlib import Path
 import runpy
@@ -13,6 +14,7 @@ from verify_r649_surveyor_camera_tools98 import ARTIFACTS, HERE, STAGE, between,
 
 BASE = ARTIFACTS / "desktop-r98-652/files/src/Game"
 SUPPLIER = HERE / "surveyor_world_origin_find_r65298.py"
+LEGACY_SUPPLIER = HERE / "surveyor_world_origin_legacy_r65398.py"
 ORIGINAL = HERE / "r652-original-world-origin-marker98.json"
 STOCK = HERE / "r652-stock-world-origin-actors98.json"
 PATHS = ["src/Engine/Surveyor/ManagedS1/SurveyorS1Source.cs", "Build96/SurveyorEditorSession.Tools96.cs",
@@ -110,7 +112,8 @@ static class CheckFind
             uint id = pose.GetProperty("id").GetUInt32();
             var marker = Read(pose.GetProperty("position"));
             SurveyorNativeRecords.Poses[id] = marker;
-            var latest = new Editor(new SourceBank(Record(id)), new SourceBank());
+            uint tag = Convert.ToUInt32(pose.GetProperty("tag").GetString(), 16);
+            var latest = new Editor(new SourceBank(Record(id,tag)), new SourceBank());
             var window = new Window(latest,true);
             window.Find();
             var expected = marker with { XBits=BitConverter.SingleToUInt32Bits(marker.X-10f) };
@@ -134,7 +137,7 @@ static class CheckFind
 '''
 
 
-def main():
+def main(legacy_marker):
     sources = {Path(path).name: (BASE / path).read_text(encoding="utf-8-sig") for path in PATHS}
 
     def edit(name, old, new):
@@ -142,6 +145,8 @@ def main():
         sources[name] = sources[name].replace(old, new, 1)
 
     runpy.run_path(str(SUPPLIER), init_globals={"edit": edit})
+    if legacy_marker:
+        runpy.run_path(str(LEGACY_SUPPLIER), init_globals={"edit": edit})
     fixture = FIXTURE.replace("__READ_MARKERS__", between(sources["SurveyorS1Source.cs"],
         "    internal IEnumerable<SurveyorNativeCoordinate?> WorldOriginMarkers98", "    private SurveyorNativeActor ActorFromSnapshot04"))
     fixture = fixture.replace("__FIND_SINGLETON__", between(sources["SurveyorEditorSession.Tools96.cs"],
@@ -170,10 +175,13 @@ def main():
         assert compile_run.returncode == 0, compile_run.stdout + compile_run.stderr
         result = subprocess.run([dotnet, output, ORIGINAL, STOCK], capture_output=True, text=True, timeout=30)
         assert result.returncode == 0, result.stdout + result.stderr
-        print(json.dumps(dict(revision="r652", compilerSha256=digest(compiler), fixtureSha256=digest(source),
-                          originalSha256=digest(ORIGINAL), stockSha256=digest(STOCK), supplierSha256=digest(SUPPLIER),
+        print(json.dumps(dict(baseRevision="r652", compilerSha256=digest(compiler), fixtureSha256=digest(source),
+                          originalSha256=digest(ORIGINAL), stockSha256=digest(STOCK),
+                          supplierSha256=digest(SUPPLIER), legacySupplierSha256=digest(LEGACY_SUPPLIER) if legacy_marker else None,
                           checks=result.stdout.splitlines()), indent=2))
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--before-legacy-fix", action="store_true")
+    main(not parser.parse_args().before_legacy_fix)
