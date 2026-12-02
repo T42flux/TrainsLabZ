@@ -33,6 +33,7 @@ def main():
     parser.add_argument("--board-font-fixtures", type=Path, nargs=3, metavar=("BOARDS", "FONTS", "MIXED"))
     parser.add_argument("--route-pair-fixture", type=Path, nargs=2, metavar=("FIXTURE", "STATE"))
     parser.add_argument("--route-archive-baseline", action="store_true")
+    parser.add_argument("--powered-signal-route-plan", type=Path)
     parser.add_argument("--timeout-seconds", type=int, default=120)
     args = parser.parse_args()
     if args.timeout_seconds <= 0:
@@ -78,11 +79,13 @@ def main():
             raise ValueError(f"Generated Activity lost {call}.")
     if any((args.ground_fixture, args.scenery_fixture, args.baked_fixture, args.cross_intake_fixture,
             args.integer_owner_fixture, args.trackside_compat_fixture, args.text_consist_fixture,
-            args.passive_wagon_fixture, args.board_font_fixtures)) and (not unified or
+            args.passive_wagon_fixture, args.board_font_fixtures, args.powered_signal_route_plan)) and (not unified or
             activity.count("AssetLoader.ApplyAndroidLocalContentAtStartup98(runtimeAssets, userData)") != 1):
         raise ValueError("Classic source checks require the generated unified picker and its Android startup owner.")
 
-    if args.route_pair_fixture:
+    if args.powered_signal_route_plan and not args.stock:
+        parser.error("The powered vehicle, signal and populated route checks need --stock.")
+    if args.route_pair_fixture or args.powered_signal_route_plan:
         has_archive = dispatch.count("PreparedRuntimeScenes98.TryQueueArchive(") == 1
         if has_archive == args.route_archive_baseline or dispatch.count("PreparedRuntimeScenes98.TryQueueFolder(") != 1:
             raise ValueError("Generated Activity prepared scene folder/archive dispatch differs from the expected lifecycle.")
@@ -98,7 +101,9 @@ def main():
     wagon_probe = (delivery / "Build98ClassicPassiveWagonSafProbe.cs").read_text(encoding="utf-8-sig")
     board_font_probe = (delivery / "Build98ClassicBoardFontSafProbe.cs").read_text(encoding="utf-8-sig")
     route_probe = (delivery / "Build98ClassicRoutePairSafProbe.cs").read_text(encoding="utf-8-sig")
-    source.write_text("\n".join((probe.replace(marker, dispatch), baked_probe, cross_probe, wagon_probe, board_font_probe, route_probe)),
+    powered_signal_route = (delivery / "Build98ClassicPoweredSignalRouteSafProbe.cs").read_text(encoding="utf-8-sig")
+    source.write_text("\n".join((probe.replace(marker, dispatch), baked_probe, cross_probe, wagon_probe,
+                                 board_font_probe, route_probe, powered_signal_route)),
                       encoding="utf-8")
     receipt = {
         "generatedActivity": str(args.activity.resolve()),
@@ -174,6 +179,10 @@ def main():
                    B98_CLASSIC_ROUTE_ARCHIVE_BASELINE=str(int(args.route_archive_baseline)))
         receipt["routePairFixture"] = fixture
         receipt["routePairFixtureSha256"] = hashlib.sha256((Path(fixture) / "fixture.json").read_bytes()).hexdigest()
+    if args.powered_signal_route_plan:
+        env["B98_CLASSIC_POWERED_SIGNAL_ROUTE"] = str(args.powered_signal_route_plan.resolve())
+        receipt.update(poweredSignalRoutePlan=env["B98_CLASSIC_POWERED_SIGNAL_ROUTE"],
+                       poweredSignalRoutePlanSha256=hashlib.sha256(args.powered_signal_route_plan.read_bytes()).hexdigest())
     (source_out / "generated-methods.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
     command = [sys.executable, "-B", str(runner), "--source", str(source),
                "--candidate", str(args.desktop_runtime), "--out", str(args.out)]

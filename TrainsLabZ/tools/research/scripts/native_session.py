@@ -109,7 +109,19 @@ def vehicle(data, prefix, end):
     }
 
 
-def decode_session(path, *, include_evidence=False):
+def check_editor_trailer(data, trailer, end, count, train):
+    # TrainControls9 writes 112 manager bytes, the two marker words, a vehicle
+    # state pass, then the 9 final manager bytes. Mirror NativeTrainTrailer93.
+    if end - trailer < 112 + len(BLOCK) + 9:
+        raise ValueError(f'Truncated TrainControls9 trailer for train {train} at {trailer}')
+    if data[trailer + 112:trailer + 112 + len(BLOCK)] != BLOCK:
+        raise ValueError(f'Invalid TrainControls9 marker for train {train} at {trailer + 112}')
+    selected = word(data, end - 4)
+    if selected != END and selected >= count:
+        raise ValueError(f'Invalid TrainControls9 selected vehicle {selected} for train {train}')
+
+
+def decode_session(path, *, include_evidence=False, require_editor_trailer=False):
     data = Path(path).read_bytes()
     start, end = list(profile_packets(data, 3))[2]
     blocks = [match.start() for match in re.finditer(re.escape(BLOCK), data)]
@@ -117,7 +129,8 @@ def decode_session(path, *, include_evidence=False):
     if start != end:
         for offset, payload, payload_end in records(data, start, end):
             bounds(payload, 12, payload_end)
-            if word(data, payload) != 0xcaffa1da or word(data, payload + 4) not in (7, 9):
+            version = word(data, payload + 4)
+            if word(data, payload) != 0xcaffa1da or version not in (7, 9):
                 raise ValueError(f'Unsupported TrainControls layout at {payload}')
             count = word(data, payload + 8)
             if not count or count > 1000000:
@@ -130,6 +143,8 @@ def decode_session(path, *, include_evidence=False):
                 if include_evidence:
                     member['profileEvidence'] = evidence
                 vehicles.append(member)
+            if require_editor_trailer and version == 9:
+                check_editor_trailer(data, prefix, payload_end, count, word(data, offset - 4))
             predecessor = bisect.bisect_left(blocks, vehicles[0]['nameOffset'])
             trains.append(dict(sourceBlock=blocks[predecessor - 1] if predecessor else -1,
                                sourceTrainOffset=offset, declaredVehicles=count, vehicles=vehicles))

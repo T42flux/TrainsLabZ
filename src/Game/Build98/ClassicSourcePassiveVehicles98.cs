@@ -9,7 +9,7 @@ namespace TrainzLab.Assets;
 
 public static partial class ClassicSourceGroundTextures98
 {
-    internal static class RawPassiveVehicle
+    internal static class RawOrdinaryVehicle
     {
         private static readonly HashSet<string> Metadata = new(StringComparer.Ordinal)
         {
@@ -20,12 +20,12 @@ public static partial class ClassicSourceGroundTextures98
         };
         private static readonly HashSet<string> CarFields = new(StringComparer.Ordinal)
         {
-            "engine", "mass", "enginespec", "bogeys", "bogey", "bogey-1", "asset-filename", "mesh-table",
+            "engine", "real-engine", "mass", "enginespec", "bogeys", "bogey", "bogey-1", "asset-filename", "mesh-table",
             "max-coupler-gap", "max-coupler-compression-stress", "max-coupler-expansion-stress", "max-couple-velocity",
         };
         private static readonly HashSet<string> BogeyFields = new(StringComparer.Ordinal)
         {
-            "asset-filename", "mesh-table", "direct-drive",
+            "asset-filename", "mesh-table", "direct-drive", "animdist",
         };
         private static readonly HashSet<string> EngineFields = new(StringComparer.Ordinal)
         {
@@ -33,7 +33,7 @@ public static partial class ClassicSourceGroundTextures98
         };
 
         internal sealed record Owner(string Kind, SurveyorNativeKuid Key, string Name, Dictionary<string, object> Config,
-            SurveyorNativeKuid? Engine, SurveyorNativeKuid[] Bogeys);
+            SurveyorNativeKuid? Engine, SurveyorNativeKuid[] Bogeys, bool Powered = false);
 
         internal sealed record Source(Owner Owner, Dictionary<string, byte[]> Members, string? Dsid);
 
@@ -80,12 +80,17 @@ public static partial class ClassicSourceGroundTextures98
             }
             if (kind == "bogey")
             {
-                if (RawSpline.Integer(config, "direct-drive") != 0)
-                    throw new InvalidDataException("Direct-drive bogey requires its own runtime support: " + key);
+                if (RawSpline.Integer(config, "direct-drive") is not (0 or 1))
+                    throw new InvalidDataException("Raw Classic bogey has an invalid direct-drive flag: " + key);
+                if (config.TryGetValue("animdist", out var distance)) _ = RawSpline.Number(distance, "animdist");
                 return new(kind, key, name, config, null, []);
             }
-            if (config.TryGetValue("engine", out var powered) && powered is not 0)
-                throw new InvalidDataException("Raw Classic traincar requires an unpowered original vehicle: " + key);
+            bool powered = config.TryGetValue("engine", out var engineFlag) && engineFlag is not 0;
+            if (powered && PreparedElectricVehicle98.Number(native, "engine") != 1)
+                throw new InvalidDataException("Raw Classic traincar requires engine 0 or the supported powered diesel flag 1: " + key);
+            if (config.ContainsKey("real-engine") &&
+                (!powered || PreparedElectricVehicle98.Number(native, "real-engine") is not (0 or 1)))
+                throw new InvalidDataException("Raw Classic real-engine flag requires a basic powered diesel and a binary value: " + key);
             if (PreparedElectricVehicle98.Number(native, "mass") <= 0)
                 throw new InvalidDataException("Raw Classic traincar needs a positive original mass: " + key);
             foreach (string field in CarFields)
@@ -99,7 +104,7 @@ public static partial class ClassicSourceGroundTextures98
             var expectedDeps = bogeys.Append(engine).Select(value => value.ToString()).ToHashSet(StringComparer.Ordinal);
             if (declared.Concat(Dependencies(config, "optional-kuid-table")).Any(dependency => !expectedDeps.Contains(dependency)))
                 throw new InvalidDataException("Raw Classic traincar has dependencies outside its exact engine and bogeys: " + key);
-            return new(kind, key, name, config, engine, bogeys);
+            return new(kind, key, name, config, engine, bogeys, powered);
         }
 
         private static SurveyorNativeKuid[] ReadBogeys(Dictionary<string, object> config, SurveyorNativeKuid key)
@@ -164,7 +169,15 @@ public static partial class ClassicSourceGroundTextures98
             int remainingBytes, CancellationToken cancellation)
         {
             var owner = body.Owner;
-            var engine = source[owner.Engine!.Value];
+            var engineKey = owner.Engine!.Value;
+            var engine = source[engineKey];
+            byte[] engineConfig = engine.Members["config.chump"];
+            if (owner.Powered)
+            {
+                if (engine.Owner.Config.GetValueOrDefault("kuid") is not SurveyorNativeKuid exact || exact != engineKey)
+                    throw new InvalidDataException("Raw Classic diesel requires a complete exact KUID in its Engine config: " + engineKey);
+                _ = PreparedPassiveEngine98.ReadOriginal(engineConfig, engineKey, engineKey, diesel: true);
+            }
             var trucks = owner.Bogeys.Select(requested => source[requested]).ToArray();
             var key = owner.Key;
             string label = FormattableString.Invariant($"{key.User}-{key.Content}-{key.Version}");
@@ -212,7 +225,8 @@ public static partial class ClassicSourceGroundTextures98
                     requested = Wire(owner.Bogeys[i]), source = Wire(truck.Owner.Key), attachmentGl = seat.Position,
                     orientationTrainz = seat.Orientation, sourceMesh = truckModel.Path, sourceMeshSha256 = truckModel.Sha256,
                     bones = Array.Empty<object>(), groundTrainz = ground, parts = truckModel.Parts,
-                    animation = (string?)null, directDrive = 0, animationDistanceM = 0, animationFrames = 0,
+                    animation = (string?)null, directDrive = RawSpline.Integer(truck.Owner.Config, "direct-drive"),
+                    animationDistanceM = 0, animationFrames = 0,
                     animationSha256 = (string?)null,
                 };
             }
@@ -224,14 +238,16 @@ public static partial class ClassicSourceGroundTextures98
             var manifest = new Dictionary<string, object>(StringComparer.Ordinal)
             {
                 ["schema"] = "trainzlab-local-vehicle-preparation/2", ["kuid"] = Wire(key), ["name"] = owner.Name,
-                ["massKg"] = PreparedElectricVehicle98.Number(bodyConfig, "mass"), ["enginespec"] = Wire(owner.Engine.Value),
-                ["engineProvider"] = Wire(engine.Owner.Key), ["engineConfigSha256"] = Hash(engine.Members["config.chump"]),
+                ["massKg"] = PreparedElectricVehicle98.Number(bodyConfig, "mass"), ["enginespec"] = Wire(engineKey),
+                ["engineConfigSha256"] = Hash(engineConfig),
                 ["origin"] = Text(owner.Config, "origin") ?? "", ["company"] = Text(owner.Config, "company") ?? "",
                 ["description"] = Text(owner.Config, "description") ?? "", ["materials"] = materialRows, ["meshesSha256"] = Hash(meshBank),
                 ["bodyLevels"] = new[] { new { threshold = 0, source = bodyModel.Path, sourceMeshSha256 = bodyModel.Sha256, parts = bodyModel.Parts } },
                 ["bogeys"] = bogeys, ["frontCouplerM"] = front, ["rearCouplerM"] = rear,
                 ["nativePlacement"] = PreparedFreshNativeStock98.Placement, ["sources"] = provenance,
             };
+            if (owner.Powered) manifest.Add("powered", true);
+            else manifest.Add("engineProvider", Wire(engine.Owner.Key));
             if (bumpBank.Length != 0)
             {
                 byte[] tangents = bumpBank.ToArray();

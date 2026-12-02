@@ -11,7 +11,9 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 
 from audit_trainz22_route_sources98 import restricted
+from bind_classic_profile_rules98 import bind_rules
 from build_external_route_splines98 import export_geometry, track_members
+from classic_route_bridge_lanes98 import bind_bridge_lanes, verify_bridge_projection, wire_key
 from build_route_catalogues98 import main as build_catalogues
 from import_local_kuid98 import config_key, label, read_config, reparse, scalar, scan_cdp, scan_folder
 from normalize_local_route_track98 import normalize_track
@@ -21,6 +23,7 @@ from prepare_external_route_geometry98 import native_inputs
 from prepare_external_route_ground98 import installed_ground, prepare as prepare_paint
 from prepare_fresh_session_bundles98 import digest, encoded
 from prepare_legacy_route_import98 import MAX_BUILD, source_members, train_usage
+from prepare_classic_profile_vehicle_inputs98 import bind_profile_vehicles
 from prepare_route_authored_population98 import prepare_population
 from prepare_runtime_scene_package98 import prepare as seal
 from stage_prepared_classic_playtest98 import sha
@@ -93,16 +96,14 @@ def spline_roles(assets, links):
     registered = {name: read(assets / name / "spline_assets.json") for name in layers}
     roles, missing = {}, []
     for key, count in sorted(Counter(key for _, key in links.values()).items()):
-        user, content, revision = key.split(":")
-        candidates = [key]
-        if int(user) < 0 and revision == "127":
-            candidates.append(f"{user}:{content}")
-        source = next(((name, data[k]) for k in candidates for name, data in registered.items() if k in data), None)
-        if source is None or source[1]["class"] not in SPLINE_FILES or not source[1].get("configSummary"):
+        candidates = (key, wire_key(key))
+        source = next(((name, k, data[k]) for k in candidates for name, data in registered.items() if k in data), None)
+        if (source is None or source[2]["class"] not in (*SPLINE_FILES, "bridge") or
+                not source[2].get("configSummary") or not source[2].get("meshes")):
             missing.append(key)
             continue
-        name, row = source
-        roles[key] = dict(bindingKuid=key, spanCount=count, status="readable-config", role=row["class"],
+        name, catalogue_key, row = source
+        roles[key] = dict(bindingKuid=key, catalogueKey=catalogue_key, spanCount=count, status="readable-config", role=row["class"],
                           roleEvidence="exact installed spline declaration", config=row["configSummary"],
                           bridgeChildIds=[], source=name + "/spline_assets.json")
     return roles, missing
@@ -114,18 +115,22 @@ def profile_inputs(path):
     clock_start, clock_end = packets[-1]
     if len(raw) - clock_end != clock_end - clock_start or raw[clock_start:clock_end] != raw[clock_end:]:
         raise ValueError("Profile does not retain the matching native clock suffix")
-    native = decode_session(path / "profile.dat", include_evidence=True)
+    native = decode_session(path / "profile.dat", include_evidence=True, require_editor_trailer=True)
     semantics = session_inventory(path)
     return native, semantics
 
 
-def authored_banks(assets, route, map_id, route_key, profile_key, profile_id, config, bundle, ceiling, semantics):
+def authored_banks(assets, route, map_id, route_key, profile_key, profile_id, config, bundle, ceiling, semantics,
+                   contacts, bound_rules):
     prefix = f"maps/{map_id}/authored"
     title, description = scalar(config, "username"), scalar(config, "description", "")
+    descriptors, programs, native_programs, categories = bound_rules
+    count = len(descriptors)
+    native_count = sum("blockedProgramKey" in row for row in descriptors)
     dat = bundle / "session/profile.dat"
     source_sha = sha(dat)
     placement, inputs, train_count, vehicle_count = prepare_population(
-        route, map_id, dat, profile_key, semantics, dict().__getitem__)
+        route, map_id, dat, profile_key, semantics, contacts.__getitem__)
     parts = {}
 
     def emit(name, data):
@@ -138,7 +143,7 @@ def authored_banks(assets, route, map_id, route_key, profile_key, profile_id, co
     place, initial = emit("placement.json", placement), emit("vehicle-inputs.json", inputs)
     inventory = emit("inventory.json", encoded(dict(schema="original-authored-sessions/1", routes={
         map_id: dict(defaultSession=profile_id, sessions=[dict(id=profile_id, kuid=profile_key, name=title,
-            description=description, trainCount=train_count, vehicleCount=vehicle_count, ruleCount=0,
+            description=description, trainCount=train_count, vehicleCount=vehicle_count, ruleCount=count,
             unresolvedRules=0, tutorial=False)])})))
     placements = emit("placements.json", encoded(dict(schema="original-authored-session-placements/1", profiles=[
         dict(mapId=map_id, id=profile_id, kuid=profile_key, sourceSha256=source_sha, identityCeiling=ceiling,
@@ -147,12 +152,17 @@ def authored_banks(assets, route, map_id, route_key, profile_key, profile_id, co
     data = emit("session.json", encoded(dict(schema="original-authored-session/1", id=profile_id,
         kuid=profile_key, name=title, routeKuid=route_key, sourceSha256=source_sha, config={}, semantics=semantics)))
     entry = dict(sessionId=profile_id, route=map_id, routeKuid=route_key, kuid=profile_key, name=title,
-        sourceSha256=source_sha, dataPath=data, dataSha256=parts[data], ruleCount=0, compiledRules=0, blockedRules=0,
-        roots=[], objectiveRoots=[], terminalRules=[], containerRules=[], waitRules=[], rules=[])
+        sourceSha256=source_sha, dataPath=data, dataSha256=parts[data], ruleCount=count, compiledRules=count-native_count,
+        blockedRules=native_count,
+        roots=semantics["roots"], **categories, rules=descriptors)
+    if descriptors:
+        entry.update(treeVersion=semantics["scenarioTreeVersion"],
+                     classes=sorted({row["scriptClass"] for row in descriptors}),
+                     programRefs=[program["programKey"] for program in programs])
     entry["contentSha256"] = digest(encoded(entry))
-    compiled = dict(schema="avd-m5-compiled-sessions/1", sessions=[entry], programs=[], blockedPrograms=[],
-        coverage=dict(catalogSchema="original-authored-sessions/1", ok=True, sessionCount=1, ruleCount=0,
-                      compiledRules=0, blockedRules=0))
+    compiled = dict(schema="avd-m5-compiled-sessions/1", sessions=[entry], programs=programs, blockedPrograms=native_programs,
+        coverage=dict(catalogSchema="original-authored-sessions/1", ok=True, sessionCount=1, ruleCount=count,
+                      compiledRules=count-native_count, blockedRules=native_count))
     compiled["contentSha256"] = digest(encoded(compiled))
     programs = emit("programs.json", encoded(compiled))
     return [assets / path for path in (inventory, placements, programs)], source_sha
@@ -227,16 +237,22 @@ def prepare(options):
             gaps["missing spline catalogue KUIDs"] = missing_splines
         if missing := needed_paint - paint.keys():
             gaps["missing exact groundtexture KUIDs"] = sorted(missing)
-        if bridges:
-            gaps["source bridge lane owners need their exact prepared specifications"] = sorted(bridges)
+        bridge_lanes, bridge_specs = {}, {}
+        if bridges and not missing_splines:
+            try:
+                bridge_lanes, bridge_specs = bind_bridge_lanes(stock, raw, links, bridges, roles)
+            except (OSError, ValueError, KeyError) as error:
+                gaps["source bridge lane owners"] = str(error)
         if trains := train_usage(route_bank["mapfile.trc"], {handle: key for handle, (_, key) in links.items()}):
             gaps["map train owners need domain-specific preparation"] = trains
-        if profile["trains"]:
-            gaps["profile train owners need prepared vehicle contact data"] = sorted({
-                label(tuple(car["kuid"])) for train in profile["trains"] for car in train["vehicles"]})
-        if semantics["rules"]:
-            gaps["profile rules need compiled program providers"] = sorted({
-                f'{rule["kuid"]}:{rule["revision"]}' for rule in semantics["rules"]})
+        contacts, companions, missing_vehicles = bind_profile_vehicles(
+            profile, getattr(options, "vehicle_package", ()), home, Path(scratch))
+        if missing_vehicles:
+            gaps["missing exact prepared profile traincar KUIDs"] = missing_vehicles
+        try:
+            bound_rules = bind_rules(stock, semantics)
+        except ValueError as error:
+            gaps["profile rules"] = str(error)
         if semantics["objects"]:
             gaps["profile-local object membership needs prepared bindings"] = sorted({
                 row["kuid"] for row in semantics["objects"]})
@@ -256,12 +272,22 @@ def prepare(options):
             raise ValueError("Classic route/profile preparation has unresolved inputs:\n" + json.dumps(gaps, indent=2))
 
         geometry = Path(scratch) / "projected"
-        export_geometry(sources, track, geometry, roles, bridge_lanes={})
+        export_geometry(sources, track, geometry, roles, bridge_lanes=bridge_lanes)
         for path in geometry.iterdir():
             path.rename(route / path.name)
         handles = read(route / "link_handles.json")
         if handles["unbound"] or {row["handle"] for row in handles["links"]} != set(links):
             raise ValueError("Projected rail did not retain every original link handle")
+        active_classes = {row["class_"] for row in handles["links"]}
+        other_spline_members = {stem: stem + ".bin" for kind, stem in SPLINE_FILES.items()
+                                if kind != "rail" and kind in active_classes}
+        bridge_manifest = {}
+        if bridges:
+            verify_bridge_projection(raw, links, roles, bridge_lanes, handles, read(route / "curve_geometry.json"))
+            spec_file = route / "source_bridge_specs.json"
+            write_json(spec_file, dict(schema="source-bridge-specs/1",
+                                       routes={map_id: digest(raw)}, specs=bridge_specs))
+            bridge_manifest = dict(externalBridgeSpecs98=dict(manifestSha256=sha(spec_file)))
 
         paint_dir = route / "external-ground-catalogue"
         prepare_paint(SimpleNamespace(source=sources, prepared=route, assets=stock, output=paint_dir),
@@ -272,13 +298,14 @@ def prepare(options):
             sourceRoute=dict(kuid=route_kuid, revision=route_key[2], config="native-source/route"), routePreparationOnly98=True,
             terrain="terrain.bin", track="track.bin", scenery="scenery.bin", consists="consists.bin", bridges2="bridges2.bin",
             linkHandles="link_handles.json", connectorPolicy="explicit", splineIdentityModel="record-prefix",
-            linkVerdicts=[], trackMaterials=style_materials, **({"water": water} if water else {}),
+            linkVerdicts=[], trackMaterials=style_materials, **({"water": water} if water else {}), **bridge_manifest, **other_spline_members,
             splineClasses={key: dict(file=stem + ".bin", stylesFile=stem + "_styles.bin") for key, stem in SPLINE_FILES.items()},
             externalGroundCatalogue98=dict(manifestSha256=sha(paint_dir / "manifest.json"),
                                            sourceGndSha256=digest(route_bank["mapfile.gnd"]))))
         _, frames = validate_trk(raw)
         catalogues, dat_sha = authored_banks(assets, route, map_id, route_kuid, profile_kuid, profile_id,
-                                             profile_config, bundle, max(frame[2] for frame in frames), semantics)
+                                             profile_config, bundle, max(frame[2] for frame in frames), semantics,
+                                             contacts, bound_rules)
         configs = Path(scratch) / "explicit-configs"
         configs.mkdir()
         build_catalogues(["--assets", str(assets), "--map", map_id, "--world-environment", str(options.environment),
@@ -301,7 +328,8 @@ def prepare(options):
         plan = home / "plan.json"
         write_json(plan, dict(schema="trainzlab-classic-playtest-input/1", assets="source", map=map_id, kuid=route_kuid,
             mapSha256=sha(route / "manifest.json"), cataloguesSha256=sha(route / "route-catalogues.json"), sidecars={},
-            editorDescriptors={descriptor.relative_to(assets).as_posix(): sha(descriptor)}))
+            editorDescriptors={descriptor.relative_to(assets).as_posix(): sha(descriptor)},
+            **({"kuidPackages": companions} if companions else {})))
         package = seal(plan, home / "scene")
         write_json(home / "result.json", dict(map=map_id, routeKuid=route_kuid, profileKuid=profile_kuid, session=profile_id,
             datSha256=dat_sha, nativeMap={name: digest(data) for name, data in route_bank.items()},
@@ -319,7 +347,7 @@ def main():
     parser.add_argument("--map-id", required=True)
     for name in ("assets", "environment", "track-materials"):
         parser.add_argument("--" + name, type=Path, required=True)
-    for name in ("paint-source", "config-source"):
+    for name in ("paint-source", "config-source", "vehicle-package"):
         parser.add_argument("--" + name, type=Path, action="append", default=[])
     try:
         result = prepare(parser.parse_args())

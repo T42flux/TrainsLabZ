@@ -1986,6 +1986,8 @@ def main():
     parser.add_argument("--red-corona-archive", type=Path, help="Local original ts12h.ja for the legacy red corona")
     parser.add_argument("--route-environment", type=Path, help="Authored Classic route environment JSON for a map and profile pair")
     parser.add_argument("--route-track-materials", type=Path, help="Installed renderer material assignments for that Classic route")
+    parser.add_argument("--vehicle-package", type=Path, action="append", default=[], metavar="FILE.tlkuid",
+                        help="Exact prepared traincar package for a Classic route's authored profile; repeat as needed")
     parser.add_argument("sources", nargs="+", type=Path, help="Local folders, .cdp/.cdp2 files or .ja archives")
     args = parser.parse_args()
     destination = args.package or args.package_folder
@@ -1993,6 +1995,8 @@ def main():
         parser.error("--prepared-traincar requires one vehicle directory and --package or --package-folder")
     selected_vehicle = args.vehicle or args.powered_vehicle
     route_requested = args.route_environment is not None or args.route_track_materials is not None
+    if args.vehicle_package and not route_requested:
+        parser.error("--vehicle-package requires a Classic route import")
     if route_requested:
         if args.route_environment is None or args.route_track_materials is None:
             parser.error("Classic route import requires --route-environment and --route-track-materials")
@@ -2015,7 +2019,8 @@ def main():
         if route_requested:
             from import_classic_route_pair98 import import_pair
             rows = [import_pair(paths, state, assets, args.route_environment, args.route_track_materials,
-                                destination.absolute() if destination else None, archive=args.package is not None)]
+                                destination.absolute() if destination else None, archive=args.package is not None,
+                                vehicle_package=args.vehicle_package)]
         elif args.prepared_traincar:
             rows = [package_prepared_traincar(paths[0], destination.absolute(), directory=args.package_folder is not None)]
         elif selected_vehicle:

@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 import struct
 from tempfile import TemporaryDirectory
-from zipfile import ZipFile, ZIP_DEFLATED
+from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
 from stage_inherited_candidate98 import walk_stage
 
@@ -78,6 +78,12 @@ def describe_vehicle(root):
     return dict(schema="trainzlab-prepared-kuid/1", assets=[row], members=members), files
 
 
+def _write_member(output, name, data):
+    entry = ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+    entry.create_system = 0
+    output.writestr(entry, data, compress_type=ZIP_DEFLATED)
+
+
 def write_package(destination, descriptor, files):
     if destination.suffix.casefold() != ".tlkuid" or destination.exists() or destination.is_symlink():
         raise ValueError("Choose a new .tlkuid destination")
@@ -86,14 +92,14 @@ def write_package(destination, descriptor, files):
         raise ValueError("Prepared package manifest exceeds 4 MiB")
     with TemporaryDirectory(dir=destination.parent, prefix=".prepared-vehicle-") as scratch:
         archive = Path(scratch) / "vehicle.tlkuid"
-        with ZipFile(archive, "w", compression=ZIP_DEFLATED) as output:
-            output.writestr("package.json", body)
+        with ZipFile(archive, "w") as output:
+            _write_member(output, "package.json", body)
             for name, path in files.items():
                 data = path.read_bytes()
                 expected = descriptor["members"][name]
                 if len(data) != expected["size"] or sha256(data).hexdigest() != expected["sha256"]:
                     raise ValueError(f"Prepared traincar member changed during packaging: {name}")
-                output.writestr(name, data)
+                _write_member(output, name, data)
         if archive.stat().st_size > 256 * MIB:
             raise ValueError("Prepared archive exceeds 256 MiB")
         if os.name == "nt":

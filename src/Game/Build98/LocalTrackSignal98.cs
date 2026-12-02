@@ -13,6 +13,7 @@ internal sealed record LocalTrackSignal98(string Root, LocalTrackSignal98.Lamp[]
     Dictionary<int, int[]> Aspects, JsonElement Config)
 {
     internal sealed record Lamp(int Index, Vector3 Position, Vector3 Facing, string Texture);
+    internal TracksideWorldName98? WorldName98 { get; init; }
 
     internal string TexturePath(Lamp lamp) => Path.Combine(Root, lamp.Texture["addons/".Length..]);
 
@@ -84,7 +85,13 @@ public static partial class AssetLoader
                 throw new InvalidDataException("Unsupported authored local signal option.");
             config.Add(option.Name, JsonValue.Create(number));
         }
-        return new(root, lamps.ToArray(), aspects, JsonSerializer.SerializeToElement(config));
+        TracksideWorldName98? worldName = null;
+        if (row.TryGetProperty("nameEffect", out var nameEffect))
+        {
+            if (buffer) throw new InvalidDataException("The local rail buffer has no authored name effect receiver.");
+            worldName = TracksideWorldName98.Read(nameEffect);
+        }
+        return new(root, lamps.ToArray(), aspects, JsonSerializer.SerializeToElement(config)) { WorldName98 = worldName };
     }
 }
 #endif

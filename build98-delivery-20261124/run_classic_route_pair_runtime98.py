@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+from zipfile import ZipFile
 
 from run_prepared_scene_root_inbox98 import window_source
 
@@ -19,15 +20,21 @@ def main():
         parser.add_argument(name, type=Path)
     parser.add_argument("phase", choices=("admit", "edit", "resume"))
     parser.add_argument("--already-queued", action="store_true", help="Use the exact folder already queued by the normal host CLI")
+    parser.add_argument("--inbox-archive", type=Path, help="Drop the matching scene ZIP in the ordinary Windows inbox")
     parser.add_argument("--water-proof", type=Path, help="Check the independent wet-route oracle and its GPU water batches")
+    parser.add_argument("--clock-proof", type=Path, help="Check the clock set by the imported session rule in Driver")
+    parser.add_argument("--train-count", type=int, help="Verify the source train count at admission, F2 and cold Resume")
     options = parser.parse_args()
     stage, prepared, state, output = [getattr(options, field).resolve()
                                       for field in ("stage", "prepared", "state", "output")]
     output.mkdir()
-    package = prepared if options.already_queued else prepared / "scene"
-    if options.already_queued:
+    if options.already_queued and options.inbox_archive is not None:
+        raise ValueError("Choose already queued input or an inbox archive")
+    direct = options.already_queued or options.inbox_archive is not None
+    package = prepared if direct else prepared / "scene"
+    if direct:
         queue = state / "authored-state/UserData/editing/kuid-inbox/prepared-scenes"
-        if package.parent != queue or not package.is_dir():
+        if not package.is_dir() or (options.already_queued and package.parent != queue):
             raise ValueError("Use the actual prepared scene folder from the isolated CLI state")
         scene = json.loads((package / "scene.json").read_bytes())
         route = package / "maps" / scene["map"]
@@ -45,12 +52,63 @@ def main():
     if options.phase != "resume":
         if not options.already_queued:
             state.mkdir()
-            shutil.copytree(package, state / "authored-state/UserData/editing/kuid-inbox/converted-pair")
+            inbox = state / "authored-state/UserData/editing/kuid-inbox"
+            if options.inbox_archive is None:
+                shutil.copytree(package, inbox / "converted-pair")
+            else:
+                archive = options.inbox_archive.resolve()
+                with ZipFile(archive) as source_zip:
+                    if sha256(source_zip.read("scene.json")).hexdigest() != receipt["sceneSha256"]:
+                        raise ValueError("The inbox ZIP has a different scene receipt")
+                inbox.mkdir(parents=True)
+                shutil.copyfile(archive, inbox / archive.name)
         (state / "authored-source.json").write_text(json.dumps(dict(
             datSha256=receipt["datSha256"], packaged=dict(hash=receipt["sceneSha256"]))), encoding="utf-8")
 
     base = window_source(output) if visible else HERE / "Build98PreparedAuthoredSessionProbe.cs"
     source = base.read_text(encoding="utf-8-sig")
+    if visible:
+        resolve = "            assets = PreparedRuntimeScenes98.Resolve(stock, state);"
+        if source.count(resolve) != 1:
+            raise ValueError("Prepared scene resolver anchor changed")
+        source = source.replace(resolve, resolve + '''
+            if (assets == stock)
+                foreach (var entry in DebugLog.Snapshot().Where(row => row.Source == "prepared-runtime-scene"))
+                    Console.Error.WriteLine(entry.Message);''')
+    if options.train_count is not None and options.train_count < 0:
+        raise ValueError("The expected source train count must be nonnegative")
+    if visible and options.train_count is not None:
+        count_check = "world.Trains.Count == (powered ? 1 : 0)"
+        cold_pass = "                Pass(step, new { previous.Process, reader"
+        if source.count(count_check) != 1 or source.count(cold_pass) != 1:
+            raise ValueError("Authored population check anchor changed")
+        source = source.replace(count_check, f"world.Trains.Count == {options.train_count}")
+        source = source.replace(cold_pass, f'''                Require(((TrainSim)Get(window, "_sim")!).Trains.Count == {options.train_count},
+                    "Cold Resume published a different number of authored trains.");
+''' + cold_pass)
+    if options.clock_proof:
+        oracle = json.loads(options.clock_proof.read_bytes())
+        if not visible or oracle["scene"] != receipt["sceneSha256"] or oracle["profileDat"] != receipt["datSha256"]:
+            raise ValueError("Clock check requires a matching authored package and visible Driver phase")
+        target = int(oracle["hour"]) * 60 + int(oracle["minute"])
+        marker = '            Until("Main Menu opens"'
+        method = f'''            void CheckImportedClock(string mode)
+            {{
+                var environment = Get(window, "_environment")!;
+                double Hours() => (double)Get(environment, "TimeOfDayHours")!;
+                Until(mode + " applies the imported clock rule", () =>
+                    Math.Floor(Hours() * 60 + .001) == {target});
+                Pass(mode + " runs the matching imported time rule", new {{ hour = Hours(), rule = ClockRule() }});
+            }}
+'''
+        for old, replacement in [
+            (marker, method + marker),
+            ("                Pass(step, new { driverScene.Assets.MapId", '                CheckImportedClock("F2");\n'),
+            ("                Pass(step, new { previous.Process, reader", '                CheckImportedClock("Resume");\n'),
+        ]:
+            if source.count(old) != 1:
+                raise ValueError("Authored rule check anchor changed")
+            source = source.replace(old, replacement if old == marker else replacement + old)
     if options.water_proof:
         if not visible:
             raise ValueError("Water rendering checks require an edit or resume window")
@@ -88,9 +146,13 @@ def main():
             if source.count(old) != 1:
                 raise ValueError(f"Water test anchor changed: {old}")
             source = source.replace(old, new)
-    if visible and options.already_queued:
-        source = source.replace("int x = work.Left + (work.Right - work.Left - width) / 2;",
-                                "int x = work.Left + 12;")
+    if visible and direct:
+        slot = os.environ.get("B98_FUNCTIONAL_WINDOW_SLOT", "left")
+        if slot not in ("left", "center", "right"):
+            raise ValueError(f"Invalid functional window slot: {slot}")
+        if slot != "center":
+            x = "work.Left + 12" if slot == "left" else "work.Right - width - 12"
+            source = source.replace("int x = work.Left + (work.Right - work.Left - width) / 2;", f"int x = {x};")
         source = source.replace('                Click("main-routes");', '''                Click("main-content");
                 Until("Imported Content finishes reading the queued routes", () =>
                     Control("imported98-section-5") is not null &&
@@ -111,6 +173,11 @@ def main():
         source = source.replace(json.dumps(previous), json.dumps(actual))
     if not visible:
         source = source.replace("wire.Track.RawLinks.Count == 1", f'wire.Track.RawLinks.Count == {receipt["sourceLinks"]}')
+        if options.train_count is not None:
+            marker = "selected.Consists.Count == (powered ? 1 : 0)"
+            if source.count(marker) != 1:
+                raise ValueError("Authored population admission check anchor changed")
+            source = source.replace(marker, f"selected.Consists.Count == {options.train_count}")
     production_probe = output / "RoutePairRuntimeProbe.cs"
     production_probe.write_text(source, encoding="utf-8")
 
@@ -123,6 +190,7 @@ def main():
     (output / "inputs.json").write_text(json.dumps(dict(
         stage=str(stage), dllSha256=sha256((stage / "TrainzLab.dll").read_bytes()).hexdigest(),
         phase=options.phase, package=receipt["sceneSha256"], profile=receipt["datSha256"],
+        inboxArchiveSha256=sha256(options.inbox_archive.read_bytes()).hexdigest() if options.inbox_archive else None,
         sourceSha256=sha256(production_probe.read_bytes()).hexdigest()), indent=2), encoding="utf-8")
     with (output / "build.log").open("wb") as log:
         subprocess.run([dotnet, csc, "-nologo", "-noconfig", "-target:exe", "-langversion:12.0", "-nullable:enable",

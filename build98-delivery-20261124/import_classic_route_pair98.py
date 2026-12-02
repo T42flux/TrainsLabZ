@@ -191,7 +191,7 @@ def queue(scene, state, receipt, scene_hash):
         return target, "queued-for-restart"
 
 
-def import_pair(paths, state, assets, environment, track_materials, destination, *, archive=False):
+def import_pair(paths, state, assets, environment, track_materials, destination, *, archive=False, vehicle_package=()):
     document = json.loads(environment.read_bytes())
     map_id = document.get("map") if isinstance(document, dict) else None
     if not isinstance(map_id, str) or not MAP_ID.fullmatch(map_id):
@@ -217,7 +217,7 @@ def import_pair(paths, state, assets, environment, track_materials, destination,
         options = SimpleNamespace(map_source=map_folder, profile_source=profile_folder, output=output,
                                   map_id=map_id, assets=assets, environment=environment,
                                   track_materials=track_materials, paint_source=paint_folders,
-                                  config_source=sorted(water_sources))
+                                  config_source=sorted(water_sources), vehicle_package=vehicle_package)
         with redirect_stdout(sys.stderr):
             proof = prepare(options)
         scene = output / "scene"

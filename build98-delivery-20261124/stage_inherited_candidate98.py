@@ -1,12 +1,33 @@
 """Stage a Windows test revision while retaining tested content by hardlink."""
 
 import argparse
+import errno
 from hashlib import sha256
 import json
 import os
 from pathlib import Path
 import re
+import shutil
 import stat
+
+
+def inherit_file(source, target):
+    try:
+        os.link(source, target)
+        return True
+    except OSError as error:
+        if error.errno != errno.EMLINK and getattr(error, 'winerror', None) != 1142:
+            raise
+    with source.open('rb') as original, target.open('xb') as copy:
+        shutil.copyfileobj(original, copy)
+    with source.open('rb') as original, target.open('rb') as copy:
+        while True:
+            chunk = original.read(1024 * 1024)
+            if chunk != copy.read(1024 * 1024):
+                raise ValueError(f'Inherited copy differs from {source}')
+            if not chunk:
+                break
+    return False
 
 
 def walk_stage(base):
@@ -71,6 +92,7 @@ def stage(root, revision, previous, regenerate_fresh_sessions=False, replace_ori
         manifest["desktopRuntimeSha256"] = runtime_files
     target.mkdir()
     count = 0
+    copied = []
     if driver_vehicle_types is not None:
         from stage_driver_vehicle_types98 import MEMBER as driver_types_member, install as install_driver_types
 
@@ -98,16 +120,20 @@ def stage(root, revision, previous, regenerate_fresh_sessions=False, replace_ori
                 or name.startswith("compiled-sessions-create-")
             ):
                 continue
-            os.link(source / name, dest / name)
-            count += 1
+            if inherit_file(source / name, dest / name):
+                count += 1
+            else:
+                copied.append((relative / name).as_posix())
     for name in runtime_files:
         if name == "TrainzLab.deps.json":
             (target / name).write_bytes(release_deps)
         else:
-            os.link(built / name, target / name)
-            count += 1
+            if inherit_file(built / name, target / name):
+                count += 1
+            else:
+                copied.append(name)
     manifest.update(stage=str(target), inheritedContent=str(base), compiledCandidate=revision,
-                    gameSha256=runtime_files["TrainzLab.dll"], hardlinkedFiles=count)
+                    gameSha256=runtime_files["TrainzLab.dll"], hardlinkedFiles=count, linkLimitCopies=copied)
     if driver_vehicle_types is not None:
         previous_driver_types = manifest.get('driverVehicleTypes', {}).get('bytes', 0)
         members = install_driver_types(target / manifest['assetRoot'], driver_vehicle_types)

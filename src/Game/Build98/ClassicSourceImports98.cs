@@ -3,7 +3,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using TrainzLab.Engine.Surveyor.Native;
 
-using RawVehicle = TrainzLab.Assets.ClassicSourceGroundTextures98.RawPassiveVehicle;
+using RawVehicle = TrainzLab.Assets.ClassicSourceGroundTextures98.RawOrdinaryVehicle;
 
 namespace TrainzLab.Assets;
 

@@ -24,7 +24,7 @@ public static partial class ClassicSourceGroundTextures98
 
         internal sealed record Signal((int Index, string Corona)[] Lamps, Dictionary<string, int[]> Aspects,
             Dictionary<string, float> Options);
-        internal sealed record Owner(float Offset, float? Speed, float? BufferSpeed, bool SurveyorOnly, Signal? Signal);
+        internal sealed record Owner(float Offset, float? Speed, float? BufferSpeed, bool SurveyorOnly, Signal? Signal, NameStyle? Name);
 
         internal static Owner Read(Dictionary<string, object> config, string kind, byte[]? binary)
         {
@@ -53,7 +53,7 @@ public static partial class ClassicSourceGroundTextures98
                 throw new InvalidDataException("Classic Track Object field requires its own runtime support: " + field);
             }
 
-            if (isSignal) ValidateSignalLabelStyle98(config, binary);
+            var label = isSignal ? ReadSignalNameStyle98(config, binary) : null;
             float offset = Number(config.GetValueOrDefault("trackside"), "trackside");
             float? speed = null;
             if (hasSpeed)
@@ -80,7 +80,7 @@ public static partial class ClassicSourceGroundTextures98
                     throw new InvalidDataException("Classic Track Object surveyor-only must be 0 or 1.");
                 surveyorOnly = value == 1;
             }
-            return new(offset, speed, bufferSpeed, surveyorOnly, isSignal ? ReadSignal(config, binary, buffer) : null);
+            return new(offset, speed, bufferSpeed, surveyorOnly, isSignal ? ReadSignal(config, binary, buffer) : null, label);
         }
 
         internal static Dictionary<string, object> PortableRow(Owner owner, IReadOnlyList<string> meshes,
@@ -97,9 +97,14 @@ public static partial class ClassicSourceGroundTextures98
             if (owner.Signal is not { } signal) return result;
 
             var points = new Dictionary<int, ClassicStaticIm98.Attachment>();
+            var names = new List<TracksideWorldName98.Anchor>();
             foreach (var point in attachments ?? [])
             {
-                RefuseActiveSignalName98(point.Name);
+                if (IsSignalNameAttachment98(point.Name))
+                {
+                    names.Add(new(point.Name, point.Position, point.Orientation));
+                    continue;
+                }
                 int index = point.Name.StartsWith("a.light", StringComparison.OrdinalIgnoreCase)
                     ? Index(point.Name[7..], 63, "lamp attachment") : -1;
                 if (index < 0 || !points.TryAdd(index, point))
@@ -117,7 +122,9 @@ public static partial class ClassicSourceGroundTextures98
                     texture = materials.PrepareTracksideCorona(lamp.Corona)
                 };
             }).ToArray();
-            result.Add("signal", new { lights, aspects = signal.Aspects, options = signal.Options });
+            var portable = new Dictionary<string, object> { ["lights"] = lights, ["aspects"] = signal.Aspects, ["options"] = signal.Options };
+            if (names.Count > 0) portable.Add("nameEffect", PrepareSignalName98(owner.Name, names));
+            result.Add("signal", portable);
             return result;
         }
 

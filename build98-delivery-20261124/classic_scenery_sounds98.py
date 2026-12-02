@@ -14,7 +14,6 @@ import struct
 from import_local_kuid98 import (JaArchive, cdp_key, checked_key, config_key, folder_key, is_tzarc_name, label,
                                 read_config, reparse, safe_member, scan_folder)
 from cdp_compression import decode_bitstream
-from cdpunpack import huffman, lzss
 from native_attachments import records
 from normalize_local_route_obs98 import HEADER9, TRAILER9, packed_kuid
 from read_legacy_route_obs98 import HEADER as HEADER8, read_legacy_obs
@@ -142,11 +141,15 @@ def read_cdp_member(data, start, end, compression):
         if level == 0:
             raw = data[start + 5:min(end, start + 5 + expected)]
         else:
+            from cdpunpack import lzss
+
             distance, symbols, extra = lzss.mode_params((header >> 4) & 3)
             stream = data[start + 5:end]
             if level < 7:
                 raw = decode_bitstream(stream, expected, distance, extra)
             else:
+                from cdpunpack import huffman
+
                 class StrictBits(huffman.BitReader):
                     def read_bit(self):
                         if self.position >= self.num_bits:

@@ -13,11 +13,13 @@ def main():
     scripts = Path(__file__).resolve().parent
     parser.add_argument("--supplier", type=Path, default=scripts / "classic_source_vehicle_materials98.py")
     parser.add_argument("--probe", type=Path, default=scripts / "Build98ClassicRawVehicleMaterialsProbe.cs")
+    parser.add_argument("--guard-only", action="append", default=[],
+                        help="Check supplier edits in this file and use its unchanged compiled implementation.")
     args = parser.parse_args()
     args.output.mkdir()
     files = {p.name: p.read_text(encoding="utf-8-sig") for p in args.source.glob("ClassicSource*.cs")}
     for name in ("ClassicStaticIm98.cs", "ClassicStaticScenery98.cs", "ClassicSceneryLighting98.cs",
-                 "PreparedPassiveEngine98.cs", "ClassicCdpHuffman98.cs"):
+                 "PreparedPassiveEngine98.cs", "ClassicCdpHuffman98.cs", *args.guard_only):
         files[name] = (args.source / name).read_text(encoding="utf-8-sig")
 
     def edit(name, before, after):
@@ -36,7 +38,8 @@ def main():
     edit("ClassicSourceConsists98.cs", "return AssetLoader.DecodeLocalConsistSource98(bytes, config);",
          'throw new InvalidOperationException("The isolated wagon probe does not decode binary consists.");')
     for name, source in files.items():
-        (args.output / name).write_text(source, encoding="utf-8")
+        if name not in args.guard_only:
+            (args.output / name).write_text(source, encoding="utf-8")
     shutil.copyfile(args.probe, args.output / "Probe.cs")
 
 

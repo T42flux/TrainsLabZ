@@ -1,0 +1,91 @@
+            string fullEngine = authored.GetProperty("engine").GetString()!;
+            string exactEngine = fullEngine[..fullEngine.LastIndexOf(':')];
+            var engineFields = authored.GetProperty("engineFields");
+            string engineSha = Hash(Path.Combine(host, "original", "engine", "config.chump"));
+            Require(car.Spec.Powered && car.Spec.MassKg == test.GetProperty("owners").GetProperty(identity).GetProperty("mass").GetSingle() &&
+                car.Spec.EngineKuid == exactEngine && engine.Kuid == exactEngine && engine.Sha256 == engineSha,
+                "The F2 diesel does not use the exact original engine or authored mass and power.");
+            bool exactScalars = engineFields.EnumerateObject().Where(value => !value.Name.EndsWith("Midpoint", StringComparison.Ordinal))
+                .All(value => Convert.ToSingle(Get(engine, value.Name)) == value.Value.GetSingle());
+            float traction = NativeForceTable.Sample(engine.ThrottlePower, 10f, 8f);
+            float brake = NativeForceTable.Sample(engine.DynamicBrake, 10f, 8f);
+            Require(exactScalars && traction == engineFields.GetProperty("Notch8Midpoint").GetSingle() &&
+                brake == engineFields.GetProperty("DynamicBrakeMidpoint").GetSingle(), "The native engine does not have its authored force tables.");
+            Pass("F2 Driver binds the authored powered engine and its exact force tables", new { fullEngine, engineSha, car.Spec.Powered,
+                car.Spec.MassKg, engine.MaxSpeedMps, engine.AxleCount, traction, brake });
+            Require(car.AuthoredInitialCoordinate == written.Coordinate && geometry.Coordinate.Edge == written.Coordinate.Edge &&
+                geometry.Coordinate.Flipped == written.Coordinate.Flipped, "Driver changed the saved coordinate or physical facing.");
+
+            var mounted = ((IEnumerable)Get(scene.Assets, "PreparedVehicles98")!).Cast<object>()
+                .Single(vehicle => Equals(Get(vehicle, "Resource"), wagon.Vehicle.Resource));
+            var byMesh = (IReadOnlyDictionary<string, Vector3[]>)Get(mounted, "GroundAttachments")!;
+            var animation = (VehicleAnimationCatalogue.Vehicle)Get(mounted, "Animation")!;
+            var expectedBogieIds = authored.GetProperty("bogeys").EnumerateArray().Select(value => value.GetString()!).ToArray();
+            var trucks = car.SourceParts.Where(part => part.IsBogey).ToArray();
+            var expectedTrucks = hostVehicle.GetProperty("bogeys").EnumerateArray().ToArray();
+            Vector3 FromWords(JsonElement values) => new(values[0].GetSingle(), values[1].GetSingle(), values[2].GetSingle());
+            Require(trucks.Length == 2 && animation.Bogies.Select(bogie => bogie.SourceAsset).SequenceEqual(expectedBogieIds) &&
+                animation.Bogies.All(bogie => bogie.Animation is null), "Driver did not bind the two exact distinct static bogey revisions.");
+            var mountFacts = trucks.Zip(expectedTrucks).Select(pair =>
+            {
+                string mesh = scene.Assets.Meshes[pair.First.MeshId].Name;
+                var ground = byMesh[mesh];
+                var expectedGround = pair.Second.GetProperty("groundTrainz").EnumerateArray().Select(FromWords);
+                Require(pair.First.Offset == FromWords(pair.Second.GetProperty("attachmentGl")) && ground.SequenceEqual(expectedGround),
+                    "A distinct source truck has the wrong mount or axle coordinates.");
+                return new { mesh, offset = new { pair.First.Offset.X, pair.First.Offset.Y, pair.First.Offset.Z },
+                    ground = ground.Select(pos => new { pos.X, pos.Y, pos.Z }) };
+            }).ToArray();
+            Pass("F2 retains both distinct rigid truck identities and their original mount and wheel coordinates", new { expectedBogieIds, mountFacts });
+
+            for (int hint = 0; hint < 8; hint++)
+            {
+                if (Control("quick-tip-accept") is { } tip && Get(tip, "Enabled") is true) Click("quick-tip-accept");
+                else if (Control("quick-dcc") is { } choice && Get(choice, "Enabled") is true &&
+                    Control("quick-ok") is { } confirm && Get(confirm, "Enabled") is true)
+                {
+                    Click("quick-dcc");
+                    Click("quick-ok");
+                }
+                else break;
+                Pump();
+            }
+            Until("The F2 diesel is selected and exposes the ordinary DCC dial", () => Get(window, "PlayerDrivingInputAllowed93") is true &&
+                Control("hud-dcc") is { } dial && Get(dial, "Enabled") is true);
+            var active = (IReadOnlyList<TrainVehicle>)Call(window, "ActiveUiMembers")!;
+            Require(active.Count == 1 && ReferenceEquals(active[0], car) && Call(window, "ActiveUiDriver") is not null,
+                "The active Driver is assigned to another consist.");
+            RenderWagon("Driver", site);
+
+            var train = world.Trains.Single(item => item.Vehicles.Contains(car));
+            float ReadAppliedDcc() => Get(window, "HasSelectedNativeRouteManager") is true &&
+                Get(window, "_quickDriveNativeSelection") is NativeQuickDriveRouteTarget manager
+                ? world.QuickDriveRouteDcc(manager) : train.VmDccThrottle ?? 0f;
+            var beforeDrive = geometry.Coordinate;
+            float atRest = ReadAppliedDcc();
+            Require(Math.Abs(atRest) < .01f, "The F2 diesel started with nonzero applied throttle.");
+            const float Requested = .45f;
+            Call(window, "SetDriverDcc", Requested);
+            float peakApplied = 0f, peakSpeed = 0f, distance = 0f;
+            for (int i = 0; i < 720 && distance < 2.5f; i++)
+            {
+                Pump();
+                peakApplied = Math.Max(peakApplied, ReadAppliedDcc());
+                peakSpeed = Math.Max(peakSpeed, Math.Abs(geometry.Speed));
+                Require(geometry.Coordinate.Edge == beforeDrive.Edge, "Powered test left its authored practice rail.");
+                distance = Math.Abs(geometry.Coordinate.Distance - beforeDrive.Distance);
+            }
+            var afterDrive = geometry.Coordinate;
+            Call(window, "SetDriverDcc", 0f);
+            Pump();
+            Require(peakApplied > .35f && peakApplied < .55f && peakSpeed > .1f && distance >= 2.5f && Math.Abs(ReadAppliedDcc()) < .01f,
+                $"The ordinary DCC command did not move the diesel under applied power. Applied={peakApplied}, speed={peakSpeed}, distance={distance}, notice={Get(window, "_driverNotice")}");
+            Pass("The ordinary DCC handler applies throttle to the selected diesel and moves its native rail coordinate", new
+            {
+                car.Spec.Traincar, requested = Requested, applied = peakApplied, peakSpeedMps = peakSpeed, beforeDrive, afterDrive, metres = distance,
+                appliedAfterRelease = ReadAppliedDcc(), car.NativeIdentity,
+            });
+            Require(Snapshot(retained).SequenceEqual(original) && Hash(installedManifest) == manifestHash &&
+                ImportedContentInventory98.Read(assets, userData).Find(identity).Count == 1,
+                "Driving changed the retained raw input or the installed catalogue row.");
+            Pass("Surveyor and Driver retain the raw transport, exact installed manifest and registration", new { phase, manifestHash, sourceMembers = original.Length });

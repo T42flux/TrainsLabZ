@@ -102,6 +102,8 @@ internal sealed partial class SurveyorEditorScene : IDisposable
         _occurrences21=scene.PrepareSurveyorOccurrences21(claims28);
         if(_occurrences21.ClaimedOccurrences!=placements.Count)throw new InvalidDataException("Actual original occurrence coverage differs.");
         _originalLayers26=scene.PrepareSurveyorOriginalLayers26(originalRouteBindings,route,session,_occurrences21,sceneOriginalRouteObs,retainedLayers);
+        if (scene.Assets.LocalAddons98.Trackside.Values.Any(entry => entry.LocalSignal98?.WorldName98 is not null))
+            scene.SurveyorWorldSignalNames98 = AppendWorldSignalNames98;
         // Session binds actual current-source terrain before initial publication21.
     }
     private void Context()
@@ -307,6 +309,7 @@ internal sealed partial class SurveyorEditorScene : IDisposable
         }
         finally
         {
+            if (ReferenceEquals(_scene.SurveyorWorldSignalNames98?.Target, this)) _scene.SurveyorWorldSignalNames98 = null;
             _plainPoseSlots98.Clear();
             _disposed=true;
         }

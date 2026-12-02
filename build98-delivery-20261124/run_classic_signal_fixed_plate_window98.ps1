@@ -3,6 +3,7 @@ param(
     [Parameter(Mandatory)] [string]$Fixture,
     [Parameter(Mandatory)] [string]$Output,
     [string]$Managed,
+    [string]$ColdState,
     [switch]$Prepared,
     [ValidateSet('left', 'center', 'right')] [string]$Slot = 'center'
 )
@@ -11,6 +12,7 @@ $ErrorActionPreference = 'Stop'
 $stageRoot = (Resolve-Path -LiteralPath $Stage).Path
 $fixtureRoot = (Resolve-Path -LiteralPath $Fixture).Path
 $runtime = if ($Managed) { (Resolve-Path -LiteralPath $Managed).Path } else { $stageRoot }
+$coldSource = if ($ColdState) { (Resolve-Path -LiteralPath $ColdState).Path } else { $null }
 if (Test-Path -LiteralPath $Output) { throw "Use a fresh window receipt directory: $Output" }
 $receipt = (New-Item -ItemType Directory -Path $Output).FullName
 $package = if ($Prepared) { 'fixed-plate-signal.tlkuid' } else { 'fixed-plate-signal' }
@@ -33,6 +35,7 @@ $hashedFiles = @($assembly, $oracle, $source) + $inputs
     managed = $runtime
     prepared = [bool]$Prepared
     slot = $Slot
+    coldFrom = $coldSource
     hashes = Get-FileHash -LiteralPath $hashedFiles
 } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $receipt 'pins.json')
 
@@ -52,6 +55,7 @@ $start.Environment['B98_RAW_TRACKSIDE_PACKAGE'] = $packagePath
 $start.Environment['B98_RAW_TRACKSIDE_ORACLE'] = $oracle
 $start.Environment['B98_RAW_TRACKSIDE_ASSETS'] = Join-Path $stageRoot 'TrainzResources'
 $start.Environment['B98_FIXED_PLATE_DLL_SHA'] = (Get-FileHash -LiteralPath $assembly).Hash
+if ($coldSource) { $start.Environment['B98_WORLD_SIGNAL_COLD_STATE'] = $coldSource }
 foreach ($item in @('exec', '--runtimeconfig', $context, '--depsfile', $dependencies, $probe, '--out', $receipt)) {
     $start.ArgumentList.Add($item)
 }

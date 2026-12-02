@@ -9,9 +9,6 @@ import re
 import struct
 import tarfile
 
-from probe_create_session_save_dat98 import decode, SHA256 as ANG1_SHA
-
-
 HERE = Path(__file__).resolve().parent
 USA_FRESH_REVISION = 392
 LOCAL_SAVE = HERE.parent / ("TrainsLabZ/artifacts/surveyor-decode-20261027/"
@@ -94,6 +91,8 @@ def draft_config(template, map_content, route_kuid=None):
 
 
 def plan(assets, map_name, map_content, data_path, receipt_path, route_kuid=None):
+    from probe_create_session_save_dat98 import decode, SHA256 as ANG1_SHA
+
     if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", map_name):
         raise ValueError("Invalid staged route key")
     data, receipt = data_path.read_bytes(), load(receipt_path)

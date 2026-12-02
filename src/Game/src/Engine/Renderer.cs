@@ -1062,6 +1062,9 @@ void main()
         if (lamps is { Count: > 0 })
             DrawSignalLamps(lamps, viewProj, camera);
 
+#if TRAINZLAB_SURVEYOR_90S1
+        if (!StructuresOnly) DrawWorldSignalNames98(scene, viewProj, frustum);
+#endif
         DrawPortalLabels(scene, camera, viewProj);
         AdmitResidualSunShadowCaster98(scene);
 
@@ -1579,6 +1582,9 @@ void main()
 
     public void Dispose()
     {
+#if TRAINZLAB_SURVEYOR_90S1
+        ClearWorldSignalNameMeshes98();
+#endif
         _openBaseboardEdges98?.Dispose();
         DisposeCoverage87();
         _gpuVisibility?.Dispose();
