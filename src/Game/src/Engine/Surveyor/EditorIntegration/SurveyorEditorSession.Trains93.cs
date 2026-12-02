@@ -78,6 +78,9 @@ public sealed partial class SurveyorEditorSession
     }
     public IReadOnlyList<NativeTrainStock93> NativeStockPalette93 => _installedStockPalette98;
 
+    internal string? NativeStockInitialCargoText98(Native.SurveyorNativeKuid resource) =>
+        _actualScene18.Assets.PreparedVehicles98.SingleOrDefault(vehicle => vehicle.Resource == resource)?.InitialCargoText98;
+
     internal NativeEditorTrainKey93 PlaceInstalledConsist98(string kuid, NativeTrackCoordinate front, byte layer, bool reverse)
     {
         RequireTrainRoute93();

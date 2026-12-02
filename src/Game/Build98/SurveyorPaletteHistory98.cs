@@ -92,6 +92,8 @@ public sealed partial class SurveyorEditorDesktop
         {
             LastTrainContent = asset.Content, LastTrainPackedUser = asset.PackedUser
         });
+        if (_editor.NativeStockInitialCargoText98(asset) is { } initialCargo)
+            Status = initialCargo;
     }
 
     private void RestoreTrainPalette98()

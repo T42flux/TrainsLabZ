@@ -14,6 +14,7 @@ public sealed class NativeSoundSpecification
     private readonly Dictionary<string, Profile> _profiles = new(StringComparer.Ordinal);
     private string? _pb15ConfigSha256;
     private readonly Dictionary<string, string?> _traincars = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Profile> _preparedDiesel98 = new(StringComparer.Ordinal);
 
     public NativeSoundSpecification(string assetRoot)
     {
@@ -44,6 +45,9 @@ public sealed class NativeSoundSpecification
 
     internal void IncludePrepared98(IEnumerable<TrainzLab.Assets.PreparedLocalVehicle98> prepared)
     {
+        foreach (var vehicle in prepared)
+            if (vehicle.DieselAudio is { } diesel)
+                _preparedDiesel98.Add(diesel.Key, diesel.Profile);
         foreach (var vehicle in prepared.Where(vehicle => vehicle.GarrattAudio is not null))
         {
             if (_pb15ConfigSha256 != PreparedGarrattAudio98.EngineConfigSha256 ||
@@ -55,8 +59,12 @@ public sealed class NativeSoundSpecification
 
     /// <summary>True with a null profile means the original traincar authors no
     /// enginesound. False means the traincar was not audited; do not infer one.</summary>
+    internal bool TryGetPreparedDiesel98(string traincarKuid, out Profile? profile) =>
+        _preparedDiesel98.TryGetValue(traincarKuid, out profile);
+
     public bool TryGetForTraincar(string traincarKuid, out Profile? profile)
     {
+        if (TryGetPreparedDiesel98(traincarKuid, out profile)) return true;
         profile = null;
         if (!_traincars.TryGetValue(traincarKuid, out var kuid)) return false;
         if (kuid is not null) profile = _profiles[kuid];

@@ -6,7 +6,12 @@ namespace TrainzLab.Engine;
 
 public enum RailyardSort { Name, Favorite, Origin, Company }
 public sealed record RailyardEntry(string Kuid,string Name,string Origin,string Company,
-    string Description,QuickDriveVehicleTemplate Template);
+    string Description,QuickDriveVehicleTemplate Template)
+{
+    internal string? InitialCargoText98 { get; init; }
+    internal string InformationText98 => InitialCargoText98 is not { } initial ? Description :
+        string.IsNullOrWhiteSpace(Description) ? initial : Description + "\n\n" + initial;
+}
 
 /// <summary>Original installed rolling stock and shed, without route placements.
 /// Mesh/attachment validation is shared with normal QuickDrive.</summary>
@@ -66,7 +71,7 @@ public sealed class RailyardCatalog
         var installedEntries = entries.Values.ToArray();
         foreach (var vehicle in prepared)
             entries.Add(vehicle.Template.Kuid, new(vehicle.Template.Kuid, vehicle.Template.Name, vehicle.Origin,
-                vehicle.Company, vehicle.Description, vehicle.Template));
+                vehicle.Company, vehicle.Description, vehicle.Template) { InitialCargoText98 = vehicle.InitialCargoText98 });
         var result=new RailyardCatalog(){Visuals=visuals,Entries=entries.Values.OrderBy(v=>v.Name,StringComparer.OrdinalIgnoreCase).ToArray(),ShedMeshIds=ids,SourceFavorites=defaults,
             PreparedVehicles98=prepared,
             Animations=VehicleAnimationCatalogue.IncludePrepared98(VehicleAnimationCatalogue.LoadOptional(assetsDir), prepared),AssetsDir=assetsDir};

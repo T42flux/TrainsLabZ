@@ -460,7 +460,7 @@ public sealed partial class TrainzLabWindow
         {
             //38297c wraps at1408 INTERNAL units using raw advance*3. Context
             // scale and640x480 projection are applied later by38270c.
-            var lines=PrepareRailyardInfoLines98(info.Description,RailyardCppWrapDensity93);
+            var lines=PrepareRailyardInfoLines98(info.InformationText98,RailyardCppWrapDensity93);
             float maximum=Math.Max(0,lines.Count*RailyardInfoPitch-DesktopRailyardInfoScrollExtent98(w,h));
             _railyardInfoScroll=Math.Clamp(_railyardInfoScroll,0,(int)MathF.Ceiling(maximum/RailyardInfoPitch));
             float offset=Math.Min(maximum,_railyardInfoScroll*RailyardInfoPitch);

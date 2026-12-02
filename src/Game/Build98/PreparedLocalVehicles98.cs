@@ -27,9 +27,15 @@ internal sealed record PreparedLocalVehicle98(
     internal CabCatalogue? Interior { get; init; }
     internal VehicleRenderAttachments.Vehicle? RenderAttachment { get; init; }
     internal PreparedElectricAudio98? ElectricAudio { get; init; }
+    internal PreparedDieselAudio98? DieselAudio { get; init; }
     internal PreparedGarrattAudio98? GarrattAudio { get; init; }
     internal PreparedHighlandC41Audio98? HighlandC41Audio98 { get; init; }
     internal NativeProductInventory.Snapshot? PreparedProducts98 { get; init; }
+    internal IReadOnlyDictionary<string,uint>? FreshInstanceCargo98 { get; init; }
+    internal string? InitialCargoText98 => FreshInstanceCargo98 is { Count: > 0 } cargo
+        ? "Initial cargo on placement includes " + string.Join(", ", cargo.Select(queue =>
+            $"{queue.Value} {(queue.Value == 1 ? "unit" : "units")} in {queue.Key}"))
+        : null;
     internal CabControlSources.Interior? GarrattCabSource98 { get; init; }
     internal GarrattCabNamedSound98? GarrattCabSounds98 { get; init; }
     internal PreparedElectricLamps98? ElectricLamps98 { get; init; }
@@ -365,9 +371,10 @@ public static partial class AssetLoader
         if (engine is null || engine.Sha256 != PreparedLocalVehicleStore98.Text(row, "engineConfigSha256") ||
             mass <= 0 || powered && mass != PreparedElectricVehicle98.Number(config, "mass"))
             throw new InvalidDataException("Prepared vehicle requires its exact authored enginespec and mass.");
+        var dieselAudio = diesel ? PreparedDieselAudio98.Read(directory, row, config, key) : null;
         var spec = new VehiclePhysicsSpec { Name = name, Traincar = key, EngineKuid = engineKey,
             Engine = engine, PreparedSteam98 = steam, MassKg = mass, Powered = powered, Source = "prepared-local-vehicle",
-            VerifiedNoEngineSoundSpec98 = diesel,
+            VerifiedNoEngineSoundSpec98 = diesel && dieselAudio is null,
             OriginalDccDisabledByte = garratt || classicSteam || diesel
                 ? NativeDccVehicleSpecification.DisabledFromEngineTag(checked((int)PreparedElectricVehicle98.Number(config, "engine")))
                 : null,
@@ -634,10 +641,16 @@ public static partial class AssetLoader
         {
             MeshSlots = slots.ToArray(),
             PreparedProducts98 = inventory,
+            FreshInstanceCargo98 = queues.Any(queue => queue.PendingInitialCount != 0)
+                ? new System.Collections.ObjectModel.ReadOnlyDictionary<string,uint>(
+                    queues.Where(queue => queue.PendingInitialCount != 0)
+                        .ToDictionary(queue => queue.Name, queue => queue.PendingInitialCount, StringComparer.Ordinal))
+                : null,
             AttachmentLod98 = garratt ? PreparedGarrattVehicle98.AttachmentLod(row, parts, bogies) : null,
             Interior = electric ? PreparedElectricVehicle98.Cab(directory, row, config, meshBase, meshes) : null,
             RenderAttachment = electric ? PreparedElectricVehicle98.CabMounts(directory, config, key, sourceBody, bodySha) : null,
             ElectricAudio = electric ? PreparedElectricAudio98.Read(directory, row, config) : null,
+            DieselAudio = dieselAudio,
             GarrattAudio = garratt ? PreparedGarrattAudio98.Read(directory, row, config) : null,
             ElectricLamps98 = electric ? PreparedElectricLamps98.Load(directory, row.GetProperty("lamps")) : null,
         };

@@ -101,7 +101,7 @@ public static partial class PreparedRuntimeScenes98
         var withdrawals = ApplyLibraryRemovals98(inbox);
         var folders = Directory.EnumerateDirectories(inbox).Where(path => !Path.GetFileName(path).StartsWith('.'));
         var previous = LastAdmissions98(store);
-        var sources = PrioritizeInputs98(SelectedFolders(inbox), folders, previous);
+        var sources = PrioritizeInputs98(SelectedFolders(inbox), folders, previous, store);
         if (sources.Length == 0)
         {
             RememberAdmissions98(store, previous, []);

@@ -819,7 +819,9 @@ public sealed partial class NativeNormalSession : IDisposable
         steamCatalog.IncludePrepared98(assets.PreparedVehicles98);
         NativeSoundSpecification.MemberFlags SoundFlags(TrainVehicle car)
         {
-            // Prepared passive stock has a verified source config without an EngineSoundSpec.
+            if (soundSpecifications.TryGetPreparedDiesel98(car.Spec.Traincar, out var authoredSound))
+                return NativeSoundSpecification.Initialize(authoredSound, 0);
+            // Prepared stock without a source-resolved EngineSoundSpec retains the existing passive/electric flags.
             if (preparedProductOwners98.Contains(car.Spec.Traincar) && car.Spec.PreparedSteam98 is null)
                 return NativeSoundSpecification.Initialize(null, 0);
             if(!soundSpecifications.TryGetForTraincar(car.Spec.Traincar,out var profile))
@@ -829,7 +831,7 @@ public sealed partial class NativeNormalSession : IDisposable
             return NativeSoundSpecification.Initialize(profile,0);
         }
         var preparedEngineTransitions98 = assets.PreparedVehicles98
-            .Where(vehicle => vehicle.ElectricAudio is not null)
+            .Where(vehicle => vehicle.ElectricAudio is not null || vehicle.DieselAudio is not null)
             .Select(vehicle => vehicle.Template.Kuid).ToHashSet(StringComparer.Ordinal);
         var slackEvents = new List<(string Car, int Variant)>();
         var sessionClock = new SessionClock();

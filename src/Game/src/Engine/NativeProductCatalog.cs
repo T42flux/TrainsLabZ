@@ -7,6 +7,7 @@ public sealed class NativeProductCatalog
 {
     private readonly Dictionary<string,NativeProductInventory.Snapshot> templates=new(StringComparer.Ordinal);
     private readonly System.Runtime.CompilerServices.ConditionalWeakTable<VehiclePhysicsState, NativeProductInventory.Snapshot> profileOwners98 = new();
+    private readonly Dictionary<string,IReadOnlyDictionary<string,uint>> _freshInstanceCargo98 = new(StringComparer.Ordinal);
     private NativeSessionRandom? _instanceRandom98;
     private bool _restoringInstanceCargo98;
 
@@ -56,9 +57,12 @@ public sealed class NativeProductCatalog
     }
     internal void BindQueueFreeWagons98(IEnumerable<TrainzLab.Assets.PreparedLocalVehicle98> vehicles)
     {
-        foreach (var vehicle in vehicles)
-            if (vehicle.Template.Spec.PreparedSteam98 is null)
-                templates.Add(vehicle.Template.Kuid, vehicle.PreparedProducts98 ?? new NativeProductInventory.Snapshot());
+        foreach (var vehicle in vehicles.Where(vehicle => vehicle.Template.Spec.PreparedSteam98 is null))
+        {
+            templates.Add(vehicle.Template.Kuid, vehicle.PreparedProducts98 ?? new NativeProductInventory.Snapshot());
+            if (vehicle.FreshInstanceCargo98 is { } amounts)
+                _freshInstanceCargo98.Add(vehicle.Template.Kuid, amounts);
+        }
     }
 
     internal IEnumerable<(string Name,uint Capacity,string? ProductKuid)> QueueDefinitions98(string traincar)
@@ -70,18 +74,24 @@ public sealed class NativeProductCatalog
     {
         if(!templates.TryGetValue(traincar,out var template))throw new InvalidDataException("No source product template for "+traincar);
         bool fresh = state.Products is null;
+        var initial = fresh && !_restoringInstanceCargo98 ? _freshInstanceCargo98.GetValueOrDefault(traincar) : null;
+        if (initial is not null && _instanceRandom98 is not { HasOriginalCargoRandom98: true })
+            throw new InvalidDataException("Fresh authored cargo requires the live session's original R250 state.");
         var inventory = Bind(state,traincar,template);
         if (_instanceRandom98 is not { } random) return inventory;
         try
         {
-            if (fresh && !_restoringInstanceCargo98 && random.HasOriginalCargoRandom98)
+            foreach (var queue in inventory.Queues)
             {
-                // Saved multi-variant frames arrive with their chosen coverage. A fresh
-                // single-mesh native queue consumes one shared draw for each authored unit.
-                foreach (var queue in inventory.Queues)
+                if (queue.MutableInstanceVariants is not { } choices) continue;
+                queue.InstanceRandom98 = random;
+                if (!fresh || _restoringInstanceCargo98 || !random.HasOriginalCargoRandom98) continue;
+                if (initial?.TryGetValue(queue.Name, out uint count) == true)
+                    queue.Quantity = count;
+                else if (queue.InstanceVariantCount is null && choices.Count > 0)
                 {
-                    if (queue.MutableInstanceVariants is not { Count: > 0 } choices || queue.InstanceVariantCount is not null)
-                        continue;
+                    // The one-mesh prototype already carries the ordinary choice.
+                    // Actual construction still draws once for every original unit.
                     var generated = random.DrawCargoVariants98(1, choices.Count);
                     for (int slot = 0; slot < generated.Length; slot++) choices[slot] = generated[slot];
                 }
@@ -92,9 +102,6 @@ public sealed class NativeProductCatalog
             if (fresh) state.Products = null;
             throw;
         }
-        foreach (var queue in inventory.Queues)
-            if (queue.InstanceVariants is not null)
-                queue.InstanceRandom98 = random;
         return inventory;
     }
 

@@ -9,7 +9,11 @@ internal static class PreparedVehicleQueues98
 {
     internal sealed record Queue(string Name, uint Capacity, uint InitialCount,
         SurveyorNativeKuid Product, float UnitMass, SurveyorNativeKuid? ActiveCategory, string[]? AttachmentPoints,
-        IReadOnlyList<InstanceMesh>? Cargo, byte[]? SavedVariants);
+        IReadOnlyList<InstanceMesh>? Cargo, byte[]? SavedVariants)
+    {
+        internal uint PendingInitialCount => Cargo is { Count: > 1 } && SavedVariants is null ? InitialCount : 0;
+        internal uint PrototypeCount => PendingInitialCount == 0 ? InitialCount : 0;
+    }
     internal sealed record InstanceMesh(string Source, string Sha256, JsonElement Parts);
 
     internal static Queue[] Read(string directory, JsonElement row, SurveyorNativeConfig body)
@@ -148,8 +152,6 @@ internal static class PreparedVehicleQueues98
             }
             else if (hasSavedQueue)
                 throw new InvalidDataException("Saved Queue100 input requires a multi-variant rigid Product.");
-            else if (cargo is { Count: > 1 } && count != 0)
-                throw new InvalidDataException("A multi-variant Product with authored initial units requires an exact saved Queue100 frame.");
             if (count != 0)
             {
                 var declaredCategory = product.ReadKuid("product-category");
@@ -180,7 +182,7 @@ internal static class PreparedVehicleQueues98
         if (queues.Length == 0) return null;
         var snapshot = new NativeProductInventory.Snapshot();
         foreach (var queue in queues)
-            snapshot.Queues.Add(new() { Name = queue.Name, Capacity = queue.Capacity, Quantity = queue.InitialCount,
+            snapshot.Queues.Add(new() { Name = queue.Name, Capacity = queue.Capacity, Quantity = queue.PrototypeCount,
                 ProductKuid = $"{queue.Product.User}:{queue.Product.Content}", MassPerUnit = queue.UnitMass,
                 AttachmentPoints = queue.AttachmentPoints, InstanceVariants = InitialVariants(queue),
                 InstanceVariantCount = queue.Cargo is { Count: > 1 } cargo ? checked((byte)cargo.Count) : null });
@@ -190,7 +192,7 @@ internal static class PreparedVehicleQueues98
 
     private static byte[]? InitialVariants(Queue queue)
         => queue.SavedVariants ?? (queue.Cargo is null ? null :
-            Enumerable.Repeat((byte)1, checked((int)queue.InitialCount)).ToArray());
+            Enumerable.Repeat((byte)1, checked((int)queue.PrototypeCount)).ToArray());
 
     internal static void Write(BinaryWriter writer, Queue[] queues)
     {
@@ -203,13 +205,14 @@ internal static class PreparedVehicleQueues98
         writer.Write(100u);
         writer.Write(0u);
         writer.Write(queue.Capacity);
-        writer.Write(queue.InitialCount);
-        writer.Write(queue.InitialCount == 0 ? 0u : 1u);
-        if (queue.InitialCount != 0)
+        uint count = queue.PrototypeCount;
+        writer.Write(count);
+        writer.Write(count == 0 ? 0u : 1u);
+        if (count != 0)
         {
             writer.Write(queue.Product.Content);
             writer.Write(queue.Product.PackedUser);
-            writer.Write(queue.InitialCount);
+            writer.Write(count);
             writer.Write(queue.Cargo is null ? -1 : 0);
         }
         var variants = InitialVariants(queue);
@@ -217,8 +220,9 @@ internal static class PreparedVehicleQueues98
         if (variants is not null) writer.Write(variants);
         writer.Write(0u); // Selection word.
         // The original ProductQueue writer serializes the loaded Product's category.
-        writer.Write(queue.ActiveCategory?.Content ?? uint.MaxValue);
-        writer.Write(queue.ActiveCategory?.PackedUser ?? uint.MaxValue);
+        var activeCategory = count == 0 ? null : queue.ActiveCategory;
+        writer.Write(activeCategory?.Content ?? uint.MaxValue);
+        writer.Write(activeCategory?.PackedUser ?? uint.MaxValue);
         writer.Write(0u); // ProductFilter version.
         writer.Write(1u);
         writer.Write(queue.Product.Content);

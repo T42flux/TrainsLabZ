@@ -30,11 +30,12 @@ internal static class PreparedPassiveEngine98
             row.TryGetProperty("productQueues", out _) || PreparedElectricVehicle98.Number(body, "engine", 0) != 1)
             throw new InvalidDataException("Basic diesel requires powered donor-free placement and its exact non-steam Engine.");
         var unsupported = body.Fields.FirstOrDefault(field =>
-            field.Name is "class" or "engine-sound" or "enginesound" or "hornsound" or "interior" or "light"
+            field.Name is "class" or "engine-sound" or "hornsound" or "interior" or "light"
                 or "pantograph" or "queue" or "queues" or "script" or "soundscript" or "soundscript-kuid" ||
             field.Name.StartsWith("smoke", StringComparison.Ordinal));
         if (unsupported is not null)
             throw new InvalidDataException("Basic diesel requires a separate receiver for " + unsupported.Name + ".");
+        PreparedDieselAudio98.VerifyDeclaration(row, body);
     }
 
     internal static EngineData Read(string directory, JsonElement row, SurveyorNativeKuid requested, SurveyorNativeKuid provider,
