@@ -1,4 +1,4 @@
-"""Author a two-anchor signal using a project-owned font and preserve negative controls."""
+"""Prepare synthetic controls or an exact two-signal Swiss fixture."""
 import argparse
 import hashlib
 import json
@@ -73,7 +73,49 @@ def prepare(root):
     (root / "oracle.json").write_text(json.dumps(oracle, indent=2) + "\n", encoding="utf-8")
 
 
+def prepare_real(root, cache):
+    import sys
+    sys.path.insert(0, str(HERE.parent / "TrainsLabZ/artifacts/build92-fix2-20261105"))
+    from cdp_source import cdp_assets, extract_asset
+    from mesh_read import parse_jirf
+
+    root.mkdir()
+    cohort = []
+    for content, archive_name, name, display in (
+        (816, "5vin8y332023.cdp", "East 02", "east_02"),
+        (830, "6d68jtsf3704.cdp", "West \u201905", "west_\u201905"),
+    ):
+        archive = cache / archive_name
+        asset, = (asset for asset in cdp_assets(archive) if asset["key"] == (-25, content, 0))
+        config = asset["config"]
+        assert config["kuid"] == {"kuid": f"-25:{content}", "version": 127}
+        assert "font" not in config and config["kind"] == "mosignal"
+        folder = f"kuid -25 {content}"
+        owner = root / "fixed-plate-signal" / folder
+        members = extract_asset(asset, owner)
+        (owner / "config.json").unlink()  # This is an extraction diagnostic, not an authored member.
+        models = [owner / row["path"] for row in members if row["path"].lower().endswith((".im", ".pm"))]
+        model, = models
+        anchors = sorted(
+            (part for part in parse_jirf(model.read_bytes())["attachments"] if part["name"].startswith("a.name")),
+            key=lambda part: part["name"],
+        )
+        assert [part["name"] for part in anchors] == [f"a.name{i}" for i in range(len(anchors))] and anchors
+        cohort.append(dict(
+            folder=folder, content=content, kuid=f"-25:{content}:127",
+            source=archive_name, archiveSha256=hashlib.sha256(archive.read_bytes()).hexdigest(),
+            name=name, display=display, font="classic-swiss", size=config["fontsize"][0], color=config["fontcolor"],
+            anchors=[dict(name=part["name"], position=(x, z, -y), orientation=part["orientation"])
+                     for part in anchors for x, y, z in [part["position"]]],
+            originals={path.relative_to(owner).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+                       for path in sorted(owner.rglob("*")) if path.is_file()},
+        ))
+    (root / "oracle.json").write_text(json.dumps(dict(swissSignals=cohort), indent=2) + "\n", encoding="utf-8")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
-    prepare(parser.parse_args().output)
+    parser.add_argument("--real-cache", type=Path, help="Folder with the two exact CDP sources")
+    args = parser.parse_args()
+    (prepare_real(args.output, args.real_cache) if args.real_cache else prepare(args.output))

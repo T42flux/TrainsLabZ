@@ -32,6 +32,7 @@ public static partial class ClassicSourceGroundTextures98
         private static readonly HashSet<string> EngineFields = new(StringComparer.Ordinal)
         {
             "motor", "mass", "pressure", "volume", "flowsize", "throttle-power", "dynamic-brake", "throttle-adjustment-rate",
+            "asset-filename",
         };
 
         private static readonly HashSet<string> ProductFields = new(StringComparer.Ordinal)
@@ -68,14 +69,42 @@ public static partial class ClassicSourceGroundTextures98
         private readonly record struct MaterialKey(string Name, string Texture, Vector4 Color, bool DoubleSided,
             string? SourceBindings, ClassicSourceSceneryMaterials98.VehicleFinish? Finish, string? NormalTexture);
 
-        internal static bool IsKind(string kind) => kind is "traincar" or "bogey" or "product" || IsConfigOnlyKind(kind) ||
+        internal static bool IsKind(string kind) => kind is "traincar" or "bogey" or "engine" or "product" || IsConfigOnlyKind(kind) ||
             ClassicVehicleAudioBanks98.IsRole(kind);
 
-        internal static int MemberLimit(string kind, string name) =>
-            ClassicVehicleAudioBanks98.IsRole(kind) && ClassicVehicleAudioBanks98.IsAudioMember(name)
-                ? ClassicVehicleAudioBanks98.MaximumSampleBytes : ClassicSourceImports98.MaximumMemberBytes;
+        internal static int MemberLimit(string kind, string name)
+        {
+            if (kind == "engine") return ClassicSourceConsists98.MaximumThumbnailBytes;
+            if (ClassicVehicleAudioBanks98.IsRole(kind) && ClassicVehicleAudioBanks98.IsAudioMember(name))
+                return ClassicVehicleAudioBanks98.MaximumSampleBytes;
+            return ClassicSourceImports98.MaximumMemberBytes;
+        }
 
-        internal static bool IsConfigOnlyKind(string kind) => kind is "engine" or "product-category";
+        internal static bool IsConfigOnlyKind(string kind) => kind == "product-category";
+
+        internal static void ValidateEngineMembers(Source source)
+        {
+            if (source.Owner.Kind != "engine" || source.Members.Count == 1) return;
+            if (source.Owner.Config.GetValueOrDefault("thumbnails") is not Dictionary<string, object> rows)
+                throw new InvalidDataException("Raw Classic engine companion files require authored thumbnails: " + source.Owner.Key);
+
+            var thumbnails = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var value in rows.Values)
+            {
+                if (value is not Dictionary<string, object> row || row.GetValueOrDefault("image") is not string image)
+                    throw new InvalidDataException("Invalid raw Classic engine thumbnail declaration: " + source.Owner.Key);
+                string path = ResolveRelative(image, "");
+                if (Path.GetExtension(path).ToLowerInvariant() is not (".png" or ".jpg" or ".jpeg"))
+                    throw new InvalidDataException("Unsupported raw Classic engine thumbnail file: " + path);
+                thumbnails.Add(path);
+            }
+            foreach (var (path, bytes) in source.Members)
+            {
+                if (path.Equals("config.chump", StringComparison.OrdinalIgnoreCase)) continue;
+                if (!thumbnails.Contains(path) || !ClassicSourceConsists98.IsThumbnailImage(bytes))
+                    throw new InvalidDataException("Unsupported raw Classic engine companion file: " + path);
+            }
+        }
 
         internal static void ValidateProductTextures(Source source, CancellationToken cancellation)
         {
@@ -154,6 +183,7 @@ public static partial class ClassicSourceGroundTextures98
                 return ReadResource(kind, config, native, key, name);
             if (kind == "engine")
             {
+                ValidateAssetFilename(kind, config, key);
                 _ = PreparedPassiveEngine98.ReadOriginal(bytes, key, key);
                 return new(kind, key, name, config, null, []);
             }
@@ -199,15 +229,20 @@ public static partial class ClassicSourceGroundTextures98
             }
         }
 
+        private static void ValidateAssetFilename(string kind, Dictionary<string, object> config, SurveyorNativeKuid key)
+        {
+            // The legacy asset name is metadata. Artwork has its own authored file references.
+            if (config.TryGetValue("asset-filename", out var filename) &&
+                (filename is not string text || string.IsNullOrWhiteSpace(text) || text.Any(char.IsControl)))
+                throw new InvalidDataException($"Raw Classic {kind} {key} has invalid asset-filename text.");
+        }
+
         private static Owner ReadResource(string kind, Dictionary<string, object> config,
             SurveyorNativeConfig native, SurveyorNativeKuid key, string name)
         {
             if (config.GetValueOrDefault("kuid") is not SurveyorNativeKuid exact || exact != key)
                 throw new InvalidDataException("Raw Classic resource requires its full original KUID in config: " + key);
-            // The legacy asset name is metadata here. Product artwork has separate authored file references.
-            if (config.TryGetValue("asset-filename", out var filename) &&
-                (filename is not string text || string.IsNullOrWhiteSpace(text) || text.Any(char.IsControl)))
-                throw new InvalidDataException($"Raw Classic {kind} {key} has invalid asset-filename text.");
+            ValidateAssetFilename(kind, config, key);
 
             SurveyorNativeKuid? category = null;
             if (kind == "product")
@@ -358,8 +393,6 @@ public static partial class ClassicSourceGroundTextures98
             Retain("body", body);
             Retain("engine", engine);
             for (int i = 0; i < trucks.Length; i++) Retain("bogey-" + i, trucks[i]);
-            if (engine.Members.Count != 1)
-                throw new InvalidDataException("A raw passive Classic Engine must contain only its original config.chump.");
 
             var meshes = new List<(ClassicStaticIm98.Part Geometry, int MaterialIndex, string Name)>();
             var materialRows = new List<object>();

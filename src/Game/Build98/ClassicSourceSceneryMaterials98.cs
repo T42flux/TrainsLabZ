@@ -79,7 +79,8 @@ internal sealed partial class ClassicSourceSceneryMaterials98(Dictionary<string,
         var color = terms.Color;
         if (finish)
         {
-            if (count != 2 || opacity != 1 || ambient != diffuse || emissive != Vector3.Zero ||
+            // The reflective world pass uses uniform material opacity for blending.
+            if (count != 2 || (opacity != 1 && materialType != "reflect") || ambient != diffuse || emissive != Vector3.Zero ||
                 specular.X is < 0 or > 1 || specular.Y is < 0 or > 1 || specular.Z is < 0 or > 1)
                 throw input.Invalid("unsupported authored diffuse/finish contract for " + name);
             var first = ReadBinding(ref input);
@@ -206,6 +207,12 @@ internal sealed partial class ClassicSourceSceneryMaterials98(Dictionary<string,
             {
                 int specificity = tails.Max(key => key.Count(c => c == '/'));
                 matches = tails.Where(key => key.Count(c => c == '/') == specificity).ToArray();
+            }
+            else if (parent.Length > 0 && Member(parent + "/" + name) is { } adjacent)
+            {
+                // Some authored day and night meshes share an exported absolute path,
+                // with each variant's texture packaged next to its own mesh.
+                return adjacent;
             }
         }
         if (matches.Length == 0)

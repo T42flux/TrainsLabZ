@@ -9,6 +9,8 @@ namespace TrainzLab.Assets;
 internal sealed record TracksideWorldName98(float Size, Vector4 Color, TracksideWorldName98.Anchor[] Anchors)
 {
     internal const string Face = "trainzlab-block";
+    internal const string ClassicSwiss = "classic-swiss";
+    internal string Alias { get; init; } = Face;
     private const float FontScale = .025f;
     private const int Cell = 3, Advance = 6 * Cell, Line = 9 * Cell, MaximumGlyphs = 128;
     internal sealed record Anchor(string Name, float[] Position, float[] Orientation)
@@ -22,14 +24,17 @@ internal sealed record TracksideWorldName98(float Size, Vector4 Color, Trackside
 
     internal static TracksideWorldName98 Read(JsonElement row)
     {
-        if (row.GetProperty("font").GetString()?.Equals(Face, StringComparison.OrdinalIgnoreCase) != true ||
-            row.GetProperty("binding").GetString() != "name")
+        if (row.GetProperty("font").GetString() is not { } alias ||
+            ResolveAlias(alias) is not { } font || row.GetProperty("binding").GetString() != "name")
             throw new InvalidDataException("Unsupported portable Track Object world name font or binding.");
         var points = row.GetProperty("anchors");
         if (points.GetArrayLength() is < 1 or > 64) throw new InvalidDataException("A world name needs 1–64 authored frames.");
         return Create(row.GetProperty("size").GetSingle(), Vector(row.GetProperty("color"), 3),
             points.EnumerateArray().Select(point => new Anchor(point.GetProperty("name").GetString() ?? "",
-                Vector(point.GetProperty("position"), 3), Vector(point.GetProperty("orientation"), 9))).ToList());
+                Vector(point.GetProperty("position"), 3), Vector(point.GetProperty("orientation"), 9))).ToList()) with
+        {
+            Alias = font
+        };
 
         static float[] Vector(JsonElement input, int count) => input.GetArrayLength() == count
             ? input.EnumerateArray().Select(value => value.GetSingle()).ToArray()
@@ -60,6 +65,30 @@ internal sealed record TracksideWorldName98(float Size, Vector4 Color, Trackside
 
     internal Matrix4 Model(Anchor anchor, Matrix4 body) => Matrix4.CreateScale(Size * FontScale, Size * FontScale, 1) *
         Matrix4.CreateRotationZ(MathF.PI) * anchor.Frame * body;
+
+    internal static string? ResolveAlias(string? alias)
+    {
+        if (alias is null || alias.Equals("swiss", StringComparison.OrdinalIgnoreCase) ||
+            alias.Equals(ClassicSwiss, StringComparison.OrdinalIgnoreCase)) return ClassicSwiss;
+        return alias.Equals(Face, StringComparison.OrdinalIgnoreCase) ? Face : null;
+    }
+
+    internal static string ClassicDisplay(string text)
+    {
+        // ANG1 0x84603c folds only ASCII capitals and bytes at or below space.
+        var display = new StringBuilder(Math.Min(text.Length, 1024));
+        int bytes = 0;
+        foreach (var rune in text.EnumerateRunes())
+        {
+            bytes += rune.Utf8SequenceLength;
+            if (bytes > 1024) break;
+            int code = rune.Value;
+            if (code <= ' ') display.Append('_');
+            else if (code is >= 'A' and <= 'Z') display.Append((char)(code + ('a' - 'A')));
+            else display.Append(rune.ToString());
+        }
+        return display.ToString();
+    }
 
     internal static string Display(string text)
     {

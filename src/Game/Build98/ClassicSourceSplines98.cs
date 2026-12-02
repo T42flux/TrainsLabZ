@@ -89,6 +89,9 @@ public static partial class ClassicSourceGroundTextures98
                 (_, _, "trackside" or "tracksides") => "other",
                 (_, _, "") when (modern || table) && explicitNonRail => "other",
                 _ when river || initiator is not null || divider is not null || terminator is not null => "other",
+                // Legacy authored type labels can be free text. The nonrail flag, bend mode and body select the mesh path.
+                _ when !modern && !table && explicitNonRail && rigidBody is not null &&
+                    config.TryGetValue("bendy", out var bendMode) && Number(bendMode, "bendy") == 1f => "other",
                 _ => null,
             };
             if (splineClass is null)

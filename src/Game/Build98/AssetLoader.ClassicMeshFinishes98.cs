@@ -26,8 +26,10 @@ public static partial class AssetLoader
                     ? WorldFinishMode.Reflective
                     : throw new InvalidDataException("Unknown Classic mesh finish material: " + material.Name);
             var bindings = finish.GetProperty("textures");
-            if (bindings.GetArrayLength() != 2 || material.BaseColor.W != 1)
-                throw new InvalidDataException("A Classic mesh finish requires an opaque authored material and two texture roles.");
+            float opacity = material.BaseColor.W;
+            if (bindings.GetArrayLength() != 2 || !float.IsFinite(opacity) || opacity is < 0 or > 1 ||
+                (opacity != 1 && mode != WorldFinishMode.Reflective))
+                throw new InvalidDataException("A Classic mesh finish requires supported authored opacity and two texture roles.");
             string? diffuse = null, environment = null;
             float strength = 0;
             foreach (var binding in bindings.EnumerateArray())

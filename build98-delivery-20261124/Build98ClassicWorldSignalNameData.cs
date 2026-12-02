@@ -19,9 +19,10 @@ var convert = owner.GetMethod("ConvertOwner", Internal)!;
 var checks = new List<string>();
 var root = args[0];
 using var fixture = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(root, "oracle.json")));
-var expected = fixture.RootElement.GetProperty("worldName");
 const string Folder = "fixed-plate-signal/hash-FB/kuid2 8123456 197173 2";
-if (args.Length > 2 && args[2] == "baseline")
+if (fixture.RootElement.TryGetProperty("swissSignals", out var swiss))
+    VerifySwiss(swiss);
+else if (args.Length > 2 && args[2] == "baseline")
     Refuse(Folder, "world text renderer");
 else
     Verify();
@@ -34,6 +35,7 @@ File.WriteAllText(args[1], JsonSerializer.Serialize(new
 
 void Verify()
 {
+    var expected = fixture.RootElement.GetProperty("worldName");
     var package = ConvertOwner(Folder);
     using var manifest = JsonDocument.Parse(Bytes(package, "package.json"));
     var registration = manifest.RootElement.GetProperty("assets")[0];
@@ -74,7 +76,15 @@ void Verify()
         !a.Item1.SequenceEqual(b.Item1), "the authored block face centers its measured width and rebuilds changed glyphs");
     var longName = (string)Invoke(draw.GetMethod("Display", Internal)!, null, new string('A', 1024))!;
     Check(longName.Length == 128 && longName.EndsWith('…'), "oversize draw text is bounded and visibly marked");
-    Refuse("no-alias", "no alias");
+    if (draw.GetMethod("ClassicDisplay", Internal) is null)
+        Refuse("no-alias", "no alias");
+    else
+    {
+        var implicitFace = ConvertOwner("no-alias");
+        using var implicitDescriptor = JsonDocument.Parse(Bytes(implicitFace, registration.GetProperty("converted").GetString()! + "/asset.json"));
+        Check(implicitDescriptor.RootElement.GetProperty("trackside").GetProperty("signal").GetProperty("nameEffect")
+            .GetProperty("font").GetString() == "classic-swiss", "an omitted active alias resolves to the Classic Swiss face");
+    }
     Refuse("unknown-face", "custom-historic");
     Refuse("duplicate", "uniquely numbered");
     Refuse("noncontiguous", "uniquely numbered");
@@ -89,12 +99,52 @@ void Verify()
     }
 }
 
-ClassicSourceGroundTextures98.Package ConvertOwner(string folder)
+void VerifySwiss(JsonElement cohort)
+{
+    var styleType = game.GetType("TrainzLab.Assets.TracksideWorldName98", true)!;
+    var display = styleType.GetMethod("ClassicDisplay", Internal)!;
+    foreach (var row in cohort.EnumerateArray())
+    {
+        string key = row.GetProperty("kuid").GetString()!;
+        var sourceKey = new SurveyorNativeKuid(row.GetProperty("content").GetUInt32(), unchecked((uint)-25));
+        var package = ConvertOwner(Path.Combine("fixed-plate-signal", row.GetProperty("folder").GetString()!), sourceKey);
+        using var manifest = JsonDocument.Parse(Bytes(package, "package.json"));
+        var registration = manifest.RootElement.GetProperty("assets").EnumerateArray().Single();
+        string original = registration.GetProperty("folder").GetString()!;
+        Check(row.GetProperty("originals").EnumerateObject().All(pair =>
+            Convert.ToHexString(SHA256.HashData(Bytes(package, original + "/" + pair.Name)))
+                .Equals(pair.Value.GetString(), StringComparison.OrdinalIgnoreCase)), key + " retains the authored source member bytes");
+
+        using var descriptor = JsonDocument.Parse(Bytes(package, registration.GetProperty("converted").GetString()! + "/asset.json"));
+        var effect = descriptor.RootElement.GetProperty("trackside").GetProperty("signal").GetProperty("nameEffect");
+        Check(effect.GetProperty("binding").GetString() == "name" &&
+            effect.GetProperty("font").GetString() == row.GetProperty("font").GetString() &&
+            effect.GetProperty("size").GetSingle() == row.GetProperty("size").GetSingle() &&
+            Words(effect.GetProperty("color")).SequenceEqual(Words(row.GetProperty("color"))), key + " preserves authored size and color in the Swiss name binding");
+
+        var anchors = effect.GetProperty("anchors").EnumerateArray().ToArray();
+        var source = row.GetProperty("anchors").EnumerateArray().ToArray();
+        Check(anchors.Length == source.Length && anchors.Zip(source).All(pair =>
+            pair.First.GetProperty("name").GetString() == pair.Second.GetProperty("name").GetString() &&
+            Words(pair.First.GetProperty("position")).SequenceEqual(Words(pair.Second.GetProperty("position"))) &&
+            Words(pair.First.GetProperty("orientation")).SequenceEqual(Words(pair.Second.GetProperty("orientation")))),
+            key + " retains every exact world-name attachment frame");
+
+        var style = Invoke(styleType.GetMethod("Read", Internal)!, null, effect)!;
+        Check(Equals(styleType.GetProperty("Alias", Internal)!.GetValue(style), "classic-swiss") &&
+            Equals(Invoke(display, null, row.GetProperty("name").GetString()!), row.GetProperty("display").GetString()),
+            key + " keeps the Swiss face and expected display string through the portable receiver");
+    }
+    Check(Equals(Invoke(display, null, "Caf\u00e9 \u2019"), "caf\u00e9_\u2019"),
+        "ASCII normalization retains non-ASCII text for the glyph lookup");
+}
+
+ClassicSourceGroundTextures98.Package ConvertOwner(string folder, SurveyorNativeKuid? sourceKey = null)
 {
     string directory = Path.Combine(root, folder);
     var members = Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories).ToDictionary(
         name => Path.GetRelativePath(directory, name).Replace('\\', '/'), File.ReadAllBytes, StringComparer.OrdinalIgnoreCase);
-    return (ClassicSourceGroundTextures98.Package)Invoke(convert, null, members, new SurveyorNativeKuid(197173, (2u << 25) | 8123456u), null,
+    return (ClassicSourceGroundTextures98.Package)Invoke(convert, null, members, sourceKey ?? new SurveyorNativeKuid(197173, (2u << 25) | 8123456u), null,
         CancellationToken.None)!;
 }
 

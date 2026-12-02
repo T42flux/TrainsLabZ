@@ -132,7 +132,7 @@ public static partial class ClassicSourceImports98
         bool configOnly = RawVehicle.IsConfigOnlyKind(kind);
         if (configOnly && !files.IsEmpty)
             throw new InvalidDataException($"A raw Classic {kind} must contain only its original config.chump.");
-        if ((!configOnly && kind != "product" && files.IsEmpty) || (!files.IsEmpty && !compressed))
+        if ((!configOnly && kind is not ("engine" or "product") && files.IsEmpty) || (!files.IsEmpty && !compressed))
             throw new InvalidDataException($"Classic CDP {kind} requires an LZSS file bank.");
         var input = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase) { [name] = bytes };
         ReadFiles(files, "", input, kind, budget, cancellation);
