@@ -32,6 +32,12 @@ SOURCES = {
                  "9ba6ad5fbe83f826193caf52a6e375bb894f9fa25039e9f1622ef99878fe6cd8"),
     "gs4-middle": ((591356, 100078, 0), "bogey", "by0madmk1296.cdp",
                    "cf1d898a789454ae2802e4364d1c0926d9a6d561feb8b278b2820fc207aa5a45"),
+    "gs4-front": ((59906, 50012, 1), "bogey", "highland-daylight-bogeys.cdp",
+                  "2f8c8ecd39c785e7d07dfc33063df4c9433ea0455e19708c3455f70388647985"),
+    "gs4-rear": ((59906, 50011, 1), "bogey", "highland-daylight-bogeys.cdp",
+                 "2f8c8ecd39c785e7d07dfc33063df4c9433ea0455e19708c3455f70388647985"),
+    "gs4-tender": ((59906, 50014, 1), "bogey", "highland-daylight-bogeys.cdp",
+                   "2f8c8ecd39c785e7d07dfc33063df4c9433ea0455e19708c3455f70388647985"),
     "marker": ((200687, 111087, 2), "texture", "0g887shx1308.cdp",
                "49bf6950ab78c2d2eaf147ddf466b211c8feffcdff5c220e065bffea6057d2ec"),
 }
@@ -94,14 +100,18 @@ def prepare(cache, component, output, port_dll=None):
     require(digest(archive_bytes) == archive_pin, "The authorized source CDP hash differs")
     failures = []
     rows = list(scan_cdp(archive, failures))
-    require(not failures and len(rows) == 1 and rows[0].key == key and rows[0].kind == kind,
+    expected_keys = ({(59906, content, 1) for content in (50011, 50012, 50014)}
+                     if package == "highland-daylight-bogeys.cdp" else {key})
+    require(not failures and len(rows) == len(expected_keys) and
+            {row.key for row in rows} == expected_keys and all(row.kind == kind for row in rows),
             "The original component CDP identity differs")
+    source, = (row for row in rows if row.key == key)
     with TemporaryDirectory(prefix=".daylight-component-", dir=output.parent) as folder:
         work = Path(folder)
         extracted = work / "source"
         stage = work / "component"
         (stage / "textures").mkdir(parents=True)
-        asset = PreparedSource(rows[0], extracted / "asset")
+        asset = PreparedSource(source, extracted / "asset")
         cfg = asset.config
         config_data = asset.read("config.chump")
         if kind == "texture":
