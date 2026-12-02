@@ -585,9 +585,11 @@ public static partial class AssetLoader
             NorthbayNightMeshes98 = northbayNightMeshes98,
             HighlandSearchlights98 = highlandSearchlights,
             HighlandTurntableVisuals98 = highlandTurntables98,
-            SourceBridgeSpecifications = mapMan.TryGetProperty("externalBridgeSpecs98", out JsonElement externalBridges)
-                ? SourceBridgeSpecifications.LoadExternal98(mapDir, mapId, authoredRoute, externalBridges)
-                : SourceBridgeSpecifications.LoadOptional(assetsDir,mapId,authoredRoute),
+            SourceBridgeSpecifications = SourceBridgeSpecifications.IncludeLocalBridges98(
+                mapMan.TryGetProperty("externalBridgeSpecs98", out JsonElement externalBridges)
+                    ? SourceBridgeSpecifications.LoadExternal98(mapDir, mapId, authoredRoute, externalBridges)
+                    : SourceBridgeSpecifications.LoadOptional(assetsDir,mapId,authoredRoute),
+                mapId, authoredRoute, splineAssets),
             NativeVehicleInitialInputs = routeQuickDrive115?null:NativeVehicleInitialInputSidecar.LoadOptional(mapDir),
             Water = WaterData.Load(mapDir,mapMan),
             MapId = mapId,

@@ -20,7 +20,11 @@ public sealed partial class SurveyorEditorSession
         catch (InvalidOperationException) { return null; }
     }
     internal SplineAssetInfo? SplineAsset96(SurveyorNativeKuid key)
-        => _actualScene18.Assets.SplineAssets.TryGetValue(key.User + ":" + key.Content, out var asset) ? asset : null;
+    {
+        var splines = _actualScene18.Assets.SplineAssets;
+        if (splines.TryGetValue(LocalBridgeDefinition98.Wire(key), out var exact)) return exact;
+        return splines.TryGetValue(key.User + ":" + key.Content, out var asset) && asset.LocalBridge98 is null ? asset : null;
+    }
     internal QuickDriveVehicleTemplate? TrainModel96(SurveyorNativeKuid key)
         => _trainModels93 is { } models && models.TryGetValue(key.User + ":" + key.Content, out var model) ? model : null;
 }

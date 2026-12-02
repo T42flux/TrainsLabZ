@@ -171,6 +171,8 @@ namespace TrainzLab.Engine.Surveyor.Backend20
 
     public sealed partial class SurveyorSourceGeometry20
     {
+        internal float[]? LocalBridgeOffsets98(string key) => _actual.SplineAssets.GetValueOrDefault(key)?.LocalBridge98?.Offsets;
+
         // AuthoredRouteData accepts signed 32-bit identities. These local-only values
         // cannot alias a committed handle or knot.
         private const uint DraftHandle98 = uint.MaxValue - 1, DraftStart98 = uint.MaxValue - 2,
@@ -183,7 +185,8 @@ namespace TrainzLab.Engine.Surveyor.Backend20
             SurveyorSourcePacket20 packet, SplineAssetInfo asset, SurveyorBridgeDraftFit98? compound = null)
         {
             var plan = BridgeGuideGeometry97f11.AuthoringPlan(_actual, asset);
-            float? parentHeight = plan is null ? null : _actual.SourceBridgeSpecifications!.Specifications[asset.Kuid].Height;
+            float? parentHeight = plan is null ? null : asset.LocalBridge98?.Height ??
+                _actual.SourceBridgeSpecifications!.Specifications[asset.Kuid].Height;
             var meshes = new List<SurveyorSourceMesh20>();
             var split = plan is null && asset.Class == "rail" ? PendingPlainSplitBranch98(packet,draft) : null;
             // A snap guide may point to the highlighted target. The source
@@ -209,7 +212,8 @@ namespace TrainzLab.Engine.Surveyor.Backend20
             }
             SplineAssetInfo? carried = null;
             if (plan is { Offsets.Length: > 0 })
-                _actual.SplineAssets.TryGetValue(plan.Carried.User + ":" + plan.Carried.Content, out carried);
+                _actual.SplineAssets.TryGetValue(asset.LocalBridge98 is null ? plan.Carried.User + ":" + plan.Carried.Content :
+                    LocalBridgeDefinition98.Wire(plan.Carried), out carried);
             // The production class routes a Rails composite's surface through its carried rail.
             if (!(asset.SourceType.Equals("Rails", StringComparison.OrdinalIgnoreCase) &&
                 carried?.Class == "rail" && asset.CarriedTrackContent is int content && (uint)content == plan!.Carried.Content))

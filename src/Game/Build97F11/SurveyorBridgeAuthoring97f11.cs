@@ -27,6 +27,15 @@ internal static partial class BridgeGuideGeometry97f11
 
     internal static SurveyorBridgePlan97f11? AuthoringPlan(SceneAssets assets, SplineAssetInfo asset)
     {
+        if (asset.LocalBridge98 is { } local)
+        {
+            if (local.Offsets.Length != 0 &&
+                (!assets.SplineAssets.TryGetValue(LocalBridgeDefinition98.Wire(local.Carried), out var carriedAsset) ||
+                 carriedAsset.Class is not ("rail" or "road" or "wire" or "other") ||
+                 carriedAsset.ChunkyTrack is null && carriedAsset.Meshes.Count == 0))
+                return null;
+            return new(local.Carried, local.Offsets, local.Flags) { LaneDirections98 = asset.BridgeLaneDirections98 };
+        }
         if (asset.Class is not ("bridge" or "road-bridge") ||
             !AuthoredChildOffsets.TryGetValue(asset.Kuid, out var offsets) ||
             !AuthoredChildResources.TryGetValue(asset.Kuid, out var carried) ||

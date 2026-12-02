@@ -395,7 +395,8 @@ public sealed partial class SurveyorEditorSession
         if (BridgeAuthoringPlan97f11(key) is not { } plan ||
             owner.Children.Count != plan.Offsets.Length ||
             owner.Flags != (plan.Flags | (owner.Flags&0x20u))) return false;
-        string laneKey = $"{plan.Carried.User}:{plan.Carried.Content}";
+        string laneKey = SplineAsset96(key)?.LocalBridge98 is not null
+            ? TrainzLab.Assets.LocalBridgeDefinition98.Wire(plan.Carried) : $"{plan.Carried.User}:{plan.Carried.Content}";
         uint legacyFlags = owner.Flags & 0x20u;
         uint authoredFlags = legacyFlags | (plan.Flags & 0x18u);
         var packet = CurrentSource20;
@@ -449,7 +450,10 @@ public sealed partial class SurveyorEditorSession
     /// <summary>Spline class of a track-palette resource ("rail", "road", "fence", ...).</summary>
     public string SplineClass96(SurveyorNativeKuid key)
     {
-        if (!_actualScene18.Assets.SplineAssets.TryGetValue(key.User + ":" + key.Content, out var asset)) return "";
+        if (SplineAsset96(key) is not { } asset) return "";
+        if (asset.LocalBridge98 is { } bridge && bridge.Offsets.Length != 0)
+            return _actualScene18.Assets.SplineAssets.GetValueOrDefault(
+                TrainzLab.Assets.LocalBridgeDefinition98.Wire(bridge.Carried))?.Class ?? asset.Class;
         if (asset.Class is "bridge" or "road-bridge")
             return asset.CarriedClass97f11 == "rail" || asset.IsTrack97f11 == true ? "rail" : asset.CarriedClass97f11 ?? asset.Class;
         return asset.Class;

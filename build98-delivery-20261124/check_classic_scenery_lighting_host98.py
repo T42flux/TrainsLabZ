@@ -120,16 +120,22 @@ def check_public_cdp2(fixture, assets, prepared, output, loose):
     assert loose["assets"] == archived["assets"]
     assert {name: record for name, record in loose["members"].items() if name.startswith("textures/")} == {
         name: record for name, record in archived["members"].items() if name.startswith("textures/")}
+    archive_identities = []
     for owner in archived["assets"]:
         relative = Path(owner["converted"])
-        assert load(target / relative / "asset.json") == load(prepared / relative / "asset.json")
+        description = load(target / relative / "asset.json")
+        identity = description.pop("downloadStationId")
+        assert identity == f"{owner['user']}:{owner['content']}"
+        archive_identities.append(identity)
+        assert description == load(prepared / relative / "asset.json")
         assert (target / relative / "meshes.bin").read_bytes() == (prepared / relative / "meshes.bin").read_bytes()
     originals = {name: record["sha256"] for name, record in archived["members"].items() if name.startswith("hash-")}
     expected = load(fixture / "fixture.json")
     assert originals == expected["rawMembers"]["scenery-cdp2-owners"]
     assert digest(archive.read_bytes()) == expected["archives"][archive.name]
     return dict(archiveSha256=digest(archive.read_bytes()), rows=rows, owners=len(archived["assets"]),
-                retainedOriginals=len(originals), matchingMaterialValues=True, matchingMeshesAndTextures=True)
+                retainedOriginals=len(originals), matchingMaterialValues=True, matchingMeshesAndTextures=True,
+                downloadStationIds=archive_identities)
 
 
 def main():

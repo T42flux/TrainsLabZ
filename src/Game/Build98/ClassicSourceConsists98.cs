@@ -27,7 +27,12 @@ public static class ClassicSourceConsists98
         @"^(username|description)-[a-z]{2,3}$", RegexOptions.CultureInvariant);
 
     internal sealed record Member(string Path, byte[] Bytes, string Sha256);
-    internal sealed record Converted(LocalPreparedConsist98 Consist, string[] Dependencies, Member Original, Member Description);
+    internal sealed record Converted(LocalPreparedConsist98 Consist, string[] Dependencies, Member Original, Member Description)
+    {
+        internal IReadOnlyList<Member> Companions { get; init; } = [];
+    }
+
+    internal const int MaximumThumbnailBytes = 8 * 1024 * 1024;
     internal readonly ref struct Frame(string name, byte kind, ReadOnlySpan<byte> body, ReadOnlySpan<byte> encoded)
     {
         internal readonly string Name = name;
@@ -74,7 +79,8 @@ public static class ClassicSourceConsists98
             byte[] bytes = ReadConfigStream(stream, cancellation);
             if ((total += bytes.Length) > MaximumSourceBytes)
                 throw new InvalidDataException("Classic folder config data exceeds 16 MiB.");
-            var asset = ConvertConfig(bytes, name);
+            var asset = ConvertConfig(bytes, name, name.EndsWith("/config.txt", StringComparison.OrdinalIgnoreCase) ||
+                name.Equals("config.txt", StringComparison.OrdinalIgnoreCase));
             RequireConfigPathIdentity(name, asset.Consist.Key);
             converted.Add(asset);
         }
@@ -124,7 +130,7 @@ public static class ClassicSourceConsists98
         void AddLeaf(string relative, string[] members)
         {
             if (members.Length != 1 || !IsConfig(Path.GetFileName(members[0])) || !File.Exists(members[0]))
-                throw new InvalidDataException("A raw Classic consist folder must contain only its binary config.chump.");
+                throw new InvalidDataException("A raw Classic config-only folder needs one config.chump or config.txt.");
             string path = members[0];
             UserSessionRegistry93.NoLinks(path);
             if (configs.Count == MaximumConfigs) throw new InvalidDataException("Classic folder has more than 256 configs.");
@@ -150,9 +156,9 @@ public static class ClassicSourceConsists98
         return result.ToArray();
     }
 
-    private static bool IsConfig(string name) => name.Equals("config.chump", StringComparison.OrdinalIgnoreCase);
-    private static bool HasConfig(string[] entries) => entries.Any(path =>
-        IsConfig(Path.GetFileName(path)) || Path.GetFileName(path).Equals("config.txt", StringComparison.OrdinalIgnoreCase));
+    private static bool IsConfig(string name) => name.Equals("config.chump", StringComparison.OrdinalIgnoreCase) ||
+        name.Equals("config.txt", StringComparison.OrdinalIgnoreCase);
+    private static bool HasConfig(string[] entries) => entries.Any(path => IsConfig(Path.GetFileName(path)));
     internal static bool IsKuidLeaf(string name) => name.StartsWith("kuid ", StringComparison.OrdinalIgnoreCase) ||
         name.StartsWith("kuid2 ", StringComparison.OrdinalIgnoreCase);
     internal static bool IsBucket(string name) => name.Length == 7 && name.StartsWith("hash-", StringComparison.OrdinalIgnoreCase) &&
@@ -161,12 +167,12 @@ public static class ClassicSourceConsists98
     private static void ValidateConfigPath(string name)
     {
         if (!AssetLoader.ImportedContentMemberPath98(name) || !IsConfig(name[(name.LastIndexOf('/') + 1)..]))
-            throw new InvalidDataException("Classic source member must name a safe binary config.chump.");
+            throw new InvalidDataException("Classic source member must name a safe config.chump or config.txt.");
         string[] parts = name.Split('/');
         for (int i = 0; i < parts.Length - 1; i++)
             if (parts[i].StartsWith("hash-", StringComparison.OrdinalIgnoreCase) &&
                 (i != parts.Length - 3 || !IsBucket(parts[i]) || !IsKuidLeaf(parts[i + 1])))
-                throw new InvalidDataException("Classic hash source must use hash-XX/KUID/config.chump.");
+                throw new InvalidDataException("Classic hash source must use hash-XX/KUID/config.chump or config.txt.");
     }
 
     internal static void RequireConfigPathIdentity(string name, SurveyorNativeKuid key)
@@ -176,7 +182,7 @@ public static class ClassicSourceConsists98
             RequireIdentity(FolderIdentity.Match(parts[^2]), key);
         if (parts.Length > 2 && IsBucket(parts[^3]) &&
             !AssetLoader.ImportedContentOriginal98(key).StartsWith(parts[^3] + "/", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("The Classic hash bucket differs from the binary config KUID.");
+            throw new InvalidDataException("The Classic hash bucket differs from the authored config KUID.");
     }
 
     internal static void RequireArchiveIdentity(string name, SurveyorNativeKuid key)
@@ -185,13 +191,31 @@ public static class ClassicSourceConsists98
         RequireIdentity(ArchiveIdentity.Match(name), key);
     }
 
-    private static void RequireIdentity(Match owner, SurveyorNativeKuid key)
+    internal static SurveyorNativeKuid? FolderOwnerKey(string folder)
+    {
+        string leaf = folder[(folder.LastIndexOf('/') + 1)..];
+        var match = FolderIdentity.Match(leaf);
+        return match.Success ? DeclaredOwnerKey(match) : null;
+    }
+
+    internal static SurveyorNativeKuid ArchiveOwnerKey(string owner)
+    {
+        if (owner.StartsWith('<') && owner.EndsWith('>')) owner = owner[1..^1];
+        return DeclaredOwnerKey(ArchiveIdentity.Match(owner));
+    }
+
+    private static SurveyorNativeKuid DeclaredOwnerKey(Match owner)
     {
         if (!owner.Success || (owner.Groups[1].Length != 0) != owner.Groups[4].Success)
             throw new InvalidDataException("Invalid authored KUID container name.");
         string revision = owner.Groups[4].Success ? owner.Groups[4].Value : "0";
-        var declared = AssetLoader.ImportedContentKey98(
+        return AssetLoader.ImportedContentKey98(
             owner.Groups[2].Value.Replace('_', '-') + ":" + owner.Groups[3].Value + ":" + revision);
+    }
+
+    private static void RequireIdentity(Match owner, SurveyorNativeKuid key)
+    {
+        var declared = DeclaredOwnerKey(owner);
         if (declared != key && !(declared.User < 0 && declared.Version == 0 && key.Version == 127 &&
             declared.User == key.User && declared.Content == key.Content))
             throw new InvalidDataException("The Classic source owner differs from the binary config KUID.");
@@ -386,20 +410,17 @@ public static class ClassicSourceConsists98
         catch (DecoderFallbackException error) { throw new InvalidDataException("Invalid UTF-8 in Classic metadata.", error); }
     }
 
-    internal static Converted ConvertConfig(byte[] bytes, string label)
+    internal static Converted ConvertConfig(byte[] bytes, string label, bool text = false)
     {
-        if (bytes.Length is < 16 or > MaximumConfigBytes)
-            throw new InvalidDataException("Classic config.chump must be a complete ACS$ document within 1 MiB.");
+        if (bytes.Length > MaximumConfigBytes || bytes.Length < (text ? 1 : 16))
+            throw new InvalidDataException("Classic consist config size is outside its 1 MiB limit.");
         try
         {
-            _ = ChumpBody(bytes);
-            var config = new SurveyorNativeConfig(bytes);
-            ValidateEligibility(config);
-            var (consist, dependencies) = AssetLoader.DecodeLocalConsistSource98(bytes, config);
+            var (consist, dependencies) = text ? DecodeTextSource(bytes) : DecodeBinarySource(bytes);
             if (dependencies.Count > 4096 || dependencies.Contains(consist.Key))
                 throw new InvalidDataException("Invalid Classic consist dependency declaration.");
             var key = consist.Key;
-            string source = AssetLoader.ImportedContentOriginal98(key) + "/config.chump";
+            string source = AssetLoader.ImportedContentOriginal98(key) + (text ? "/config.txt" : "/config.chump");
             string target = FormattableString.Invariant($"converted/{key.User}-{key.Content}-{key.Version}/consist.json");
             var description = JsonSerializer.SerializeToUtf8Bytes(new
             {
@@ -408,8 +429,12 @@ public static class ClassicSourceConsists98
                 vehicles = consist.Cars.Select(car => new { kuid = car.Key.ToString(), facing = car.Facing })
             });
             if (description.Length > MaximumConfigBytes) throw new InvalidDataException("The prepared consist exceeds 1 MiB.");
-            return new(consist, dependencies.Select(item => item.ToString()).Order(StringComparer.Ordinal).ToArray(),
-                new(source, bytes, consist.SourceSha256), new(target, description, Hash(description)));
+            string[] requirements = text
+                ? dependencies.OrderBy(item => item.User).ThenBy(item => item.Content).ThenBy(item => item.Version)
+                    .Select(item => item.ToString()).ToArray()
+                : dependencies.Select(item => item.ToString()).Order(StringComparer.Ordinal).ToArray();
+            return new(consist, requirements, new(source, bytes, consist.SourceSha256),
+                new(target, description, Hash(description)));
         }
         catch (Exception error) when (error is InvalidDataException or NotSupportedException or ArgumentException or
             InvalidOperationException or OverflowException or EndOfStreamException or IndexOutOfRangeException)
@@ -417,6 +442,120 @@ public static class ClassicSourceConsists98
             throw new InvalidDataException($"Classic source {label}: {error.Message}", error);
         }
     }
+
+    private static (LocalPreparedConsist98 Consist, HashSet<SurveyorNativeKuid> Dependencies) DecodeBinarySource(byte[] bytes)
+    {
+        _ = ChumpBody(bytes);
+        var config = new SurveyorNativeConfig(bytes);
+        ValidateEligibility(config);
+        return AssetLoader.DecodeLocalConsistSource98(bytes, config);
+    }
+
+    internal static (LocalPreparedConsist98 Consist, HashSet<SurveyorNativeKuid> Dependencies) DecodeTextSource(byte[] raw)
+    {
+        if (raw.Length is < 1 or > MaximumConfigBytes)
+            throw new InvalidDataException("Classic config.txt size is outside its 1 MiB limit.");
+        var config = ClassicSourceGroundTextures98.TextConfig(raw);
+        var key = ClassicSourceGroundTextures98.Kuid(config.GetValueOrDefault("kuid"));
+        if (config.GetValueOrDefault("kind") is not "consist" ||
+            config.GetValueOrDefault("username") is not string name || name.Length is 0 or > 512)
+            throw new InvalidDataException("The text consist needs an exact KUID, kind and authored username.");
+
+        var thumbnails = new List<string>();
+        foreach (var (field, value) in config)
+        {
+            if (field is "payware" or "is-payware" or "payware-status" or "privileges" or "drm")
+            {
+                if (value is not string restricted || restricted.ToLowerInvariant() is not ("" or "0" or "false"))
+                    throw new InvalidDataException("The Classic consist is payware or rights-restricted.");
+            }
+            else if (field is "script" or "class")
+                throw new InvalidDataException("The Classic consist declares an unsupported script or class.");
+            else if (field == "thumbnails")
+            {
+                if (value is not Dictionary<string, object> table || table.Count > MaximumConfigs)
+                    throw new InvalidDataException("Invalid Classic consist thumbnail table.");
+                foreach (var (slot, entry) in table)
+                {
+                    if (entry is not Dictionary<string, object> row || row.GetValueOrDefault("image") is not string image ||
+                        row.Any(pair => pair.Key != "image" &&
+                            (pair.Key is not ("width" or "height") || pair.Value is not string number ||
+                             !uint.TryParse(number, NumberStyles.None, CultureInfo.InvariantCulture, out _))))
+                        throw new InvalidDataException("Invalid authored Classic consist thumbnail: " + slot);
+                    string path = image.Replace('\\', '/');
+                    if (!AssetLoader.ImportedContentMemberPath98(path) ||
+                        Path.GetExtension(path).ToLowerInvariant() is not (".png" or ".jpg" or ".jpeg"))
+                        throw new InvalidDataException("Invalid authored Classic consist thumbnail path.");
+                    if (!thumbnails.Contains(path, StringComparer.OrdinalIgnoreCase)) thumbnails.Add(path);
+                }
+            }
+            else if (field == "optional-kuid-table")
+            {
+                if (value is not Dictionary<string, object> { Count: 0 })
+                    throw new InvalidDataException("Classic consist optional-kuid-table requires optional resources.");
+            }
+            else if (field is "kuid" or "consist-list" or "kuid-table")
+                continue;
+            else if (field == "trainz-build")
+            {
+                if (value is not string version || !float.TryParse(version, NumberStyles.Float, CultureInfo.InvariantCulture, out float number) ||
+                    !float.IsFinite(number))
+                    throw new InvalidDataException("Invalid Classic trainz-build value.");
+            }
+            else if (IsTextMetadata(field))
+            {
+                if (value is not string metadata || metadata.Contains('\0'))
+                    throw new InvalidDataException("Invalid Classic text metadata " + field + ".");
+                if ((field is "license" or "username" or "description" || LocalizedText.IsMatch(field)) && RestrictedText.IsMatch(metadata))
+                    throw new InvalidDataException("The Classic consist is payware or rights-restricted.");
+            }
+            else
+                throw new InvalidDataException("Unsupported Classic consist field " + field + ".");
+        }
+
+        var dependencies = new HashSet<SurveyorNativeKuid>();
+        if (config.TryGetValue("kuid-table", out var required))
+        {
+            if (required is not Dictionary<string, object> references || references.Count > 4096)
+                throw new InvalidDataException("The original consist has an invalid KUID table.");
+            foreach (var reference in references.Values)
+                dependencies.Add(ClassicSourceGroundTextures98.Kuid(reference));
+        }
+
+        if (config.GetValueOrDefault("consist-list") is not Dictionary<string, object> authored ||
+            authored.Count is 0 or > 4096)
+            throw new InvalidDataException("The original consist needs 1–4096 ordered car records.");
+        var cars = new LocalPreparedConsistCar98[authored.Count];
+        int index = 0;
+        foreach (var (ordinal, entry) in authored)
+        {
+            if (ordinal != FormattableString.Invariant($"car{index}") ||
+                entry is not Dictionary<string, object> { Count: 2 } car ||
+                car.GetValueOrDefault("car-dir") is not ("0" or "1"))
+                throw new InvalidDataException($"Consist car {index} needs its ordered record and an authored direction of 0 or 1.");
+            var vehicle = ClassicSourceGroundTextures98.Kuid(car.GetValueOrDefault("car-kuid"));
+            cars[index++] = new(vehicle, car.GetValueOrDefault("car-dir") is "1");
+            dependencies.Add(vehicle);
+        }
+        if (dependencies.Count > 4096 || dependencies.Contains(key))
+            throw new InvalidDataException("Invalid Classic consist dependency declaration.");
+        var consist = new LocalPreparedConsist98(key, name, Hash(raw), Array.AsReadOnly(cars))
+        {
+            ThumbnailPaths = thumbnails.AsReadOnly(),
+            Author = config.GetValueOrDefault("author") as string,
+            Description = config.GetValueOrDefault("description") as string ?? "",
+        };
+        return (consist, dependencies);
+    }
+
+    internal static bool IsThumbnailImage(ReadOnlySpan<byte> bytes) =>
+        bytes.Length >= 8 && (bytes[..8].SequenceEqual(new byte[] { 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a }) ||
+            bytes[0] == 0xff && bytes[1] == 0xd8 && bytes[2] == 0xff);
+
+    private static bool IsTextMetadata(string name) =>
+        name is "kind" or "license" or "username" or "description" or "author" or "asset-filename" or
+            "category-class" or "category-era" or "category-region" or "organisation" or "contact-email" or "contact-website" ||
+        LocalizedText.IsMatch(name);
 
     private static void ValidateEligibility(SurveyorNativeConfig config)
     {
@@ -447,9 +586,7 @@ public static class ClassicSourceConsists98
                     float.IsFinite(BinaryPrimitives.ReadSingleLittleEndian(field.Value));
                 if (!valid) throw new InvalidDataException("Invalid Classic trainz-build value.");
             }
-            else if (field.Name is "kind" or "license" or "username" or "description" or "author" or "asset-filename" or
-                "category-class" or "category-era" or "category-region" or "organisation" or "contact-email" or "contact-website" ||
-                LocalizedText.IsMatch(field.Name))
+            else if (IsTextMetadata(field.Name))
             {
                 if (field.Kind != 3) throw new InvalidDataException($"Invalid Classic text metadata {field.Name}.");
                 string text = ReadNativeText(field.Value);
@@ -469,7 +606,7 @@ public static class ClassicSourceConsists98
             .ThenBy(asset => asset.Consist.Key.Version).ToArray();
         if (rows.Select(row => row.Consist.Key).Distinct().Count() != rows.Length)
             throw new InvalidDataException("Classic source repeats an exact consist KUID.");
-        var members = rows.SelectMany(row => new[] { row.Original, row.Description })
+        var members = rows.SelectMany(row => new[] { row.Original, row.Description }.Concat(row.Companions))
             .OrderBy(member => member.Path, StringComparer.Ordinal).ToArray();
         byte[] manifest = JsonSerializer.SerializeToUtf8Bytes(new
         {
@@ -543,7 +680,7 @@ public static class ClassicSourceConsists98
         while ((read = stream.Read(buffer)) != 0)
         {
             cancellation.ThrowIfCancellationRequested();
-            if (data.Length + read > MaximumConfigBytes) throw new InvalidDataException("Classic config.chump exceeds 1 MiB.");
+            if (data.Length + read > MaximumConfigBytes) throw new InvalidDataException("Classic config exceeds 1 MiB.");
             data.Write(buffer, 0, read);
         }
         return data.ToArray();

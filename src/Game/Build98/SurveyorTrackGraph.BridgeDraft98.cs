@@ -76,8 +76,9 @@ public sealed partial class SurveyorTrackGraph20
         foreach (uint id in held.BridgeOrder)
         {
             var bridge = held.Source.Links[id];
-            if (BridgeGuideGeometry97f11.UsesAuthoredChildren(bridge.Kuid))
-                RefitBridgeLanes98(held.Rows,held.Source,held.Curves,bridge,
+            var installedOffsets = _source20?.LocalBridgeOffsets98(bridge.Kuid);
+            if (installedOffsets is not null || BridgeGuideGeometry97f11.UsesAuthoredChildren(bridge.Kuid))
+                RefitBridgeLanes98(held.Rows,held.Source,held.Curves,bridge, installedOffsets is not null ? installedOffsets :
                     BridgeGuideGeometry97f11.ChildOffsets(bridge.Kuid,legacyTwoBands:false));
         }
 

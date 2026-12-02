@@ -1,0 +1,272 @@
+using System.Globalization;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using TrainzLab.Engine.Surveyor.Native;
+
+namespace TrainzLab.Assets;
+
+internal static class ClassicSourceSplines98
+{
+    internal static SurveyorNativeKuid ValidateOwnerMetadata(string configName, byte[] bytes,
+        SurveyorNativeKuid? expected = null) =>
+        ClassicSourceGroundTextures98.RawSpline.ReadOwner(configName, bytes, expected).Key;
+
+    internal static ClassicSourceGroundTextures98.Package ConvertOwner(Dictionary<string, byte[]> members,
+        SurveyorNativeKuid? expected, string? downloadStationId, CancellationToken cancellation) =>
+        ClassicSourceGroundTextures98.RawSpline.Convert(members, expected, downloadStationId, cancellation);
+}
+
+public static partial class ClassicSourceGroundTextures98
+{
+    internal static class RawSpline
+    {
+        private const string SplineKind = "track";
+        private static readonly HashSet<string> Fields = new(StringComparer.Ordinal)
+        {
+            "kuid", "kind", "username", "description", "author", "contact-email", "contact-website",
+            "license", "organisation", "trainz-build", "category-class", "category-era", "category-region",
+            "category-keyword", "thumbnails", "thumbnail", "region", "name", "dsid", "mini", "rgb",
+            "kuid-table", "optional-kuid-table", "obsolete-table",
+            "asset-filename", "length", "istrack", "isroad", "type", "upright", "is_silent", "grounded",
+            "initiator", "divider", "terminator", "track", "mesh-table", "light", "script", "class",
+            "width", "bendy", "repeats", "carrate", "casts_shadows", "shadows", "endlength",
+            "invisible", "hidden", "secret", "isfreeway", "numlanes", "uncached_alphas",
+            "chunky_mesh", "chunky_info",
+        };
+        private static readonly Regex ArchivalMetadata = new(@"^(?:category-(?:era|region)-[0-9]+|name-[a-z]{2,3})$",
+            RegexOptions.CultureInvariant);
+        private static readonly Regex DownloadStationId = new(@"^[0-9]{1,10}:-?[0-9]{1,10}$",
+            RegexOptions.CultureInvariant);
+
+        internal sealed record Owner(SurveyorNativeKuid Key, string Name, string[] Dependencies,
+            string Class, string Type, float Length, int Upright, bool Silent, float? Grounded, bool River,
+            bool Unlit, string Body, string? Initiator, string? Divider, string? Terminator, string? Dsid,
+            ChunkySource98? Chunky);
+
+        internal static Owner ReadOwner(string configName, byte[] bytes, SurveyorNativeKuid? expected = null)
+        {
+            if (bytes.Length is 0 or > MiB || !IsConfig(configName))
+                throw new InvalidDataException("Classic spline needs an original config within 1 MiB.");
+            var config = configName.Equals("config.chump", StringComparison.OrdinalIgnoreCase)
+                ? BinaryConfig(bytes) : TextConfig(bytes);
+            if (!string.Equals(Text(config, "kind"), SplineKind, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Native Classic spline preparation requires kind track.");
+
+            foreach (var (field, value) in config)
+                if (!CheckUnrestrictedField("Classic spline", field == "name" || field.StartsWith("name-", StringComparison.Ordinal)
+                        ? "user" + field : field, value) &&
+                    !Fields.Contains(field) && !ArchivalMetadata.IsMatch(field))
+                    throw new InvalidDataException("Classic spline field requires its own runtime support: " + field);
+            if (Active(config.GetValueOrDefault("script")) || Active(config.GetValueOrDefault("class")))
+                throw new InvalidDataException("Classic spline script or runtime class requires its own port.");
+
+            var key = OwnerKuid(config.GetValueOrDefault("kuid"), expected);
+            string name = FirstText(config, "username", "asset-filename") ?? key.ToString();
+            if (name.Length is < 1 or > 512 || name.Contains('\0'))
+                throw new InvalidDataException("Invalid Classic spline name.");
+            var dependencies = Dependencies(config, "kuid-table");
+            _ = Dependencies(config, "optional-kuid-table");
+
+            string type = Text(config, "type") ?? "";
+            string normalizedType = type.Trim().ToLowerInvariant();
+            string? initiator = Reference(config, "initiator");
+            string? divider = Reference(config, "divider");
+            string? terminator = Reference(config, "terminator");
+            bool modern = config.ContainsKey("track") || config.ContainsKey("mesh-table");
+            bool rail = Integer(config, "istrack") != 0;
+            bool road = Integer(config, "isroad") != 0 || normalizedType is "road" or "roads";
+            bool explicitNonRail = config.ContainsKey("istrack") && !rail;
+            bool river = explicitNonRail && !road && normalizedType == "river";
+            if (normalizedType is "bridge" or "bridges" or "tunnel" or "tunnels" || rail && road)
+                throw new InvalidDataException("A compound or conflicting Classic spline declaration requires its own runtime support.");
+            string? splineClass = (rail, road, normalizedType) switch
+            {
+                (true, _, _) => "rail",
+                (_, true, _) => "road",
+                (_, _, "fence" or "fences") => "fence",
+                (_, _, "foliage" or "tree" or "trees") => "trees",
+                (_, _, "trackside" or "tracksides") => "other",
+                (_, _, "") when modern && explicitNonRail => "other",
+                _ when river || initiator is not null || divider is not null || terminator is not null => "other",
+                _ => null,
+            };
+            if (splineClass is null)
+                throw new InvalidDataException("Legacy spline class is not present in its source config.");
+            ValidateLegacyOptions(config);
+            var chunky = ReadChunkySource98(config, configName, bytes, splineClass, modern);
+            if (chunky is not null && (initiator is not null || divider is not null || terminator is not null))
+                throw new InvalidDataException("Classic ChunkyTrack cannot omit authored mesh role behavior.");
+
+            string body;
+            float length;
+            if (modern)
+            {
+                (body, length) = ReadTrackTable(config);
+                if (initiator is not null || divider is not null || terminator is not null)
+                    throw new InvalidDataException("Single-leaf Classic track cannot combine a mesh table with legacy mesh roles.");
+                if (config.TryGetValue("length", out var legacyLength) && Number(legacyLength, "length") != length)
+                    throw new InvalidDataException("Classic spline declares different legacy and mesh-table lengths.");
+            }
+            else
+            {
+                body = Reference(config, "asset-filename") ??
+                    throw new InvalidDataException("Legacy spline has no authored body mesh reference.");
+                length = Number(config.GetValueOrDefault("length"), "length");
+            }
+            if (length <= 0)
+                throw new InvalidDataException("Classic spline needs a positive authored segment length.");
+
+            float? grounded = config.GetValueOrDefault("grounded") is { } height && height is not ""
+                ? Number(height, "grounded") : splineClass == "road" ? 0f : null;
+            int light = Integer(config, "light", 1);
+            if (light != 1 && !(river && light == 0))
+                throw new InvalidDataException("Classic spline light override requires its own runtime support outside the authored unlit river form.");
+            string? dsid = Text(config, "dsid");
+            if (!string.IsNullOrEmpty(dsid) && !DownloadStationId.IsMatch(dsid))
+                throw new InvalidDataException("Invalid Classic spline download-station identity.");
+            return new(key, name, dependencies, splineClass, type, length, Integer(config, "upright"),
+                Integer(config, "is_silent") != 0, grounded, river, light == 0,
+                body, initiator, divider, terminator, dsid, chunky);
+        }
+
+        internal static Package Convert(Dictionary<string, byte[]> members, SurveyorNativeKuid? expected,
+            string? downloadStationId, CancellationToken cancellation)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            string configName = members.Keys.FirstOrDefault(path => path.Equals("config.chump", StringComparison.OrdinalIgnoreCase))
+                ?? members.Keys.FirstOrDefault(path => path.Equals("config.txt", StringComparison.OrdinalIgnoreCase))
+                ?? throw new InvalidDataException("Classic spline has no original config.chump or config.txt.");
+            byte[] config = members[configName];
+            var owner = ReadOwner(configName, config, expected);
+
+            string original = OriginalFolder(owner.Key);
+            string target = FormattableString.Invariant($"converted/{owner.Key.User}-{owner.Key.Content}-{owner.Key.Version}");
+            var prepared = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+            int total = 0;
+            foreach (var (path, bytes) in members)
+                Add(original + "/" + SourcePath(path), bytes);
+
+            var geometry = ClassicSourceSplineGeometry98.Prepare(members, owner.Name, owner.Body, owner.Initiator,
+                owner.Divider, owner.Terminator, MaximumPackageBytes - total, cancellation, allowFinishes: !owner.River);
+            foreach (var (path, bytes) in geometry.Textures)
+                Add(path, bytes);
+
+            object materials = geometry.Materials;
+            if (owner.Unlit)
+            {
+                var rows = JsonSerializer.SerializeToNode(geometry.Materials)!.AsArray();
+                foreach (var row in rows)
+                    row!["unlitAlphaSurface"] = true;
+                materials = rows;
+            }
+            var spline = new Dictionary<string, object?>
+            {
+                ["class"] = owner.Class, ["type"] = owner.Type, ["length"] = owner.Length,
+                ["upright"] = owner.Upright, ["silent"] = owner.Silent, ["grounded"] = owner.Grounded,
+                ["roles"] = geometry.Roles,
+            };
+            if (owner.Chunky is { } chunky)
+            {
+                var (atlas, sourceAtlas, pixels) = PrepareChunkyAtlas98(chunky, members, cancellation);
+                if (!prepared.ContainsKey(atlas))
+                    Add(atlas, pixels);
+                int ballast = geometry.Materials.Count;
+                string texture = "addons/" + atlas;
+                materials = geometry.Materials.Cast<object>().Concat(new[]
+                {
+                    new { id = ballast, name = owner.Name + "/ballast", texture, baseColor = new[] { 1, 1, 1, 1 }, doubleSided = false },
+                    new { id = ballast + 1, name = owner.Name + "/rails", texture, baseColor = new[] { 1, 1, 1, 1 }, doubleSided = false },
+                }).ToArray();
+                spline.Add("chunkyTrack", new { config = configName, configSha256 = Hash(config), atlas = sourceAtlas,
+                    ballastMaterialId = ballast, railMaterialId = ballast + 1 });
+            }
+            var description = new Dictionary<string, object>
+            {
+                ["kind"] = SplineKind,
+                ["name"] = owner.Name,
+                ["materials"] = materials,
+                ["spline"] = spline,
+            };
+            if (downloadStationId is { Length: > 0 } transport && owner.Dsid is { Length: > 0 } authored && transport != authored)
+                throw new InvalidDataException("Classic spline config and package declare different download-station identities.");
+            if ((downloadStationId ?? owner.Dsid) is { Length: > 0 } dsid)
+                description.Add("downloadStationId", dsid);
+            Add(target + "/asset.json", JsonSerializer.SerializeToUtf8Bytes(description));
+            Add(target + "/meshes.bin", geometry.Meshes);
+            return CreatePreparedPackage(prepared,
+                [new(owner.Key.User, owner.Key.Content, owner.Key.Version, owner.Name, SplineKind,
+                    original, target, owner.Dependencies)]);
+
+            void Add(string path, byte[] bytes)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                if (path.Length > 450 || bytes.Length > MaximumMember || prepared.Count >= MaximumMembers ||
+                    bytes.Length > MaximumPackageBytes - total || !prepared.TryAdd(path, bytes))
+                    throw new InvalidDataException("Classic spline member exceeds the portable limits: " + path);
+                total += bytes.Length;
+            }
+        }
+
+        private static void ValidateLegacyOptions(Dictionary<string, object> config)
+        {
+            // Both the stock and the prepared direct-mesh renderer use the authored mesh's lateral coordinates.
+            if (config.TryGetValue("width", out var width) && Number(width, "width") < 0)
+                throw new InvalidDataException("Classic spline width cannot be negative.");
+            Default("bendy", 1);
+            Default("repeats", 1);
+            foreach (string field in new[] { "carrate", "casts_shadows", "shadows", "endlength", "invisible",
+                         "hidden", "secret", "isfreeway", "numlanes" })
+                Default(field, 0);
+            if (Integer(config, "uncached_alphas") is not (0 or 1))
+                throw new InvalidDataException("Invalid Classic spline alpha-cache flag.");
+
+            void Default(string field, float neutral)
+            {
+                if (config.TryGetValue(field, out var value) && Number(value, field) != neutral)
+                    throw new InvalidDataException("Classic spline field requires its own runtime support: " + field);
+            }
+        }
+
+        private static (string Body, float Length) ReadTrackTable(Dictionary<string, object> config)
+        {
+            if (config.GetValueOrDefault("track") is not Dictionary<string, object> { Count: 2 } track ||
+                track.GetValueOrDefault("track-lod-tree") is not Dictionary<string, object> { Count: 1 } tree ||
+                !track.TryGetValue("mesh-length", out var length) || Text(tree, "mesh") is not { Length: > 0 } slot ||
+                config.GetValueOrDefault("mesh-table") is not Dictionary<string, object> { Count: 1 } table ||
+                table.GetValueOrDefault(slot.ToLowerInvariant()) is not Dictionary<string, object> mesh ||
+                mesh.Keys.Any(field => field is not ("mesh" or "auto-create")) ||
+                Reference(mesh, "mesh") is not { } reference)
+                throw new InvalidDataException("Classic track needs a single track-lod-tree mesh leaf and one rigid mesh-table slot.");
+            if (mesh.ContainsKey("auto-create")) _ = Integer(mesh, "auto-create");
+            return (reference, Number(length, "track/mesh-length"));
+        }
+
+        internal static string? Reference(Dictionary<string, object> config, string field) =>
+            Text(config, field) is { Length: > 0 } reference ? ResolveRelative(reference, "") : null;
+
+        internal static bool Active(object? value) => value is not (null or "" or 0 or "0");
+
+        internal static int Integer(Dictionary<string, object> config, string field, int fallback = 0) =>
+            config.GetValueOrDefault(field, fallback) switch
+            {
+                int value => value,
+                float value when value >= int.MinValue && (double)value <= int.MaxValue && value == MathF.Truncate(value) => (int)value,
+                string text when int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int value) => value,
+                _ => throw new InvalidDataException("Classic spline requires an authored integer for " + field + "."),
+            };
+
+        internal static float Number(object? value, string field)
+        {
+            float number = value switch
+            {
+                int integer => integer,
+                float real => real,
+                string text when float.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out float real) => real,
+                _ => float.NaN,
+            };
+            if (!float.IsFinite(number))
+                throw new InvalidDataException("Classic spline requires a finite authored number for " + field + ".");
+            return number;
+        }
+    }
+}

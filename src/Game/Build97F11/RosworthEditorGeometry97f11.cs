@@ -41,6 +41,7 @@ internal sealed record RosworthEditorGeometry97f11(byte[] SourceDigest, Surveyor
             Count(asset.CarriedTrackContent.GetValueOrDefault()); Count(asset.CarriedTrackContent.HasValue ? 1 : 0);
             Word(asset.GroundedOffsetM.GetValueOrDefault()); Count(asset.GroundedOffsetM.HasValue ? 1 : 0);
             Text(asset.CarriedClass97f11);
+            if (asset.LocalBridge98 is { } bridge) Text(bridge.SourceSha256);
             Count(asset.Spline ? 1 : 0); Count(asset.Upright);
             Count(asset.ChunkyTrack is null ? 0 : 1);
             if (asset.ChunkyTrack is { } chunky)

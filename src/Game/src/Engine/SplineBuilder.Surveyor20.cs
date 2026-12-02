@@ -47,10 +47,13 @@ public static partial class SplineBuilder
         else if(link.Kind=="rBkt")EmitSurveyorBridge20(view,stats,asset,actualCurrentPath,length,carriedRoad??link.Children.Any(c=>view.AuthoredRoute is {} source&&source.Links.TryGetValue(c.Link,out var live)&&view.SplineAssets.TryGetValue(live.Kuid,out var child)&&child.Class=="road"));
         else if(asset.Class=="rail")
         {
-            var meshes=AllMeshes(view,asset);float period=Period(asset);
+            bool explicitRoles = UsesClassicImportedRoles98(asset);
+            var meshes = explicitRoles ? ImportedSplineModule(view, asset, "body").Meshes : AllMeshes(view, asset);
+            float period = explicitRoles ? ImportedSplinePeriod98(asset) : Period(asset);
             if(meshes.Count==0||!float.IsFinite(period)||period<=0)throw new InvalidDataException("Original rail mesh/period is unresolved.");
             for(float seat=0;seat<length;seat+=period)
             foreach(var mesh in meshes)BendSurveyorRail20(view,stats,actualCurrentPath,length,mesh,seat);
+            if (explicitRoles) EmitImportedRailDetails98(view, stats, asset, actualCurrentPath);
         }
         else if(asset.Class=="other")BuildOtherSplines(view,placements,stats);
         else if(asset.Class is "road" or "fence" or "wire" or "trees")

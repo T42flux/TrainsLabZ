@@ -113,7 +113,7 @@ public static partial class ClassicSourceImports98
             return;
         }
 
-        var key = ValidateCompanionOwner(kind, name, bytes);
+        var key = ValidateCompanionOwner(kind, name, bytes, ClassicSourceConsists98.ArchiveOwnerKey(owner));
         ClassicSourceConsists98.RequireArchiveIdentity(owner, key);
         if (files.IsEmpty || !compressed) throw new InvalidDataException($"Classic CDP {kind} requires an LZSS file bank.");
         var input = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase) { [name] = bytes };

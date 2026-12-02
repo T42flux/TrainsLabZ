@@ -7,7 +7,12 @@ namespace TrainzLab.Assets;
 
 internal sealed record LocalPreparedConsistCar98(SurveyorNativeKuid Key, bool Facing);
 internal sealed record LocalPreparedConsist98(SurveyorNativeKuid Key, string Name, string SourceSha256,
-    IReadOnlyList<LocalPreparedConsistCar98> Cars);
+    IReadOnlyList<LocalPreparedConsistCar98> Cars)
+{
+    internal IReadOnlyList<string> ThumbnailPaths { get; init; } = [];
+    internal string Description { get; init; } = "";
+    internal string? Author { get; init; }
+}
 
 public static partial class AssetLoader
 {
@@ -15,11 +20,15 @@ public static partial class AssetLoader
         SurveyorNativeKuid key, string name, IEnumerable<SurveyorNativeKuid> dependencies)
     {
         UserSessionRegistry93.NoLinks(original);
-        string native = Directory.EnumerateFiles(original).SingleOrDefault(path =>
-            Path.GetFileName(path).Equals("config.chump", StringComparison.OrdinalIgnoreCase))
-            ?? throw new InvalidDataException("A prepared consist needs its original config.chump.");
-        byte[] raw = PreparedLocalVehicleStore98.Read(native, KuidMiB98);
-        var (authored, required) = DecodeLocalConsistSource98(raw, new SurveyorNativeConfig(raw));
+        string[] sources = Directory.GetFiles(original);
+        string? binary = sources.SingleOrDefault(path =>
+            Path.GetFileName(path).Equals("config.chump", StringComparison.OrdinalIgnoreCase));
+        string source = binary ?? sources.SingleOrDefault(path =>
+            Path.GetFileName(path).Equals("config.txt", StringComparison.OrdinalIgnoreCase))
+            ?? throw new InvalidDataException("A prepared consist needs its original config.chump or config.txt.");
+        byte[] raw = PreparedLocalVehicleStore98.Read(source, KuidMiB98);
+        var (authored, required) = binary is null ? ClassicSourceConsists98.DecodeTextSource(raw) :
+            DecodeLocalConsistSource98(raw, new SurveyorNativeConfig(raw));
         if (authored.Key != key || authored.Name != name)
             throw new InvalidDataException("The original consist identity or runtime owner differs.");
         using var description = JsonDocument.Parse(PreparedLocalVehicleStore98.Read(Path.Combine(converted, "consist.json"), KuidMiB98));

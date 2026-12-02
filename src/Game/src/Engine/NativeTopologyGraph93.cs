@@ -23,7 +23,8 @@ public sealed class NativeTopologyGraph93
             BridgeGuideGeometry97f11.AuthoringPlan(original, asset) is { } bridge)
         {
             if (bridge.Offsets.Length == 0) return "other";
-            string carriedKuid = $"{bridge.Carried.User}:{bridge.Carried.Content}";
+            string carriedKuid = asset.LocalBridge98 is null ? $"{bridge.Carried.User}:{bridge.Carried.Content}" :
+                LocalBridgeDefinition98.Wire(bridge.Carried);
             string carriedClass = original.SplineAssets[carriedKuid].Class;
             if (carriedClass is "rail" or "road" or "wire" or "other") return carriedClass;
         }

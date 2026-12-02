@@ -1,0 +1,195 @@
+using System.Buffers.Binary;
+using System.Globalization;
+using System.Text.RegularExpressions;
+using TrainzLab.Engine.Surveyor.Native;
+
+namespace TrainzLab.Assets;
+
+public static partial class ClassicSourceGroundTextures98
+{
+    internal static class RawTrackside
+    {
+        private static readonly HashSet<string> Metadata = new(StringComparer.Ordinal)
+        {
+            "kuid", "kind", "username", "name", "asset-filename", "description", "author", "contact-email",
+            "contact-website", "license", "organisation", "trainz-build", "category-class", "category-era",
+            "category-region", "category-keyword", "region", "type", "dsid", "folder-icon", "thumbnail",
+            "thumbnails", "mesh-table", "kuid-table", "optional-kuid-table", "obsolete-table"
+        };
+        private static readonly Regex LocalizedMetadata = new(
+            @"\A(?:(?:username|description|name)-[a-z]{2,3}|category-(?:era|region)-[0-9]+)\z",
+            RegexOptions.CultureInvariant);
+        private static readonly string[] SignalFlags =
+            ["overlap-track-circuited", "double-blocking", "always-controlled"];
+
+        internal sealed record Signal((int Index, string Corona)[] Lamps, Dictionary<string, int[]> Aspects,
+            Dictionary<string, float> Options);
+        internal sealed record Owner(float Offset, float? Speed, Signal? Signal);
+
+        internal static Owner Read(Dictionary<string, object> config, string kind, byte[]? binary)
+        {
+            bool isSignal = kind == "mosignal", isSpeedboard = kind == "mospeedboard";
+            foreach (var (field, value) in config)
+            {
+                if (Metadata.Contains(field) || LocalizedMetadata.IsMatch(field) || field == "trackside" ||
+                    isSpeedboard && field == "speedlimit" ||
+                    isSignal && (field is "signals" or "lights" or "overlap" || SignalFlags.Contains(field)))
+                    continue;
+                if (field == "light" && Number(value, field) == 1 ||
+                    isSignal && field == "function" && value is string function &&
+                    function.Equals("TrackSignal", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                throw new InvalidDataException("Classic Track Object field requires its own runtime support: " + field);
+            }
+
+            float offset = Number(config.GetValueOrDefault("trackside"), "trackside");
+            float? speed = null;
+            if (isSpeedboard)
+            {
+                speed = Number(config.GetValueOrDefault("speedlimit"), "speedlimit");
+                if (speed <= 0)
+                    throw new InvalidDataException("A Classic speedboard needs a positive authored speedlimit in metres per second.");
+            }
+            return new(offset, speed, isSignal ? ReadSignal(config, binary) : null);
+        }
+
+        internal static Dictionary<string, object> PortableRow(Owner owner, IReadOnlyList<string> meshes,
+            List<ClassicStaticIm98.Attachment>? attachments, ClassicSourceSceneryMaterials98 materials)
+        {
+            var result = new Dictionary<string, object>
+            {
+                ["offset"] = owner.Offset,
+                ["meshFiles"] = meshes
+            };
+            if (owner.Speed is { } speed) result.Add("speedMps", speed);
+            if (owner.Signal is not { } signal) return result;
+
+            var points = new Dictionary<int, ClassicStaticIm98.Attachment>();
+            foreach (var point in attachments ?? throw new InvalidDataException("A Classic signal needs authored lamp attachments."))
+            {
+                int index = point.Name.StartsWith("a.light", StringComparison.OrdinalIgnoreCase)
+                    ? Index(point.Name[7..], 63, "lamp attachment") : -1;
+                if (index < 0 || !points.TryAdd(index, point))
+                    throw new InvalidDataException("A Classic signal needs a unique a.light attachment for each lamp.");
+            }
+            var lights = signal.Lamps.Select(lamp =>
+            {
+                if (!points.TryGetValue(lamp.Index, out var point))
+                    throw new InvalidDataException("A Classic signal needs a matching a.light attachment for each declared lamp.");
+                return new
+                {
+                    index = lamp.Index,
+                    position = point.Position,
+                    orientation = point.Orientation,
+                    texture = materials.PrepareTracksideCorona(lamp.Corona)
+                };
+            }).ToArray();
+            result.Add("signal", new { lights, aspects = signal.Aspects, options = signal.Options });
+            return result;
+        }
+
+        private static Signal ReadSignal(Dictionary<string, object> config, byte[]? binary)
+        {
+            if (config.GetValueOrDefault("lights") is not Dictionary<string, object> lamps || lamps.Count is < 1 or > 64 ||
+                config.GetValueOrDefault("signals") is not Dictionary<string, object> states || states.Count is < 1 or > 16)
+                throw new InvalidDataException("A Classic signal needs 1–64 authored lights and 1–16 authored aspects.");
+            var declarations = lamps.Select(pair =>
+            {
+                int index = Index(pair.Key, 63, "lamp");
+                if (pair.Value is not Dictionary<string, object> row || row.Count != 1 ||
+                    Text(row, "corona") is not { } texture || string.IsNullOrWhiteSpace(texture))
+                    throw new InvalidDataException("Classic signals support only a steady authored corona for each light.");
+                return (Index: index, Corona: texture);
+            }).ToArray();
+            var authored = declarations.Select(lamp => lamp.Index).ToHashSet();
+            var binaryMasks = binary is null ? null : BinaryMasks(binary);
+            var aspects = new Dictionary<string, int[]>(StringComparer.Ordinal);
+            foreach (var (name, value) in states)
+            {
+                _ = Index(name, 15, "aspect");
+                if (value is not Dictionary<string, object> row || row.Count != 1 || !row.TryGetValue("light", out var raw))
+                    throw new InvalidDataException("A Classic signal aspect needs one authored light mask.");
+                int[] indices = binaryMasks is not null ? binaryMasks[name] : TextMask(raw);
+                if (indices.Distinct().Count() != indices.Length || indices.Any(index => !authored.Contains(index)))
+                    throw new InvalidDataException("A Classic signal aspect needs distinct authored light indices.");
+                aspects.Add(name, indices);
+            }
+
+            var options = new Dictionary<string, float>(StringComparer.Ordinal);
+            foreach (string field in SignalFlags.Prepend("overlap"))
+            {
+                if (!config.TryGetValue(field, out var value)) continue;
+                float number = Number(value, field);
+                if (field == "overlap" ? number < 0 : number is not (0 or 1))
+                    throw new InvalidDataException("Invalid Classic signal overlap or rule flag: " + field);
+                options.Add(field, number);
+            }
+            return new(declarations, aspects, options);
+        }
+
+        private static Dictionary<string, int[]> BinaryMasks(byte[] raw)
+        {
+            var top = new SurveyorNativeConfig(raw).Fields.Single(field => field.Name.Equals("signals", StringComparison.OrdinalIgnoreCase));
+            var result = new Dictionary<string, int[]>(StringComparer.Ordinal);
+            foreach (var state in new SurveyorNativeConfig(Envelope(top.Value)).Fields)
+            {
+                var fields = new SurveyorNativeConfig(Envelope(state.Value)).Fields;
+                if (state.Kind != 0 || fields.Count != 1) throw BadMask();
+                var mask = fields[0];
+                if (!mask.Name.Equals("light", StringComparison.OrdinalIgnoreCase) || mask.Kind is not (1 or 2) ||
+                    mask.Value.Length is < 4 or > 256 || mask.Value.Length % 4 != 0)
+                    throw BadMask();
+                int[] indices = new int[mask.Value.Length / 4];
+                for (int i = 0; i < indices.Length; i++)
+                {
+                    var word = mask.Value.AsSpan(i * 4, 4);
+                    if (mask.Kind == 1)
+                    {
+                        int index = BinaryPrimitives.ReadInt32LittleEndian(word);
+                        if (index is < 0 or > 63) throw BadMask();
+                        indices[i] = index;
+                    }
+                    else
+                    {
+                        float index = BinaryPrimitives.ReadSingleLittleEndian(word);
+                        if (!float.IsFinite(index) || index is < 0 or > 63 || index != MathF.Truncate(index))
+                            throw BadMask();
+                        indices[i] = (int)index;
+                    }
+                }
+                result.Add(state.Name, indices);
+            }
+            return result;
+        }
+
+        private static int[] TextMask(object raw)
+        {
+            if (raw is not string text) throw BadMask();
+            string[] parts = text.Split(',', StringSplitOptions.TrimEntries);
+            if (parts.Length is < 1 or > 64) throw BadMask();
+            return parts.Select(part => int.TryParse(part, NumberStyles.None, CultureInfo.InvariantCulture, out int index)
+                    && index is >= 0 and <= 63 ? index : throw BadMask()).ToArray();
+        }
+
+        private static InvalidDataException BadMask() =>
+            new("A Classic signal aspect needs 1–64 authored integral light indices in 0–63.");
+
+        private static int Index(string text, int max, string role) =>
+            int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out int value) &&
+                value >= 0 && value <= max && text == value.ToString(CultureInfo.InvariantCulture) ? value :
+                throw new InvalidDataException("Invalid Classic signal " + role + " index: " + text);
+
+        private static float Number(object? value, string field)
+        {
+            float number = value switch
+            {
+                float real => real,
+                int integer => integer,
+                string text when float.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out float real) => real,
+                _ => float.NaN
+            };
+            return float.IsFinite(number) ? number :
+                throw new InvalidDataException("Classic Track Object needs a finite authored " + field + " number.");
+        }
+    }
+}

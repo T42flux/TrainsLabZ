@@ -74,6 +74,26 @@ public sealed class SourceBridgeSpecifications
         return specifications;
     }
 
+    internal static SourceBridgeSpecifications? IncludeLocalBridges98(SourceBridgeSpecifications? original,
+        string map, AuthoredRouteData? source, IReadOnlyDictionary<string, SplineAssetInfo> splines)
+    {
+        var installed = splines.Values.Where(asset => asset.LocalBridge98 is not null).ToArray();
+        if (installed.Length == 0 || source is null) return original;
+        if (original is null && source.Links.Values.Any(link => link.Kind == "rBkt"))
+            throw new InvalidDataException("Original bridge specifications are required before adding local bridges.");
+        var routes = original?.routes.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal) ??
+            new Dictionary<string, string>(StringComparer.Ordinal) { [map] = source.Sha256 };
+        var specs = original?.Specifications.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal) ??
+            new Dictionary<string, Specification>(StringComparer.Ordinal);
+        foreach (var asset in installed)
+        {
+            var bridge = asset.LocalBridge98!;
+            if (!specs.TryAdd(asset.Kuid, new(bridge.Height, "bridge", bridge.SourceSha256)))
+                throw new InvalidDataException("Local bridge collides with an original bridge specification: " + asset.Kuid);
+        }
+        return new(routes, specs);
+    }
+
     /// <summary>build96: Surveyor-edited track of a registered map (each bridge still needs its KUID specification).</summary>
     public static bool AllowEditedRoutes96 {get;set;}=true;
     public IReadOnlyDictionary<uint,NativeSourceBridgeProjection> Bind(string map,AuthoredRouteData source)

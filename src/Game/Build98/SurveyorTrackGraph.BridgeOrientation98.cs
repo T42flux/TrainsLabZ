@@ -95,8 +95,9 @@ public sealed partial class SurveyorTrackGraph20
     private void RefitCapturedBridge98(Model model, AuthoredRouteData source, NativePortCurveCatalog curves,
         AuthoredRouteLink owner, Action<NativePortCurveCatalog,byte[]>? captureRebuild)
     {
-        if (BridgeGuideGeometry97f11.UsesAuthoredChildren(owner.Kuid))
-            RefitBridgeLanes98(model,source,curves,owner,
+        var installedOffsets = _source20?.LocalBridgeOffsets98(owner.Kuid);
+        if (installedOffsets is not null || BridgeGuideGeometry97f11.UsesAuthoredChildren(owner.Kuid))
+            RefitBridgeLanes98(model,source,curves,owner, installedOffsets is not null ? installedOffsets :
                 BridgeGuideGeometry97f11.ChildOffsets(owner.Kuid,legacyTwoBands:false),
                 captureRebuild is null ? null : row => captureRebuild(curves,row));
     }

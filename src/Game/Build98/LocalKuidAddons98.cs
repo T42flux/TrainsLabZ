@@ -213,7 +213,14 @@ public static partial class AssetLoader
 #endif
             else
             {
-                var info = ReadLocalSpline98(row.GetProperty("spline"), wire, name, meshes.Count, localMeshes.Count);
+                var spline = row.GetProperty("spline");
+                var bridge = spline.TryGetProperty("bridge", out _)
+                    ? ReadLocalBridge98(spline, root, key, name) : null;
+                var chunky = spline.TryGetProperty("chunkyTrack", out var profile)
+                    ? ClassicSourceGroundTextures98.ReadPackagedChunky98(
+                        PortablePath98(root, PortableOriginalFolder98(key)), key, profile, materialRows, localMaterials, materials.Count)
+                    : null;
+                var info = ReadLocalSpline98(spline, wire, name, meshes.Count, localMeshes.Count, bridge, chunky);
                 splines.Add(wire, info);
             }
             foreach (var mesh in localMeshes)
@@ -250,11 +257,14 @@ public static partial class AssetLoader
         return path.AsSpan(prefix.Length, 64).IndexOfAnyExcept("0123456789abcdef".AsSpan()) < 0;
     }
 
-    private static SplineAssetInfo ReadLocalSpline98(JsonElement row, string wire, string name, int offset, int count)
+    private static SplineAssetInfo ReadLocalSpline98(JsonElement row, string wire, string name, int offset, int count,
+        LocalBridgeDefinition98? bridge = null, SourceChunkyTrackProfile? chunky = null)
     {
         string clazz = row.GetProperty("class").GetString() ?? "";
         float length = row.GetProperty("length").GetSingle();
-        if (clazz is not ("rail" or "road" or "fence" or "wire" or "trees" or "other") ||
+        if (clazz is not ("rail" or "road" or "fence" or "wire" or "trees" or "other" or "bridge") ||
+            (clazz == "bridge") != (bridge is not null) ||
+            chunky is not null && (clazz != "rail" || length != chunky.Period) ||
             !float.IsFinite(length) || length <= 0)
             throw new InvalidDataException("Invalid legacy spline class or source segment length.");
         var meshes = new List<SplineAssetMeshInfo>();
@@ -278,6 +288,8 @@ public static partial class AssetLoader
         }
         if (ids.Count != count || !roles.TryGetValue("body", out var body) || body.Count == 0)
             throw new InvalidDataException("Legacy spline is missing its authored body mesh.");
+        if (chunky is not null && roles.Count != 1)
+            throw new InvalidDataException("Classic ChunkyTrack can carry only its authored preview body.");
         var groundedValue = row.GetProperty("grounded");
         float? grounded = groundedValue.ValueKind == JsonValueKind.Null ? null : groundedValue.GetSingle();
         if (grounded is { } value && !float.IsFinite(value))
@@ -287,10 +299,14 @@ public static partial class AssetLoader
         if (clazz == "road") grounded ??= 0f;
         return new()
         {
-            Kuid = wire, Class = clazz, Username = name, Spline = true, SegmentLengthM = length, Meshes = meshes,
-            Roles = roles, SourceType = row.GetProperty("type").GetString() ?? "",
+            UsesImportedSplineRoles98 = bridge is null,
+            Kuid = wire, Class = clazz, Username = name, Spline = bridge is null, SegmentLengthM = length, Meshes = meshes,
+            Roles = roles, ChunkyTrack = chunky, SourceType = row.GetProperty("type").GetString() ?? "",
             Upright = row.GetProperty("upright").GetInt32(), Silent = row.GetProperty("silent").GetBoolean(),
-            IsTrack97f11 = clazz == "rail", GroundedOffsetM = grounded
+            IsTrack97f11 = bridge is null ? clazz == "rail" : bridge.IsTrack, GroundedOffsetM = grounded,
+            IsRoadSnap98 = bridge?.IsRoad, IsTunnelSnap98 = bridge?.IsTunnel == true,
+            LocalBridge98 = bridge,
+            BridgeLaneDirections98 = bridge is null ? [] : ReadBridgeLaneDirections98(row.GetProperty("bridge")),
         };
     }
 }

@@ -92,14 +92,14 @@ public static partial class ClassicSourceGroundTextures98
             : Text(TextConfig(bytes), "kind"))?.ToLowerInvariant() ??
         throw new InvalidDataException("Classic source has no authored kind.");
 
-    internal static SurveyorNativeKuid ValidateOwnerMetadata(string configName, byte[] bytes)
+    internal static SurveyorNativeKuid ValidateOwnerMetadata(string configName, byte[] bytes, SurveyorNativeKuid? expected = null)
     {
         var config = configName.Equals("config.chump", StringComparison.OrdinalIgnoreCase)
             ? BinaryConfig(bytes) : TextConfig(bytes);
         RequireEligible(config);
         _ = Dependencies(config, "kuid-table");
         _ = Dependencies(config, "optional-kuid-table");
-        return Kuid(config.GetValueOrDefault("kuid"));
+        return OwnerKuid(config.GetValueOrDefault("kuid"), expected);
     }
 
     private static Package Prepare(List<Source> sources, CancellationToken cancellation)
@@ -121,7 +121,7 @@ public static partial class ClassicSourceGroundTextures98
                 files.TryGetValue("config.txt", out var text) ? TextConfig(text) :
                 throw new InvalidDataException("Classic ground texture has no original config.chump or config.txt.");
             RequireEligible(config);
-            var key = Kuid(config.GetValueOrDefault("kuid"));
+            var key = OwnerKuid(config.GetValueOrDefault("kuid"), source.Expected);
             if (source.Expected is { } expected && key != expected || !keys.Add(key))
                 throw new InvalidDataException("Repeated or conflicting Classic ground KUID " + key);
             string name = FirstText(config, "username", "asset-filename") ?? key.ToString();

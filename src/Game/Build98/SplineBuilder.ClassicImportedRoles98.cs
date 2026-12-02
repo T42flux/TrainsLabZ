@@ -1,0 +1,138 @@
+using OpenTK.Mathematics;
+using TrainzLab.Assets;
+
+namespace TrainzLab.Engine;
+
+public static partial class SplineBuilder
+{
+    private static bool UsesClassicImportedRoles98(SplineAssetInfo asset) =>
+        asset.UsesImportedSplineRoles98 && asset.Roles.Count > 1 && asset.Class is "road" or "fence" or "rail";
+
+    private sealed record ImportedSplineModule98(List<SplineAssetMeshInfo> Meshes, float Origin, float Width);
+
+    private static ImportedSplineModule98 ImportedSplineModule(SceneAssets assets, SplineAssetInfo asset, string role)
+    {
+        var parts = asset.Roles.TryGetValue(role, out var authored) ?
+            authored.Where(part => !IsShadow(assets, part)).ToList() : [];
+        var (start, end) = GroupZSpan(assets, parts);
+        return new(parts, start, end - start);
+    }
+
+    private static float ImportedSplinePeriod98(SplineAssetInfo asset) =>
+        MathF.Max(asset.SegmentLengthM, .1f);
+
+    private static void EmitImportedClassSpline98(SceneAssets assets, SplineBuildStats stats, SplineAssetInfo asset,
+        List<Vector3> points, bool[]? preserveHeight, float lift, bool conform, CorridorScan? corridor, TrackNetwork? network)
+    {
+        Vector3[] chain = points.ToArray();
+        var arc = new float[chain.Length];
+        for (int i = 1; i < chain.Length; i++) arc[i] = arc[i - 1] + (chain[i] - chain[i - 1]).Length;
+        float length = arc[^1];
+        if (length < 1e-4f) return;
+
+        var body = ImportedSplineModule(assets, asset, "body");
+        var start = ImportedSplineModule(assets, asset, "initiator");
+        var divider = ImportedSplineModule(assets, asset, "divider");
+        var end = ImportedSplineModule(assets, asset, "terminator");
+        if (body.Meshes.Count == 0) return;
+        float head = MathF.Min(start.Width, length * .5f);
+        float tail = MathF.Min(end.Width, length * .5f);
+        float interior = MathF.Max(0f, length - head - tail);
+        int cells = Math.Max(1, checked((int)MathF.Ceiling(interior / ImportedSplinePeriod98(asset))));
+        float step = interior / cells;
+        float surface = MathF.Max(0, body.Meshes.Max(part => assets.Meshes[part.MeshId].AabbMax.Y));
+        TerrainData? terrain = conform ? assets.Terrain : null;
+        bool road = asset.Class == "road";
+
+        Emit(start, 0f, head);
+        for (int i = 0; i < cells && step > 0f; i++)
+        {
+            float seat = head + i * step;
+            if (i > 0) Emit(divider with { Origin = 0 }, seat, MathF.Max(.001f, divider.Width));
+            Emit(body, seat, step);
+        }
+        Emit(end, length - tail, tail);
+
+        void Emit(ImportedSplineModule98 module, float seat, float target)
+        {
+            float source = MathF.Max(.001f, module.Width);
+            foreach (var piece in module.Meshes)
+            {
+                if (road && terrain is { Sections.Count: > 0 })
+                {
+                    // One origin and span for every part of a role keeps the authored
+                    // stagger between surfaces, panels and posts in the same module.
+                    BendRoadPiece(assets, stats, chain, arc, length, piece, seat, terrain, surface, 1f,
+                        1f, 0f, 0f, target, corridor, asset.Kuid, network, preserveHeight, lift, module.Origin, source);
+                }
+                else
+                    BendModule(assets, stats, points, length, piece, seat, module.Origin, 0f, lift, target / source);
+                if (road) stats.RoadPieces++;
+                else stats.FencePieces++;
+            }
+        }
+    }
+
+    private static Dictionary<(int, int), (uint Owner, bool Forward)>? ImportedSplineDirections98(SceneAssets assets, string clazz)
+    {
+        if (!assets.SplineAssets.Values.Any(asset => asset.Class == clazz && UsesClassicImportedRoles98(asset))) return null;
+        var result = new Dictionary<(int, int), (uint, bool)>();
+        foreach (var link in assets.LinkHandles)
+        {
+            if (link.Class != clazz || !assets.SplineAssets.TryGetValue(link.Kuid, out var asset) ||
+                !UsesClassicImportedRoles98(asset) || !assets.SourceLinkPaths.TryGetValue(link.Handle, out var path)) continue;
+            for (int i = 0; i + 1 < path.Length; i++)
+            {
+                int first = path[i], second = path[i + 1];
+                result.TryAdd((first, second), (link.Handle, true));
+                result.TryAdd((second, first), (link.Handle, false));
+            }
+        }
+        return result;
+    }
+
+    private static HashSet<int>? EmitImportedDriverRailDetails98(SceneAssets assets, SplineBuildStats stats,
+        IReadOnlySet<int> alreadyEmitted)
+    {
+        if (!assets.SplineAssets.Values.Any(asset => asset.Class == "rail" && UsesClassicImportedRoles98(asset))) return null;
+        var edgesWithDetails = new HashSet<int>();
+        var index = new SourceLinkEdgeIndex88(assets);
+        foreach (var link in assets.LinkHandles)
+        {
+            if (link.Class != "rail" || link.Kind == "rBkt" ||
+                !assets.SplineAssets.TryGetValue(link.Kuid, out var asset) || !UsesClassicImportedRoles98(asset) ||
+                !assets.SourceLinkPaths.TryGetValue(link.Handle, out var path) || path.Length < 2) continue;
+            int[] edges = TrackNetwork.ResolveHandleSourceEdges(assets, link.Handle, out _, index);
+            if (edges.Length == 0 || edges.Any(edge => alreadyEmitted.Contains(edge) || stats.DynamicDeckEdges.Contains(edge))) continue;
+            EmitImportedRailDetails98(assets, stats, asset, path.Select(assets.Track.Vertex).ToList());
+            edgesWithDetails.UnionWith(edges);
+        }
+        return edgesWithDetails;
+    }
+
+    private static void EmitImportedRailDetails98(SceneAssets assets, SplineBuildStats stats, SplineAssetInfo asset,
+        List<Vector3> points)
+    {
+        float length = PolylineLength(points);
+        if (length < 1e-4f) return;
+        var start = ImportedSplineModule(assets, asset, "initiator");
+        var divider = ImportedSplineModule(assets, asset, "divider");
+        var end = ImportedSplineModule(assets, asset, "terminator");
+        Emit(start, 0f, start.Origin);
+        if (divider.Meshes.Count != 0)
+        {
+            float period = ImportedSplinePeriod98(asset);
+            for (int cell = 1; cell < MathF.Ceiling(length / period); cell++) Emit(divider, cell * period, 0f);
+        }
+        Emit(end, length, end.Origin + end.Width);
+
+        void Emit(ImportedSplineModule98 module, float seat, float origin)
+        {
+            foreach (var piece in module.Meshes)
+            {
+                BendModule(assets, stats, points, length, piece, seat, origin, 0f);
+                stats.TrackPieces++;
+            }
+        }
+    }
+}

@@ -22,7 +22,7 @@ public sealed class NativeEditedSnapshot93
         : this(original,edited,allowNewBookmark98,false) { }
 
     internal NativeEditedSnapshot93(IReadOnlyDictionary<string,byte[]> original,IReadOnlyDictionary<string,byte[]> edited,
-        bool allowNewBookmark98,bool routeOnly98)
+        bool allowNewBookmark98,bool routeOnly98,bool admitInstalledBridges98=false)
     {
         const string companion="port/surveyor-board-construction-v1.bin";
         RemainingDomains93=new(original,edited,allowNewBookmark98,routeOnly98);current=edited.Where(p=>p.Key!=companion).ToDictionary(p=>p.Key,p=>(byte[])p.Value.Clone(),StringComparer.Ordinal);
@@ -33,7 +33,8 @@ public sealed class NativeEditedSnapshot93
         // metadata-only proof is retained unchanged when it genuinely applies.
         var physicalBase=created?new Dictionary<string,byte[]>(original,StringComparer.Ordinal) { [bookmark]=current[bookmark] }:original;
         try{LayerMetadata=UserLayerMetadata93.Prepare(physicalBase,current);}catch(NotSupportedException){LayerMetadata=null;}
-        RouteTrack=new(original["route/mapfile.trk"],current["route/mapfile.trk"],false,RemainingDomains93);SessionTrack=new(original["session/profile.trk"],current["session/profile.trk"],true,RemainingDomains93);
+        RouteTrack=new(original["route/mapfile.trk"],current["route/mapfile.trk"],false,RemainingDomains93,admitInstalledBridges98);
+        SessionTrack=new(original["session/profile.trk"],current["session/profile.trk"],true,RemainingDomains93,admitInstalledBridges98);
         RouteJunctions=new(original["route/mapfile.obs"],current["route/mapfile.obs"],false);SessionJunctions=new(original["session/profile.obs"],current["session/profile.obs"],true);
         CurrentHashes=new ReadOnlyDictionary<string,string>(current.ToDictionary(p=>p.Key,p=>Hash(p.Value),StringComparer.Ordinal));ChangedMembers=original.Where(p=>!p.Value.AsSpan().SequenceEqual(current[p.Key])).Select(p=>p.Key).Concat(created ? new[]{bookmark} : Array.Empty<string>()).ToArray();
     }
@@ -53,6 +54,10 @@ public sealed class NativeTrackBank93
     public SurveyorNativeTrack Current=>new(bytes);
     public byte[] Bytes()=>(byte[])bytes.Clone();
     public NativeTrackBank93(byte[] original,byte[] current,bool session,NativeDomainBundle93? combinedAuthority=null)
+        : this(original,current,session,combinedAuthority,false) { }
+
+    internal NativeTrackBank93(byte[] original,byte[] current,bool session,NativeDomainBundle93? combinedAuthority,
+        bool admitInstalledBridges98)
     {
         Session=session;bytes=(byte[])current.Clone();
         if(combinedAuthority is not null)
@@ -113,7 +118,7 @@ public sealed class NativeTrackBank93
 #if TRAINZLAB_SURVEYOR_90S1
         var carried = new HashSet<uint>();
         foreach (var parent in after.RawLinks.Where(row => row.Tag == 0x746b4272 && added.Contains(row.Id)))
-            ValidateAddedBridge97f11(parent,Record(current,parent),current,links,added,carried);
+            ValidateAddedBridge97f11(parent,Record(current,parent),current,links,added,carried,admitInstalledBridges98);
 #endif
         foreach (var row in after.RawLinks.Where(r => added.Contains(r.Id)))
         {
@@ -142,8 +147,25 @@ public sealed class NativeTrackBank93
         {byte[] b=Record(current,row);if(b.Length!=61||NativeDomainBytes93.U(b,8)!=0xfffffffe||NativeDomainBytes93.U(b,12)!=uint.MaxValue)throw new InvalidDataException("Added point differs from actual native constructor identity.");}
     }
 #if TRAINZLAB_SURVEYOR_90S1
-    private static void ValidateAddedBridge97f11(SurveyorNativeRecord row, byte[] parent, byte[] current,
-        IReadOnlyDictionary<uint, SurveyorNativeRecord> links, IReadOnlySet<uint> added, HashSet<uint> children)
+    private sealed record InstalledBridge98(SurveyorNativeKuid Asset, uint Flags, SurveyorNativeKuid[] Children);
+    private readonly List<InstalledBridge98> installedBridges98 = [];
+
+    internal void RequireInstalledBridges98(TrainzLab.Assets.SceneAssets assets)
+    {
+        foreach (var row in installedBridges98)
+        {
+            string key = TrainzLab.Assets.LocalBridgeDefinition98.Wire(row.Asset);
+            if (!assets.SplineAssets.TryGetValue(key, out var asset) || asset.LocalBridge98 is null ||
+                BridgeGuideGeometry97f11.AuthoringPlan(assets, asset) is not { } plan ||
+                plan.Flags != row.Flags || plan.Offsets.Length != row.Children.Length ||
+                row.Children.Any(child => child != plan.Carried))
+                throw new InvalidDataException("Added native bridge differs from its installed construction source: " + row.Asset);
+        }
+    }
+
+    private void ValidateAddedBridge97f11(SurveyorNativeRecord row, byte[] parent, byte[] current,
+        IReadOnlyDictionary<uint, SurveyorNativeRecord> links, IReadOnlySet<uint> added, HashSet<uint> children,
+        bool admitInstalledBridges98)
     {
         static string Wire(SurveyorNativeKuid kuid) => $"{kuid.User}:{kuid.Content}";
         static uint Word(byte[] bytes, int offset) => NativeDomainBytes93.U(bytes, offset);
@@ -151,21 +173,31 @@ public sealed class NativeTrackBank93
             => Word(bytes, offset) == kuid.Content && Word(bytes, offset + 4) == kuid.PackedUser;
 
         int countOffset=SurveyorTrackWire98.EmptyLabelEnd(parent,49);
-        if (countOffset<0 || !BridgeGuideGeometry97f11.TryNativeConstructor97f11(Wire(row.Asset), out var carried,
-                out int laneCount, out uint flags) ||
+        if (countOffset < 0 || countOffset >= parent.Length)
+            throw new InvalidDataException("Added native bridge has an invalid lane table extent.");
+        // Preserve the established built-in identity rule. Exact local revisions are checked against their installed source.
+        bool stock = BridgeGuideGeometry97f11.TryNativeConstructor97f11(Wire(row.Asset), out var carried,
+            out int laneCount, out uint flags);
+        uint parentFlags = Word(parent,44);
+        if (!stock && admitInstalledBridges98)
+        {
+            laneCount = parent[countOffset];
+            flags = parentFlags & ~0x30u;
+        }
+        if ((!stock && !admitInstalledBridges98) || (!stock && flags is not (0u or 8u)) ||
             parent.Length != countOffset + 1 + 12 * laneCount || Word(parent, 20) != 3 || Word(parent, 24) != 6 ||
-            !EmbeddedKuid(parent, 36, row.Asset) || (Word(parent, 44) & ~0x30u) != flags ||
-            parent[countOffset] != laneCount)
+            !EmbeddedKuid(parent, 36, row.Asset) || (parentFlags & ~0x30u) != flags || parent[countOffset] != laneCount)
             throw new InvalidDataException("Added native bridge differs from its original constructor fields.");
 
-        uint parentFlags = Word(parent,44);
+        var installed = stock ? null : new SurveyorNativeKuid[laneCount];
         for (int lane = 0; lane < laneCount; lane++)
         {
             int offset = countOffset + 1 + lane * 12;
             uint start = Word(parent, offset), end = Word(parent, offset + 4), handle = Word(parent, offset + 8);
             if (!added.Contains(handle) || !children.Add(handle) || !links.TryGetValue(handle, out var carriedRow) ||
-                carriedRow.Tag != 0x746b5374 || Wire(carriedRow.Asset) != carried)
+                carriedRow.Tag != 0x746b5374 || stock && Wire(carriedRow.Asset) != carried)
                 throw new InvalidDataException("Added native bridge has a foreign or missing carried track.");
+            if (installed is not null) installed[lane] = carriedRow.Asset;
             byte[] child = Record(current, carriedRow);
             uint physicalStart = Word(child,24), physicalEnd = Word(child,28);
             if (!SurveyorTrackWire98.NewPlainStretch(child,parentFlags) || !EmbeddedKuid(child,32,carriedRow.Asset) ||
@@ -174,6 +206,7 @@ public sealed class NativeTrackBank93
                 child[44] != parent[48])
                 throw new InvalidDataException("Added native bridge has inconsistent carried track endpoints or layer.");
         }
+        if (installed is not null) installedBridges98.Add(new(row.Asset, flags, installed));
     }
 #endif
     private static byte[] Record(byte[] bytes,SurveyorNativeRecord row)=>bytes.AsSpan(row.Offset,20+row.PayloadLength).ToArray();

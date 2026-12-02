@@ -135,6 +135,17 @@ def parse_text_config(blob):
                 value = read(depth + 1)
             elif value.startswith('"'):
                 value = re.sub(r'\\(["\\])', r'\1', value[1:-1])
+            elif not depth and name in ("trackoffsets", "trackdirections"):
+                previous = next_token
+                while cursor < len(tokens) and (value.endswith(",") or tokens[cursor][0].startswith(",")):
+                    following = tokens[cursor]
+                    if following[0] in ("{", "}") or re.search(r"[\r\n]", text[previous.end():following.start()]):
+                        break
+                    if len(value) + len(following[0]) > 8192:
+                        raise ValueError("Classic bridge lane declaration exceeds 8192 characters")
+                    value += following[0]
+                    previous = following
+                    cursor += 1
             output[name] = value
         if depth:
             raise ValueError("Unclosed config.txt container")
@@ -216,9 +227,15 @@ class Source:
             values = self.config.get(container, {})
             if not isinstance(values, dict):
                 raise ValueError(f"Invalid {container}")
-            keys = {config_key(value) for value in values.values()}
+            text_consist = self.kind == "consist" and (self.config_member or "").casefold().endswith("config.txt")
+            read_key = text_consist_kuid if text_consist else config_key
+            keys = {read_key(value) for value in values.values()}
             if container == "kuid-table" and self.kind == "consist":
-                keys.update(key for key, _ in consist_cars(self.config))
+                keys.update(key for key, _ in consist_cars(self.config, text=text_consist))
+            if container == "kuid-table" and self.kind == "bridge":
+                carried, bridge = classic_bridge_metadata(self, keys)
+                if any(bridge["trackoffsets"]):
+                    keys.add(carried)
             yield container, sorted(keys)
 
 
@@ -513,12 +530,13 @@ def unsupported(source):
                 "for an exact native donor when its model is already installed")
     if source.kind in ("map", "profile"):
         return "Use import_local_route98.py with a complete TrainzLab New Route export, including its paired profile"
-    if source.kind not in ("groundtexture", "scenery", "track", "consist", "mospeedboard", "mosignal"):
+    if source.kind not in ("groundtexture", "scenery", "track", "bridge", "consist", "mospeedboard", "mosignal"):
         return f"Kind {source.kind or '(unspecified)'} needs a dedicated importer"
     fields = ("track", "track-lod-tree", "bridgetrack", "nightmode", "attached-track",
               "snapgrid", "snapmode", "rotate-yz", "animation-loop-speed", "soundscript")
     simple_track = single_mesh_track(cfg) if source.kind == "track" else None
-    active = [name for name in fields if name in cfg and (name != "track" or simple_track is None)]
+    active = [name for name in fields if name in cfg and (name != "track" or simple_track is None)
+              and (name != "bridgetrack" or source.kind != "bridge")]
     if source.kind == "scenery":
         active.extend(sorted(name for name in cfg if re.fullmatch(r"smoke[0-9]+", name)))
     if active:
@@ -529,7 +547,102 @@ def unsupported(source):
 def conversion_kind(source):
     if source.kind in ("mospeedboard", "mosignal") or (source.kind == "scenery" and "trackside" in source.config):
         return "trackside"
+    if source.kind == "bridge":
+        return "track"
     return source.kind
+
+
+def classic_bridge_metadata(source, declared_dependencies):
+    cfg, raw = source.config, source.config_bytes
+    if not raw or len(raw) > MIB:
+        raise ValueError("Classic bridge needs its original config within 1 MiB")
+    allowed = {"kuid", "kind", "username", "description", "author", "contact-email", "contact-website",
+               "license", "organisation", "trainz-build", "category-class", "category-era", "category-region",
+               "category-keyword", "thumbnails", "thumbnail", "region", "name", "dsid", "rgb", "folder-icon",
+               "kuid-table", "optional-kuid-table", "obsolete-table", "asset-filename", "type", "istrack", "isroad",
+               "height", "length", "bridgetrack", "trackoffsets", "trackdirections", "istunnel", "endlength",
+               "upright", "grounded", "is_silent", "initiator", "divider", "terminator", "bendy", "repeats",
+               "carrate", "light", "casts_shadows", "uncached_alphas", "script", "class", "width",
+               "__chump_version", "__declared_len", "payware", "is-payware", "payware-status", "privileges", "drm"}
+    for name, value in cfg.items():
+        localized = re.fullmatch(r"(?:name|username|description)-[a-z]{2,3}", name)
+        if localized and re.search(r"\b(?:payware|paid content|requires purchase)\b", str(value), re.I):
+            raise ValueError("Payware or rights-restricted Classic bridge metadata")
+        if name not in allowed and not localized and not re.fullmatch(r"category-(?:era|region)-[0-9]+", name):
+            raise ValueError(f"Classic bridge field requires its own runtime support: {name}")
+    binary_fields = {}
+    if raw.startswith(b"ACS$"):
+        for name, kind, data, _ in chunks(raw[16:]):
+            name = name.lower()
+            if name in binary_fields:
+                raise ValueError(f"Repeated original Classic bridge field: {name}")
+            binary_fields[name] = kind, data
+
+    def words(field):
+        if field not in cfg:
+            return []
+        if binary_fields:
+            kind, payload = binary_fields[field]
+            if kind not in (1, 2) or len(payload) % 4 or len(payload) > 4 * 255:
+                raise ValueError(f"Invalid Classic bridge lane words: {field}")
+            values = [value for value, in struct.iter_unpack("<i" if kind == 1 else "<f", payload)]
+        else:
+            fields = cfg[field].split(",", 255)
+            if len(fields) > 255:
+                raise ValueError(f"Too many Classic bridge lane words: {field}")
+            values = [float(value) for value in fields]
+        try:
+            values = [struct.unpack("<f", struct.pack("<f", value))[0] for value in values]
+        except OverflowError as error:
+            raise ValueError(f"Classic bridge lane word exceeds binary32: {field}") from error
+        if not all(map(math.isfinite, values)):
+            raise ValueError(f"Nonfinite Classic bridge lane word: {field}")
+        return values
+
+    def number(field, default=None):
+        values = words(field)
+        if not values and field not in cfg and default is not None:
+            return default
+        if len(values) != 1:
+            raise ValueError(f"Classic bridge requires one authored number for {field}")
+        return values[0]
+
+    def flag(field):
+        if field not in cfg:
+            return None
+        value = number(field)
+        if value != int(value) or not -(2**31) <= value < (2**31):
+            raise ValueError(f"Classic bridge requires one authored integer for {field}")
+        return bool(value)
+
+    for name, default in (("endlength", 0), ("bendy", 1), ("repeats", 1), ("carrate", 0),
+                          ("light", 1), ("casts_shadows", 0)):
+        if number(name, default) != default:
+            raise ValueError(f"Classic bridge field requires its own runtime support: {name}")
+    if number("width", 0) < 0 or number("uncached_alphas", 0) not in (0, 1):
+        raise ValueError("Invalid Classic bridge width or alpha-cache flag")
+    if number("length") <= 0:
+        raise ValueError("Classic bridge needs a positive authored segment length")
+    offsets = words("trackoffsets")
+    directions = words("trackdirections")
+    carried = cfg.get("bridgetrack")
+    if carried is None:
+        carried = checked_key(-1, 15, 127)
+    elif ((isinstance(carried, list) and len(carried) == 1 and type(carried[0]) is int) or
+          (isinstance(carried, str) and re.fullmatch(r"[+-]?[0-9]+", carried))):
+        content = int(carried[0] if isinstance(carried, list) else carried)
+        if not 0 < content <= 0x7fffffff:
+            raise ValueError("Invalid Classic bridge carried resource")
+        carried = checked_key(-1, content, 127)
+        if declared_dependencies and carried not in declared_dependencies:
+            raise ValueError("Classic bridge built-in carried resource disagrees with its KUID table")
+    else:
+        carried = config_key(carried)
+    if any(offsets) and carried == source.key:
+        raise ValueError("Classic bridge cannot carry its own deck")
+    return carried, dict(sourceSha256=hashlib.sha256(raw).hexdigest(), height=number("height", 0),
+                         carried=label(carried), trackoffsets=offsets, trackdirections=directions,
+                         istrack=flag("istrack"), isroad=flag("isroad"), istunnel=bool(flag("istunnel")))
 
 
 def authored_scenery_lighting(terms, name, material_type):
@@ -946,7 +1059,16 @@ def signal_lighting(source, conversion, attachments):
     return dict(lights=lamps, aspects=aspects, options=options)
 
 
-def consist_cars(config):
+def text_consist_kuid(value):
+    if not isinstance(value, str) or value.startswith("<") != value.endswith(">"):
+        raise ValueError("Missing or invalid text consist KUID")
+    tag = value if value.startswith("<") else f"<{value}>"
+    if not re.fullmatch(r"<kuid2?:-?[0-9]+:[0-9]+(?::[0-9]+)?>", tag, re.I):
+        raise ValueError("Missing or invalid text consist KUID")
+    return config_key(tag)
+
+
+def consist_cars(config, *, text=False):
     entries = config.get("consist-list")
     if not isinstance(entries, dict) or not 1 <= len(entries) <= 4096:
         raise ValueError("Original consist needs 1–4096 ordered car records")
@@ -955,25 +1077,103 @@ def consist_cars(config):
         if name != f"car{i}" or not isinstance(row, dict) or row.keys() != {"car-kuid", "car-dir"}:
             raise ValueError("Original consist has an unsupported car record")
         direction = scalar(row, "car-dir")
-        if type(direction) is not int or direction not in (0, 1):
-            raise ValueError("Original consist car-dir must be authored as 0 or 1")
-        cars.append((config_key(row["car-kuid"]), bool(direction)))
+        if text:
+            if direction not in ("0", "1"):
+                raise ValueError("Original text consist car-dir must be authored as 0 or 1")
+            cars.append((text_consist_kuid(row["car-kuid"]), direction == "1"))
+        else:
+            if type(direction) is not int or direction not in (0, 1):
+                raise ValueError("Original consist car-dir must be authored as 0 or 1")
+            cars.append((config_key(row["car-kuid"]), bool(direction)))
     return cars
 
 
+def validate_text_consist(config, payload, config_name, cars, key):
+    text_tags = {"kind", "license", "username", "description", "author", "asset-filename", "category-class",
+                 "category-era", "category-region", "organisation", "contact-email", "contact-website"}
+    restrictions = {"payware", "is-payware", "payware-status", "privileges", "drm"}
+    thumbnail_paths = set()
+    for field, value in config.items():
+        localized = re.fullmatch(r"(?:username|description)-[a-z]{2,3}", field)
+        if field in text_tags or localized:
+            if not isinstance(value, str) or "\0" in value:
+                raise ValueError(f"Invalid Classic text metadata {field}")
+            if (field in ("license", "username", "description") or localized) and re.search(
+                    r"\b(payware|paid content|requires purchase)\b", value, re.I):
+                raise ValueError("The Classic consist is payware or rights-restricted")
+        elif field in restrictions:
+            if not isinstance(value, str) or value.lower() not in ("", "0", "false"):
+                raise ValueError("The Classic consist is payware or rights-restricted")
+        elif field == "trainz-build":
+            if not isinstance(value, str) or not re.fullmatch(
+                    r"\s*[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?\s*", value):
+                raise ValueError("Invalid Classic trainz-build value")
+            number = float(value)
+            if not math.isfinite(number) or abs(number) > 3.4028235e38:
+                raise ValueError("Invalid Classic trainz-build value")
+        elif field == "optional-kuid-table":
+            if value != {}:
+                raise ValueError("Classic consist optional-kuid-table requires optional resources")
+        elif field == "thumbnails":
+            if not isinstance(value, dict) or len(value) > 256:
+                raise ValueError("Invalid Classic consist thumbnail table")
+            for slot, row in value.items():
+                if (not isinstance(row, dict) or not isinstance(row.get("image"), str) or
+                        row.keys() - {"image", "width", "height"} or any(
+                            not isinstance(number, str) or not re.fullmatch(r"[0-9]+", number) or int(number) > 0xffffffff
+                            for tag, number in row.items() if tag != "image")):
+                    raise ValueError(f"Invalid authored Classic consist thumbnail {slot}")
+                path = safe_member(row["image"])
+                if path.suffix.casefold() not in (".png", ".jpg", ".jpeg"):
+                    raise ValueError("Invalid authored Classic consist thumbnail path")
+                thumbnail_paths.add(path.as_posix().casefold())
+        elif field not in {"kuid", "kuid-table", "consist-list"}:
+            raise ValueError(f"Unsupported Classic consist field {field}")
+    table = config.get("kuid-table", {})
+    if not isinstance(table, dict) or len(table) > 4096:
+        raise ValueError("The original consist has an invalid KUID table")
+    dependencies = {text_consist_kuid(value) for value in table.values()} | {vehicle for vehicle, _ in cars}
+    if key in dependencies or len(dependencies) > 4096:
+        raise ValueError("Invalid Classic consist dependency declaration")
+    for member in payload.rglob("*"):
+        if not member.is_file():
+            continue
+        relative = member.relative_to(payload).as_posix().casefold()
+        if relative == config_name:
+            continue
+        if relative not in thumbnail_paths:
+            raise ValueError(f"Unsupported Classic consist companion {relative}")
+        if not 8 <= member.stat().st_size <= 8 * MIB:
+            raise ValueError(f"Invalid Classic consist thumbnail {relative}")
+        with member.open("rb") as stream:
+            signature = stream.read(8)
+        if signature != b"\x89PNG\r\n\x1a\n" and not signature.startswith(b"\xff\xd8\xff"):
+            raise ValueError(f"Invalid Classic consist thumbnail {relative}")
+
+
 def convert_consist(source, payload, output):
-    config, = [path for path in payload.iterdir() if path.is_file() and path.name.casefold() == "config.chump"] or [None]
-    if config is None or not 0 < config.stat().st_size <= MIB:
-        raise ValueError("Consist preparation requires an original config.chump within 1 MiB")
+    config_paths = [path for path in payload.iterdir() if path.is_file()]
+    configs = [path for path in config_paths if path.name.casefold() == "config.chump"]
+    if not configs:
+        configs = [path for path in config_paths if path.name.casefold() == "config.txt"]
+    if len(configs) != 1 or not 0 < configs[0].stat().st_size <= MIB:
+        raise ValueError("Consist preparation requires one original config.chump or config.txt within 1 MiB")
+    config = configs[0]
+    config_name = config.name.casefold()
+    text = config_name == "config.txt"
     raw = config.read_bytes()
-    authored = read_config("config.chump", raw)
-    if (config_key(authored["kuid"]) != source.key or scalar(authored, "kind") != "consist" or
+    authored = read_config(config_name, raw)
+    parse_key = text_consist_kuid if text else config_key
+    if (parse_key(authored["kuid"]) != source.key or scalar(authored, "kind") != "consist" or
             scalar(authored, "username") != source.name or not 1 <= len(source.name) <= 512):
         raise ValueError("Original consist config identity differs from the imported asset")
+    cars = consist_cars(authored, text=text)
+    if text:
+        validate_text_consist(authored, payload, config_name, cars, source.key)
     output.mkdir()
     row = {"schema": "trainzlab-local-consist/1", "kuid": label(source.key), "name": source.name,
            "sourceSha256": hashlib.sha256(raw).hexdigest(),
-           "vehicles": [{"kuid": label(key), "facing": facing} for key, facing in consist_cars(authored)]}
+           "vehicles": [{"kuid": label(key), "facing": facing} for key, facing in cars]}
     write_json(output / "consist.json", row)
     return {}, row
 
@@ -1028,8 +1228,14 @@ def convert(source, payload, output):
                     raise ValueError("Invalid authored rotation increment")
         else:
             classification = dict(cfg, istrack=int(scalar(cfg, "istrack", 0)), isroad=int(scalar(cfg, "isroad", 0)))
-            clazz, reason = spline_class(classification)
-            simple_track = single_mesh_track(cfg)
+            bridge = None
+            if source.kind == "bridge":
+                declared = {config_key(value) for value in cfg.get("kuid-table", {}).values()}
+                _, bridge = classic_bridge_metadata(source, declared)
+                clazz, reason = "bridge", "bridge"
+            else:
+                clazz, reason = spline_class(classification)
+            simple_track = single_mesh_track(cfg) if bridge is None else None
             # Modern decorative splines can use the same single-leaf schema as track.
             # An explicit istrack=0 and the absence of road or legacy type behaviour
             # leave this authored shape in the ordinary non-rail class.
@@ -1063,6 +1269,8 @@ def convert(source, payload, output):
             row["spline"] = {"class": clazz, "type": str(scalar(cfg, "type", "")), "length": length,
                              "upright": int(scalar(cfg, "upright", 0)), "silent": bool(int(scalar(cfg, "is_silent", 0))),
                              "grounded": grounded, "roles": roles}
+            if bridge is not None:
+                row["spline"]["bridge"] = bridge
     except TextureError as error:
         raise ValueError(f"Unrenderable source texture: {error}") from error
     output.mkdir()

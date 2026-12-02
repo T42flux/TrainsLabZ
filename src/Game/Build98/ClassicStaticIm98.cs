@@ -6,14 +6,23 @@ namespace TrainzLab.Assets;
 /// <summary>Reads rigid Classic indexed mesh geometry for the existing portable model bank.</summary>
 internal static class ClassicStaticIm98
 {
-    private const int MaximumMemberBytes = 64 * 1024 * 1024;
-    private const int MaximumParts = 4096;
-    private const int VertexWidth = 8;
+    internal const int MaximumMemberBytes = 64 * 1024 * 1024;
+    internal const int MaximumParts = 4096;
+    internal const int VertexWidth = 8;
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
 
     internal sealed record Part(uint ChunkId, ReadOnlyMemory<byte> Material, float[] Vertices, uint[] Indices);
 
-    internal static Part[] Read(ReadOnlyMemory<byte> original, string memberName, CancellationToken cancellation = default)
+    internal sealed record Attachment(string Name, float[] Orientation, float[] Position);
+
+    internal static Part[] Read(ReadOnlyMemory<byte> original, string memberName, CancellationToken cancellation = default) =>
+        ReadBounded(original, memberName, MaximumMemberBytes, cancellation);
+
+    internal static Part[] Read(ReadOnlyMemory<byte> original, string memberName, CancellationToken cancellation,
+        List<Attachment>? lampAttachments) => ReadBounded(original, memberName, MaximumMemberBytes, cancellation, lampAttachments);
+
+    internal static Part[] ReadBounded(ReadOnlyMemory<byte> original, string memberName, int meshBudget, CancellationToken cancellation,
+        List<Attachment>? lampAttachments = null)
     {
         cancellation.ThrowIfCancellationRequested();
         var header = original.Span;
@@ -24,7 +33,7 @@ internal static class ClassicStaticIm98
         if (remaining.Span.StartsWith("IDXM"u8)) remaining = remaining[4..];
 
         var parts = new List<Part>();
-        bool infoRead = false;
+        bool infoRead = false, lampsRead = false;
         long packedGeometryBytes = 0;
         while (!remaining.IsEmpty)
         {
@@ -37,7 +46,11 @@ internal static class ClassicStaticIm98
                     infoRead = true;
                     break;
                 case "CHNK" when parts.Count < MaximumParts:
-                    parts.Add(ReadPart(section.Body, memberName, ref packedGeometryBytes, cancellation));
+                    parts.Add(ReadPart(section.Body, memberName, ref packedGeometryBytes, meshBudget, cancellation));
+                    break;
+                case "ATCH" when lampAttachments is not null && !lampsRead:
+                    ReadLampAttachments(section.Body.Span, memberName, lampAttachments);
+                    lampsRead = true;
                     break;
                 case "SKEL": case "INFL": case "ATCH":
                     throw Invalid(memberName, $"{section.Tag} requires a separate attachment or skeletal receiver");
@@ -49,7 +62,7 @@ internal static class ClassicStaticIm98
         return parts.ToArray();
     }
 
-    private static Part ReadPart(ReadOnlyMemory<byte> part, string name, ref long packedBytes, CancellationToken cancellation)
+    private static Part ReadPart(ReadOnlyMemory<byte> part, string name, ref long packedBytes, int meshBudget, CancellationToken cancellation)
     {
         var header = part.Span;
         if (header.Length < 8) throw Invalid(name, "Truncated CHNK header");
@@ -70,12 +83,12 @@ internal static class ClassicStaticIm98
             }
         }
         if (material.IsEmpty || geometry.IsEmpty) throw Invalid(name, "CHNK requires one MATL and one GEOM section");
-        var (vertices, indices) = ReadGeometry(geometry.Span, name, ref packedBytes, cancellation);
+        var (vertices, indices) = ReadGeometry(geometry.Span, name, ref packedBytes, meshBudget, cancellation);
         return new(id, material, vertices, indices);
     }
 
     private static (float[] Vertices, uint[] Indices) ReadGeometry(ReadOnlySpan<byte> data, string name,
-        ref long packedBytes, CancellationToken cancellation)
+        ref long packedBytes, int meshBudget, CancellationToken cancellation)
     {
         var reader = new Words(data, name);
         uint version = reader.Word();
@@ -98,7 +111,7 @@ internal static class ClassicStaticIm98
             throw Invalid(name, "Inconsistent GEOM vertex, triangle or normal extent");
 
         packedBytes += vertexCount * 32L + indexCount * 4L + 16;
-        if (packedBytes > MaximumMemberBytes) throw Invalid(name, "Prepared mesh bank exceeds the portable member limit");
+        if (packedBytes > meshBudget) throw Invalid(name, "Prepared mesh bank exceeds the portable member limit");
         var vertices = new float[vertexCount * VertexWidth];
         var indices = new uint[indexCount];
         for (int i = 0; i < vertices.Length; i += VertexWidth)
@@ -130,6 +143,25 @@ internal static class ClassicStaticIm98
         return (vertices, indices);
     }
 
+    private static void ReadLampAttachments(ReadOnlySpan<byte> data, string name, List<Attachment> target)
+    {
+        var reader = new Words(data, name);
+        uint version = reader.Word(), count = reader.Word();
+        if (version != 100 || count > 64 - target.Count)
+            throw Invalid(name, "Unsupported signal lamp ATCH version or count");
+        for (int i = 0; i < count; i++)
+        {
+            string point = reader.AttachmentName();
+            var orientation = new float[9];
+            for (int j = 0; j < orientation.Length; j++) orientation[j] = reader.FiniteFloat();
+            float x = reader.FiniteFloat(), y = reader.FiniteFloat(), z = reader.FiniteFloat();
+            if (!float.IsFinite(x * x + y * y + z * z))
+                throw Invalid(name, "Invalid signal lamp position");
+            target.Add(new(point, orientation, [x, z, -y]));
+        }
+        if (reader.Remaining != 0) throw Invalid(name, "Unexpected trailing signal lamp ATCH bytes");
+    }
+
     private static void ReadInfo(ReadOnlySpan<byte> data, string name)
     {
         var reader = new Words(data, name);
@@ -157,6 +189,20 @@ internal static class ClassicStaticIm98
         var body = remaining.Slice(8, (int)length);
         remaining = remaining[(8 + (int)length)..];
         return (tag, body);
+    }
+
+    internal static string ResolveMember(Dictionary<string, byte[]> files, string reference, string kind)
+    {
+        if (files.ContainsKey(reference) && (reference.EndsWith(".im", StringComparison.OrdinalIgnoreCase) ||
+            reference.EndsWith(".pm", StringComparison.OrdinalIgnoreCase)))
+            return reference;
+        string leaf = reference[(reference.LastIndexOf('/') + 1)..];
+        string[] patterns = [reference + ".im", reference + ".pm",
+            reference + "/" + leaf + ".im", reference + "/" + leaf + ".pm"];
+        string[] matches = patterns.Where(files.ContainsKey).ToArray();
+        if (matches.Length != 1)
+            throw new InvalidDataException($"Expected one authored Classic {kind} IM/PM mesh at {reference}");
+        return matches[0];
     }
 
     internal static byte[] Pack(IReadOnlyList<(Part Geometry, int MaterialIndex, string Name)> parts)
@@ -212,6 +258,16 @@ internal static class ClassicStaticIm98
             if (!float.IsFinite(value)) throw Invalid(name, "Nonfinite IM number");
             return value;
         }
+        internal string AttachmentName()
+        {
+            uint length = Word();
+            if (length is < 2 or > 64) throw Invalid(name, "Invalid signal lamp attachment name extent");
+            var raw = Take((int)length);
+            if (raw[^1] != 0 || raw[..^1].Contains((byte)0))
+                throw Invalid(name, "Invalid signal lamp attachment name termination");
+            return StrictUtf8.GetString(raw[..^1]);
+        }
+
         private ReadOnlySpan<byte> Take(int count)
         {
             if (count > rest.Length) throw Invalid(name, "Truncated IM section data");

@@ -135,9 +135,8 @@ public static partial class PreparedRuntimeScenes98
                 string retired = Member(inbox, ".retired/" + digest);
                 UserSessionRegistry93.NoLinks(retired);
                 Directory.CreateDirectory(retired);
-                foreach (string folder in Directory.GetDirectories(inbox))
+                foreach (string folder in LooseSceneFolders98(inbox).ToArray())
                 {
-                    if (Path.GetFileName(folder).StartsWith('.')) continue;
                     string receipt = Member(folder, ReceiptName);
                     if (File.Exists(receipt) && ReadLibraryIdentity98(receipt) == (map, digest))
                         Directory.Move(folder, Path.Combine(retired, Guid.NewGuid().ToString("N")));

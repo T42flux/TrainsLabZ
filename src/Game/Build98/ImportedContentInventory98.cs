@@ -246,8 +246,10 @@ public sealed class ImportedContentInventory98
                 if (kind == "consist")
                 {
                     var consist = AssetLoader.ReadLocalConsist98(original, converted, key, Text(entry, "name"), refs.Keys);
-                    items.Add(key, new(key, consist.Name, kind, checked(TreeSize(original) + TreeSize(converted)), null, null, refs)
+                    string? consistThumbnail = Thumbnail(original, null, consist.ThumbnailPaths);
+                    items.Add(key, new(key, consist.Name, kind, checked(TreeSize(original) + TreeSize(converted)), consistThumbnail, null, refs)
                     {
+                        Description = consist.Description, Author = consist.Author ?? "",
                         InstalledUtc = File.GetCreationTimeUtc(converted)
                     });
                     return;
@@ -508,9 +510,9 @@ public sealed class ImportedContentInventory98
         return path;
     }
 
-    private static string? Thumbnail(string root, SurveyorNativeConfig? config)
+    private static string? Thumbnail(string root, SurveyorNativeConfig? config, IEnumerable<string>? authoredNames = null)
     {
-        var names = new List<string>();
+        var names = authoredNames?.ToList() ?? new List<string>();
         if (config is not null) TryRead(() =>
         {
             foreach (var table in config.Fields.Where(field => field.Name == "thumbnails" && field.Kind == 0))
@@ -536,8 +538,7 @@ public sealed class ImportedContentInventory98
                 if (stream.Length is < 8 or > 8 * 1024 * 1024) return;
                 Span<byte> signature = stackalloc byte[8];
                 stream.ReadExactly(signature);
-                supported = signature.SequenceEqual(new byte[] { 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a }) ||
-                    signature[0] == 0xff && signature[1] == 0xd8 && signature[2] == 0xff;
+                supported = ClassicSourceConsists98.IsThumbnailImage(signature);
             });
             if (supported) return path;
         }

@@ -712,6 +712,7 @@ public static partial class SplineBuilder
                 nativeChunkyEdges.UnionWith(TrackNetwork.ResolveHandleSourceEdges(assets, link.Handle, out _));
         if (assets.HighlandProceduralTrack98 is not null)
             nativeChunkyEdges.UnionWith(TrackNetwork.ResolveHandleSourceEdges(assets, HighlandProceduralTrackPlan98.Handle, out _));
+        var importedDetailEdges = fix23 ? EmitImportedDriverRailDetails98(assets, stats, nativeChunkyEdges) : null;
         int[] runAt = RunLookup(track.VertexCount, assets.TrackStyles);
         int[] drawRun = RailDrawRuns(assets, runAt, stats);
         stats.Notes.Add($"rail surfaces: {assets.RailGuideSpanStarts.Count} native Rails layout guides use their carried tSkt surfaces");
@@ -836,8 +837,9 @@ public static partial class SplineBuilder
                     continue;
                 }
                 if (path is not null && fix23) required.Add((edge,dist,dist+len));
-                float period = Period(asset!);
-                List<SplineAssetMeshInfo> meshes = AllMeshes(assets, asset!);
+                bool explicitRoles = importedDetailEdges?.Contains(edge) == true && UsesClassicImportedRoles98(asset!);
+                float period = explicitRoles ? ImportedSplinePeriod98(asset!) : Period(asset!);
+                List<SplineAssetMeshInfo> meshes = explicitRoles ? ImportedSplineModule(assets, asset!, "body").Meshes : AllMeshes(assets, asset!);
                 while (nextAt <= dist + len - 1e-5f)
                 {
                     float s = nextAt - dist;
@@ -1305,6 +1307,7 @@ public static partial class SplineBuilder
                 }
             }
         var carriedRoadPairs = carriedRoadEdges.Select(e => ((int)spline.Edges[e*2],(int)spline.Edges[e*2+1])).ToHashSet();
+        var importedDirections = fix24 ? ImportedSplineDirections98(assets, clazz) : null;
         int emitCount = 0;
         // Native shape/projection ownership is per source stretch. A graph
         // degree-two walk can span several owners; a road cell crossing that
@@ -1385,6 +1388,35 @@ public static partial class SplineBuilder
                     stats.Notes.Add($"{clazz} style {run.Kuid} has no asset info");
                     dist += len;
                     nextAt = MathF.Max(nextAt, dist);
+                    continue;
+                }
+                if (importedDirections is not null && UsesClassicImportedRoles98(asset) &&
+                    !carriedRoadPairs.Contains((chain[k], chain[k + 1])) && !carriedRoadPairs.Contains((chain[k + 1], chain[k])))
+                {
+                    int end = k + 1;
+                    bool authored = importedDirections.TryGetValue((chain[k], chain[k + 1]), out var directed);
+                    while (end + 1 < cn && drawRun[chain[end]] == runIndex &&
+                        !IsRailConnector(clazz, chainPts[end], chainPts[end + 1], connectors) &&
+                        !carriedRoadPairs.Contains((chain[end], chain[end + 1])) && !carriedRoadPairs.Contains((chain[end + 1], chain[end])) &&
+                        (authored ? importedDirections.TryGetValue((chain[end], chain[end + 1]), out var following) && following == directed
+                                  : !importedDirections.ContainsKey((chain[end], chain[end + 1]))))
+                        end++;
+                    var section = chainPts[k..(end + 1)].ToList();
+                    bool[]? preserve = preserveRoadHeight?[k..end];
+                    if (authored && !directed.Forward)
+                    {
+                        section.Reverse();
+                        if (preserve is not null) Array.Reverse(preserve);
+                    }
+                    bool conform = fix23 && clazz == "road" && RunClassEquals(assets, styles, runAt[chain[k]], clazz);
+                    EmitImportedClassSpline98(assets, stats, asset, section, preserve, lift, conform, corridor, network);
+                    if (conform && assets.Terrain is { Sections.Count: > 0 })
+                    {
+                        if (preserve is not null && preserve.All(value => value)) stats.RoadAuthoredPieces++;
+                        else stats.RoadConformedPieces++;
+                    }
+                    dist = nextAt = chainArc[end];
+                    k = end - 1;
                     continue;
                 }
                 SplineModulePlan98? plan;
@@ -2336,14 +2368,14 @@ public static partial class SplineBuilder
         SplineAssetMeshInfo info, float seat, TerrainData terrain,
         float surfLocal, float scale, float sx, float tx, float extraYaw,
         float span, CorridorScan? corridor, string kuid, TrackNetwork? network,
-        bool[]? preserveHeight = null, float lift = RoadLift)
+        bool[]? preserveHeight = null, float lift = RoadLift, float? sourceOrigin = null, float? sourceSpan = null)
     {
         if(_roadBatch926 is{}batch)
         {
             int index=Array.BinarySearch(chainArc,seat);if(index<0)index=~index-1;
-            batch.Add(local=>BendRoadPieceCore926(assets,local,chainPts,chainArc,chainLen,info,seat,terrain,surfLocal,scale,sx,tx,extraYaw,span,corridor,kuid,network,preserveHeight,lift),assets.Meshes[info.MeshId].MaterialId,chainPts[Math.Clamp(index,0,chainPts.Length-1)]);return;
+            batch.Add(local=>BendRoadPieceCore926(assets,local,chainPts,chainArc,chainLen,info,seat,terrain,surfLocal,scale,sx,tx,extraYaw,span,corridor,kuid,network,preserveHeight,lift,sourceOrigin,sourceSpan),assets.Meshes[info.MeshId].MaterialId,chainPts[Math.Clamp(index,0,chainPts.Length-1)]);return;
         }
-        BendRoadPieceCore926(assets,stats,chainPts,chainArc,chainLen,info,seat,terrain,surfLocal,scale,sx,tx,extraYaw,span,corridor,kuid,network,preserveHeight,lift);
+        BendRoadPieceCore926(assets,stats,chainPts,chainArc,chainLen,info,seat,terrain,surfLocal,scale,sx,tx,extraYaw,span,corridor,kuid,network,preserveHeight,lift,sourceOrigin,sourceSpan);
     }
 
     private struct RoadSubdivisionVertex98((Vector3 P, Vector3 N, Vector2 Uv) source)
@@ -2358,13 +2390,13 @@ public static partial class SplineBuilder
         SplineAssetMeshInfo info, float seat, TerrainData terrain,
         float surfLocal, float scale, float sx, float tx, float extraYaw,
         float span, CorridorScan? corridor, string kuid, TrackNetwork? network,
-        bool[]? preserveHeight = null, float lift = RoadLift)
+        bool[]? preserveHeight = null, float lift = RoadLift, float? sourceOrigin = null, float? sourceSpan = null)
     {
         MeshData src = assets.Meshes[info.MeshId];
         int sourceOriginIndex922=Array.BinarySearch(chainArc,seat);if(sourceOriginIndex922<0)sourceOriginIndex922=~sourceOriginIndex922-1;
         (List<float> verts, List<uint> indices) = stats.BentBucket(src.MaterialId,chainPts[Math.Clamp(sourceOriginIndex922,0,chainPts.Length-1)]);
-        float z0 = src.AabbMin.Z;
-        float zLen = MathF.Max(1e-3f, src.AabbMax.Z - z0);
+        float z0 = sourceOrigin ?? src.AabbMin.Z;
+        float zLen = sourceSpan ?? MathF.Max(1e-3f, src.AabbMax.Z - z0);
         int cn = chainPts.Length;
         float yawBase = extraYaw;
         int firstFloat = verts.Count;

@@ -5,7 +5,7 @@ using TrainzLab.Engine.Surveyor.Native;
 
 namespace TrainzLab.Assets;
 
-/// <summary>Prepares supported Classic scenery, grounds and consists through the existing portable KUID queue.</summary>
+/// <summary>Prepares supported Classic assets through the existing portable KUID queue.</summary>
 public static partial class ClassicSourceImports98
 {
     private const int MiB = 1024 * 1024;
@@ -66,15 +66,34 @@ public static partial class ClassicSourceImports98
             string provenance = owner + "/" + configName;
             if (kind == "consist")
             {
-                if (filesByName.Count != 1 || !IsBinary(configName))
-                    throw new InvalidDataException("A raw Classic consist folder must contain only its binary config.chump.");
-                var consist = ClassicSourceConsists98.ConvertConfig(config, provenance);
+                bool text = !IsBinary(configName);
+                if (!text && filesByName.Count != 1)
+                    throw new InvalidDataException("A raw binary Classic consist folder must contain only its config.chump.");
+                var consist = ClassicSourceConsists98.ConvertConfig(config, provenance, text);
                 ClassicSourceConsists98.RequireConfigPathIdentity(provenance, consist.Consist.Key);
+                if (text)
+                {
+                    string parent = AssetLoader.ImportedContentOriginal98(consist.Consist.Key);
+                    var thumbnails = consist.Consist.ThumbnailPaths.ToDictionary(path => path, StringComparer.OrdinalIgnoreCase);
+                    var companions = new List<ClassicSourceConsists98.Member>();
+                    foreach (var (name, open) in filesByName)
+                    {
+                        if (name.Equals(configName, StringComparison.OrdinalIgnoreCase)) continue;
+                        if (!thumbnails.TryGetValue(name, out string? authored))
+                            throw new InvalidDataException("Unsupported Classic consist companion: " + name);
+                        using var stream = open();
+                        byte[] bytes = budget.Read(stream, ClassicSourceConsists98.MaximumThumbnailBytes, cancellation);
+                        if (!ClassicSourceConsists98.IsThumbnailImage(bytes))
+                            throw new InvalidDataException("Invalid Classic consist thumbnail: " + name);
+                        companions.Add(new(parent + "/" + authored, bytes, Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant()));
+                    }
+                    consist = consist with { Companions = companions };
+                }
                 batch.AddConsist(consist);
                 continue;
             }
 
-            var key = ValidateCompanionOwner(kind, configName, config);
+            var key = ValidateCompanionOwner(kind, configName, config, ClassicSourceConsists98.FolderOwnerKey(owner));
             ClassicSourceConsists98.RequireConfigPathIdentity(provenance, key);
             var source = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase) { [configName] = config };
             foreach (var (name, open) in filesByName)
@@ -137,7 +156,7 @@ public static partial class ClassicSourceImports98
         try
         {
             string kind = ClassicSourceGroundTextures98.ReadOwnerKind(configName, bytes);
-            return kind is "groundtexture" or "consist" or "scenery" ? kind :
+            return kind is "groundtexture" or "consist" or "scenery" or "track" or "bridge" or "mospeedboard" or "mosignal" ? kind :
                 throw new InvalidDataException("Unsupported authored Classic kind: " + kind);
         }
         catch (Exception error) when (error is NotSupportedException or ArgumentException or EndOfStreamException or OverflowException)
@@ -146,11 +165,13 @@ public static partial class ClassicSourceImports98
         }
     }
 
-    private static SurveyorNativeKuid ValidateCompanionOwner(string kind, string configName, byte[] config) =>
+    private static SurveyorNativeKuid ValidateCompanionOwner(string kind, string configName, byte[] config, SurveyorNativeKuid? expected) =>
         kind switch
         {
-            "scenery" => ClassicStaticScenery98.ValidateOwnerMetadata(configName, config),
-            "groundtexture" => ClassicSourceGroundTextures98.ValidateOwnerMetadata(configName, config),
+            "track" => ClassicSourceSplines98.ValidateOwnerMetadata(configName, config, expected),
+            "bridge" => ClassicSourceBridge98.ValidateOwnerMetadata(configName, config, expected),
+            "scenery" or "mospeedboard" or "mosignal" => ClassicStaticScenery98.ValidateOwnerMetadata(configName, config, expected),
+            "groundtexture" => ClassicSourceGroundTextures98.ValidateOwnerMetadata(configName, config, expected),
             _ => throw new InvalidDataException("Unsupported Classic source kind: " + kind)
         };
 
@@ -158,7 +179,9 @@ public static partial class ClassicSourceImports98
         Dictionary<string, byte[]> files, SurveyorNativeKuid key, string? downloadStationId, CancellationToken cancellation) =>
         kind switch
         {
-            "scenery" => ClassicStaticScenery98.ConvertOwner(files, key, downloadStationId, cancellation),
+            "track" => ClassicSourceSplines98.ConvertOwner(files, key, downloadStationId, cancellation),
+            "bridge" => ClassicSourceBridge98.ConvertOwner(files, key, downloadStationId, cancellation),
+            "scenery" or "mospeedboard" or "mosignal" => ClassicStaticScenery98.ConvertOwner(files, key, downloadStationId, cancellation),
             "groundtexture" => ClassicSourceGroundTextures98.ConvertOwner(files, key, downloadStationId, cancellation),
             _ => throw new InvalidDataException("Unsupported Classic source kind: " + kind)
         };
@@ -220,6 +243,7 @@ public static partial class ClassicSourceImports98
                 Parent(asset.Original.Path), Parent(asset.Description.Path), asset.Dependencies));
             AddMember(asset.Original);
             AddMember(asset.Description);
+            foreach (var companion in asset.Companions) AddMember(companion);
             consists.Add(asset);
         }
 

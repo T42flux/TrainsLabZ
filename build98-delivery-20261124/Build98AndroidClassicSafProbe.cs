@@ -195,6 +195,12 @@ internal static partial class Build98AndroidClassicSafProbe
                 Require(Pending(picker).Length == 0, "Unknown document left staged content.");
             });
 
+            if (Environment.GetEnvironmentVariable("B98_CLASSIC_INTEGER_OWNER_FIXTURE") is { } integerOwners)
+                IntegerOwnerChecks(integerOwners, output, Check);
+
+            if (Environment.GetEnvironmentVariable("B98_CLASSIC_CROSS_INTAKE_FIXTURE") is { } crossFixture)
+                CrossIntakeChecks(crossFixture, output, Check);
+
             if (Environment.GetEnvironmentVariable("B98_CLASSIC_BAKED_FIXTURE") is { } bakedFixture)
                 BakedIntakeChecks(bakedFixture, Environment.GetEnvironmentVariable("B98_CLASSIC_BAKED_TRANSPORT")!, output, Check);
 

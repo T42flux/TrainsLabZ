@@ -48,7 +48,8 @@ public sealed partial class TrainzLabWindow
         int segments = BridgeGuideGeometry97f11.SegmentCount(curve.Length);
         if (segments == 0) return;
         string kuid = spline.Kuid;
-        var offsets = BridgeGuideGeometry97f11.ChildOffsets(kuid, UsesTwoBridgeGuides97f11(spline));
+        ReadOnlySpan<float> offsets = spline.LocalBridge98 is { } local ? local.Offsets :
+            BridgeGuideGeometry97f11.ChildOffsets(kuid, UsesTwoBridgeGuides97f11(spline));
         float step = 1f / segments;
         Vector2 Project(Vector3 world, out bool front)
         {
@@ -59,7 +60,7 @@ public sealed partial class TrainzLabWindow
             front = ndc.Z <= 1f;
             return new Vector2((ndc.X + 1f) * 0.5f * width, (1f - ndc.Y) * 0.5f * height);
         }
-        if (BridgeGuideGeometry97f11.UsesAuthoredChildren(kuid)) DrawBand(0f);
+        if (spline.LocalBridge98 is not null || BridgeGuideGeometry97f11.UsesAuthoredChildren(kuid)) DrawBand(0f);
         foreach (float offset in offsets) DrawBand(offset);
 
         void DrawBand(float offset)

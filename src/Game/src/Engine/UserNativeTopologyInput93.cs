@@ -32,7 +32,8 @@ public sealed class UserNativeTopologyInput93
     public UserNativeTopologyInput93(string authenticatedSceneRoot,string mapId,IReadOnlyDictionary<string,byte[]> original,IReadOnlyDictionary<string,byte[]> current,IReadOnlyDictionary<string,string> authenticatedPins,NativeRemainingSourceInput93? remaining=null)
     {
         sceneRoot=Path.GetFullPath(authenticatedSceneRoot);map=mapId;pins=new System.Collections.ObjectModel.ReadOnlyDictionary<string,string>(authenticatedPins.ToDictionary(p=>p.Key,p=>p.Value,StringComparer.Ordinal));
-        Snapshot=new(original,current,mapId==NativeRouteContent111.NewRoute97f1,remaining?.RouteOnly98 == true);Composition=new(Snapshot.RouteTrack,Snapshot.SessionTrack);
+        Snapshot=new(original,current,mapId==NativeRouteContent111.NewRoute97f1,remaining?.RouteOnly98 == true,admitInstalledBridges98:true);
+        Composition=new(Snapshot.RouteTrack,Snapshot.SessionTrack);
         Remaining93=remaining;
         if(remaining is not null)
         {
@@ -58,6 +59,10 @@ public sealed class UserNativeTopologyInput93
         RosworthEditorGeometry97f11? closedGeometry, bool retainLegacyFreshDwarfs98 = false)
     {
         if(Path.GetFullPath(original.AssetsDir)!=sceneRoot||original.MapId!=map||!original.NativeSplineIdentities)throw new InvalidDataException("Native topology source loader is not the authenticated original scene.");
+#if TRAINZLAB_SURVEYOR_90S1
+        Snapshot.RouteTrack.RequireInstalledBridges98(original);
+        Snapshot.SessionTrack.RequireInstalledBridges98(original);
+#endif
         string directory=Path.Combine(sceneRoot,"maps",map);
         byte[] Read(string name)
         {

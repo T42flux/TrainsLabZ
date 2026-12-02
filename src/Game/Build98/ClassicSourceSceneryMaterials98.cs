@@ -14,10 +14,28 @@ internal sealed class ClassicSourceSceneryMaterials98(Dictionary<string, byte[]>
         [property: JsonPropertyName("texture")] string Texture,
         [property: JsonPropertyName("baseColor")] float[] BaseColor,
         [property: JsonPropertyName("doubleSided")] bool DoubleSided,
-        [property: JsonPropertyName("classicLighting"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] object? ClassicLighting);
+        [property: JsonPropertyName("classicLighting"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] object? ClassicLighting,
+        [property: JsonPropertyName("classicFinish"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] object? ClassicFinish);
 
     private readonly record struct MaterialKey(string Name, string Texture, Vector4 Color, bool DoubleSided,
-        ClassicSceneryLighting98? Lighting);
+        ClassicSceneryLighting98? Lighting, FinishKey? Finish);
+
+    private readonly record struct SourceBinding(uint Role, string Reference, float Amount);
+    private readonly record struct FinishBinding(
+        [property: JsonPropertyName("type")] uint Role,
+        [property: JsonPropertyName("source")] string Reference,
+        [property: JsonPropertyName("amount")] float Amount,
+        [property: JsonPropertyName("texture")] string Texture);
+
+    private readonly record struct FinishKey(FinishBinding First, FinishBinding Second, Vector3 Specular, float Shininess)
+    {
+        internal object PortableRow() => new
+        {
+            textures = new[] { First, Second },
+            specular = new[] { Specular.X, Specular.Y, Specular.Z },
+            shininess = Shininess,
+        };
+    }
     private readonly List<Row> rows = [];
     private readonly Dictionary<MaterialKey, int> materialIds = [];
     private readonly Dictionary<string, byte[]> textures = new(StringComparer.Ordinal);
@@ -26,7 +44,19 @@ internal sealed class ClassicSourceSceneryMaterials98(Dictionary<string, byte[]>
     internal IReadOnlyList<Row> Rows => rows;
     internal IReadOnlyDictionary<string, byte[]> Textures => textures;
 
-    internal (int MaterialIndex, string Name) Add(ReadOnlySpan<byte> material, string meshRelativePath)
+    internal int TextureBytes => textureBytes;
+
+    internal (int MaterialIndex, string Name) Add(ReadOnlySpan<byte> material, string meshRelativePath) =>
+        AddMaterial(material, meshRelativePath, allowLighting: true, allowFinishes: false);
+
+    internal (int MaterialIndex, string Name) AddSpline(ReadOnlySpan<byte> material, string meshRelativePath, bool allowFinishes) =>
+        AddMaterial(material, meshRelativePath, allowLighting: false, allowFinishes: allowFinishes);
+
+    internal (int MaterialIndex, string Name) AddTrackside(ReadOnlySpan<byte> material, string meshRelativePath, bool allowLighting) =>
+        AddMaterial(material, meshRelativePath, allowLighting, allowFinishes: false, plainTrackside: true);
+
+    private (int MaterialIndex, string Name) AddMaterial(ReadOnlySpan<byte> material, string meshRelativePath,
+        bool allowLighting, bool allowFinishes, bool plainTrackside = false)
     {
         cancellation.ThrowIfCancellationRequested();
         var input = new MaterialReader(material, meshRelativePath);
@@ -35,7 +65,9 @@ internal sealed class ClassicSourceSceneryMaterials98(Dictionary<string, byte[]>
         string name = input.Text();
         int typeAt = name.LastIndexOf("m.", StringComparison.OrdinalIgnoreCase);
         string materialType = (typeAt < 0 ? name : name[(typeAt + 2)..]).ToLowerInvariant();
-        if (materialType is not ("notex" or "onetex"))
+        bool finish = allowFinishes && (name.EndsWith("m.gloss", StringComparison.OrdinalIgnoreCase) ||
+            name.EndsWith("m.reflect", StringComparison.OrdinalIgnoreCase));
+        if (plainTrackside ? materialType != "onetex" : !finish && materialType is not ("notex" or "onetex"))
             throw input.Invalid("unsupported MATL type " + name);
         if (input.UInt() != 0)
             throw input.Invalid("unsupported authored MATL property " + input.Text());
@@ -46,12 +78,33 @@ internal sealed class ClassicSourceSceneryMaterials98(Dictionary<string, byte[]>
         float shininess = input.Number();
         if (sided > 1 || opacity is < 0 or > 1 || shininess < 0)
             throw input.Invalid("invalid MATL sidedness, opacity or shininess");
+        uint count = input.UInt();
+        var color = new Vector4(diffuse, opacity);
+        if (finish)
+        {
+            if (count != 2 || opacity != 1 || ambient != diffuse || emissive != Vector3.Zero ||
+                specular.X is < 0 or > 1 || specular.Y is < 0 or > 1 || specular.Z is < 0 or > 1)
+                throw input.Invalid("unsupported authored diffuse/finish contract for " + name);
+            var first = ReadBinding(ref input);
+            var second = ReadBinding(ref input);
+            var (primary, environment) = first.Role == 1 ? (first, second) : (second, first);
+            if (primary.Role != 1 || primary.Amount != 1 || environment.Role != 9 || environment.Amount is < 0 or > 1 ||
+                string.IsNullOrWhiteSpace(first.Reference) || string.IsNullOrWhiteSpace(second.Reference) || !input.End)
+                throw input.Invalid("invalid authored diffuse/environment bindings for " + name);
+            var firstTexture = Bind(first, meshRelativePath);
+            var secondTexture = Bind(second, meshRelativePath);
+            var terms = new FinishKey(firstTexture, secondTexture, specular, shininess);
+            return RowsFor(new(name, first.Role == 1 ? firstTexture.Texture : secondTexture.Texture, color, sided != 0, null, terms));
+        }
+
         var lighting = new ClassicSceneryLighting98(ambient, specular, emissive, shininess);
         ClassicSceneryLighting98? authoredLighting = lighting.IsDefault(diffuse) ? null : lighting;
+        if (authoredLighting is not null && !allowLighting)
+            throw input.Invalid(plainTrackside ? "independent MATL lighting requires its own signal or speedboard renderer contract" :
+                "independent MATL lighting requires its own spline renderer contract");
         if (authoredLighting is not null && (!lighting.IsValid || !ClassicSceneryLighting98.ValidColor(diffuse)))
             throw input.Invalid("invalid authored MATL lighting values");
 
-        uint count = input.UInt();
         if (count != (materialType == "onetex" ? 1u : 0u))
             throw input.Invalid("MATL requires exactly its authored diffuse binding count for " + name);
         string? reference = null;
@@ -66,17 +119,39 @@ internal sealed class ClassicSourceSceneryMaterials98(Dictionary<string, byte[]>
             throw input.Invalid("unexpected trailing MATL bytes");
 
         string path = reference is null ? "" : ResolveTexture(reference, meshRelativePath);
-        var color = new Vector4(diffuse, opacity);
-        string texture = PrepareTexture(path);
-        var key = new MaterialKey(name, texture, color, sided != 0, authoredLighting);
+        return RowsFor(new(name, PrepareTexture(path), color, sided != 0, authoredLighting, null));
+    }
+
+    private static SourceBinding ReadBinding(ref MaterialReader input) => new(input.UInt(), input.Text(), input.Number());
+
+    private FinishBinding Bind(SourceBinding binding, string meshPath) => new(binding.Role, binding.Reference,
+        binding.Amount, PrepareTexture(ResolveTexture(binding.Reference, meshPath)));
+
+    private (int MaterialIndex, string Name) RowsFor(MaterialKey key)
+    {
         if (!materialIds.TryGetValue(key, out int id))
         {
             id = rows.Count;
-            rows.Add(new(id, name, texture, [color.X, color.Y, color.Z, color.W], sided != 0,
-                authoredLighting?.PortableRow()));
+            var color = key.Color;
+            rows.Add(new(id, key.Name, key.Texture, [color.X, color.Y, color.Z, color.W], key.DoubleSided,
+                key.Lighting?.PortableRow(), key.Finish?.PortableRow()));
             materialIds.Add(key, id);
         }
-        return (id, name);
+        return (id, key.Name);
+    }
+
+    internal string PrepareTracksideCorona(string reference)
+    {
+        string relative = ClassicSourceGroundTextures98.ResolveRelative(reference, "");
+        string extension = Path.GetExtension(relative).ToLowerInvariant();
+        if (extension is not (".tga" or ".bmp" or ".png" or ".texture"))
+            throw new InvalidDataException("Unsupported authored Classic signal corona image type: " + reference);
+        string packed = relative[..^extension.Length] + ".texture";
+        string[] candidates = [relative, packed, packed + ".txt"];
+        string[] sources = candidates.Distinct(StringComparer.OrdinalIgnoreCase).Where(members.ContainsKey).ToArray();
+        if (sources.Length != 1)
+            throw new InvalidDataException("Expected one packaged source for Classic signal corona: " + reference);
+        return PrepareTexture(sources[0]);
     }
 
     private string PrepareTexture(string path)

@@ -1,0 +1,133 @@
+            Vector3[][] sites = [[Point(293, 331), Point(355, 341)], [Point(374, 374), Point(440, 384)]];
+            string Wire(SurveyorNativeKuid key) => $"{unchecked((int)key.PackedUser)}:{key.Content}";
+            var ids = carried.Split(':').Select(uint.Parse).ToArray();
+            string laneWire = Wire(new(ids[1], ids[0] | (ids[2] << 25)));
+            if (!Equals(Get(Get(desktop, "ActiveGroup93") ?? desktop, "Com"), "M_TK"))
+            {
+                TapDesk("sv93-tab:M_TK");
+                Until("Open the normal Tracks drawer", () => Get(desktop, "DrawerSettled98") is true && Desk("sv98-palette-header:TRKS") is not null);
+            }
+            for (int i = 0; i < expected.Length; i++)
+            {
+                string identity = NativeKey(expected[i]).ToString();
+                string id = "sv93-list:" + identity;
+                step = "Select exact imported bridge revision " + identity;
+                _ = Desk(id);
+                var rows = ((IEnumerable<(string Key, string Name, Action Pick, bool Selected)>)Get(desktop, "_paletteTypeaheadRows98")!).ToArray();
+                int rowIndex = Array.FindIndex(rows, row => row.Key == identity);
+                Require(rowIndex >= 0, "The ordinary Track palette lacks " + identity);
+                if (Desk(id) is null)
+                {
+                    var scroll = Desk("sv11-scroll:assets") ?? throw new InvalidOperationException("Missing normal track palette scrollbar.");
+                    int current = (int)Get(desktop, "_listScroll93")!;
+                    float delta = current - Math.Clamp(rowIndex - 3, 0, Math.Max(0, rows.Length - 9));
+                    float x = (float)Get(scroll, "X")! + (float)Get(scroll, "Width")! * .5f;
+                    float y = (float)Get(scroll, "Y")! + (float)Get(scroll, "Height")! * .5f;
+                    Require(Call(desktop, "ScrollList97f11", x, y, delta) is true && Desk(id) is not null, "Normal palette scrolling did not reveal the bridge.");
+                }
+                TapDesk(id);
+                Require(Equals(Get(desktop, "_trackAsset18"), NativeKey(expected[i])) &&
+                    Equals(Get(desktop, "Tool"), SurveyorEditorTool.TrackAdd), "Normal Add did not select the exact bridge revision.");
+                step = "Place " + Name(expected[i]) + " with two world taps";
+                foreach (var site in sites[i]) WorldTap(site);
+            }
+
+            const string Trk = "route/mapfile.trk";
+            byte[] track = Native(Trk);
+            var nativeTrack = new SurveyorNativeTrack(track);
+            var surveyor = (Scene)Get(window, "_scene")!;
+            var editorPacket = (SurveyorSourcePacket20)Get(editor, "CurrentSource20")!;
+            var bridges = new List<(JsonElement Asset, uint Handle)>();
+            foreach (var item in expected)
+            {
+                uint handle = nativeTrack.RawLinks.Single(row => row.Asset == NativeKey(item)).Id;
+                bridges.Add((item, handle));
+                Pass("Normal Add published deck and carried lanes for " + Name(item), CheckGeometry(surveyor, editorPacket, item, handle));
+            }
+            File.WriteAllBytes(Path.Combine(output, "surveyor-track.trk"), track);
+            SamplePicture("surveyor");
+
+            step = "Save the two bridge compounds from Surveyor";
+            Click("editor-host:sv93-menu");
+            Click("editor-host:sv93-menu:save");
+            Until("Manual Save publishes the native bridge records", () => Get(window, "_svLatestManualSave98") is { } save &&
+                Get(save, "Envelope") is string path && File.Exists(Path.Combine(path, "native", Trk)));
+            string envelope = (string)Get(Get(window, "_svLatestManualSave98")!, "Envelope")!;
+            byte[] published = File.ReadAllBytes(Path.Combine(envelope, "native", Trk));
+            Require(published.AsSpan().SequenceEqual(track), "Manual Save changed the native deck or lane bytes.");
+            Click("editor-host:sv93-driver");
+            Until("F2 opens the saved bridge route in Driver", () => State() is "Driver" or "Paused");
+            var driver = (Scene)Get(window, "_scene")!;
+            var native = (NativeRemainingScenePlan93)Get(driver.Assets, "NativeRemainingPlan93")!;
+            Require(native.Source.Member(Trk).AsSpan().SequenceEqual(published), "Driver consumed different bridge banks than manual Save.");
+            Pass("Surveyor Save and F2 use the same native bridge bytes", Digest(published));
+            var driverPacket = (SurveyorSourcePacket20)Get(Get(driver.Assets, "NativeCompletion93")!, "Geometry")!;
+            foreach (var bridge in bridges)
+            {
+                var facts = CheckGeometry(driver, driverPacket, bridge.Asset, bridge.Handle);
+                var link = driverPacket.Links[bridge.Handle];
+                foreach (uint handle in link.Children.Select(lane => lane.Link).Append(link.Id))
+                    Require(driverPacket.CurveWords[handle].SequenceEqual(editorPacket.CurveWords[handle]), "F2 changed a native bridge or carried curve.");
+                var driverAssets = driver.Assets;
+                var materials = driverAssets.SplineAssets[link.Kuid].Roles["body"].Select(piece =>
+                    driver.Materials[driverAssets.Meshes[piece.MeshId].MaterialId]).ToHashSet();
+                int drawnIndices = driver.SplineStructureMeshes.Where(part => materials.Contains(part.Material)).Sum(part => part.Mesh.IndexCount);
+                Require(drawnIndices > 0, "Driver did not mount the imported deck geometry.");
+                Pass("Driver mounted " + Name(bridge.Asset) + " and retained its exact native lanes", new { facts, drawnIndices });
+            }
+            SamplePicture("driver");
+
+            void SamplePicture(string phaseName)
+            {
+                for (int hint = 0; phaseName == "driver" && hint < 6; hint++)
+                {
+                    if (Control("quick-tip-accept") is { } tip && Get(tip, "Enabled") is true) Click("quick-tip-accept");
+                    else if (Control("quick-ok") is { } ok && Get(ok, "Enabled") is true) Click("quick-ok");
+                    else break;
+                    Pump();
+                }
+                Call(window, "TeleportCamera", Point(369, 357), new Vector3(0, 105, 55));
+                PumpInput(5);
+                string capture = Path.Combine(output, phaseName + "-bridge-inspection.png");
+                Screenshot(window, capture);
+                Pass("Captured the " + phaseName + " bridge view for inspection", Digest(File.ReadAllBytes(capture)));
+            }
+
+            object CheckGeometry(Scene scene, SurveyorSourcePacket20 packet, JsonElement item, uint handle)
+            {
+                var deck = packet.Links[handle];
+                var asset = scene.Assets.SplineAssets[Wire(NativeKey(item))];
+                float height = item.GetProperty("height").GetSingle();
+                Require(deck.Kind == "rBkt" && deck.Kuid == asset.Kuid && asset.Class == "bridge" && !asset.Spline &&
+                    asset.SegmentLengthM == item.GetProperty("length").GetSingle() && (deck.Flags & 8u) == (height > 0f ? 8u : 0u),
+                    "The source deck did not become the exact bridge parent and height flags.");
+                Require(scene.Assets.SourceBridgeSpecifications?.Specifications[deck.Kuid].Height == height,
+                    "Native projection did not receive the authored BridgeSpec height.");
+                var offsets = item.GetProperty("offsets").EnumerateArray().Select(word => word.GetSingle()).ToArray();
+                var directions = item.GetProperty("directions").EnumerateArray().Select(word => word.GetBoolean()).ToArray();
+                Require(deck.Children.Count == offsets.Length && offsets.Length == directions.Length, "Native child table lost a real lane or retained a zero placeholder.");
+                Vector2 At(uint knot)
+                {
+                    var point = packet.Points[knot];
+                    return new(point.SectorX * 720f + point.X, point.SectorY * 720f + point.Y);
+                }
+                var delta = Vector2.Normalize(At(deck.End) - At(deck.Start));
+                var normal = new Vector2(-delta.Y, delta.X);
+                var lanes = deck.Children.Select((lane, i) =>
+                {
+                    var trackLink = packet.Links[lane.Link];
+                    float near = Vector2.Dot(At(lane.Start) - At(deck.Start), normal);
+                    float far = Vector2.Dot(At(lane.End) - At(deck.End), normal);
+                    bool forward = trackLink.Start == lane.Start && trackLink.End == lane.End;
+                    bool reversed = trackLink.Start == lane.End && trackLink.End == lane.Start;
+                    Require(trackLink.Kind == "tSkt" && trackLink.Kuid == laneWire && (forward || reversed) && forward == directions[i],
+                        "The lane's exact carried resource or authored direction differs from the source.");
+                    Require(MathF.Abs(near - offsets[i]) < .025f && MathF.Abs(far - offsets[i]) < .025f,
+                        $"Lane {i} displaced by {near}, {far}; authored lateral metres {offsets[i]}.");
+                    Require(packet.Source!.CompositeParents[lane.Link] == deck.Id, "The native lane is not owned by its bridge parent.");
+                    return new { handle = lane.Link, near, far, forward };
+                }).ToArray();
+                int indices = packet.Meshes.Where(mesh => mesh.Handle == handle).Sum(mesh => Convert.ToInt32(Get(mesh, "IndexCount97f11")));
+                Require(indices > 0, "No emitted deck geometry for the native bridge owner.");
+                return new { handle, height, indices, lanes };
+            }

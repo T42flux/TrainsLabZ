@@ -437,6 +437,8 @@ public sealed class SplineAssetInfo
 
 {
 
+    internal bool UsesImportedSplineRoles98 { get; init; }
+
     /// <summary>Original legacy ChunkyTrack inputs and generated-surface
 
     /// materials, from the versioned original config/texture catalog.</summary>
@@ -466,6 +468,7 @@ public sealed class SplineAssetInfo
     internal bool? IsRoadSnap98 { get; init; }
     internal bool IsTunnelSnap98 { get; init; }
     internal bool[] BridgeLaneDirections98 { get; init; } = [];
+    internal LocalBridgeDefinition98? LocalBridge98 { get; init; }
     internal bool InvisibleInDriver98 { get; init; }
 
     public required string Class { get; init; }

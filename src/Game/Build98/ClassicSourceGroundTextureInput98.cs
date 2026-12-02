@@ -38,7 +38,7 @@ public static partial class ClassicSourceGroundTextures98
         return result;
     }
 
-    private static Dictionary<string, object> TextConfig(byte[] bytes)
+    internal static Dictionary<string, object> TextConfig(byte[] bytes)
     {
         string text = DecodeText(bytes, allowUnicodeBom: true);
         var tokens = new List<Match>();
@@ -65,8 +65,26 @@ public static partial class ClassicSourceGroundTextures98
                 if (tag is "}" or "{" || cursor == tokens.Count || tokens[cursor].Value == "}")
                     throw new InvalidDataException("Unbalanced or incomplete Classic config field: " + tag);
                 string name = Unquote(tag).ToLowerInvariant();
-                string token = tokens[cursor++].Value;
+                var first = tokens[cursor++];
+                string token = first.Value;
                 object value = token == "{" ? Read(depth + 1) : Unquote(token);
+                if (depth == 0 && name is ("trackoffsets" or "trackdirections") && value is string list && token[0] != '"')
+                {
+                    var previous = first;
+                    while (cursor < tokens.Count && (list.EndsWith(',') || tokens[cursor].Value.StartsWith(',')))
+                    {
+                        var next = tokens[cursor];
+                        int gap = previous.Index + previous.Length;
+                        if (text.AsSpan(gap, next.Index - gap).IndexOfAny('\r', '\n') >= 0) break;
+                        if (next.Value is "{" or "}") break;
+                        if (next.Length > 8192 - list.Length)
+                            throw new InvalidDataException("Classic bridge lane declaration exceeds 8192 characters.");
+                        list += next.Value;
+                        previous = next;
+                        cursor++;
+                    }
+                    value = list;
+                }
                 if (name.Length == 0 || name.Any(char.IsControl) || !result.TryAdd(name, value))
                     throw new InvalidDataException("Invalid or repeated Classic config field: " + name);
             }
@@ -101,7 +119,15 @@ public static partial class ClassicSourceGroundTextures98
     private static string? FirstText(Dictionary<string, object> config, string first, string second) =>
         Text(config, first) is { Length: > 0 } text ? text : Text(config, second) is { Length: > 0 } fallback ? fallback : null;
 
-    private static SurveyorNativeKuid Kuid(object? value)
+    internal static SurveyorNativeKuid OwnerKuid(object? value, SurveyorNativeKuid? container)
+    {
+        if (value is not int content) return Kuid(value);
+        if (content < 0 || container is not { } key || key.Content != (uint)content)
+            throw new InvalidDataException("Classic integer asset identity requires its matching containing KUID.");
+        return NormalizeKey(key);
+    }
+
+    internal static SurveyorNativeKuid Kuid(object? value)
     {
         if (value is SurveyorNativeKuid native) return native;
         if (value is string text && (text.StartsWith('<') == text.EndsWith('>')) && KuidTag.Match(text) is { Success: true } match &&

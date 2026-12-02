@@ -1,0 +1,103 @@
+            bool beforeNames = phase == "typeahead-baseline";
+            bool beforeLookup = phase != "typeahead";
+            const string TraversedText = "The focused palette field keeps every typed character through live selection";
+            void OpenTab(string tab, string header)
+            {
+                if (!Equals(Get(Get(desktop, "ActiveGroup93") ?? desktop, "Com"), tab))
+                    TapDesk("sv93-tab:" + tab);
+                Until("Open the normal " + tab + " palette", () => Get(desktop, "DrawerSettled98") is true &&
+                    Desk("sv98-palette-header:" + header) is not null);
+            }
+            object Type(string header, string query)
+            {
+                string field = "palette-typeahead:" + header;
+                TapDesk("sv98-palette-header:" + header);
+                object buffer = Call(desktop, "Text90", field, "")!;
+                var progress = new List<object>();
+                int length = 0;
+                foreach (char character in query)
+                {
+                    Call(window, "OnTextInput", new TextInputEventArgs(character));
+                    PumpInput(1);
+                    length++;
+                    bool focus = Equals(Get(desktop, "FocusedText90"), field) && Get(window, "SurveyorTextOwnsInput90") is true;
+                    string observed = (string)Get(buffer, "Text")!;
+                    Require(focus && observed == query[..length],
+                        $"{header} input at character {length} lost focus or text, actual '{observed}'.");
+                    progress.Add(new { length, observed, focus, selection = Get(desktop, "_paletteTypeaheadSelected98") });
+                }
+                Call(window, "OnKeyDown", new KeyboardKeyEventArgs(Keys.Enter, 0, default, false));
+                Require(Get(window, "SurveyorTextOwnsInput90") is false && Equals(Get(desktop, "FocusedText90"), ""),
+                    header + " did not end editing on Enter");
+                return progress;
+            }
+            (string Key, string Name, Action Pick, bool Selected) Row(string key)
+            {
+                return Rows().Single(row => row.Key == key);
+            }
+            (string Key, string Name, Action Pick, bool Selected)[] Rows()
+            {
+                Call(window, "LayoutShellControls");
+                return ((IEnumerable<(string Key, string Name, Action Pick, bool Selected)>)Get(desktop, "_paletteTypeaheadRows98")!).ToArray();
+            }
+            void Spline(JsonElement item, string header)
+            {
+                string expectedKey = Key(item), expectedLabel = Name(item);
+                var visible = Row(expectedKey);
+                Require((visible.Name == expectedLabel) != beforeNames,
+                    $"The versioned spline label did not match the expected candidate state. Actual {visible.Name}.");
+                object authoredQuery = Type(header, expectedLabel);
+                var authoredSelected = ((SurveyorNativeKuid?)Get(desktop, "_trackAsset18"))?.ToString();
+                Require((authoredSelected == expectedKey) != beforeNames,
+                    "An authored name must resolve exactly when the corresponding versioned palette label is available.");
+                object? fallbackQuery = beforeNames ? Type(header, visible.Name) : null;
+                Require(((SurveyorNativeKuid?)Get(desktop, "_trackAsset18"))?.ToString() == expectedKey &&
+                    Desk("sv93-list:" + expectedKey) is not null,
+                    "Typeahead did not bring the exact installed KUID into view.");
+                Pass(TraversedText + " for " + header + " " + expectedKey,
+                    new { expectedKey, expectedLabel, presentedName = visible.Name, authoredSelected, authoredQuery, fallbackQuery });
+            }
+
+            OpenTab("M_TK", "TRKS");
+            var rail = NativeKey(expected[0]);
+            var scene = (Scene)Get(window, "_scene")!;
+            string wire = $"{unchecked((int)rail.PackedUser)}:{rail.Content}";
+            bool mounted = scene.Assets.SplineAssets.TryGetValue(wire, out var mountedRail) && mountedRail.Class == "rail";
+            bool resolves = Call(editor, "SplineAsset96", rail) is SplineAssetInfo { Class: "rail" };
+            bool inTracks = Rows().Any(row => row.Key == rail.ToString());
+            Require(mounted && resolves != beforeLookup && inTracks != beforeLookup,
+                $"Loaded versioned rail {wire} had unexpected exact resolution and Tracks presence, resolves={resolves}, inTracks={inTracks}.");
+            Pass("Check native rail identity from the installed catalogue through its correct editor palette", new { mounted, resolves, inTracks, wire });
+            var trackRows = Rows();
+            var stockRail = trackRows.First(row => row.Name.Length >= 12 &&
+                Desk("sv93-list:" + row.Key) is null && trackRows.Count(other => other.Name == row.Name) == 1);
+            object stockQuery = Type("TRKS", stockRail.Name);
+            Require(Get(desktop, "_trackAsset18")?.ToString() == stockRail.Key && Desk("sv93-list:" + stockRail.Key) is not null,
+                "Normal Tracks typeahead did not select the offscreen stock row.");
+            Pass(TraversedText + " for a stock Tracks asset", new { stockRail.Key, stockRail.Name, stockQuery });
+            if (!beforeLookup) Spline(expected[0], "TRKS");
+            OpenTab("M_OB", "OBJS");
+            TapDesk("sv93:MSPL:110,28");
+            Require(Get(desktop, "SplineMode96") is true, "The normal Objects Splines mode did not open.");
+            Require(Rows().Any(row => row.Key == rail.ToString()) == beforeLookup,
+                "The versioned rail's non-rail palette presence did not match the expected revision.");
+            if (beforeLookup) Spline(expected[0], "OBJS");
+            Spline(expected[1], "OBJS");
+            Spline(expected[2], "OBJS");
+
+            TapDesk("sv93:MOBJ:32,28");
+            Require(Get(desktop, "SplineMode96") is false, "The normal Objects mode did not reopen.");
+            const string Marker = "8123456:193002:2";
+            string markerLabel = Row(Marker).Name;
+            object markerQuery = Type("OBJS", markerLabel);
+            Require(Get(desktop, "Asset")?.ToString() == Marker && Desk("sv93-list:" + Marker) is not null,
+                "Typing the complete common Objects name did not select its row.");
+            Pass(TraversedText + " for ordinary Objects", new { Marker, markerLabel, markerQuery });
+
+            OpenTab("M_PT", "TXTF");
+            string ground = "Local Fixture Teal Ground";
+            object groundQuery = Type("TXTF", ground);
+            Require(Equals(Get(desktop, "_paintCatalogueQuery98"), ground) &&
+                Equals(Get(desktop, "Search"), ""),
+                "The Paint field lost its complete separate tile-filter query.");
+            Pass(TraversedText + " for Paint's separate tile filter", new { ground, groundQuery });

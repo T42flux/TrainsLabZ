@@ -25,8 +25,9 @@ public sealed partial class SurveyorTrackGraph20
             foreach(uint handle in owners)
             {
                 var owner=source.Links[handle];
-                if(BridgeGuideGeometry97f11.UsesAuthoredChildren(owner.Kuid))
-                    RefitBridgeLanes98(model,source,curves,owner,
+                var installedOffsets = geometry.LocalBridgeOffsets98(owner.Kuid);
+                if(installedOffsets is not null || BridgeGuideGeometry97f11.UsesAuthoredChildren(owner.Kuid))
+                    RefitBridgeLanes98(model,source,curves,owner, installedOffsets is not null ? installedOffsets :
                         BridgeGuideGeometry97f11.ChildOffsets(owner.Kuid,legacyTwoBands:false),
                         rebuilds is null && afterLaneFit is null ? null : CaptureLaneRebuild);
             }

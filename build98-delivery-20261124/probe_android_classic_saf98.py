@@ -24,7 +24,13 @@ def main():
     parser.add_argument("--baked-fixture", type=Path)
     parser.add_argument("--baked-transports", type=Path)
     parser.add_argument("--baked-baseline", action="store_true")
+    parser.add_argument("--cross-intake-fixture", type=Path)
+    parser.add_argument("--cross-intake-baseline", action="store_true")
+    parser.add_argument("--integer-owner-fixture", type=Path)
+    parser.add_argument("--timeout-seconds", type=int, default=120)
     args = parser.parse_args()
+    if args.timeout_seconds <= 0:
+        parser.error("--timeout-seconds must be positive.")
     ground_inputs = (args.ground_fixture, args.mixed_fixture)
     if any(ground_inputs) and not (all(ground_inputs) and args.stock):
         parser.error("Ground restart checks need --ground-fixture, --mixed-fixture and --stock together.")
@@ -35,6 +41,10 @@ def main():
     if any((args.baked_fixture, args.baked_transports, args.baked_baseline)) and not all(
             (args.baked_fixture, args.baked_transports, args.stock)):
         parser.error("Baked checks need --baked-fixture, --baked-transports and --stock.")
+    if (args.cross_intake_fixture or args.cross_intake_baseline) and not (args.cross_intake_fixture and args.stock):
+        parser.error("Cross-category checks need --cross-intake-fixture and --stock.")
+    if args.integer_owner_fixture and not args.stock:
+        parser.error("Integer Owner checks need --stock.")
     source_out = args.out.with_name(args.out.name + "-source")
     if args.out.exists() or source_out.exists():
         parser.error("Use a fresh output directory.")
@@ -56,14 +66,16 @@ def main():
     for call in calls:
         if dispatch.count(call) != 1:
             raise ValueError(f"Generated Activity lost {call}.")
-    if (args.ground_fixture or args.scenery_fixture or args.baked_fixture) and (not unified or
+    if any((args.ground_fixture, args.scenery_fixture, args.baked_fixture, args.cross_intake_fixture,
+            args.integer_owner_fixture)) and (not unified or
             activity.count("AssetLoader.ApplyAndroidLocalContentAtStartup98(runtimeAssets, userData)") != 1):
         raise ValueError("Classic source checks require the generated unified picker and its Android startup owner.")
 
     source_out.mkdir(parents=True)
     source = source_out / "Build98AndroidClassicSafProbe.generated.cs"
     baked_probe = (delivery / "Build98ClassicBakedIntakeProbe.cs").read_text(encoding="utf-8-sig")
-    source.write_text(probe.replace(marker, dispatch) + "\n" + baked_probe, encoding="utf-8")
+    cross_probe = (delivery / "Build98ClassicSplineTracksideIntakeProbe.cs").read_text(encoding="utf-8-sig")
+    source.write_text(probe.replace(marker, dispatch) + "\n" + baked_probe + "\n" + cross_probe, encoding="utf-8")
     receipt = {
         "generatedActivity": str(args.activity.resolve()),
         "generatedActivitySha256": hashlib.sha256(args.activity.read_bytes()).hexdigest(),
@@ -99,10 +111,21 @@ def main():
                        bakedOracleSha256=hashlib.sha256((args.baked_fixture / "fixture.json").read_bytes()).hexdigest(),
                        bakedDocumentSha256={name: hashlib.sha256((args.baked_transports / name).read_bytes()).hexdigest()
                                             for name in ("mixed.cdp2", "mixed-damaged.cdp2")})
+    if args.cross_intake_fixture:
+        env["B98_CLASSIC_CROSS_INTAKE_FIXTURE"] = str(args.cross_intake_fixture.resolve())
+        env["B98_CLASSIC_CROSS_INTAKE_BASELINE"] = str(int(args.cross_intake_baseline))
+        receipt.update(crossIntakeFixture=env["B98_CLASSIC_CROSS_INTAKE_FIXTURE"],
+                       crossIntakeBaseline=args.cross_intake_baseline,
+                       crossIntakeOracleSha256=hashlib.sha256((args.cross_intake_fixture / "fixture.json").read_bytes()).hexdigest())
+    if args.integer_owner_fixture:
+        env["B98_CLASSIC_INTEGER_OWNER_FIXTURE"] = str(args.integer_owner_fixture.resolve())
+        receipt.update(integerOwnerFixture=env["B98_CLASSIC_INTEGER_OWNER_FIXTURE"],
+                       integerOwnerSha256={name: hashlib.sha256((args.integer_owner_fixture / name).read_bytes()).hexdigest()
+                                           for name in ("config-hashes.json", "integer.cdp2", "conflict.cdp2")})
     (source_out / "generated-methods.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
     command = [sys.executable, "-B", str(runner), "--source", str(source),
                "--candidate", str(args.desktop_runtime), "--out", str(args.out)]
-    return subprocess.run(command, env=env, timeout=120).returncode
+    return subprocess.run(command, env=env, timeout=args.timeout_seconds).returncode
 
 
 if __name__ == "__main__":

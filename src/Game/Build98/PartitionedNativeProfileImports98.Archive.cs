@@ -82,6 +82,8 @@ public static partial class PartitionedNativeProfileImports98
                     if (!TryQueueArchive(state, source, CancellationToken.None))
                         _ = PreparedLegacyMapImports98.TryQueueArchive(state, source, CancellationToken.None);
                 }
+                else if (Directory.Exists(source) && PreparedRuntimeScenes98.IsWindowsSceneDrop98(source))
+                    continue;
                 else if (Directory.Exists(source) && File.Exists(Path.Combine(source, CaptureName)))
                     QueueWindowsFolder(state, source, CaptureName);
                 else if (Directory.Exists(source) && File.Exists(Path.Combine(source, PreparedLegacyMapImports98.ReceiptName)))
