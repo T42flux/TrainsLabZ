@@ -32,7 +32,6 @@ internal sealed class LocalKuidAddons98
     internal RosworthUkPointMotorResource98? UkPointMotor98 { get; set; }
     internal readonly Dictionary<SurveyorNativeKuid, BlankGroundTexture97f1> Ground = new();
     internal readonly Dictionary<SurveyorNativeKuid, string> GroundNames = new();
-    internal HashSet<(int Width, int Height)>? PaintExtents98;
     internal readonly Dictionary<SurveyorNativeKuid, LocalPreparedConsist98> Consists = new();
     internal readonly List<(string Source, string Message, string Detail)> Failures = [];
 }
@@ -184,19 +183,8 @@ public static partial class AssetLoader
             var image = textures.TryGetValue(texture, out var existing) ? existing : localImages[texture];
             if (image.Width is < 1 or > 4096 || image.Height is < 1 or > 4096)
                 throw new InvalidDataException("Ground texture exceeds the portable package size limit.");
-            if (!startup)
-            {
-                if (ground is null || ground.Palette.Count == 0)
-                    throw new InvalidDataException("The route has no ground palette.");
-                // Every available local brush can be used on the same board. Reserve an
-                // array extent on admission, before a later paint operation can need it.
-                var extents = loaded.PaintExtents98 ??= ground.Palette
-                    .Select(path => (textures[path].Width, textures[path].Height)).ToHashSet();
-                var size = (image.Width, image.Height);
-                if (extents.Count >= 2 && !extents.Contains(size))
-                    throw new InvalidDataException($"The route already uses both terrain texture arrays at other sizes ({image.Width}x{image.Height} requested).");
-                extents.Add(size);
-            }
+            if (!startup && (ground is null || ground.Palette.Count == 0))
+                throw new InvalidDataException("The route has no ground palette.");
             loaded.Ground.Add(key, new(key.ToString(), texture, materials.Count, key.Content, key.PackedUser));
             loaded.GroundNames.Add(key, name);
         }

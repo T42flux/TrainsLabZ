@@ -161,7 +161,8 @@ public sealed partial class Texture2DArray : IDisposable
     private readonly bool _mipmaps;
     private bool _uploadMipmaps98;
     internal GroundPaintLayers98? PaintLayers98 { get; set; }
-    internal Texture2DArray? ExtraGroundPalette98 { get; set; }
+    internal IReadOnlyList<Texture2DArray>? AdditionalGroundPalettes98 { get; set; }
+    internal Texture2DArray? ExtraGroundPalette98 => AdditionalGroundPalettes98?[0];
     internal Texture2DArray? GroundPaletteRemap98 { get; set; }
 
     public int Width { get; }
@@ -252,8 +253,11 @@ public sealed partial class Texture2DArray : IDisposable
         var paint = PaintLayers98;
         PaintLayers98 = null;
         paint?.Dispose();
-        ExtraGroundPalette98?.Dispose();
-        ExtraGroundPalette98 = null;
+        var banks = AdditionalGroundPalettes98;
+        AdditionalGroundPalettes98 = null;
+        if (banks is not null)
+            foreach (var bank in banks)
+                bank.Dispose();
         GroundPaletteRemap98?.Dispose();
         GroundPaletteRemap98 = null;
         if (_handle == 0) return;

@@ -143,6 +143,7 @@ flat in int vSection;
 uniform sampler2D uTexture;
 uniform sampler2DArray uGroundArray;
 uniform sampler2DArray uGroundExtraPalette98;
+/* GROUND_EXTENT_BANK_DECLARATIONS_98 */
 uniform sampler2DArray uGroundPaletteRemap98;
 uniform int uGroundMixedPalette98;
 uniform sampler2DArray uGroundWeights;
@@ -226,8 +227,10 @@ vec3 sampleGroundPalette98(int palette, vec2 uv, vec2 dx, vec2 dy)
         return textureGrad(uGroundArray, vec3(uv, float(palette)), dx, dy).rgb;
     ivec3 entry = ivec3(texelFetch(uGroundPaletteRemap98, ivec3(palette, 0, 0), 0).rgb * 255.0 + 0.5);
     vec3 coords = vec3(uv, float(entry.r | (entry.g << 8)));
-    return entry.b == 0 ? textureGrad(uGroundArray, coords, dx, dy).rgb
-                        : textureGrad(uGroundExtraPalette98, coords, dx, dy).rgb;
+    if (entry.b == 0) return textureGrad(uGroundArray, coords, dx, dy).rgb;
+    if (entry.b == 1) return textureGrad(uGroundExtraPalette98, coords, dx, dy).rgb;
+/* GROUND_EXTENT_BANK_CASES_98 */
+    return vec3(0.0);
 }
 
 vec3 groundPaintTexture98(ivec4 row, GroundPaintUv98 coords)
@@ -669,7 +672,9 @@ void main()
 
     public Renderer()
     {
-        _shader = new Shader(StockBumpShader98.Vertex(VertexSource), StockBumpShader98.Fragment(FragmentSource));
+        int groundPaletteBanks = GroundPaletteBankBindings98.Capacity();
+        string fragment = GroundPaletteBankBindings98.ExpandFragment(FragmentSource, groundPaletteBanks);
+        _shader = new Shader(StockBumpShader98.Vertex(VertexSource), StockBumpShader98.Fragment(fragment));
         _skyShader = new Shader(SkyVertexSource, SkyFragmentSource);
         _skyVao = GL.GenVertexArray();
         _lampShader = new Shader(LampVertexSource, LampFragmentSource);
@@ -697,8 +702,9 @@ void main()
         GL.Enable(EnableCap.LineSmooth);
         _shader.Use();
         _shader.SetInt("uTexture", 0);
-        _shader.SetInt("uGroundArray", 1);
-        _shader.SetInt("uGroundExtraPalette98", 11);
+        for (int bank = 0; bank < groundPaletteBanks; bank++)
+            _shader.SetInt(GroundPaletteBankBindings98.Sampler(bank),
+                (int)GroundPaletteBankBindings98.Unit(bank) - (int)TextureUnit.Texture0);
         _shader.SetInt("uGroundPaletteRemap98", 12);
         _shader.SetInt("uGroundWeights", 2);
         _shader.SetInt("uGroundPaintLayers98", 8);
@@ -892,9 +898,11 @@ void main()
         BindStockBump98(null);
         if (splat)
         {
-            scene.GroundArray!.Bind(TextureUnit.Texture1);
+            scene.GroundArray!.Bind(GroundPaletteBankBindings98.Unit(0));
             scene.GroundWeights!.Bind(TextureUnit.Texture2);
-            scene.GroundArray.ExtraGroundPalette98?.Bind(TextureUnit.Texture11);
+            if (scene.GroundArray.AdditionalGroundPalettes98 is { } banks)
+                for (int i = 0; i < banks.Count; i++)
+                    banks[i].Bind(GroundPaletteBankBindings98.Unit(i + 1));
             scene.GroundArray.GroundPaletteRemap98?.Bind(TextureUnit.Texture12);
         }
         if (!StructuresOnly)
