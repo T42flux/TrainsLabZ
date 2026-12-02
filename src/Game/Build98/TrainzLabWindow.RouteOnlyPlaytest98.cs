@@ -36,6 +36,14 @@ public sealed partial class TrainzLabWindow
         BeginShellLoadWithReview98(source, null, null, null, assets =>
         {
             RequireRouteOnlyBoardSource98(assets, native, baseline, current, document.SourceSha256);
+            if (native.Remaining93 is { } remaining && native.Snapshot.ChangedMembers.All(member =>
+                    member == "route/mapfile.trc" || native.Snapshot.LayerMetadata?.CurrentSha256.ContainsKey(member) == true))
+            {
+                remaining.Source.UseUnchangedRouteTrack98();
+                var binding = NativeSourceSplineGeometry.RequireCurrentSourceBinding93(assets);
+                string sound = Path.Combine(assets.AssetsDir, "sounds", "scenery", NativeRouteContent111.SceneryFile(assets.MapId));
+                return remaining.PrepareScene93(assets, assets, binding, sound);
+            }
             return new NativeTopologySceneConsumer93(native).Prepare(assets);
         });
     }

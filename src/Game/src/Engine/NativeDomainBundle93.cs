@@ -41,6 +41,16 @@ public sealed class NativeDomainBundle93
         Layers=new(original,files,Obs,Vehicles,tracks);
         TrackLayers=new ReadOnlyDictionary<uint,byte>(tracks.LayerReferences().ToDictionary(t=>t.Id,t=>t.Layer));
     }
+    internal void UseUnchangedRouteTrack98()
+    {
+        const string route = "route/mapfile.trk", profile = "session/profile.trk";
+        var session = new Surveyor.Native.SurveyorNativeTrack(files[profile]);
+        if (files.ContainsKey("session/profile.dat") || OriginalHashes[route] != Hashes[route] ||
+            OriginalHashes[profile] != Hashes[profile] || session.RawLinks.Count != 0 || session.RawKnots.Count != 0)
+            throw new InvalidDataException("The original route track cannot represent a changed or nonempty session network.");
+        combinedTrack = (byte[])files[route].Clone();
+    }
+
     /// <summary>build97-fix10: the live editor graph lists the same records in creation order; take that order (only) when
     /// every record and both bank headers are byte-identical, so a projection over the live editor binding is accepted.</summary>
     internal NativeDomainBundle93 WithLiveTrack97f10(byte[] live)
