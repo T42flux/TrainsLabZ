@@ -132,7 +132,7 @@ public static partial class ClassicSourceGroundTextures98
             // Optional references remain byte-exact in the source config; only required keys gate publication.
             _ = Dependencies(config, "optional-kuid-table");
             string primary = GroundBinding(config, files);
-            var image = ReadTexture(files, primary);
+            var image = ReadTexture(files, primary, cancellation);
             byte[] png = EncodePng(image);
             string textureMember = "textures/" + Hash(png) + ".png";
             string original = OriginalFolder(key);
@@ -237,8 +237,9 @@ public static partial class ClassicSourceGroundTextures98
     }
 
     // The prepared add-on schema carries a white swatch for authored untextured materials.
-    internal static byte[] PrepareSceneryTexture(Dictionary<string, byte[]> files, string? member)
-        => EncodePng(member is null ? new Image(1, 1, [255, 255, 255, 255], false) : ReadTexture(files, member));
+    internal static byte[] PrepareSceneryTexture(Dictionary<string, byte[]> files, string? member,
+        CancellationToken cancellation = default)
+        => EncodePng(member is null ? new Image(1, 1, [255, 255, 255, 255], false) : ReadTexture(files, member, cancellation));
 
     private static byte[] EncodePng(Image image)
     {
@@ -248,10 +249,10 @@ public static partial class ClassicSourceGroundTextures98
         return output.ToArray();
     }
 
-    private static Image ReadTexture(Dictionary<string, byte[]> files, string path)
+    private static Image ReadTexture(Dictionary<string, byte[]> files, string path, CancellationToken cancellation)
     {
         if (path.EndsWith(".texture", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("Baked Classic .texture banks require a native decoder for their encoded format.");
+            return DecodeBakedTexture(path, files[path], cancellation);
         if (!path.EndsWith(".texture.txt", StringComparison.OrdinalIgnoreCase))
             return DecodeImage(path, files[path]);
 

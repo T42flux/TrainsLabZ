@@ -1,0 +1,38 @@
+            void RenderLightingPanels(string mode)
+            {
+                var details = new List<object>();
+                foreach (var (role, site, offset) in new[] {
+                    ("default", sites[0], 0f), ("ambient", sites[1], 0f), ("emission", sites[1], 2.5f)
+                })
+                {
+                    var camera = (Camera)Get(window, "_camera")!;
+                    Vector3 center = site + new Vector3(offset, 1.25f, 0);
+                    camera.Position = center + new Vector3(-.45f, .6f, 6.75f);
+                    camera.LookAt(center);
+                    camera.Zoom = 1;
+                    camera.FovDegrees = 42;
+                    Call(window, "OnRenderFrame", frame);
+                    string path = Path.Combine(output, mode + "-" + role + ".png");
+                    Screenshot(window, path);
+                    var capture = StbImageSharp.ImageResult.FromMemory(File.ReadAllBytes(path),
+                        StbImageSharp.ColorComponents.RedGreenBlueAlpha);
+                    int x = capture.Width / 2, y = capture.Height / 2;
+                    int[] channels = new int[3];
+                    for (int row = y - 3; row <= y + 3; row++)
+                    for (int column = x - 3; column <= x + 3; column++)
+                    for (int channel = 0; channel < channels.Length; channel++)
+                        channels[channel] += capture.Data[(row * capture.Width + column) * 4 + channel];
+                    int[] rgb = channels.Select(value => value / 49).ToArray();
+                    bool drawn = role switch
+                    {
+                        "default" => rgb[2] > rgb[0] + 12,
+                        "ambient" => rgb[0] > rgb[1] + 15 && rgb[2] > rgb[1] + 7,
+                        "emission" => rgb[1] > rgb[0] + 60 && rgb[1] > rgb[2] + 38,
+                        _ => false,
+                    };
+                    Require(drawn, $"{mode} did not draw the {role} source panel color at center, measured {string.Join(',', rgb)}.");
+                    details.Add(new { role, rgb, path, capture.Width, capture.Height });
+                }
+                Pass(mode + " draws default, independent ambient and emission panels", details);
+            }
+

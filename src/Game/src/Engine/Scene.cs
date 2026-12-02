@@ -10,6 +10,7 @@ public sealed class SceneMaterial
 {
     public Vector3 AmbientRatio { get; init; } = Vector3.One;
     public Vector3 Emissive { get; init; } = Vector3.Zero;
+    internal ClassicSceneryLighting98? ClassicLighting98 { get; init; }
     internal WorldMaterialFinish97f12? Finish97f12 { get; init; }
     internal Texture? FinishTexture97f12 { get; init; }
     internal StockBumpSurface98? StockBump98 { get; init; }
@@ -1017,6 +1018,8 @@ public sealed partial class Scene : IDisposable
                 ? terms : new SourceMaterialAdjustment96(Vector3.One, Vector3.Zero);
             Texture? finishTexture = null;
             finishes.TryGetValue(m.Id, out var finish);
+            if (finish is null && m.ClassicLighting98 is { } lighting && lighting.Specular != Vector3.Zero)
+                finish = new(WorldFinishMode.ClassicDirectSpecular, null, 0, lighting.SpecularAndPower);
             if (finish?.Map is { } finishMap &&
                 !textureCache.TryGetValue(finishMap.Path, out finishTexture))
             {
@@ -1030,7 +1033,8 @@ public sealed partial class Scene : IDisposable
                 FinishTexture97f12 = finishTexture,
                 StockBump98 = bump98,
                 AmbientRatio = source.AmbientRatio,
-                Emissive = source.Emissive,
+                Emissive = m.ClassicLighting98?.Emissive ?? source.Emissive,
+                ClassicLighting98 = m.ClassicLighting98,
                 Id = m.Id,
                 Name = m.Name,
                 TextureAlphaIsOpacity = textureAlphaIsOpacity,

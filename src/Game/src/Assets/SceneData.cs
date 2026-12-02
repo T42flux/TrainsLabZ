@@ -346,6 +346,7 @@ public sealed class MaterialData
 
     internal bool UnlitAlphaSurface98 { get; init; }
 
+    internal ClassicSceneryLighting98? ClassicLighting98 { get; init; }
     internal TrainzLab.Engine.WorldMaterialFinish97f12? InstalledSceneryFinish98 { get; init; }
 
 }

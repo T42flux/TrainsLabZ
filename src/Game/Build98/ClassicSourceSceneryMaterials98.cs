@@ -13,9 +13,11 @@ internal sealed class ClassicSourceSceneryMaterials98(Dictionary<string, byte[]>
         [property: JsonPropertyName("name")] string Name,
         [property: JsonPropertyName("texture")] string Texture,
         [property: JsonPropertyName("baseColor")] float[] BaseColor,
-        [property: JsonPropertyName("doubleSided")] bool DoubleSided);
+        [property: JsonPropertyName("doubleSided")] bool DoubleSided,
+        [property: JsonPropertyName("classicLighting"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] object? ClassicLighting);
 
-    private readonly record struct MaterialKey(string Name, string Texture, Vector4 Color, bool DoubleSided);
+    private readonly record struct MaterialKey(string Name, string Texture, Vector4 Color, bool DoubleSided,
+        ClassicSceneryLighting98? Lighting);
     private readonly List<Row> rows = [];
     private readonly Dictionary<MaterialKey, int> materialIds = [];
     private readonly Dictionary<string, byte[]> textures = new(StringComparer.Ordinal);
@@ -44,8 +46,10 @@ internal sealed class ClassicSourceSceneryMaterials98(Dictionary<string, byte[]>
         float shininess = input.Number();
         if (sided > 1 || opacity is < 0 or > 1 || shininess < 0)
             throw input.Invalid("invalid MATL sidedness, opacity or shininess");
-        if (ambient != diffuse || specular != Vector3.Zero || emissive != Vector3.Zero)
-            throw input.Invalid("independent ambient, specular or emissive MATL terms require their own renderer support");
+        var lighting = new ClassicSceneryLighting98(ambient, specular, emissive, shininess);
+        ClassicSceneryLighting98? authoredLighting = lighting.IsDefault(diffuse) ? null : lighting;
+        if (authoredLighting is not null && (!lighting.IsValid || !ClassicSceneryLighting98.ValidColor(diffuse)))
+            throw input.Invalid("invalid authored MATL lighting values");
 
         uint count = input.UInt();
         if (count != (materialType == "onetex" ? 1u : 0u))
@@ -64,11 +68,12 @@ internal sealed class ClassicSourceSceneryMaterials98(Dictionary<string, byte[]>
         string path = reference is null ? "" : ResolveTexture(reference, meshRelativePath);
         var color = new Vector4(diffuse, opacity);
         string texture = PrepareTexture(path);
-        var key = new MaterialKey(name, texture, color, sided != 0);
+        var key = new MaterialKey(name, texture, color, sided != 0, authoredLighting);
         if (!materialIds.TryGetValue(key, out int id))
         {
             id = rows.Count;
-            rows.Add(new(id, name, texture, [color.X, color.Y, color.Z, color.W], sided != 0));
+            rows.Add(new(id, name, texture, [color.X, color.Y, color.Z, color.W], sided != 0,
+                authoredLighting?.PortableRow()));
             materialIds.Add(key, id);
         }
         return (id, name);
@@ -78,7 +83,7 @@ internal sealed class ClassicSourceSceneryMaterials98(Dictionary<string, byte[]>
     {
         if (prepared.TryGetValue(path, out string? texture)) return texture;
         cancellation.ThrowIfCancellationRequested();
-        byte[] png = ClassicSourceGroundTextures98.PrepareSceneryTexture(members, path.Length == 0 ? null : path);
+        byte[] png = ClassicSourceGroundTextures98.PrepareSceneryTexture(members, path.Length == 0 ? null : path, cancellation);
         cancellation.ThrowIfCancellationRequested();
         string member = "textures/" + Convert.ToHexString(SHA256.HashData(png)).ToLowerInvariant() + ".png";
         if (!textures.ContainsKey(member))

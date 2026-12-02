@@ -74,9 +74,9 @@ void main()
     vHighlandTangent98 = uHighlandPbr98 != 0 ? mat3(model) * aStockTangent98 : vec3(0.0);
     vReflectionUv = vec2(0.5);
     vSurfaceSpecular = vec3(0.0);
-    // The ANG1 phone's 0xa0f590 selects OneTexture lighting for Reflective.
-    // The port still samples its authored environment map below.
-    if (uFinishMode == 2)
+    // Keep ANG1 Reflective lighting. Local Classic lighting can also bind
+    // the existing direct highlight without installing an environment map.
+    if (uFinishMode == 2 || uFinishMode == 3)
     {
         // vs3DCoreGLSLMaterial e44aa0. The model is a rigid pose or uniformly scaled.
         // World-space unit vectors give the same dot product as its object-space inputs.
@@ -157,6 +157,7 @@ uniform vec3 uSunColor;
 uniform vec3 uAmbientSky;
 uniform vec3 uAmbientGround;
 uniform vec3 uMaterialAmbientRatio;
+uniform vec4 uClassicMaterialAmbient98;
 uniform vec3 uMaterialEmissive;
 uniform vec3 uFogColor;
 uniform float uFogDensity;
@@ -446,7 +447,10 @@ void main()
         vec3 ambient = mix(uAmbientGround, uAmbientSky, hemi);
         // The catalog base already contains source diffuse. Only the ambient
         // ratio differs; original COLOR_X2 cancels the source half-emissive.
-        c = base * (ambient * uMaterialAmbientRatio + uSunColor * (ndl * sunVisibility));
+        if (uClassicMaterialAmbient98.a != 0.0)
+            c = materialTexture * (ambient * uClassicMaterialAmbient98.rgb) + base * (uSunColor * (ndl * sunVisibility));
+        else
+            c = base * (ambient * uMaterialAmbientRatio + uSunColor * (ndl * sunVisibility));
         if (uDebugFlat == 0) c += materialTexture * uMaterialEmissive;
         // e555b8 and e52370 add the interpolated term after doubled diffuse,
         // before the environment blend. Gloss uses the diffuse texture's own alpha.
@@ -1426,7 +1430,7 @@ void main()
         ref MaterialSubmission89 submission,Vector4? finalBaseColor=null)
     {
         BindMaterialLighting96(debugFlat ? Vector3.One : material.AmbientRatio,
-            debugFlat ? Vector3.Zero : material.Emissive);
+            debugFlat ? Vector3.Zero : material.Emissive, debugFlat ? null : material.ClassicLighting98?.Ambient);
         MaterialColor89(ref submission,finalBaseColor??material.BaseColor);
         MaterialInt89(ref submission,0,"uHasTexture", material.Texture is not null ? 1 : 0);
         MaterialInt89(ref submission,1,"uTextureAlphaIsOpacity", material.TextureAlphaIsOpacity ? 1 : 0);
@@ -1484,8 +1488,16 @@ void main()
         _boundFinish97f12 = finish;
     }
 
-    private void BindMaterialLighting96(Vector3 ambientRatio, Vector3 emissive)
+    private Vector4 _boundClassicMaterialAmbient98;
+
+    private void BindMaterialLighting96(Vector3 ambientRatio, Vector3 emissive, Vector3? authoredAmbient = null)
     {
+        var classicAmbient = authoredAmbient is { } color ? new Vector4(color, 1f) : Vector4.Zero;
+        if (_boundClassicMaterialAmbient98 != classicAmbient)
+        {
+            _shader.SetVector4("uClassicMaterialAmbient98", classicAmbient);
+            _boundClassicMaterialAmbient98 = classicAmbient;
+        }
         // Most source materials use identity terms. Keep their existing draw
         // cost: upload only on a material transition, including terrain reset.
         if (_boundMaterialAmbientRatio != ambientRatio)

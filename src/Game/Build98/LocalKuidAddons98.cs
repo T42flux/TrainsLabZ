@@ -146,6 +146,7 @@ public static partial class AssetLoader
 
         var materialRows = row.GetProperty("materials");
         var localMaterials = ParseMaterials(materialRows);
+        var authoredLighting = ClassicSceneryLighting98.ReadRows(materialRows, localMaterials, kind);
         var authoredFinishes = ReadClassicMeshFinishes98(materialRows, localMaterials);
         if (authoredFinishes.Count != 0 && kind is not ("scenery" or "track"))
             throw new InvalidDataException("Classic mesh finishes require ordinary scenery or spline geometry.");
@@ -231,6 +232,7 @@ public static partial class AssetLoader
                 Id = materials.Count, Name = material.Name, Texture = material.Texture,
                 BaseColor = material.BaseColor, DoubleSided = material.DoubleSided,
                 UnlitAlphaSurface98 = material.UnlitAlphaSurface98,
+                ClassicLighting98 = authoredLighting.TryGetValue(material.Id, out var lighting) ? lighting : null,
                 InstalledSceneryFinish98 = authoredFinishes.TryGetValue(material.Id, out var finish)
                     ? finish.Bind(localImages.TryGetValue(finish.Map, out var environmentImage) ? environmentImage : textures[finish.Map])
                     : null

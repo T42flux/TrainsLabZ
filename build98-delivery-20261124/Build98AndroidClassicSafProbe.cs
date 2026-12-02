@@ -5,7 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using global::Android.Content;
 
-internal static class Build98AndroidClassicSafProbe
+internal static partial class Build98AndroidClassicSafProbe
 {
     private sealed record ColdGroundState(string State, string[] GroundKeys, string[] ConsistKeys,
         Dictionary<string, string> Files);
@@ -27,6 +27,7 @@ internal static class Build98AndroidClassicSafProbe
             Console.WriteLine($"Cold process {Environment.ProcessId} verified {batch.States.Length} Android scenery states.");
             return 0;
         }
+        if (args.Length == 2 && args[0] == "--cold-baked") return ColdBakedIntake(args[1]);
         string output = args[^1];
         string fixture = Environment.GetEnvironmentVariable("B98_ANDROID_CLASSIC_SAF_FIXTURE")
             ?? throw new InvalidDataException("B98_ANDROID_CLASSIC_SAF_FIXTURE is required.");
@@ -193,6 +194,9 @@ internal static class Build98AndroidClassicSafProbe
                 Refuses(() => picker.Document(unknown), "not a prepared asset ZIP");
                 Require(Pending(picker).Length == 0, "Unknown document left staged content.");
             });
+
+            if (Environment.GetEnvironmentVariable("B98_CLASSIC_BAKED_FIXTURE") is { } bakedFixture)
+                BakedIntakeChecks(bakedFixture, Environment.GetEnvironmentVariable("B98_CLASSIC_BAKED_TRANSPORT")!, output, Check);
 
             if (Environment.GetEnvironmentVariable("B98_ANDROID_CLASSIC_SCENERY_FIXTURE") is { } sceneryFixture)
                 SceneryChecks(sceneryFixture, fixture, output, Check);

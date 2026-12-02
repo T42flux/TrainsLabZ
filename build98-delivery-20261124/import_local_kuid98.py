@@ -532,6 +532,28 @@ def conversion_kind(source):
     return source.kind
 
 
+def authored_scenery_lighting(terms, name, material_type):
+    if material_type not in ("onetex", "notex") or terms["version"] != 102:
+        return None
+    ambient, diffuse, specular, emissive = (terms[key] for key in ("ambient", "diffuse", "specular", "emissive"))
+    shininess = terms["shininess"]
+    if ambient == diffuse and specular == emissive == (0, 0, 0) and shininess == 0:
+        return None
+
+    bindings = terms["textures"]
+    if material_type == "onetex":
+        correct_binding = (len(bindings) == 1 and bindings[0]["type"] == 1 and
+                           bindings[0]["amount"] == 1 and bool(bindings[0]["path"].strip()))
+    else:
+        correct_binding = not bindings
+    colors = (ambient, diffuse, specular, emissive)
+    if (not correct_binding or terms["props"] or terms["two_sided"] not in (0, 1) or
+            not 0 <= terms["opacity"] <= 1 or not math.isfinite(shininess) or shininess < 0 or
+            any(not math.isfinite(value) or value < 0 for color in colors for value in color)):
+        raise ValueError(f"Unsupported authored rigid scenery lighting contract for {name}")
+    return dict(ambient=ambient, specular=specular, emissive=emissive, shininess=shininess)
+
+
 class Conversion:
     def __init__(self, payload):
         self.files = {path.relative_to(payload).as_posix().lower(): path for path in payload.rglob("*") if path.is_file()}
@@ -641,10 +663,12 @@ class Conversion:
         self.images.setdefault(name, png)
         return "addons/textures/" + name
 
-    def add_material(self, name, texture, color, double_sided=False, finish=None):
+    def add_material(self, name, texture, color, double_sided=False, finish=None, *, lighting=None):
         material = {"name": name, "texture": texture, "baseColor": color, "doubleSided": double_sided}
         if finish is not None:
             material["classicFinish"] = finish
+        if lighting is not None:
+            material["classicLighting"] = lighting
         for prior in self.materials:
             if prior == dict(material, id=prior["id"]):
                 return prior["id"]
@@ -680,7 +704,7 @@ class Conversion:
                                  dict(textures=routed, specular=specular, shininess=shininess))
 
     def add_mesh(self, reference, name, *, shared_texture_binding=False, typed_bumps=None, rigid_root=None,
-                 plain_trackside=False, signal_lamps=None, typed_finishes=False):
+                 plain_trackside=False, signal_lamps=None, typed_finishes=False, typed_scenery_lighting=False):
         path = self.resolve_mesh(reference)
         blob = self.files[path].read_bytes()
         if len(blob) < 8 or struct.unpack_from("<I", blob, 4)[0] != len(blob) - 8:
@@ -730,8 +754,11 @@ class Conversion:
             elif finish:
                 mid = self.add_classic_finish(material, chunk["material"], parent)
             else:
+                lighting = (authored_scenery_lighting(chunk["material"], material["name"], material_type)
+                            if typed_scenery_lighting else None)
                 texture = self.texture(textures[0] if textures else None, parent)
-                mid = self.add_material(material["name"], texture, material["color"], material["doubleSided"])
+                mid = self.add_material(material["name"], texture, material["color"], material["doubleSided"],
+                                        lighting=lighting)
             verts = [(x, z, -y, nx, nz, -ny, u, v) for x, y, z, nx, ny, nz, u, v in mesh["verts"]]
             indices = mesh["indices"]
             if not verts or not indices or len(indices) % 3 or not all(0 <= i < len(verts) for i in indices):
@@ -981,7 +1008,8 @@ def convert(source, payload, output):
                 raise ValueError("No authored scenery mesh reference")
             lamps = [] if source.kind == "mosignal" else None
             parts = [part for ref in refs for part in c.add_mesh(
-                ref, source.name, plain_trackside=trackside, signal_lamps=lamps, typed_finishes=not trackside)]
+                ref, source.name, plain_trackside=trackside, signal_lamps=lamps, typed_finishes=not trackside,
+                typed_scenery_lighting=source.kind == "scenery")]
             if trackside:
                 row["trackside"] = {"offset": trackside_number(source, "trackside"),
                                     "meshFiles": [part["file"] for part in parts]}

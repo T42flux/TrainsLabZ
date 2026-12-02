@@ -53,6 +53,14 @@ public sealed partial class TrainzLabWindow
     private static bool UseBridgeGuide97f11(SplineAssetInfo spline) =>
         spline.Class is "bridge" or "road-bridge" || spline.SourceType == "bridge" || spline.CarriedTrackContent.HasValue;
 
+    private static void BindSurveyorPreviewLighting98(Shader shader, SceneMaterial? material)
+    {
+        var lighting = material?.ClassicLighting98;
+        shader.SetVector3("uMatAmbient", lighting?.Ambient ?? Vector3.One);
+        shader.SetVector3("uMatDiffuse", lighting is not null && material is not null ? material.BaseColor.Xyz : Vector3.One);
+        shader.SetVector3("uMatEmissive", lighting?.Emissive ?? Vector3.Zero);
+    }
+
     private readonly record struct PreviewPart96(float[] Vertices, uint[] Indices, int Material, Matrix4 Model, Vector3 Min, Vector3 Max);
 
     private static List<PreviewPart96>? SurveyorPreviewParts96(SurveyorEditorSession editor, char kind, SurveyorNativeKuid kuid, bool catalogueViewer = false)
@@ -206,7 +214,7 @@ public sealed partial class TrainzLabWindow
                     if (material.Blend != blended) continue;
                     var mesh = Mesh.Create(p.Vertices, p.Indices, MeshData.VertexStrideFloats, PrimitiveType.Triangles); created.Add(mesh);
                     shader.SetMatrix("uModel", p.Model);
-                    shader.SetVector3("uMatAmbient", Vector3.One); shader.SetVector3("uMatDiffuse", Vector3.One); shader.SetVector3("uMatEmissive", Vector3.Zero);
+                    BindSurveyorPreviewLighting98(shader, material);
                     shader.SetFloat("uOpacity", material.Blend ? Math.Clamp(material.BaseColor.W, .05f, 1f) : 1f);
                     shader.SetInt("uHasTexture", material.Texture is null ? 0 : 1);
                     shader.SetInt("uTextureAlphaIsOpacity", material.TextureAlphaIsOpacity ? 1 : 0);

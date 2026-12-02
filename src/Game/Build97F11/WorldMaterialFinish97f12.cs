@@ -4,7 +4,7 @@ using TrainzLab.Assets;
 
 namespace TrainzLab.Engine;
 
-internal enum WorldFinishMode { Reflective = 1, Gloss = 2 }
+internal enum WorldFinishMode { Reflective = 1, Gloss = 2, ClassicDirectSpecular = 3 }
 
 internal sealed record WorldMaterialFinish97f12(
     WorldFinishMode Mode, TextureImage? Map, float Amount, Vector4 SpecularAndPower)

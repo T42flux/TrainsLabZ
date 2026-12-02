@@ -246,7 +246,7 @@ namespace TrainzLab.Engine
                 var shader = _svPreviewShader96 ??= RailyardShader.Create();
                 shader.Use();
                 shader.SetInt("uTexture", 0);
-                shader.SetVector3("uMatAmbient", Vector3.One); shader.SetVector3("uMatDiffuse", Vector3.One); shader.SetVector3("uMatEmissive", Vector3.Zero);
+                BindSurveyorPreviewLighting98(shader, null);
                 // Backdrop: the shader's per-vertex light term interpolates linearly, so a unit normal on the top edge and a
                 // zero normal on the bottom edge give exactly the original two-colour vertical blend (colour = 2 x light).
                 GL.Disable(EnableCap.DepthTest); GL.Disable(EnableCap.CullFace); GL.Disable(EnableCap.Blend);
@@ -296,6 +296,7 @@ namespace TrainzLab.Engine
                         var material = scene.Materials[part.Material];
                         if (material.Blend != blended) continue;
                         shader.SetMatrix("uModel", part.Model);
+                        BindSurveyorPreviewLighting98(shader, material);
                         shader.SetFloat("uOpacity", material.Blend ? Math.Clamp(material.BaseColor.W, .05f, 1f) : 1f);
                         shader.SetInt("uHasTexture", material.Texture is null ? 0 : 1);
                         shader.SetInt("uTextureAlphaIsOpacity", material.TextureAlphaIsOpacity ? 1 : 0);

@@ -1,0 +1,175 @@
+    private static void Main(string[] args)
+    {
+        string fixture = Path.GetFullPath(Environment.GetEnvironmentVariable("B98_LIGHTING_FIXTURE")!);
+        string stock = Path.GetFullPath(Environment.GetEnvironmentVariable("B98_LIGHTING_STOCK")!);
+        bool baseline = Environment.GetEnvironmentVariable("B98_LIGHTING_CASE") == "pixels-baseline";
+        string output = args[1];
+        string state = Path.Combine(output, "state", "UserData");
+        string inbox = Path.Combine(state, "editing", "kuid-inbox");
+        Directory.CreateDirectory(inbox);
+        if (baseline)
+        {
+            string root = Path.Combine(fixture, "default-loose");
+            foreach (string path in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
+            {
+                string target = Path.Combine(inbox, "default-loose", Path.GetRelativePath(root, path));
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                File.Copy(path, target);
+            }
+        }
+        else File.Copy(Path.Combine(fixture, "scenery.cdp2"), Path.Combine(inbox, "scenery.cdp2"));
+        const BindingFlags Hidden = BindingFlags.Static | BindingFlags.NonPublic;
+        var loader = typeof(AssetLoader);
+        loader.GetMethod("ApplyDesktopLocalContentAtStartup98", Hidden)!.Invoke(null, [stock, state]);
+        var installed = Activator.CreateInstance(loader.Assembly.GetType("TrainzLab.Assets.LocalKuidAddons98", true)!, true)!;
+        var materials = new List<MaterialData>();
+        var textures = new Dictionary<string, TextureImage>();
+        var meshes = new List<MeshData>();
+        loader.GetMethod("ReadLocalStore98", Hidden)!.Invoke(null, [Path.Combine(state, "assets-index.json"),
+            Path.Combine(state, "local"), installed, new HashSet<SurveyorNativeKuid>(), materials, meshes, textures,
+            new Dictionary<string, SplineAssetInfo>(), null]);
+        using var oracle = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(fixture, "fixture.json")));
+        var assets = oracle.RootElement.GetProperty("assets").EnumerateArray();
+        var expected = (baseline ? assets.Take(1) : assets).SelectMany(asset => asset.GetProperty("meshes").EnumerateArray()).ToArray();
+        Require(materials.Count == expected.Length && meshes.Count == expected.Length,
+            "The ordinary installed-store reader did not return every authored lighting panel.");
+
+        string sceneRoot = Path.Combine(output, "scene");
+        string mapRoot = Path.Combine(sceneRoot, "maps", Map);
+        Directory.CreateDirectory(mapRoot);
+        File.WriteAllText(Path.Combine(mapRoot, "source_scenery.json"), "{\"records\":[]}");
+        File.WriteAllText(Path.Combine(mapRoot, "source_attachments.json"), "{\"instances\":[]}");
+        File.WriteAllText(Path.Combine(mapRoot, "scenery_assembly.json"),
+            """{"schema":"source-scenery-assembly/1","assets":{},"instances":[]}""");
+        WriteUnusedTerrainInputs(sceneRoot);
+        using var window = new NativeWindow(new NativeWindowSettings
+        {
+            Title = "Build 98 offscreen Classic scenery lighting",
+            ClientSize = new Vector2i(Width, Height),
+            APIVersion = new Version(4, 3),
+            Profile = ContextProfile.Core,
+            StartVisible = false,
+            StartFocused = false,
+            NumberOfSamples = 0,
+        });
+        window.Context.MakeCurrent();
+        GL.LoadBindings(new GLFWBindingsContext());
+        using var framebuffer = new OffscreenTarget();
+        using var renderer = new Renderer();
+        renderer.ConfigureWorldEnvironment111(Map, null);
+        renderer.ApplyEnvironment(EnvironmentPalette.Sample(15));
+        var light = renderer.Environment;
+        float fogDensity = (float)typeof(Renderer).GetField("FogDensity", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(renderer)!;
+        Vector3 tangent = Vector3.Normalize(new Vector3(light.SunDirection.X, light.SunDirection.Y, 0));
+        var rows = new List<PanelResult>();
+        foreach (var panel in expected)
+        {
+            string name = panel.GetProperty("material").GetString()!;
+            MaterialData material = materials.Single(row => row.Name == name);
+            MeshData mesh = meshes.Single(row => row.MaterialId == material.Id);
+            TextureImage texture = textures[material.Texture!];
+            string geometry = GeometryHash(mesh);
+            string rgba = Hash(texture.Rgba);
+            Require(geometry == panel.GetProperty("geometrySha256").GetString() &&
+                rgba == panel.GetProperty("rgbaSha256").GetString() &&
+                texture.Width == panel.GetProperty("width").GetInt32() && texture.Height == panel.GetProperty("height").GetInt32(),
+                "The mounted geometry or terrain-independent texture differs from the fixture oracle: " + name);
+            Require(material.BaseColor.Xyz == ReadVector(panel, "color") && material.BaseColor.W == 1f,
+                "The ordinary installed-store reader changed diffuse or opacity: " + name);
+            var views = new[] { -1, 1 }.Select(direction => Draw(mesh, panel, texture, direction)).ToArray();
+            rows.Add(new(name, geometry, rgba, views));
+        }
+        bool directional = baseline || CheckDirectionality(rows);
+        string? defaultReference = Environment.GetEnvironmentVariable("B98_LIGHTING_REFERENCE_PIXELS");
+        bool defaultIdentical = baseline || CompareDefault(defaultReference!);
+        bool pass = !window.IsVisible && !window.IsFocused && directional && defaultIdentical &&
+            rows.SelectMany(row => row.Views).All(view => view.Pixel.Pass);
+        File.WriteAllText(Path.Combine(output, "lighting-pixels.json"), JsonSerializer.Serialize(new
+        {
+            pass, baseline, directional, defaultReference, defaultIdentical, dllSha256 = Hash(File.ReadAllBytes(loader.Assembly.Location)),
+            fixtureSha256 = Hash(File.ReadAllBytes(Path.Combine(fixture, "fixture.json"))),
+            actualGpu = GL.GetString(StringName.Renderer), visible = window.IsVisible, focused = window.IsFocused,
+            light = new { direction = VectorValues(light.SunDirection), direct = VectorValues(light.SunColor),
+                specular = VectorValues(light.SunSpecular), ground = VectorValues(light.AmbientGround),
+                sky = VectorValues(light.AmbientSky), fog = VectorValues(light.FogColor), fogDensity },
+            rows,
+        }, new JsonSerializerOptions { WriteIndented = true }));
+        Require(pass, "The measured material pixels do not match the authored world-lighting expectations.");
+        Console.WriteLine($"PASS {rows.Count} installed raw scenery panels, two calibrated views each.");
+
+        bool CompareDefault(string reference)
+        {
+            using var referenceDocument = JsonDocument.Parse(File.ReadAllBytes(reference));
+            var result = referenceDocument.RootElement;
+            var control = result.GetProperty("rows").EnumerateArray().Single();
+            return result.GetProperty("pass").GetBoolean() && result.GetProperty("baseline").GetBoolean() &&
+                control.GetProperty("Name").GetString() == rows[0].Name &&
+                control.GetProperty("Views").EnumerateArray().Select(view => view.GetProperty("Frame").GetString())
+                    .SequenceEqual(rows[0].Views.Select(view => view.Frame));
+        }
+
+        ViewResult Draw(MeshData mesh, JsonElement panel, TextureImage texture, int direction)
+        {
+            Vector3 center = ReadVector(panel, "center");
+            Vector3 offset = direction * 4f * tangent + new Vector3(0, 0, 7f);
+            var camera = new Camera(center + offset, 0, 0) { FovDegrees = 50 };
+            camera.LookAt(center);
+            using var scene = new Scene(FixtureScene(sceneRoot, mesh, materials, textures));
+            framebuffer.Bind();
+            renderer.Draw(scene, camera, (float)Width / Height, wireframe: false, debugFlat: false);
+            var frame = new byte[Width * Height * 4];
+            GL.ReadPixels(0, 0, Width, Height, PixelFormat.Rgba, PixelType.UnsignedByte, frame);
+            Require(GL.GetError() == OpenTK.Graphics.OpenGL4.ErrorCode.NoError && renderer.InstancesDrawn == 1,
+                "The isolated authored lighting panel did not render exactly one placement.");
+
+            Vector3 texel = Texel(texture, .5f, .5f).Xyz;
+            Vector3 ambient = ReadVector(panel, "ambient") * ((light.AmbientGround + light.AmbientSky) * .5f);
+            Vector3 diffuse = ReadVector(panel, "color") * light.SunColor * light.SunDirection.Z;
+            Vector3 emission = ReadVector(panel, "emissive");
+            float power = panel.GetProperty("shininess").GetSingle();
+            float exponent = power > 0 && power < 1 ? power * 128 : power;
+            float Intensity(Vector3 vertex)
+            {
+                var half = Vector3.Normalize(light.SunDirection + Vector3.Normalize(camera.Position - vertex));
+                return exponent == 0 ? 1 : MathF.Pow(MathF.Max(0, half.Z), exponent);
+            }
+            // The center follows the quad's shared diagonal, midway between authored vertices 1 and 2.
+            float specularIntensity = (Intensity(center + new Vector3(.875f, -1, 0)) +
+                Intensity(center + new Vector3(-.875f, 1, 0))) * .5f;
+            Vector3 specular = ReadVector(panel, "specular") * light.SunSpecular * specularIntensity;
+            float distance = (camera.Position - center).Length;
+            float fog = 1 - MathF.Exp(-fogDensity * fogDensity * distance * distance);
+            Vector3 rgb = Vector3.Lerp(texel * (ambient + diffuse + emission) + specular, light.FogColor, fog);
+            var pixel = CheckPixel(Pixel(frame, Width / 2, Height / 2), Channels(rgb));
+            return new(direction, Hash(frame), renderer.DrawCalls, renderer.InstancesDrawn, exponent, specularIntensity, pixel);
+        }
+    }
+
+    private static bool CheckDirectionality(List<PanelResult> rows)
+    {
+        ViewResult[] Views(string label) => rows.Single(row => row.Name.StartsWith(label + "*", StringComparison.Ordinal)).Views;
+        ViewResult[] broad = Views("specular broad"), narrow = Views("specular narrow");
+        int Red(ViewResult view) => view.Pixel.ActualRgba[0];
+        return Views("ambient only").Select(view => view.Pixel.ActualRgba[0]).Distinct().Count() == 1 &&
+            Views("emission only").Select(view => view.Pixel.ActualRgba[1]).Distinct().Count() == 1 &&
+            Red(broad[0]) > Red(broad[1]) + 25 && Red(narrow[0]) > Red(narrow[1]) + 25 &&
+            Red(broad[1]) > Red(narrow[1]) && Red(broad[0]) >= Red(narrow[0]);
+    }
+
+    private static Vector3 ReadVector(JsonElement value, string key)
+    {
+        JsonElement row = value.GetProperty(key);
+        return new(row[0].GetSingle(), row[1].GetSingle(), row[2].GetSingle());
+    }
+
+    private static string GeometryHash(MeshData mesh)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        hash.AppendData(MemoryMarshal.AsBytes(mesh.Vertices.AsSpan()));
+        hash.AppendData(MemoryMarshal.AsBytes(mesh.Indices.AsSpan()));
+        return Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
+    }
+
+    private sealed record PanelResult(string Name, string Geometry, string Rgba, ViewResult[] Views);
+    private sealed record ViewResult(int Direction, string Frame, int Draws, int Instances,
+        float Exponent, float SpecularIntensity, PixelCheck Pixel);
