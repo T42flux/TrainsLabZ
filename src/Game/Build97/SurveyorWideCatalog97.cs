@@ -138,9 +138,10 @@ namespace TrainzLab.Engine.Surveyor.ManagedS1
         {
             try
             {
-                if(asset is{} row)
+                if(asset is{} row && row.TryGetProperty("archive", out var archive) &&
+                    row.TryGetProperty("directory", out var directory))
                 {
-                    var config=new SurveyorNativeConfig(read(row.GetProperty("archive").GetString()!,row.GetProperty("directory").GetString()!,"config.chump"));
+                    var config=new SurveyorNativeConfig(read(archive.GetString()!,directory.GetString()!,"config.chump"));
                     foreach(string field in new[]{"username","asset-filename"})
                         if(config.Fields.Count(f=>f.Name==field)==1){string text=config.ReadText(field);if(text.Length>0)return text;}
                 }
@@ -154,8 +155,9 @@ namespace TrainzLab.Engine.Surveyor.ManagedS1
             const uint degree=0x3c8efa35;
             try
             {
-                if(asset is not{} row)return degree;
-                var config=new SurveyorNativeConfig(read(row.GetProperty("archive").GetString()!,row.GetProperty("directory").GetString()!,"config.chump"));
+                if(asset is not{} row || !row.TryGetProperty("archive", out var archive) ||
+                    !row.TryGetProperty("directory", out var directory)) return degree;
+                var config=new SurveyorNativeConfig(read(archive.GetString()!,directory.GetString()!,"config.chump"));
                 var rotation=config.Fields.Where(f=>f.Name=="rotstep").ToArray();
                 if(rotation.Length!=1||rotation[0].Value.Length!=4||rotation[0].Kind is not(1 or 2))return degree;
                 float degrees=rotation[0].Kind==1?NativeBytes.I32(rotation[0].Value,0):NativeBytes.F32(rotation[0].Value,0);

@@ -19,7 +19,9 @@ public sealed class NativeDomainBundle93
     public IReadOnlyDictionary<uint,byte> TrackLayers {get;}
     private byte[] combinedTrack; // build97-fix10: may take the live editor order of the identical records
     public byte[] CombinedTrack=>(byte[])combinedTrack.Clone();
-    public NativeDomainBundle93(IReadOnlyDictionary<string,byte[]> original,IReadOnlyDictionary<string,byte[]> current,bool allowNewBookmark98=false,bool routeOnly98=false)
+    public NativeDomainBundle93(IReadOnlyDictionary<string,byte[]> original,IReadOnlyDictionary<string,byte[]> current,bool allowNewBookmark98=false)
+        : this(original,current,allowNewBookmark98,false) { }
+    internal NativeDomainBundle93(IReadOnlyDictionary<string,byte[]> original,IReadOnlyDictionary<string,byte[]> current,bool allowNewBookmark98,bool routeOnly98)
     {
         const string companion="port/surveyor-board-construction-v1.bin";
         files=current.ToDictionary(p=>p.Key,p=>(byte[])p.Value.Clone(),StringComparer.Ordinal);
