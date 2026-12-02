@@ -64,7 +64,7 @@ public sealed class NativeDefaultSignalBindings83
             var row=entry.Value;string kuid=row.GetProperty("kuid").GetString()!;
             string[] aliases=row.GetProperty("scriptRecordIds").EnumerateArray().Select(v=>v.GetString()!).ToArray();
             if(!result.assets.Contains(kuid)||aliases.Length==0||aliases.Distinct(StringComparer.Ordinal).Count()!=aliases.Length||
-                aliases.Length!=HighlandSignalRegistry98.AliasCount(mapId,row))
+                !aliases.All(route.ContainsKey)||!ClassicSignalAliases98.Matches(mapId,row,aliases.Select(alias=>route[alias]).ToArray()))
                 throw new InvalidDataException("Default Signal source owner aliases differ.");
             var definition=new Source(kuid,aliases,row.GetProperty("recordId").GetUInt32(),row.GetProperty("recordOffset").GetInt32());
             foreach(string alias in aliases)

@@ -13,11 +13,11 @@ public sealed partial class TrainzLabWindow
     private void StartRouteOnlyPlaytest98()
     {
         var source = _surveyorSceneSession90 ?? throw new InvalidOperationException("No map-only source is open in Surveyor.");
-        if (!SurveyorNorthbayRouteOnly98.Matches(source))
+        if (_surveyorCurrentContent90?.ClassicSource98 is not { } classic || !classic.Matches(source))
             throw new InvalidDataException("Surveyor cannot identify the original map-only source.");
         string? envelope = SaveSurveyorCopy98();
         if (envelope is null) return;
-        var locator = NorthbayRouteEditorResume98.Read(_options.StateDir);
+        var locator = NorthbayRouteEditorResume98.Read(_options.StateDir, map: classic.Map);
         if (locator is not { } saved || !StringComparer.OrdinalIgnoreCase.Equals(saved.Path, envelope))
             throw new InvalidDataException("The map-only editor did not publish the requested save.");
         var identity = new RouteOnlyPlaytestSave98(Path.GetFileName(saved.Path), saved.ManifestSha256);
@@ -28,15 +28,14 @@ public sealed partial class TrainzLabWindow
 
     private Func<SceneAssets, SceneAssets> PrepareRouteOnlyLaunch98(ShellSession source, RouteOnlyPlaytestSave98 identity)
     {
-        if (!SurveyorNorthbayRouteOnly98.Matches(source))
+        if (source.Kind != ClassicRouteEditorSource98.Kind)
             throw new InvalidDataException("An edited route checkpoint requires its matching map-only descriptor.");
         string envelope = NorthbayRouteEditorResume98.Resolve(_options.StateDir, identity);
         var original = ReadSurveyorContent90(source, true, out var originalBundle);
-        if (!original.RouteOnly98 || originalBundle is null)
+        if (original.ClassicSource98 is not { } classic || originalBundle is null)
             throw new InvalidDataException("The original map-only bundle is unavailable.");
         var (document, currentPath) = SurveyorAuthoringStore93.OpenEnvelope98(envelope, identity.ManifestSha256);
-        if (!SurveyorNorthbayRouteOnly98.Matches(document) || document.RuleGraph is not null ||
-            document.Rules.Length != 0 || document.ProfileJunctions98 is { Length: > 0 })
+        if (!classic.Matches(document))
             throw new InvalidDataException("A map-only playtest cannot launch an authored session.");
         var current = SurveyorEditorContent.LoadBundle(currentPath, routeOnly98: true).Bundle.EncodeFiles();
         var baseline = originalBundle.EncodeFiles();
@@ -66,10 +65,10 @@ public sealed partial class TrainzLabWindow
         if (snapshot.RoutePlaytest98 is not { } identity) return false;
         try
         {
-            if (snapshot.UserSession93 is not null || save.Map != SurveyorNorthbayRouteOnly98.Map ||
-                _shellMenu?.Routes.Any(route => route.Id == save.Map) != true)
+            if (snapshot.UserSession93 is not null || _shellMenu?.Routes.Any(route => route.Id == save.Map) != true ||
+                TryClassicRouteEditor98(save.Map) is not { } classic)
                 throw new InvalidDataException("The edited Driver save belongs to a different map or session source.");
-            var source = SurveyorNorthbayRouteOnly98.Create();
+            var source = classic.Create();
             var prepare = PrepareRouteOnlyLaunch98(source, identity);
             var origin = CaptureBrowserRestorePage98(save);
             _browserPendingRestore = save.Path;
@@ -128,7 +127,7 @@ public sealed partial class TrainzLabWindow
         IReadOnlyDictionary<string, byte[]> baseline, IReadOnlyDictionary<string, byte[]> current, string sourceSha)
     {
         var ground = new SurveyorNativeGround(baseline["route/mapfile.gnd"]);
-        string context = assets.MapId + "@" + SurveyorNorthbayRouteOnly98.Context + "@" + sourceSha;
+        string context = assets.MapId + "@" + ClassicRouteEditorSource98.Context + "@" + sourceSha;
         byte[] companion = current[SurveyorBoardConstruction22.RelativeFile];
         var composition = SurveyorBoardConstruction22.Decode(companion, current);
         if (composition.CanonicalContext22.CanonicalContext != context)

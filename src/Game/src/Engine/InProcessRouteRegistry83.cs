@@ -183,12 +183,13 @@ public sealed class InProcessRouteRegistry83
         {
             var source = owner.Value;
             var group = new List<JsonElement>();
-            int inactive = 0;
+            var originals = new List<JsonElement>();
             foreach (var alias in source.GetProperty("scriptRecordIds").EnumerateArray())
             {
                 string id = alias.GetString()!;
                 if (!defaultAliases.Add(id) || !originalRows93.TryGetValue(id, out var original) || !IsDefaultSignal(original))
                     throw new InvalidDataException("Default signal has no unique original source alias: " + id);
+                originals.Add(original);
                 var coordinate = source.GetProperty("resolvedCoordinate");
                 var host = original.GetProperty("host");
                 if (host.GetProperty("source_handle").GetUInt32() != coordinate.GetProperty("handle").GetUInt32() ||
@@ -198,16 +199,14 @@ public sealed class InProcessRouteRegistry83
                 {
                     if (!retired(id))
                         throw new InvalidDataException("Default signal alias is missing without a retired actor: " + id);
-                    inactive++;
                     continue;
                 }
                 if (!IsDefaultSignal(row))
                     throw new InvalidDataException("Default signal alias changed its original class or resource: " + id);
-                if (DormantTrackside(row)) inactive++;
-                else group.Add(row);
+                if (!DormantTrackside(row)) group.Add(row);
             }
-            if (group.Count + inactive == 0 || group.Count + inactive != HighlandSignalRegistry98.AliasCount(mapId, source))
-                throw new InvalidDataException("Default signal physical alias population differs.");
+            if (!ClassicSignalAliases98.Matches(mapId, source, originals))
+                throw new InvalidDataException("Default signal physical alias population differs: " + owner.Name);
             if (group.Count > 0) groups.Add(group);
 
             bool IsDefaultSignal(JsonElement entry) => Text(entry, "kind") == "trackside" &&
@@ -245,6 +244,15 @@ public sealed class InProcessRouteRegistry83
             DormantTrackside, id => current53?.Assets93.NativeRemainingPlan93?.Scenery.WasTracksideAliasRetired98(id) == true);
 
 
+        ClassicScriptRegistration98? classicRegistration = null;
+        (int Edge, double T, int Facing)? ClassicPose(JsonElement row, JsonElement host)
+        {
+            if (current53 is not null || RouteCatalogues98.DeclaredFormat(mapId, "trackDirection") != RouteCatalogues98.ClassicTrackside ||
+                host.ValueKind != JsonValueKind.Object || Integer(host, "edge") is not null || !host.TryGetProperty("source_handle", out _)) return null;
+            classicRegistration ??= new(mapDirectory, assetRoot, mapId);
+            return classicRegistration.Resolve(host, Text(row, "id"));
+        }
+
         var signals = new List<Signal>();
         foreach (var group in groups)
         {
@@ -252,11 +260,12 @@ public sealed class InProcessRouteRegistry83
             var currentCoordinate93=current53?.NativeCompletion93 is not null?current53.RegistryCoordinate93(row,graph):((int Edge,double T,int? Facing,int? Node)?)null;
             (int Edge, double T)? highlandCoordinate = currentCoordinate93 is null && mapId == HighlandCompoundDriver98.Map
                 ? HighlandSignalRegistry98.FittedCoordinate(admission.RootElement, Text(row, "id"), hashes["track.bin"]) : null;
-            int edge = currentCoordinate93?.Edge ?? highlandCoordinate?.Edge ?? Integer(host, "edge") ??
-                throw new InvalidDataException("Signal lacks a source edge.");
-            double t = currentCoordinate93?.T ?? highlandCoordinate?.T ?? Number(host, "t", .5);
+            var classicCoordinate = ClassicPose(row, host);
+            int edge = currentCoordinate93?.Edge ?? highlandCoordinate?.Edge ?? classicCoordinate?.Edge ?? Integer(host, "edge") ??
+                throw new InvalidDataException("Signal lacks a source edge: " + Text(row, "id"));
+            double t = currentCoordinate93?.T ?? highlandCoordinate?.T ?? classicCoordinate?.T ?? Number(host, "t", .5);
             graph.ValidateCoordinate(edge, t);
-            int facing = currentCoordinate93?.Facing??Integer(host, "facing") ?? graph.Facing(edge, t, Child(host, "junction_ahead"));
+            int facing = currentCoordinate93?.Facing ?? classicCoordinate?.Facing ?? Integer(host, "facing") ?? graph.Facing(edge, t, Child(host, "junction_ahead"));
             if (facing is not (1 or -1)) throw new InvalidDataException("Signal source facing is invalid.");
             signals.Add(new(signals.Count, Text(asset, "kuid"), Text(asset, "username"), Text(row, "id"),
                 Array.AsReadOnly(Position(row.GetProperty("world_pos"))), edge, t, facing,
@@ -303,8 +312,9 @@ public sealed class InProcessRouteRegistry83
             }
             if (DormantTrackside(row) || !IsRouteKind(kind) || !historicalRouteViews90&&defaultAliases.Contains(Text(row, "id"))) continue;
             var currentCoordinate93=current53?.NativeCompletion93 is not null?current53.RegistryCoordinate93(row,graph):((int Edge,double T,int? Facing,int? Node)?)null;
-            int edge = currentCoordinate93?.Edge??Integer(host, "edge") ?? throw new InvalidDataException("Route object lacks a source edge: " + Text(row, "id"));
-            double t = currentCoordinate93?.T??Number(host, "t", .5); graph.ValidateCoordinate(edge, t);
+            var classicCoordinate = ClassicPose(row, host);
+            int edge = currentCoordinate93?.Edge ?? classicCoordinate?.Edge ?? Integer(host, "edge") ?? throw new InvalidDataException("Route object lacks a source edge: " + Text(row, "id"));
+            double t = currentCoordinate93?.T ?? classicCoordinate?.T ?? Number(host, "t", .5); graph.ValidateCoordinate(edge, t);
             int? node = currentCoordinate93?.Node??(currentCoordinate93 is null?Integer(host, "junction_node"):null);
             if (kind == "junction_lever")
             {

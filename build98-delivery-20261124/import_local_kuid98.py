@@ -777,11 +777,11 @@ def convert(source, payload, output):
     try:
         if source.kind == "groundtexture":
             texture = authored_ground(c, cfg)
-            image = Image.open(io.BytesIO(c.images[texture.rsplit("/", 1)[-1]]))
-            if image.size != (128, 128):
-                raise ValueError(f"Ground texture {image.width}x{image.height} cannot join the 128x128 terrain palette")
+            with Image.open(io.BytesIO(c.images[texture.rsplit("/", 1)[-1]])) as image:
+                if not all(1 <= extent <= 4096 for extent in image.size):
+                    raise ValueError(f"Ground texture {image.width}x{image.height} exceeds the prepared texture limit")
+                row["dimensions"] = list(image.size)
             c.add_material(source.name, texture, [1, 1, 1, 1])
-            row["dimensions"] = list(image.size)
         elif kind in ("scenery", "trackside"):
             trackside = kind == "trackside"
             table = cfg.get("mesh-table")

@@ -15,6 +15,8 @@ def apply_android_prepared_kuid_folder_host98(output, desktop):
                                   for row in manifest["sources"])
     prepared_maps = any(row["logical"].endswith("/PreparedLegacyMapImports98.cs")
                         for row in manifest["sources"])
+    prepared_scenes = any(row["logical"].endswith("/PreparedRuntimeScenes98.cs")
+                          for row in manifest["sources"])
     path = output / "files/src/Game/Android/ShellApp/AndroidShellActivity.cs"
     text = path.read_text(encoding="utf-8-sig")
 
@@ -208,4 +210,17 @@ def apply_android_prepared_kuid_folder_host98(output, desktop):
                 '''            if (!TrainzLab.Engine.PartitionedNativeProfileImports98.TryQueueArchive(userData, temporary, cancellation) &&
                 !TrainzLab.Engine.PreparedLegacyMapImports98.TryQueueArchive(userData, temporary, cancellation))
                 File.Move(temporary, name + TrainzLab.Assets.LocalKuidPackage98.Extension);''')
+    if prepared_scenes:
+        replace('Prepared asset, map, route or session folder', 'Prepared asset, map, scene, route or session folder')
+        replace('        using var routeManifest = OpenMember("surveyor93.json");',
+                '''        using var preparedScene = OpenMember(TrainzLab.Engine.PreparedRuntimeScenes98.ReceiptName);
+        if (preparedScene is not null &&
+            TrainzLab.Engine.PreparedRuntimeScenes98.TryQueueFolder(userData, preparedScene, OpenMember, cancellation))
+            return;
+        using var routeManifest = OpenMember("surveyor93.json");''')
+        replace('''            await Task.Run(() => TrainzLab.Assets.AssetLoader.ApplyAndroidLocalContentAtStartup98(deployment.AssetRoot, userData), token);
+            if (_destroyed''', '''            await Task.Run(() => TrainzLab.Assets.AssetLoader.ApplyAndroidLocalContentAtStartup98(deployment.AssetRoot, userData), token);
+            string runtimeAssets = await Task.Run(() => TrainzLab.Engine.PreparedRuntimeScenes98.Resolve(deployment.AssetRoot, userData), token);
+            if (_destroyed''')
+        replace('AssetsDir=deployment.AssetRoot,', 'AssetsDir=runtimeAssets,')
     path.write_text(text, encoding="utf-8")

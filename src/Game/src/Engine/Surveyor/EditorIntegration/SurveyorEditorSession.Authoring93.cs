@@ -142,19 +142,18 @@ public sealed partial class SurveyorEditorSession
         if (_baseline.RouteOnly98)
         {
             var origin = new SurveyorAuthoringDocument93(SurveyorAuthoring93.Schema,
-                _baseline.RouteId.ToString(), _baseline.SessionId.ToString(), SurveyorNorthbayRouteOnly98.EvidenceSha,
+                _baseline.RouteId.ToString(), _baseline.SessionId.ToString(), _routeOnlySourceSha98!,
                 new(_baseline.RouteConfig.ReadText("username"), ""),
                 new(_baseline.SessionConfig.ReadText("username"), ""), null, null, [], []);
             if (saved is not null)
             {
-                if (!SurveyorNorthbayRouteOnly98.Matches(saved) || saved.RuleGraph is not null || saved.Rules.Length != 0 ||
-                    saved.ProfileJunctions98 is { Length: > 0 })
+                if (!ClassicRouteEditorSource98.Matches(saved, origin.RouteId, origin.SessionId, origin.SourceSha256))
                     throw new InvalidDataException("A route-only save cannot introduce profile rule or junction ownership.");
                 SurveyorAuthoring93.ValidateSourceRules(saved, origin);
             }
             _sourceAuthoringFingerprint93 = SurveyorAuthoring93.Hash(JsonSerializer.SerializeToUtf8Bytes(origin, SurveyorAuthoring93.Json));
             Authoring93 = new(saved ?? origin, allowRoute: true, allowSession: false) { GlobalHistoryAttached = true };
-            BindAuthoringWorld93(scene, SurveyorNorthbayRouteOnly98.EvidenceSha);
+            BindAuthoringWorld93(scene, origin.SourceSha256);
             return;
         }
         if (scene.Assets.NorthbayFirstSave98 is { } firstSave)

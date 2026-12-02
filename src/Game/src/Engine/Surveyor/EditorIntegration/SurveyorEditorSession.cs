@@ -929,18 +929,21 @@ public SurveyorLocalContent18.Registration SaveAs18(SurveyorLocalContent18 actua
     public object HistoryIdentity {get;}=new object();
     public bool HasUnsavedChanges {get{Thread();return RecoveryNeedsManualSave93||_highlandCheckpointPublicationPending98||Capture().Fingerprint!=_savedStateFingerprint;}}
 
+    private readonly string? _routeOnlySourceSha98;
+
     public SurveyorEditorSession(Scene actualScene,SurveyorNativeRoute actualLoadedBundle,
         SurveyorNativeCatalog actualOriginalCatalog,SurveyorS1Catalog actualResources,
         SurveyorSceneBindings originalSceneRouteBindings,byte[] sceneOriginalRouteObs,byte[] sceneOriginalGround,byte[] sceneOriginalTrack,
-        bool allowRouteEditing,bool allowSessionEditing,string? verifiedPackagedOriginalNativeFingerprint22=null,SurveyorAuthoringDocument93? authoring93=null,SurveyorJunctionResource27? junction27=null,byte[]? originalSessionObs28=null,byte[]? originalRouteTrains93=null,byte[]? originalProfileTrains93=null,string? originalProfileObsDirectory98=null)
+        bool allowRouteEditing,bool allowSessionEditing,string? verifiedPackagedOriginalNativeFingerprint22=null,SurveyorAuthoringDocument93? authoring93=null,SurveyorJunctionResource27? junction27=null,byte[]? originalSessionObs28=null,byte[]? originalRouteTrains93=null,byte[]? originalProfileTrains93=null,string? originalProfileObsDirectory98=null,string? routeOnlySourceSha98=null)
     {
         _nativeCatalog=actualOriginalCatalog;_resources=actualResources;
         var incoming22=actualLoadedBundle.EncodeFiles();incoming22.TryGetValue(SurveyorBoardConstruction22.RelativeFile,out var construction22);
         _baseline=new(SurveyorBoardConstruction22.NativeFiles(incoming22),actualOriginalCatalog,actualLoadedBundle.RouteOnly98);
         _allowRoute=allowRouteEditing;_allowSession=allowSessionEditing;
-        if (_baseline.RouteOnly98 && (!_allowRoute || _allowSession || actualScene.Assets.MapId != SurveyorNorthbayRouteOnly98.Map ||
-            actualScene.Assets.AuthoredSession is not null || (authoring93 is not null && !SurveyorNorthbayRouteOnly98.Matches(authoring93))))
-            throw new InvalidDataException("Map-only editing requires the verified Northbay route and no active authored session.");
+        _routeOnlySourceSha98=routeOnlySourceSha98;
+        if (_baseline.RouteOnly98 && (!_allowRoute || _allowSession || _routeOnlySourceSha98 is null ||
+            actualScene.Assets.AuthoredSession is not null))
+            throw new InvalidDataException("Map-only editing requires a verified route and no active authored session.");
         if(incoming22.TryGetValue(SurveyorNativeBookmarks98.File,out var bookmarkBytes))
             _bookmarks98=SurveyorNativeBookmarks98.Open(bookmarkBytes);
         else _canCreateBookmarkBank98=actualScene.Assets.MapId==NativeRouteContent111.NewRoute97f1;
@@ -981,8 +984,7 @@ public SurveyorLocalContent18.Registration SaveAs18(SurveyorLocalContent18 actua
             {
                 string context;
                 if (_baseline.RouteOnly98)
-                    context = SurveyorNorthbayRouteOnly98.Map + "@" + SurveyorNorthbayRouteOnly98.Context +
-                        "@" + SurveyorNorthbayRouteOnly98.EvidenceSha;
+                    context = actualScene.Assets.MapId + "@" + ClassicRouteEditorSource98.Context + "@" + _routeOnlySourceSha98;
                 else
                 {
                     var authored = actualScene.Assets.AuthoredSession ??

@@ -21,7 +21,7 @@ public sealed partial class TrainzLabWindow
         ResolveSurveyorSavedContextWithCheckpoint98(directory, sessionScope, expectedManifest, highlandCheckpoint: false);
 
     private SurveyorSavedContext22 ResolveSurveyorSavedContextWithCheckpoint98(string directory, bool? sessionScope,
-        string? expectedManifest, bool highlandCheckpoint)
+        string? expectedManifest, bool highlandCheckpoint, string? expectedClassicMap = null)
     {
         string nativeDirectory93=Path.GetFullPath(directory);
         SurveyorAuthoringDocument93? authoring93=null;
@@ -35,7 +35,7 @@ public sealed partial class TrainzLabWindow
                 recovery93.Context.Require(authoring93);
             }
         }
-        bool routeOnly98=SurveyorNorthbayRouteOnly98.Matches(authoring93);
+        bool routeOnly98=authoring93 is not null && !File.Exists(Path.Combine(nativeDirectory93,"session","profile.dat"));
         if (highlandCheckpoint)
         {
             if (expectedManifest is null || sessionScope is not bool highlandScope || recovery93 is not null ||
@@ -46,7 +46,7 @@ public sealed partial class TrainzLabWindow
             (recovery93 is not null || (sessionScope == true
                 ? !NorthbayFirstSaveEditor98.Matches(authoring93)
                 : !routeOnly98)))
-            throw new InvalidDataException("The saved Northbay locator points to a different editor document.");
+            throw new InvalidDataException("The editor locator points to a different editor document.");
         var loaded=SurveyorEditorContent.LoadBundle(nativeDirectory93,routeOnly98);var files=loaded.Bundle.EncodeFiles();
         if(!files.TryGetValue(SurveyorBoardConstruction22.RelativeFile,out var dependency))
             throw new InvalidDataException("Saved editor handoff has no actual board-construction provenance; it is not a packaged-original entry.");
@@ -77,12 +77,12 @@ public sealed partial class TrainzLabWindow
         var candidates=menu.Sessions(context[0]).Where(s=>s.SourceIdentity==context[1]).ToArray();
         if (routeOnly98)
         {
-            if (context[0] != SurveyorNorthbayRouteOnly98.Map || context[1] != SurveyorNorthbayRouteOnly98.Context ||
-                context[2] != SurveyorNorthbayRouteOnly98.EvidenceSha || sessionScope == true ||
-                authoring93!.RuleGraph is not null || authoring93.Rules.Length != 0 ||
-                authoring93.ProfileJunctions98 is { Length: > 0 })
-                throw new InvalidDataException("Saved Northbay route-only context differs from its route and working layers.");
-            candidates = [SurveyorNorthbayRouteOnly98.Create()];
+            var classic = TryClassicRouteEditor98(context[0]);
+            if (classic is null || !classic.Matches(authoring93) || context[1] != ClassicRouteEditorSource98.Context ||
+                context[2] != classic.EvidenceSha || sessionScope == true ||
+                (expectedClassicMap is not null && expectedClassicMap != classic.Map))
+                throw new InvalidDataException("Saved map-only context differs from its route and working layers.");
+            candidates = [classic.Create()];
         }
         if (candidates.Length == 0 && PackagedFreshSession98(context[0]) is { } fresh && fresh.SourceIdentity == context[1])
             candidates = [fresh];
@@ -134,7 +134,7 @@ public sealed partial class TrainzLabWindow
         else
         {
             if (routeOnly98 && !files["route/mapfile.trc"].AsSpan().SequenceEqual(File.ReadAllBytes(Path.Combine(original.Bundle,"route","mapfile.trc"))))
-                throw new InvalidDataException("Saved Northbay route trains need their original construction proof.");
+                throw new InvalidDataException("Saved map-only trains need their original construction proof.");
             var sourceTrains=new SurveyorProfileTrains20(sourceProfile,routeOnly98);
             sourceTrains.RequireRetirementAuthority();
             sourceTrains.ValidateSave(sourceProfile, northbayFirstSave98 ? desiredProfile :

@@ -6,19 +6,26 @@ namespace TrainzLab.Engine;
 
 internal static class NorthbayRouteEditorResume98
 {
-    private static string Marker(bool sessionScope) => sessionScope ? "northbay-first-save-editor98" : "northbay-route-editor98";
+    private static string Marker(bool sessionScope, string? map)
+    {
+        if (sessionScope) return "northbay-first-save-editor98";
+        if (map is null || map == SurveyorNorthbayRouteOnly98.Map) return "northbay-route-editor98";
+        if (map.Length is 0 or > 128 || !map.All(c => c is >= 'a' and <= 'z' or >= '0' and <= '9' or '-'))
+            throw new InvalidDataException("Invalid map identifier for the editor locator.");
+        return "classic-route-editor98-" + map;
+    }
     private const string SaveNameFormat = "yyyyMMdd-HHmmss-fffffff";
 
-    internal static (string Path, string ManifestSha256)? Read(string? stateDirectory, bool sessionScope = false)
+    internal static (string Path, string ManifestSha256)? Read(string? stateDirectory, bool sessionScope = false, string? map = null)
     {
         string root = Path.Combine(PlayerDataLayout98.LocalRoutes(stateDirectory), "surveyor");
-        string marker = Path.Combine(root, Marker(sessionScope));
+        string marker = Path.Combine(root, Marker(sessionScope, map));
         UserSessionRegistry93.NoLinks(marker);
         if (!File.Exists(marker)) return null;
-        if (new FileInfo(marker).Length > 128) throw new InvalidDataException("Northbay's editor locator is too large.");
+        if (new FileInfo(marker).Length > 128) throw new InvalidDataException("The editor locator is too large.");
         string[] values = File.ReadAllLines(marker);
         if (values.Length != 2 || !IsSaveName(values[0]) || !IsHash(values[1]))
-            throw new InvalidDataException("Northbay's editor locator has an invalid save name or manifest.");
+            throw new InvalidDataException("The editor locator has an invalid save name or manifest.");
         return (Resolve(stateDirectory, new(values[0], values[1])), values[1]);
     }
 
@@ -33,13 +40,13 @@ internal static class NorthbayRouteEditorResume98
         return folder;
     }
 
-    internal static void Write(string root, string folder, string manifest, bool sessionScope = false)
+    internal static void Write(string root, string folder, string manifest, bool sessionScope = false, string? map = null)
     {
         var name = Path.GetFileName(folder);
         if (!IsSaveName(name) || !IsHash(manifest) ||
             Path.GetFullPath(folder) != Path.GetFullPath(Path.Combine(root, name)))
-            throw new InvalidDataException("Northbay's editor save is outside the normal local route directory.");
-        string markerName = Marker(sessionScope);
+            throw new InvalidDataException("The editor save is outside the normal local route directory.");
+        string markerName = Marker(sessionScope, map);
         string marker = Path.Combine(root, markerName);
         string temporary = Path.Combine(root, markerName + "." + Guid.NewGuid().ToString("N"));
         UserSessionRegistry93.NoLinks(folder);

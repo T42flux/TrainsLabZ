@@ -59,7 +59,7 @@ internal sealed class PreparedGeometry97f11
 
     internal static IDisposable? ShareMapNames(SceneAssets assets)
     {
-        if (!IsImmutableDriver(assets)) return null;
+        if (!IsImmutableDriver(assets) && assets.ClassicFreeDrive98 is null) return null;
         var previous = MapNameScope.Value;
         MapNameScope.Value = assets;
         return new RestoreMapNameScope(previous);
@@ -95,6 +95,14 @@ internal sealed class PreparedGeometry97f11
             return null;
         return includeMissing ? pack.WithMissingTriggers : pack.Standard;
     }
+    internal static SceneAssets? RegistrationAssets98(string directory)
+    {
+        if (MapNameScope.Value is not { UserTrackInput93: null, NativeRemainingPlan93: null } assets) return null;
+        string expected = Path.GetFullPath(Path.Combine(assets.AssetsDir, "maps", assets.MapId));
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        return Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory)).Equals(expected, comparison) ? assets : null;
+    }
+
     internal static InProcessRouteRegistry83 ReadRegistration(string directory, Func<string, InProcessRouteRegistry83> read)
         => ReadMapData(Registries, directory, read);
     internal static NativeDefaultSignalBindings83 ReadDefaultSignals(string directory, Func<string, NativeDefaultSignalBindings83> read)

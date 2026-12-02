@@ -312,7 +312,7 @@ public sealed partial class NativeObsSceneProjection93
             }
             else if(!dormantTrackside&&sourceCoordinate93 is{} coordinate&&coordinate.Edge>=0&&!serializedBase97)
             {
-                if(route.TryLength(coordinate.Edge,out float clamp97)){if(coordinate.Distance>clamp97&&coordinate.Distance-clamp97<0.05f)coordinate=coordinate with{Distance=clamp97};else if(coordinate.Distance<0&&coordinate.Distance>-0.05f)coordinate=coordinate with{Distance=0};} // build97
+                coordinate = NativeTrackTraversal.ClampAttachmentSectionEnd98(route, coordinate);
                 var normalized=NativeTrackTraversal.Advance(route,coordinate,0);if(!normalized.Completed)throw new InvalidDataException("Attached native owner cannot traverse its actual saved source coordinate: "+actor.Key);
                 resolved=normalized.Coordinate;var center=route.Position(normalized.Coordinate);var nativeDirection=route.Tangent(normalized.Coordinate);var direction=new Vector3(nativeDirection.X,nativeDirection.Z,-nativeDirection.Y);
                 var right=new Vector3(-direction.Z,0,direction.X);if(right.LengthSquared<=1e-16f)throw new InvalidDataException("Attached native owner has no initialized planar tangent.");right.Normalize();

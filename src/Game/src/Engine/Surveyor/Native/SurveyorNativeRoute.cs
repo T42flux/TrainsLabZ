@@ -82,9 +82,10 @@ public sealed class SurveyorNativeRoute
         RouteOnly98 = routeOnly98;
         if (routeOnly98)
         {
-            if (RouteId != SurveyorNorthbayRouteOnly98.NativeMap || SessionId != SurveyorNorthbayRouteOnly98.WorkingSession ||
-                _files.ContainsKey("session/profile.dat"))
-                throw new InvalidDataException("Northbay route-only source requires its own map and no active profile DAT.");
+            if (SessionId != new SurveyorNativeKuid(RouteId.Content, 970000) ||
+                _files.ContainsKey("session/profile.dat") || SessionObjects.Records.Count != 0 || SessionTrack.RawLinks.Count != 0)
+                throw new InvalidDataException("Map-only source requires its own empty working profile and no profile DAT.");
+            _=FileAt("session/profile.rlr");
         }
         else _=FileAt("session/profile.dat"); // Retain opaque rule/type/ID bytes.
     }

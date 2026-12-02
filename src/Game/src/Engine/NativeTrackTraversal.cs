@@ -16,6 +16,16 @@ public interface INativeTrackRoute
 /// not a momentum correction or a native +0x5d8 remainder.</summary>
 public static class NativeTrackTraversal
 {
+    internal static NativeTrackCoordinate ClampAttachmentSectionEnd98(INativeTrackRoute route, NativeTrackCoordinate coordinate)
+    {
+        if (!route.TryLength(coordinate.Edge, out float length)) return coordinate;
+        if (coordinate.Distance > length && coordinate.Distance - length < .05f)
+            return coordinate with { Distance = length };
+        if (coordinate.Distance < 0 && coordinate.Distance > -.05f)
+            return coordinate with { Distance = 0 };
+        return coordinate;
+    }
+
     public readonly record struct Result(NativeTrackCoordinate Coordinate, bool Completed, int Crossings);
 
     public static Result Advance(INativeTrackRoute route, NativeTrackCoordinate start, float delta)
