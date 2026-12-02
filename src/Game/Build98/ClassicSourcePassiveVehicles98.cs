@@ -76,6 +76,14 @@ public static partial class ClassicSourceGroundTextures98
 
         internal static bool IsConfigOnlyKind(string kind) => kind is "engine" or "product" or "product-category";
 
+        private static bool IsHornSoundLengthMetadata(object value) =>
+            value is Dictionary<string, object> { Count: 1 } extensions &&
+            extensions.GetValueOrDefault("sound-length-base") is Dictionary<string, object> lengths &&
+            lengths.Count > 0 && lengths.All(entry => entry.Key.StartsWith("sound/", StringComparison.Ordinal) &&
+                entry.Key.EndsWith(".wav", StringComparison.OrdinalIgnoreCase) && entry.Value is string seconds &&
+                double.TryParse(seconds, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out double duration) &&
+                duration >= 0 && double.IsFinite(duration));
+
         internal static Owner ReadOwner(string kind, string configName, byte[] bytes, SurveyorNativeKuid? expected)
         {
             if (!configName.Equals("config.chump", StringComparison.OrdinalIgnoreCase))
@@ -99,7 +107,8 @@ public static partial class ClassicSourceGroundTextures98
             };
             foreach (var (field, value) in config)
                 if (!CheckUnrestrictedField($"Classic {kind}", field == "name" ? "username" : field, value) &&
-                    !Metadata.Contains(field) && !fields.Contains(field))
+                    !Metadata.Contains(field) && !fields.Contains(field) &&
+                    !(kind == ClassicVehicleAudioBanks98.Horn && field == "extensions" && IsHornSoundLengthMetadata(value)))
                     throw new InvalidDataException($"Raw Classic {kind} {key} field requires another receiver: {field}.");
 
             if ((kind is not ("product" or "product-category") && !ClassicVehicleAudioBanks98.IsRole(kind)) ||
@@ -408,9 +417,9 @@ public static partial class ClassicSourceGroundTextures98
             {
                 string role = sound.Owner.Kind;
                 var config = new SurveyorNativeConfig(sound.Members["config.chump"]);
-                bool twoPart = !engineBank && ClassicVehicleAudioBanks98.ReadHornPolicy(config);
+                var hornMode = engineBank ? ClassicHornMode98.OneShot : ClassicVehicleAudioBanks98.ReadHornPolicy(config);
                 var members = engineBank ? ClassicVehicleAudioBanks98.ReadEngineMembers(sound.Members.Keys)
-                    : ClassicVehicleAudioBanks98.ReadHornMembers(sound.Members.Keys, twoPart);
+                    : ClassicVehicleAudioBanks98.ReadHornMembers(sound.Members.Keys, hornMode);
                 if (engineBank && members.Values.Sum(name => (long)sound.Members[name].Length) > ClassicVehicleAudioBanks98.MaximumEngineBytes)
                     throw new InvalidDataException("Authored EngineSoundSpec exceeds the PCM bank size limit: " + sound.Owner.Key);
                 var samples = new Dictionary<string, object>(StringComparer.Ordinal);
@@ -421,7 +430,8 @@ public static partial class ClassicSourceGroundTextures98
                     var (frames, channels, sampleRate) = ClassicVehicleAudioBanks98.ReadSourcePcm(bytes, member, engineBank);
                     samples.Add(clip, new { file = $"original/{role}/{member}", sha256 = Hash(bytes), frames, channels, sampleRate });
                 }
-                if (twoPart && !AudioEngine.MatchesPreparedHornQueue98(sound.Members[members["start"]], sound.Members[members["loop"]]))
+                if (hornMode == ClassicHornMode98.TwoPart &&
+                    !AudioEngine.MatchesPreparedHornQueue98(sound.Members[members["start"]], sound.Members[members["loop"]]))
                     throw new InvalidDataException("Authored two-part horn attack and sustain PCM formats differ.");
                 Retain(role, sound);
                 manifest.Add(property, new { kuid = Wire(sound.Owner.Key), samples });

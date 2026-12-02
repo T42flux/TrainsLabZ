@@ -488,15 +488,22 @@ def scan_inputs(paths, scope, errors, *, archive_limit=None, skip_directory=None
 def single_mesh_track(cfg):
     track = cfg.get("track")
     table = cfg.get("mesh-table")
-    if not isinstance(track, dict) or track.keys() != {"mesh-length", "track-lod-tree"} or not isinstance(table, dict):
+    required = {"mesh-length", "track-lod-tree"}
+    cross_section = "adjust-cross-section-to-ground"
+    if (not isinstance(track, dict) or not isinstance(table, dict) or
+            not required <= track.keys() <= required | {cross_section} or
+            track.get(cross_section, 0) not in (0, [0], "0")):
         return None
     tree = track["track-lod-tree"]
     if not isinstance(tree, dict) or tree.keys() != {"mesh"} or not isinstance(tree["mesh"], str):
         return None
     owner = tree["mesh"]
-    if table.keys() != {owner} or not isinstance(mesh := table[owner], dict):
+    if not isinstance(mesh := table.get(owner), dict):
         return None
     if mesh.keys() - {"mesh", "auto-create"} or not isinstance(mesh.get("mesh"), str):
+        return None
+    others = table.keys() - {owner}
+    if others and (others != {"preview-mesh"} or table["preview-mesh"] != mesh):
         return None
     return mesh["mesh"], scalar(track, "mesh-length")
 
@@ -551,6 +558,8 @@ def unsupported(source):
         return "Use import_local_route98.py with a complete TrainzLab New Route export, including its paired profile"
     if source.kind not in ("groundtexture", "scenery", "track", "bridge", "consist", "mospeedboard", "mosignal"):
         return f"Kind {source.kind or '(unspecified)'} needs a dedicated importer"
+    if source.kind == "track" and float(scalar(cfg, "carrate", 0)) != 0:
+        return "Classic spline field requires its own runtime support: carrate"
     fields = ("track", "track-lod-tree", "bridgetrack", "nightmode", "attached-track",
               "snapgrid", "snapmode", "rotate-yz", "animation-loop-speed", "soundscript")
     simple_track = single_mesh_track(cfg) if source.kind == "track" else None
