@@ -61,9 +61,9 @@ public static partial class SplineBuilder
         var c=NativeCompletionBindings93.Require(assets);var packet=c.Geometry;
         var produced=packet.Meshes.Where(m=>m.Handle.HasValue).Select(m=>m.Handle!.Value).ToHashSet();
         foreach(var carried in packet.CarriedRenderOwners)
-            if(!packet.Links.TryGetValue(carried.Key,out var parent)||carried.Value.Length==0||carried.Value.Any(h=>!parent.Children.Any(child=>child.Link==h)||!produced.Contains(h)&&!packet.ExternallyRendered.Contains(h)))
+            if(!packet.Links.TryGetValue(carried.Key,out var parent)||carried.Value.Length==0||carried.Value.Any(h=>!parent.Children.Any(child=>child.Link==h)||!produced.Contains(h)&&!packet.HasSeparateMesh98(h)))
                 throw new InvalidDataException("Current native carried render owner is incomplete.");
-        if(packet.Links.Keys.Any(h=>!packet.HasPointLink97f11(h)&&!produced.Contains(h)&&!packet.ExternallyRendered.Contains(h)&&!packet.CarriedRenderOwners.ContainsKey(h)))
+        if(packet.Links.Keys.Any(h=>!packet.HasPointLink97f11(h)&&!produced.Contains(h)&&!packet.HasSeparateMesh98(h)&&!packet.CarriedRenderOwners.ContainsKey(h)))
             throw new InvalidDataException("Current native spline has no generated or real external/carried render owner.");
         var actualExternal=TurntableRecord.LoadFromMap(assets.NativeRemainingPlan93 is null ? c.Original : assets)
             .Select(t=>unchecked((uint)t.DeckHandle)).ToHashSet();
