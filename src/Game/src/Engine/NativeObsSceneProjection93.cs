@@ -461,7 +461,10 @@ public sealed partial class NativeObsSceneProjection93
             var currentRows=new JsonArray();foreach(var node in JsonNode.Parse(specialBytes)!.AsArray())
             {
                 var key=new NativeDomainKey93("route/mapfile.obs",node!["recordId"]!.GetValue<uint>());if(!projected.TryGetValue(key,out var owner))continue;
-                var row=node.DeepClone().AsObject();row["offset"]=owner.Actor.IdOffset+4;row["native_source_member"]=key.Member;row["native_source_id"]=key.Id;
+                var row=node.DeepClone().AsObject();
+                if (installedSignalAssets98?.RouteQuickDrive115 is not null && row["offset"] is { } originalOffset)
+                    row["originalSourceOffset98"] = originalOffset.DeepClone();
+                row["offset"]=owner.Actor.IdOffset+4;row["native_source_member"]=key.Member;row["native_source_id"]=key.Id;
                 // point2 and subclass data stay their actual serialized source
                 // data; moving an Actor is not permission to move a camera aim.
                 if(row["point1"] is not null)row["point1"]=Position(owner.Actor.Position);

@@ -192,7 +192,14 @@ public sealed class TurntableRecord
                 edited.OriginalHashes["route/mapfile.trk"] == northbayTrack &&
                 new[] { "route/mapfile.trk", "session/profile.trk", "route/mapfile.obs" }
                     .All(member => edited.OriginalHashes[member] == edited.Hashes[member]);
-            if (!hasOriginalTrack || offset != 340124 || row.GetProperty("recordId").GetUInt32() != 6539 ||
+            bool hasOriginalActor = offset == 340124;
+            if (!hasOriginalActor && assets.HasVerifiedRouteOnlyPopulation98 && edited is not null &&
+                row.TryGetProperty("originalSourceOffset98", out var sourceOffset) && sourceOffset.GetInt32() == 340124 &&
+                row.TryGetProperty("native_source_member", out var sourceMember) && sourceMember.GetString() == "route/mapfile.obs" &&
+                row.TryGetProperty("native_source_id", out var sourceId) && sourceId.GetUInt32() == 6539 &&
+                edited.Obs.Actors.TryGetValue(new NativeDomainKey93("route/mapfile.obs", 6539), out var actor))
+                hasOriginalActor = offset == actor.IdOffset + 4;
+            if (!hasOriginalTrack || !hasOriginalActor || row.GetProperty("recordId").GetUInt32() != 6539 ||
                 deck.Handle != 998 || !authoredOrder.SequenceEqual(new uint[] { 990, 991, 992, 996, 997, 998 }) ||
                 UserSessionSourceCoordinator93.HashFile(original, 4 * 1024 * 1024) != northbayObjects)
                 throw new InvalidDataException("Northbay's original turntable and stop authority differ.");
