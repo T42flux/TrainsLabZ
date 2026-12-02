@@ -129,6 +129,7 @@ public static partial class PreparedRuntimeScenes98
                 PublishPackage(package, installed, store);
                 package = package with { Folder = installed };
                 var descriptors = ReadEditors(package);
+                QueueCompanions98(inbox, package);
                 foreach (var file in package.Files)
                 {
                     if (!package.Companions.Contains(file.Key) && !File.Exists(Member(stock, file.Key)) && !descriptors.ContainsKey(file.Key))
@@ -191,7 +192,6 @@ public static partial class PreparedRuntimeScenes98
             overlay.Any(file => HashFile(Member(target, file.Key)) != file.Value.Digest) ||
             reboundEditors.Any(file => HashFile(Member(target, file.Key)) != Hash(file.Value)))
             throw new InvalidDataException("The prepared scene view differs from its release inputs.");
-        QueueCompanions98(inbox, packages);
         return target;
     }
 
