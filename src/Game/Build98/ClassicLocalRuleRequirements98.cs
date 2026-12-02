@@ -67,7 +67,8 @@ internal static class ClassicLocalRuleRequirements98
     {
         if (!SurveyorGlobalRuleTemplates98.Contains(identity)) return false;
         return ForTemplate(identity) is ClassicLocalRuleRequirement98.RuleTree or
-            ClassicLocalRuleRequirement98.NativeTimeline or ClassicLocalRuleRequirement98.SessionMessage;
+            ClassicLocalRuleRequirement98.NativeTimeline or ClassicLocalRuleRequirement98.SessionMessage or
+            ClassicLocalRuleRequirement98.AdditionalListLifecycle;
     }
 }
 #endif

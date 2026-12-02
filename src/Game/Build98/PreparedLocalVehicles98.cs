@@ -599,17 +599,23 @@ public static partial class AssetLoader
         var cargo = new List<VehicleAnimationCatalogue.InstanceCargo98>();
         foreach (var queue in queues)
         {
-            if (queue.Cargo is not { } mesh) continue;
-            string model = "local:" + key + "/product-queue/" + queue.Name;
-            skeletons.Add(model, new(mesh.Source, mesh.Sha256, [], []));
-            var partOrdinals = new List<int>();
-            foreach (var part in mesh.Parts.EnumerateArray())
+            if (queue.Cargo is not { } choices) continue;
+            string modelRoot = "local:" + key + "/product-queue/" + queue.Name;
+            var variantParts = new List<IReadOnlyList<int>>(choices.Count);
+            foreach (var mesh in choices)
             {
-                int id = MeshId(part);
-                partOrdinals.Add(parts.Count);
-                var item = new ConsistPartData { MeshId = meshBase + id, Name = model + "/" + partOrdinals.Count,
-                    QueueInstanceCargo98 = true };
-                AddPart(item, part, id, -1, model);
+                string model = choices.Count == 1 ? modelRoot : $"{modelRoot}/variant-{variantParts.Count + 1}";
+                skeletons.Add(model, new(mesh.Source, mesh.Sha256, [], []));
+                var partOrdinals = new List<int>();
+                foreach (var part in mesh.Parts.EnumerateArray())
+                {
+                    int id = MeshId(part);
+                    partOrdinals.Add(parts.Count);
+                    var item = new ConsistPartData { MeshId = meshBase + id, Name = model + "/" + partOrdinals.Count,
+                        QueueInstanceCargo98 = true };
+                    AddPart(item, part, id, -1, model);
+                }
+                variantParts.Add(partOrdinals.AsReadOnly());
             }
             var points = queue.AttachmentPoints ??
                 throw new InvalidDataException("Prepared instance Product has no validated body attachment points.");
@@ -619,7 +625,7 @@ public static partial class AssetLoader
                 return VehicleBoneCatalogue.ToRenderMatrix(frame.Position, frame.Orientation);
             }).ToArray();
             cargo.Add(new(queue.Name, Array.AsReadOnly(points), Array.AsReadOnly(transforms),
-                partOrdinals.AsReadOnly()));
+                variantParts.AsReadOnly()));
         }
         var template = new QuickDriveVehicleTemplate(key, name, spec, parts, spans) { PreparedResource98 = resource };
         return new(resource, manifestSha256, template, donor, new(key, occurrences, bogies) { InstanceCargo = cargo.AsReadOnly() },

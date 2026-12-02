@@ -54,7 +54,11 @@ public sealed partial class GslHost
         {
             runtime.Activate(identity.RuntimeId);
 #if TRAINZLAB_SURVEYOR_90S1
-            if (localRuntime is not null) runtime.Activate(localRuntime);
+            if (localRuntime is not null)
+            {
+                runtime.ResetNewLocalLists98(localRuntime);
+                runtime.Activate(localRuntime);
+            }
 #endif
             runtime.Step(clock);
         }

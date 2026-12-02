@@ -24,16 +24,27 @@ public sealed partial class NativeVehicleAnimationModel
         _instanceCargoListeners.Clear();
         foreach (var source in Definition.InstanceCargo)
         {
-            foreach (int ordinal in source.Parts) _cargoInstancePoses[ordinal] = Array.Empty<Matrix4>();
+            foreach (int ordinal in source.VariantParts.SelectMany(parts => parts)) _cargoInstancePoses[ordinal] = Array.Empty<Matrix4>();
             if (products is null) continue;
             var queue = products.Queues.SingleOrDefault(row => row.Name == source.Queue);
             if (queue?.InstanceVariants is null || queue.AttachmentPoints is null ||
-                !queue.AttachmentPoints.SequenceEqual(source.AttachmentPoints))
-                throw new InvalidDataException("The physical ProductQueue differs from its authored instance attachments.");
+                !queue.AttachmentPoints.SequenceEqual(source.AttachmentPoints) ||
+                (queue.InstanceVariantCount ?? 1) != source.VariantParts.Count)
+                throw new InvalidDataException("The physical ProductQueue differs from its authored instance attachments or mesh-table count.");
             void Update(NativeProductInventory.Queue changed)
             {
-                var poses = Array.AsReadOnly(source.Transforms.Take(changed.InstanceVariants!.Count).ToArray());
-                foreach (int ordinal in source.Parts) _cargoInstancePoses[ordinal] = poses;
+                var choices = changed.InstanceVariants!;
+                var placements = new List<Matrix4>?[source.VariantParts.Count];
+                for (int slot = 0; slot < choices.Count; ++slot)
+                {
+                    int selected = choices[slot] - 1;
+                    (placements[selected] ??= []).Add(source.Transforms[slot]);
+                }
+                for (int variant = 0; variant < placements.Length; ++variant)
+                {
+                    IReadOnlyList<Matrix4> poses = placements[variant]?.AsReadOnly() ?? (IReadOnlyList<Matrix4>)Array.Empty<Matrix4>();
+                    foreach (int ordinal in source.VariantParts[variant]) _cargoInstancePoses[ordinal] = poses;
+                }
             }
             queue.QuantityChanged += Update;
             _instanceCargoListeners.Add((queue, Update));
