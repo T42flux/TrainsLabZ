@@ -160,7 +160,9 @@ namespace TrainzLab.Engine.Surveyor.EditorIntegration
             if (HighlandJunctionTarget98(key) is { } target)
                 return layer == target.Layer && (AllowsRouteEditing || AllowsSessionEditing) &&
                     _highlandJunctions98!.CanEdit(key.Id, HighlandJunctionScope98());
-            if (_actualScene18.Assets.NorthbayFirstSave98 is not null) return false;
+            if (_actualScene18.Assets.NorthbayFirstSave98 is { } firstSave)
+                return !key.Session && !AllowsRouteEditing && AllowsSessionEditing &&
+                    firstSave.Points.ContainsKey(key.Id) && _route.HasDirectStockJunctionIdentity98(key.Id);
             if (key.Session ? AllowsSessionEditing : AllowsRouteEditing) return true;
             return !key.Session && AllowsSessionEditing && OriginalProfileBranches98().ContainsKey(key.Id) &&
                 _route.HasDirectStockJunctionIdentity98(key.Id);
@@ -187,16 +189,20 @@ namespace TrainzLab.Engine.Surveyor.EditorIntegration
             sbyte current=ReadStockJunctionBranch98(key,knot);
             sbyte next=NativeJunctionBranch.Cycle(point.Handles,point.Groups,current);
             if (next==current) return false;
+            if (_actualScene18.Assets.NorthbayFirstSave98 is { } firstSave && next != original)
+                firstSave.Vertices.Validate([new(key.Id, knot, next)]);
             Authoring93.SetProfileJunction98(new(key.Id,knot,next),original);
             Publish();
             return true;
         }
 
         private byte[] StripOpenedProfileJunctions98(byte[] profile)
-            => NativeProfileJunctions98.RequireAndStrip(_originalTrainProfile93,profile,_openedProfileJunctions98);
+            => _actualScene18.Assets.NorthbayFirstSave98 is not null ? profile :
+                NativeProfileJunctions98.RequireAndStrip(_originalTrainProfile93,profile,_openedProfileJunctions98);
 
         private byte[] WriteProfileJunctions98(byte[] profile)
-            => NativeProfileJunctions98.Apply(profile,Authoring93.ProfileJunctions98);
+            => NorthbayFirstSaveEditor98.ExactDat(profile) ? profile :
+                NativeProfileJunctions98.Apply(profile,Authoring93.ProfileJunctions98);
 
         private void ValidateProfileJunctionOwners98(byte[] currentRouteObs)
         {

@@ -103,9 +103,14 @@ public sealed partial class TrainzLabWindow
             NorthbayFirstSaveEditor98.RequireDat(sourceProfile);
             NorthbayFirstSaveEditor98.RequireDat(desiredProfile);
             if (sessionScope == false || !NorthbayFirstSaveEditor98.Matches(authoring93) ||
-                authoring93!.TrainAuthoring93 is not null || authoring93.ProfileJunctions98 is { Length: > 0 })
+                authoring93!.TrainAuthoring93 is not null)
                 throw new InvalidDataException("The original Northbay first save belongs to its exact session editor.");
+            var northbay = NorthbayFirstSaveEditor98.ReadSource(UserSessionSourceCoordinator93.StateRoot(_options.StateDir),
+                Path.Combine(original.SceneAssetsRoot, "maps", session.RouteId, NorthbayFirstSaveEditor98.Ledger));
+            northbay.Vertices.RequireReadback(files, authoring93!.ProfileJunctions98);
         }
+        else if (files.Keys.Any(NorthbayFirstSaveVertices98.IsMember))
+            throw new InvalidDataException("Northbay VTX2 banks belong to its exact original first-save editor.");
         var profilePoints98=authoring93?.ProfileJunctions98;
         if (profilePoints98 is { Length: >0 })
             NativeProfileJunctions98.RequireStockOwners(File.ReadAllBytes(original.SceneObs),files["route/mapfile.obs"],profilePoints98);
@@ -132,7 +137,8 @@ public sealed partial class TrainzLabWindow
                 throw new InvalidDataException("Saved Northbay route trains need their original construction proof.");
             var sourceTrains=new SurveyorProfileTrains20(sourceProfile,routeOnly98);
             sourceTrains.RequireRetirementAuthority();
-            sourceTrains.ValidateSave(sourceProfile,NativeProfileJunctions98.RequireAndStrip(sourceProfile,desiredProfile,profilePoints98));
+            sourceTrains.ValidateSave(sourceProfile, northbayFirstSave98 ? desiredProfile :
+                NativeProfileJunctions98.RequireAndStrip(sourceProfile,desiredProfile,profilePoints98));
         }
         _=new SurveyorTrackBanks20(files["route/mapfile.trk"],files["session/profile.trk"]);
         bool scope=northbayFirstSave98 || (!routeOnly98 && (sessionScope??_surveyorCurrentContent90?.SessionScope??false));

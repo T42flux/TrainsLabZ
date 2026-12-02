@@ -42,10 +42,7 @@ namespace TrainzLab.Engine
             string ledgerPath = Path.Combine(map, Ledger);
             _ = PreparedLocalVehicleStore98.Read(Path.Combine(map, "native-source", "route", "mapfile.obs"),
                 8 * 1024 * 1024, OriginalObs);
-            var raw = PartitionedNativeProfileImports98.OpenInstalled(stateRoot, NorthbayFirstSaveState98.CaptureSha,
-                NorthbayFirstSaveState98.Route, NorthbayFirstSaveState98.Identity);
-            var source = NorthbayFirstSaveState98.Read(raw,
-                PreparedLocalVehicleStore98.Read(ledgerPath, 1024 * 1024, NorthbayFirstSaveState98.StateSha));
+            var source = ReadSource(stateRoot, ledgerPath);
             foreach (var point in source.Points.Values)
                 if (!track.Knots.ContainsKey(point.LegacyKnotId))
                     throw new InvalidDataException("The saved Northbay point has no exact loaded route vertex.");
@@ -55,6 +52,14 @@ namespace TrainzLab.Engine
             return assets.WithNorthbayFirstSave98(source, new(Runtime, NorthbayFirstSaveState98.Identity,
                 NorthbayFirstSaveState98.ProfileSha, ledgerPath, NorthbayFirstSaveState98.StateSha,
                 ledgerPath, NorthbayFirstSaveState98.StateSha, ceiling));
+        }
+
+        internal static NorthbayFirstSaveState98 ReadSource(string stateRoot, string ledgerPath)
+        {
+            var raw = PartitionedNativeProfileImports98.OpenInstalled(stateRoot, NorthbayFirstSaveState98.CaptureSha,
+                NorthbayFirstSaveState98.Route, NorthbayFirstSaveState98.Identity);
+            return NorthbayFirstSaveState98.Read(raw,
+                PreparedLocalVehicleStore98.Read(ledgerPath, 1024 * 1024, NorthbayFirstSaveState98.StateSha));
         }
 
         internal static string RuleTitle(string kuid) => kuid switch
@@ -86,9 +91,9 @@ namespace TrainzLab.Engine
                 new(native.RouteConfig.ReadText("username"), ""), new(native.SessionConfig.ReadText("username"), ""),
                 null, null, rules, []);
             if (saved is null) return original;
-            if (!Matches(saved) || saved.RuleGraph is not null || saved.TrainAuthoring93 is not null ||
-                saved.ProfileJunctions98 is { Length: > 0 })
+            if (!Matches(saved) || saved.RuleGraph is not null || saved.TrainAuthoring93 is not null)
                 throw new InvalidDataException("The saved Northbay editor belongs to a different source or needs a native profile writer.");
+            source.Vertices.Validate(saved.ProfileJunctions98 ?? []);
             SurveyorAuthoring93.ValidateSourceRules(saved, original);
             if (!System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(saved.Rules, SurveyorAuthoring93.Json)
                 .AsSpan().SequenceEqual(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(original.Rules, SurveyorAuthoring93.Json)))

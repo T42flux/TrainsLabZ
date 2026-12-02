@@ -1005,6 +1005,7 @@ public SurveyorLocalContent18.Registration SaveAs18(SurveyorLocalContent18 actua
             InitializeAuthoring93(actualScene,authoring93);
             if (actualScene.Assets.NorthbayFirstSave98 is { } firstSave)
             {
+                firstSave.Vertices.RequireReadback(incoming22, _openedProfileJunctions98);
                 var originalObs = _baseline.OriginalFile("route/mapfile.obs");
                 var junctions = new NativeJunctionBank93(originalObs, originalObs, false);
                 _ = NativeProfileJunctions98.Bind(firstSave.Points.Values.Select(point =>
@@ -1029,6 +1030,13 @@ public SurveyorLocalContent18.Registration SaveAs18(SurveyorLocalContent18 actua
                     ()=>_bookmarkRevision98,BookmarkFileBytes98);
             else if(_canCreateBookmarkBank98)
                 _save.RegisterNewBookmark98(()=>_bookmarkRevision98,BookmarkFileBytes98);
+            if (actualScene.Assets.NorthbayFirstSave98 is { } vertexSource)
+                foreach (string file in vertexSource.Vertices.Files)
+                {
+                    incoming22.TryGetValue(file, out var original);
+                    _save.RegisterNorthbayVertex98(file, original, () => Authoring93.Revision,
+                        () => vertexSource.Vertices.Encode(file, Authoring93.ProfileJunctions98, original is not null));
+                }
             _save.RegisterCurrentNativeTrainOwners93("editor-train-layers","editor-profile-train-layers",()=>_trainLayers19,()=>_profileTrains20,
                 CaptureNativeTrainSaveProofUi93,WriteProfileJunctions98,ProfileNativeRevision98);
             if(junction27 is not null)BindJunctionFactory27(junction27);
@@ -1476,6 +1484,12 @@ public SurveyorLocalContent18.Registration SaveAs18(SurveyorLocalContent18 actua
         if(bookmarkFile.Length!=0)files[SurveyorNativeBookmarks98.File]=bookmarkFile;
         files["route/mapfile.obs"]=_route.Encode();files["session/profile.obs"]=_session.Encode();files["route/mapfile.lyr"]=_layers.Encode(1);files["session/profile.lyr"]=_layers.Encode(2);files["route/mapfile.gnd"]=_terrain.EncodeOriginalGround();var track20=_trackBanks20.Encode();files["route/mapfile.trk"]=track20.Route;files["session/profile.trk"]=track20.Session;files["route/mapfile.trc"]=_trainLayers19.Encode();
         if (!_baseline.RouteOnly98) files["session/profile.dat"]=WriteProfileJunctions98(_profileTrains20.Encode());
+        if (_actualScene18.Assets.NorthbayFirstSave98 is { } northbay)
+            foreach (string file in northbay.Vertices.Files)
+            {
+                byte[] data = northbay.Vertices.Encode(file, Authoring93.ProfileJunctions98, files.ContainsKey(file));
+                if (data.Length != 0) files[file] = data;
+            }
         return files;
     }
     private SurveyorNativeRoute CurrentBundle()=>new(CurrentFiles(),_nativeCatalog,_baseline.RouteOnly98);
@@ -1528,6 +1542,16 @@ public SurveyorLocalContent18.Registration SaveAs18(SurveyorLocalContent18 actua
             contributions.Add(new(file,owner,before,_bookmarkRevision98,bytes));
             if(before!=after)changes.Add(new(file,owner,before,after,true));
         }
+        if (_actualScene18.Assets.NorthbayFirstSave98 is not null)
+            foreach (var pair in current.Where(pair => NorthbayFirstSaveVertices98.IsMember(pair.Key)))
+            {
+                const string owner = NorthbayFirstSaveVertices98.Owner;
+                baseline.TryGetValue(pair.Key, out var originalVertex);
+                string before = SurveyorSaveBytes.Hash(originalVertex ?? Array.Empty<byte>());
+                string after = SurveyorSaveBytes.Hash(pair.Value);
+                contributions.Add(new(pair.Key, owner, before, Authoring93.Revision, pair.Value));
+                if (before != after) changes.Add(new(pair.Key, owner, before, after, true));
+            }
         // No unowned file can disappear/change while preparing a scenery save.
         foreach(var pair in baseline)if(!contributions.Any(c=>c.RelativeFile==pair.Key)&&!pair.Value.AsSpan().SequenceEqual(current[pair.Key]))throw new InvalidDataException("Unowned original bundle member changed: "+pair.Key);
         var decoded=new SurveyorNativeRoute(current,_nativeCatalog,_baseline.RouteOnly98);

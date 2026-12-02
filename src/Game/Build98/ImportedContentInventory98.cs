@@ -34,6 +34,7 @@ public sealed class ImportedContentInventory98
         internal DateTime InstalledUtc { get; init; }
         internal string? DownloadStationId { get; init; }
         internal string? CategoryArt { get; init; }
+        internal SurveyorNativeKuid? ExactProfileMap { get; init; }
         internal bool Powered { get; init; }
         internal string? RailyardManifestSha256 { get; init; }
         internal HashSet<SurveyorNativeKuid> EmbeddedReferences { get; init; } = [];
@@ -87,11 +88,37 @@ public sealed class ImportedContentInventory98
         foreach (string directory in Directories(Path.Combine(userData, "editing", "route-inbox")))
             if (File.Exists(Path.Combine(directory, "receipt.json"))) TryRead(() => AddRoute(directory, local, registry, items));
 
+        bool captures = false;
+        foreach (var entry in PartitionedNativeProfileImports98.InstalledDependencyInventory98(registry))
+        {
+            var profile = entry.Profile;
+            var key = AssetLoader.ImportedContentKey98(profile.Identity);
+            var map = AssetLoader.ImportedContentKey98(profile.Route);
+            var refs = entry.Dependencies.Select(AssetLoader.ImportedContentKey98)
+                .Where(reference => reference != key && !reference.IsNullResource97f11).ToDictionary(reference => reference);
+            string preview = Path.Combine(profile.Folder, "auxiliary", "thumbnail.jpg");
+            captures |= items.TryAdd(key, new(key, profile.Name, "profile",
+                profile.Members.Values.Sum(member => (long)member.Bytes),
+                profile.Members.ContainsKey("auxiliary/thumbnail.jpg") ? preview : null, null, refs)
+            {
+                ExactProfileMap = map, Description = profile.Description, InstalledUtc = File.GetCreationTimeUtc(profile.Folder)
+            });
+        }
+        HashSet<SurveyorNativeKuid> captureMaps = [];
+        if (captures) TryRead(() => captureMaps = new ShellMenuModel(assetsDirectory).Routes
+            .Where(route => !route.Hidden97f1 && route.State != "unavailable")
+            .Select(route => PartitionedNativeProfileImports98.InstalledRouteIdentity(route.SourceIdentity))
+            .Where(identity => identity is not null).GroupBy(identity => identity!, StringComparer.Ordinal)
+            .Where(group => group.Count() == 1)
+            .Select(group => AssetLoader.ImportedContentKey98(group.Key)).ToHashSet());
+
         var baseDependencies = BaseDependencies98(items, builtIn);
         var rows = items.Values.Select(item => new ImportedContentRow98(item.Key.ToString(), item.Name, item.Kind,
             Section(item.Kind, item.Powered), item.Bytes, Array.AsReadOnly(item.References.OrderBy(pair => pair.Key.ToString(), StringComparer.Ordinal)
-                .Select(pair => Dependency(pair.Key, pair.Value, item.EmbeddedReferences.Contains(pair.Key), items,
-                    builtIn, bridgeRoadAlias, baseDependencies)).ToArray()),
+                .Select(pair => item.ExactProfileMap == pair.Key
+                    ? ProfileMapDependency98(pair.Key, items, captureMaps)
+                    : Dependency(pair.Key, pair.Value, item.EmbeddedReferences.Contains(pair.Key), items,
+                        builtIn, bridgeRoadAlias, baseDependencies)).ToArray()),
             item.Thumbnail, item.Model)
             {
                 Description = item.Description, RailyardManifestSha256 = item.RailyardManifestSha256,
@@ -136,6 +163,15 @@ public sealed class ImportedContentInventory98
             return new(asked.ToString(), candidate.Local ? ImportedContentDependencyStatus98.Installed : ImportedContentDependencyStatus98.BuiltIn)
                 { ResolvedKuid = candidate.Unique?.ToString() };
         return new(asked.ToString(), status) { ResolvedKuid = status == ImportedContentDependencyStatus98.Missing ? null : asked.ToString() };
+    }
+
+    private static ImportedContentDependency98 ProfileMapDependency98(SurveyorNativeKuid key,
+        IReadOnlyDictionary<SurveyorNativeKuid, Item> items, IReadOnlySet<SurveyorNativeKuid> registeredMaps)
+    {
+        string kuid = key.ToString();
+        if (items.TryGetValue(key, out var map) && map.Kind == "map" || registeredMaps.Contains(key))
+            return new(kuid, ImportedContentDependencyStatus98.Installed) { ResolvedKuid = kuid };
+        return new(kuid, ImportedContentDependencyStatus98.Missing);
     }
 
     private static string Section(string kind, bool powered) => kind switch

@@ -223,6 +223,31 @@ public static partial class PartitionedNativeProfileImports98
         }
     }
 
+    internal static IEnumerable<(Profile Profile, IReadOnlySet<string> Dependencies)> InstalledDependencyInventory98(
+        string sessionsDirectory)
+    {
+        foreach (string folder in Candidates(Path.Combine(sessionsDirectory, "partitioned-native")))
+        {
+            Profile profile;
+            var dependencies = new HashSet<string>(StringComparer.Ordinal);
+            try
+            {
+                string digest = Path.GetFileName(folder);
+                var capture = ReadVerifiedReceipt(folder, digest);
+                profile = ReadProfile(folder, digest, capture, rehash: true, dependencies);
+                dependencies.Remove(profile.Identity);
+                dependencies.Add(profile.Route);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or
+                JsonException or InvalidOperationException or KeyNotFoundException or ArgumentException or OverflowException)
+            {
+                DebugLog.Add(DebugSeverity.Warning, "partitioned-profile-inventory", error.Message);
+                continue;
+            }
+            yield return (profile, dependencies);
+        }
+    }
+
     private static string[] Candidates(string root)
     {
         try
@@ -310,7 +335,8 @@ public static partial class PartitionedNativeProfileImports98
         return members.Values.ToArray();
     }
 
-    private static Profile ReadProfile(string folder, string digest, Capture capture, bool rehash)
+    private static Profile ReadProfile(string folder, string digest, Capture capture, bool rehash,
+        HashSet<string>? dependencies = null)
     {
         string auxiliary = Path.Combine(folder, Auxiliary);
         UserSessionRegistry93.NoLinks(auxiliary);
@@ -329,7 +355,7 @@ public static partial class PartitionedNativeProfileImports98
         }
         if (FileVersion(Path.Combine(folder, "profile.dat")) != 4)
             throw new InvalidDataException("The profile.dat is not a native version 4 save.");
-        var config = ReadConfig(Path.Combine(folder, "config.txt"));
+        var config = ReadConfig(Path.Combine(folder, "config.txt"), dependencies);
         if (config.GetValueOrDefault("kind") != "profile" || ExactKuid(config.GetValueOrDefault("kuid")) != capture.Profile ||
             ExactKuid(config.GetValueOrDefault("map-kuid")) != capture.Route ||
             config.GetValueOrDefault("username") is not { Length: > 0 } title)
@@ -395,11 +421,12 @@ public static partial class PartitionedNativeProfileImports98
         return BinaryPrimitives.ReadUInt32LittleEndian(prefix);
     }
 
-    private static Dictionary<string, string> ReadConfig(string path)
+    private static Dictionary<string, string> ReadConfig(string path, HashSet<string>? dependencies)
     {
         string[] fields = ["kind", "kuid", "map-kuid", "username", "description"];
         var result = new Dictionary<string, string>(StringComparer.Ordinal);
         int depth = 0;
+        string pending = "", container = "";
         foreach (string line in File.ReadLines(path, new UTF8Encoding(false, true)))
         {
             string text = line.Trim();
@@ -408,6 +435,8 @@ public static partial class PartitionedNativeProfileImports98
             {
                 int separator = text.IndexOfAny([' ', '\t']);
                 string name = separator < 0 ? text : text[..separator];
+                if (name.Length != 0 && name[0] != '{')
+                    pending = name.TrimEnd('{');
                 if (fields.Contains(name))
                 {
                     string value = separator < 0 ? "" : text[(separator + 1)..].Trim();
@@ -424,8 +453,18 @@ public static partial class PartitionedNativeProfileImports98
                 if (c == '"') { quoted = !quoted; continue; }
                 if (quoted) continue;
                 if (c == '/' && i + 1 < text.Length && text[i + 1] == '/') break;
-                if (c == '{') depth++;
+                if (c == '{')
+                {
+                    if (depth == 0) container = pending;
+                    depth++;
+                }
                 if (c == '}' && --depth < 0) throw new InvalidDataException("Unbalanced native profile config.");
+                if (dependencies is not null && c == '<' && (depth == 0 || depth == 1 && container == "kuid-table"))
+                {
+                    int end = text.IndexOf('>', i + 1);
+                    if (end > i && end - i < 64 && InstalledRouteIdentity(text[i..(end + 1)]) is string key)
+                        dependencies.Add(key);
+                }
             }
             if (quoted) throw new InvalidDataException("Unterminated native profile config string.");
         }

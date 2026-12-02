@@ -19,7 +19,7 @@ public sealed class SurveyorSaveSession
     private readonly SurveyorNativeRoute _baseline;
     private readonly SurveyorNativeCatalog _catalog;
     private readonly Func<SurveyorNativeRoute> _currentRoot;
-    private sealed record Participant(string File,string Owner,string BaseHash,Func<long> Revision,Func<byte[]> Encode,SurveyorS1Source? S1=null,bool OptionalNewBookmark98=false
+    private sealed record Participant(string File,string Owner,string BaseHash,Func<long> Revision,Func<byte[]> Encode,SurveyorS1Source? S1=null,bool OptionalEmpty98=false
 #if TRAINZLAB_SURVEYOR_90S1
         ,SurveyorTrainLayers20? RouteTrains22=null,SurveyorProfileTrains20? ProfileTrains22=null
 #endif
@@ -90,15 +90,29 @@ public sealed class SurveyorSaveSession
         const string file=SurveyorNativeBookmarks98.File;
         if(_baseline.EncodeFiles().ContainsKey(file)||
             !_participants.TryAdd(file,new(file,SurveyorNativeBookmarks98.Owner,SurveyorSaveBytes.Hash(Array.Empty<byte>()),
-                revision,encode,OptionalNewBookmark98:true)))
+                revision,encode,OptionalEmpty98:true)))
             throw new InvalidOperationException("A route bookmark owner is already installed.");
+    }
+
+    internal void RegisterNorthbayVertex98(string file, byte[]? original, Func<long> revision, Func<byte[]> encode)
+    {
+        Owner();
+        if (_baseline.RouteId.ToString() != NorthbayFirstSaveState98.Route ||
+            _baseline.SessionId.ToString() != NorthbayFirstSaveState98.Identity || !NorthbayFirstSaveVertices98.IsMember(file))
+            throw new InvalidDataException("Northbay VTX2 save participant has a different native source.");
+        const string owner = NorthbayFirstSaveVertices98.Owner;
+        if (original is not null)
+            RegisterExact22(file, owner, original, revision, encode);
+        else if (!_participants.TryAdd(file, new(file, owner, SurveyorSaveBytes.Hash(Array.Empty<byte>()),
+            revision, encode, OptionalEmpty98: true)))
+            throw new InvalidOperationException("Northbay VTX2 save participant is already installed.");
     }
 
     private static SurveyorSaveFileEdit? Capture(Participant p)
     {
         long before=p.Revision();byte[] bytes=p.Encode();long after=p.Revision();
         if(before!=after)throw new InvalidOperationException("Original save participant changed during encode: "+p.File);
-        if(p.OptionalNewBookmark98 && bytes.Length==0)return null;
+        if(p.OptionalEmpty98 && bytes.Length==0)return null;
         return new(p.File,p.Owner,p.BaseHash,before,bytes);
     }
     public SurveyorSavePlan Prepare()

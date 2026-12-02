@@ -25,6 +25,7 @@ internal sealed class NorthbayFirstSaveState98
 
     internal IReadOnlyDictionary<uint, NorthbayFirstSaveActor98> Actors { get; }
     internal IReadOnlyDictionary<uint, NorthbayFirstSavePoint98> Points { get; }
+    internal NorthbayFirstSaveVertices98 Vertices { get; }
     internal IReadOnlyList<NorthbayFirstSaveRule98> Rules { get; }
     internal IReadOnlyList<NorthbayFirstSaveLibrary98> Libraries { get; }
     internal IReadOnlyList<NorthbayFirstSaveCommand98> Commands { get; }
@@ -32,7 +33,8 @@ internal sealed class NorthbayFirstSaveState98
 
     private NorthbayFirstSaveState98(Dictionary<uint, NorthbayFirstSaveActor98> actors,
         Dictionary<uint, NorthbayFirstSavePoint98> points, NorthbayFirstSaveRule98[] rules,
-        NorthbayFirstSaveLibrary98[] libraries, NorthbayFirstSaveCommand98[] commands, NorthbayFirstSaveSetup98 setup)
+        NorthbayFirstSaveLibrary98[] libraries, NorthbayFirstSaveCommand98[] commands, NorthbayFirstSaveSetup98 setup,
+        NorthbayFirstSaveVertices98 vertices)
     {
         Actors = new ReadOnlyDictionary<uint, NorthbayFirstSaveActor98>(actors);
         Points = new ReadOnlyDictionary<uint, NorthbayFirstSavePoint98>(points);
@@ -40,6 +42,7 @@ internal sealed class NorthbayFirstSaveState98
         Libraries = Array.AsReadOnly(libraries);
         Commands = Array.AsReadOnly(commands);
         Setup = setup;
+        Vertices = vertices;
     }
 
     internal static bool Matches(PartitionedNativeProfileImports98.Profile profile) =>
@@ -80,7 +83,8 @@ internal sealed class NorthbayFirstSaveState98
             setup.Rule != 0 || setup.Kuid != rules[0].Kuid || setup.Stage != 3 || !setup.AutomaticDrivers ||
             !setup.ConfigureCamera || config.GetProperty("assignments").GetArrayLength() != 0)
             throw new InvalidDataException("The original Northbay rule and command census differs.");
-        return new(actors, points, rules, libraries, commands, setup);
+        var vertices = NorthbayFirstSaveVertices98.Read(profile, source.GetProperty("vertexState"), points);
+        return new(actors, points, rules, libraries, commands, setup, vertices);
     }
 
     private static Dictionary<uint, NorthbayFirstSaveActor98> ReadActors(
