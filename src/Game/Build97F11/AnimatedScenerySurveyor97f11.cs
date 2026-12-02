@@ -10,8 +10,11 @@ namespace TrainzLab.Engine
 #if TRAINZLAB_SURVEYOR_90S1
     internal sealed record SurveyorSceneryPart97f11(bool Night, Matrix4 Base, Matrix4[]? Frames, float Fps, bool Loop)
     {
+        internal ClassicSceneryBone98? Kin98 { get; init; }
+
         internal Matrix4 Draw(Matrix4 placement, double elapsed)
         {
+            if (Kin98 is { } kin) return kin.Pose(elapsed) * placement;
             if (Frames is not { Length: > 0 } frames) return placement;
             int frame = Loop ? (int)(elapsed * Fps % frames.Length) : 0;
             return frames[frame] * placement;
@@ -19,7 +22,7 @@ namespace TrainzLab.Engine
 
         internal bool SameAnimation(SurveyorSceneryPart97f11 other)
         {
-            if (Night != other.Night || Loop != other.Loop ||
+            if (!Equals(Kin98, other.Kin98) || Night != other.Night || Loop != other.Loop ||
                 BitConverter.SingleToInt32Bits(Fps) != BitConverter.SingleToInt32Bits(other.Fps)) return false;
             return Frames is null ? other.Frames is null : other.Frames is not null &&
                 MemoryMarshal.AsBytes(Frames.AsSpan()).SequenceEqual(MemoryMarshal.AsBytes(other.Frames.AsSpan()));
@@ -31,7 +34,7 @@ namespace TrainzLab.Engine
         private readonly Dictionary<int, SurveyorSceneryPart97f11> _surveyedSceneryParts97f11 = new();
         internal double SceneryAnimationElapsed97f11 { get; private set; }
         internal sealed record EditorAnimation97f11(SceneryBatch Batch, int Slot, MeshData Mesh,
-            Matrix4 Placement, SurveyorSceneryPart97f11 Part);
+            Matrix4 Placement, SurveyorSceneryPart97f11 Part, double StartTime = 0);
         internal IReadOnlyList<EditorAnimation97f11> SurveyorAnimations97f11 { get; set; } = [];
 
         internal SurveyorSceneryPart97f11? SurveyorSceneryPartAt97f11(int placement)
@@ -45,7 +48,7 @@ namespace TrainzLab.Engine
             SceneryAnimationElapsed97f11 = elapsed;
             foreach (var entry in SurveyorAnimations97f11)
             {
-                Matrix4 model = entry.Part.Draw(entry.Placement, elapsed);
+                Matrix4 model = entry.Part.Draw(entry.Placement, elapsed - entry.StartTime);
                 entry.Batch.Models[entry.Slot] = model;
                 (entry.Batch.WorldMin[entry.Slot], entry.Batch.WorldMax[entry.Slot]) =
                     TransformAabb(entry.Mesh.AabbMin, entry.Mesh.AabbMax, model);

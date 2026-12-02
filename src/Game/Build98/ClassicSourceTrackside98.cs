@@ -80,7 +80,8 @@ public static partial class ClassicSourceGroundTextures98
             }
 
             var label = isSignal ? ReadSignalNameStyle98(config, binary) : null;
-            float offset = Number(config.GetValueOrDefault("trackside"), "trackside");
+            // ANG1 0x4bcb64 supplies zero when the trackside offset is absent.
+            float offset = config.TryGetValue("trackside", out var authoredOffset) ? Number(authoredOffset, "trackside") : 0f;
             float? speed = null;
             if (hasSpeed)
             {

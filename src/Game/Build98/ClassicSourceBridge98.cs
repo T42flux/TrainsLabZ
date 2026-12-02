@@ -81,7 +81,9 @@ public static partial class ClassicSourceGroundTextures98
             if (endLength < 0f)
                 throw new InvalidDataException("Classic bridge endlength cannot be negative.");
             float bendy = RawSpline.Number(config.GetValueOrDefault("bendy", 1), "bendy");
-            Default("repeats", 1f);
+            // BridgeSpec calls the original TrackSpec reader, which normalizes zero repeats to one.
+            if (config.TryGetValue("repeats", out var repeats) && RawSpline.Number(repeats, "repeats") is not (0f or 1f))
+                throw new InvalidDataException("Classic bridge field requires its own runtime support: repeats");
             Default("carrate", 0f);
             Default("light", 1f);
             bool? castsShadows = null;

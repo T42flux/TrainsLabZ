@@ -79,7 +79,12 @@ public static partial class ClassicSourceGroundTextures98
             bool explicitNonRail = config.ContainsKey("istrack") && !rail;
             bool legacyNonRailBody = !modern && !table && explicitNonRail && rigidBody is not null;
             bool river = explicitNonRail && !road && normalizedType == "river";
-            if (normalizedType is "bridge" or "bridges" or "tunnel" or "tunnels" || rail && road)
+            // The legacy Tunnel type label can accompany an ordinary TrackSpec. Runtime class comes from its flags.
+            bool legacyTunnelLabel = normalizedType == "tunnel" && legacyNonRailBody &&
+                config.ContainsKey("isroad") && Integer(config, "isroad") is 0 or 1 &&
+                config.TryGetValue("bendy", out var tunnelBend) && Number(tunnelBend, "bendy") == 1f &&
+                initiator is null && divider is null && terminator is null;
+            if ((normalizedType is "bridge" or "bridges" or "tunnel" or "tunnels") && !legacyTunnelLabel || rail && road)
                 throw new InvalidDataException("A compound or conflicting Classic spline declaration requires its own runtime support.");
             string? splineClass = (rail, road, normalizedType) switch
             {

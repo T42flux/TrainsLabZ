@@ -125,6 +125,10 @@ def verify_blob_inventory(package, rows):
 
 
 def verify_android(root, candidate, stage, runtime, files):
+    prepared = candidate / "prepare-receipt.json"
+    if prepared.is_file():
+        check("privateRoutePairReceiptSha256" not in read(prepared),
+              "A private Android route-pair candidate cannot be exported")
     signed_dir = candidate / "signed-r1"
     apk = signed_dir / f"{PACKAGE}-Signed.apk"
     readback = candidate / "readback-r1/result.json"

@@ -278,6 +278,10 @@ public static partial class AssetLoader
             if (localMeshes.Count == 0 || localMeshes.Any(m => (uint)m.MaterialId >= (uint)localMaterials.Count ||
                 m.Vertices.Any(v => !float.IsFinite(v))))
                 throw new InvalidDataException("Invalid add-on mesh payload.");
+#if TRAINZLAB_SURVEYOR_90S1
+            HashSet<int>? nightScenery = null;
+            Dictionary<int, ClassicSceneryBone98>? sceneryRigs = null;
+#endif
             if (kind == "scenery")
             {
                 float rotation = row.GetProperty("rotationRadians").GetSingle();
@@ -285,7 +289,8 @@ public static partial class AssetLoader
                     throw new InvalidDataException("Invalid scenery rotation step.");
 #if TRAINZLAB_SURVEYOR_90S1
                 // Claude, 2 Dec 2026: validate imported night parts and SoundScripts before any shared state changes.
-                LocalNightParts98(row, localMeshes.Count);
+                nightScenery = LocalNightParts98(row, localMeshes.Count);
+                sceneryRigs = ReadLocalSceneryAnimation98(row, root, key, localMeshes.Count, nightScenery);
                 ReadLocalScenerySound98(row, root, key);
                 var smoke = ClassicSourceGroundTextures98.RawScenerySmoke98.ReadInstalled(row, key);
                 var sceneryName = ClassicSceneryActorNames98.ReadPortable(row);
@@ -336,7 +341,7 @@ public static partial class AssetLoader
 #if TRAINZLAB_SURVEYOR_90S1
             if (kind == "scenery")
             {
-                BindLocalNightScenery98(row, key, loaded, meshes);
+                BindLocalAnimatedScenery98(nightScenery, sceneryRigs, key, loaded, meshes);
                 BindLocalScenerySound98(row, root, key, loaded);
             }
             if (localJunction)

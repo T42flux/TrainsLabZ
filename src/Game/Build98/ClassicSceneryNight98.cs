@@ -19,7 +19,7 @@ public static partial class ClassicSourceGroundTextures98
 {
     internal static class RawSceneryNight98
     {
-        internal sealed record Declaration(string Mode, IReadOnlyList<string> References);
+        internal sealed record Declaration(string Mode, IReadOnlyList<string> References, string? LegacyAlias = null);
 
         internal static readonly Declaration None = new("none", []);
 
@@ -30,9 +30,7 @@ public static partial class ClassicSourceGroundTextures98
                 throw new InvalidDataException("Classic scenery night mode requires its own runtime support: " + mode);
             if (mode == "none") return None;
             var references = new List<string>();
-            bool legacy = config.ContainsKey("night");
-            if (legacy)
-                references.Add(Reference(config, "night"));
+            string? legacy = config.ContainsKey("night") ? Reference(config, "night") : null;
             if (config.GetValueOrDefault("mesh-table") is { } table)
             {
                 if (table is not Dictionary<string, object> slots)
@@ -40,8 +38,6 @@ public static partial class ClassicSourceGroundTextures98
                 foreach (var (slot, value) in slots)
                 {
                     if (value is not Dictionary<string, object> mesh || !mesh.ContainsKey("night-mesh-base")) continue;
-                    if (legacy)
-                        throw new InvalidDataException("Classic scenery declares both a legacy night mesh and a mesh-table night slot.");
                     if (mesh.Keys.FirstOrDefault(key => key is not ("mesh" or "night-mesh-base")) is { } extra)
                         throw new InvalidDataException($"Classic scenery night slot {slot} field requires its own runtime owner: {extra}");
                     string? name = Text(mesh, "night-mesh-base");
@@ -52,11 +48,18 @@ public static partial class ClassicSourceGroundTextures98
                     references.Add(Reference(mesh, "mesh"));
                 }
             }
+            if (references.Count == 0 && legacy is not null)
+            {
+                references.Add(legacy);
+                legacy = null;
+            }
+            if (legacy is not null && references.Count != 1)
+                throw new InvalidDataException("Classic scenery legacy night reference cannot identify a single linked slot.");
             // ANG1 0x50c888 skips each mesh-table slot without an authored night parent.
             // A linked home scenery mesh with no night slot continues to draw its ordinary parts.
             if (references.Count == 0 && !(allowUnlinkedHome && (mode is "home" or "Home" or "HOME")))
                 throw new InvalidDataException("Classic scenery night mode has no authored night mesh.");
-            return new(mode, references);
+            return new(mode, references, legacy);
         }
 
         private static string Reference(Dictionary<string, object> row, string field) =>
@@ -92,20 +95,18 @@ public static partial class AssetLoader
     }
 
     /// <summary>
-    /// Binds an imported scenery package's night parts to the same owner installed scenery uses
-    /// (<see cref="LocalKuidAddons98.NightScenery98"/>), which Surveyor and the Driver projection already draw by the
-    /// environment's night state. Called after the package meshes join the scene, once the row has been validated.
+    /// Binds validated imported scenery parts to the installed Surveyor and Driver resource.
     /// </summary>
-    private static void BindLocalNightScenery98(JsonElement row, SurveyorNativeKuid key, LocalKuidAddons98 loaded,
-        List<MeshData> meshes)
+    private static void BindLocalAnimatedScenery98(HashSet<int>? night, Dictionary<int, ClassicSceneryBone98>? rigs,
+        SurveyorNativeKuid key, LocalKuidAddons98 loaded, List<MeshData> meshes)
     {
+        if (night is null && rigs is null) return;
         var entry = loaded.Scenery[key];
-        if (LocalNightParts98(row, entry.Meshes.Length) is not { } night) return;
         var parts = entry.Meshes.Select(mesh => (mesh, meshes[mesh], Matrix4.Identity)).ToArray();
-        var animations = entry.Meshes.Select((_, index) => new SurveyorSceneryPart97f11(night.Contains(index),
-            Matrix4.Identity, null, 0, false)).ToArray();
+        var animations = entry.Meshes.Select((_, index) => new SurveyorSceneryPart97f11(night?.Contains(index) == true,
+            Matrix4.Identity, null, 0, false) { Kin98 = rigs?.GetValueOrDefault(index) }).ToArray();
         var resource = SurveyorS1Resource.FromScenePrototype97(key, entry.Name, entry.YawStep, parts, animations);
-        resource.BindAnimatedParts97f11(animations);
+        resource.BindAnimatedParts97f11(animations, previewBindPose98: rigs is not null);
         loaded.NightScenery98.Add(key, resource);
     }
 #endif

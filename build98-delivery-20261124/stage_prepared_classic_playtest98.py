@@ -66,7 +66,7 @@ def link_route_member(source, target):
     return False
 
 
-def stage(stock, output, plans):
+def stage(stock, output, plans, *, seal_android_content=False):
     stock, output = stock.resolve(strict=True), output.absolute()
     output = output.parent.resolve(strict=True) / output.name
     if output.exists() or output.is_relative_to(stock):
@@ -223,6 +223,11 @@ def stage(stock, output, plans):
                        freeDriveMarkers=free_drive,
                        stockHardlinks=links, routeHardlinks=route_links, routeCopies=len(additions) - route_links,
                        routeCopyBytes=route_copy_bytes, kuidPackages=sorted(archives))
+        if seal_android_content:
+            route_members = {relative.as_posix(): sha(source) for relative, source in additions.items()}
+            route_members.update({relative: pins["stageSha256"] for relative, pins in editor_receipts.items()})
+            route_members.update(free_drive)
+            receipt["androidMembers"] = dict(sorted(route_members.items()))
         (pending / "local-playtest-receipt.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
         (pending / "RunLocalPlaytest.cmd").write_text(
             '@echo off\ncall "%~dp0Run.cmd" --state-dir "%~dp0playtest-state" %*\n', encoding="ascii")
@@ -235,5 +240,14 @@ if __name__ == "__main__":
     parser.add_argument("stock", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("plans", type=Path, nargs="+")
+    parser.add_argument("--seal-android-content", action="store_true",
+                        help="Hash every prepared deployment member for an explicit private Android preview.")
     args = parser.parse_args()
-    print(json.dumps(stage(args.stock, args.output, args.plans)))
+    receipt = stage(args.stock, args.output, args.plans, seal_android_content=args.seal_android_content)
+    if args.seal_android_content:
+        pins = {key: value for key, value in receipt.items() if key != "androidMembers"}
+        pins["androidMemberCount"] = len(receipt["androidMembers"])
+        pins["receiptSha256"] = sha(args.output / "local-playtest-receipt.json")
+        print(json.dumps(pins))
+    else:
+        print(json.dumps(receipt))
