@@ -907,6 +907,20 @@ def has_bridge_road_alias(assets, installed):
         return False
 
 
+def stored_addon_keys(index):
+    if index.get("schema") != SCHEMA or not isinstance(index.get("assets"), list):
+        raise ValueError("Invalid or incompatible local add-on index")
+    return {checked_key(record["user"], record["content"], record["version"]) for record in index["assets"]}
+
+
+def legacy_index_paths(state, user_data, *, include_legacy):
+    old_root = legacy_root(state) if include_legacy else None
+    paths = [user_data / "local" / "addons" / "index.json"]
+    if old_root is not None:
+        paths.append(old_root / "addons" / "index.json")
+    return paths
+
+
 def prepared_vehicle_dependency_keys(user_data):
     store = user_data / "local" / "vehicles"
     if not store.is_dir() or reparse(store):
@@ -948,7 +962,13 @@ def add_sources(paths, state, assets, *, include_legacy=True, dependency_state=N
     known = installed_keys(assets)
     aliases = {(-1, 100614, 127)} if has_bridge_road_alias(assets, known) else set()
     user_data = data_root(state)
-    vehicle_keys = prepared_vehicle_dependency_keys(data_root(dependency_state) if dependency_state else user_data)
+    reference_data = data_root(dependency_state) if dependency_state else user_data
+    provided = prepared_vehicle_dependency_keys(reference_data)
+    if dependency_state is not None:
+        for path in [reference_data / "assets-index.json",
+                     *legacy_index_paths(dependency_state, reference_data, include_legacy=True)]:
+            if path.is_file():
+                provided.update(stored_addon_keys(json.loads(path.read_bytes())))
     addons = user_data / "local"
     addons.mkdir(parents=True, exist_ok=True)
     result = []
@@ -956,17 +976,10 @@ def add_sources(paths, state, assets, *, include_legacy=True, dependency_state=N
         index_path = user_data / "assets-index.json"
         previous = index_path.read_bytes() if index_path.is_file() else None
         index = json.loads(previous) if previous else {"schema": SCHEMA, "assets": []}
-        installed_indexes = [index]
-        old_root = legacy_root(state) if include_legacy else None
-        for legacy_path in [addons / "addons" / "index.json"] + (
-                [old_root / "addons" / "index.json"] if old_root else []):
+        known.update(stored_addon_keys(index))
+        for legacy_path in legacy_index_paths(state, user_data, include_legacy=include_legacy):
             if legacy_path.is_file():
-                installed_indexes.append(json.loads(legacy_path.read_bytes()))
-        for installed in installed_indexes:
-            if installed.get("schema") != SCHEMA or not isinstance(installed.get("assets"), list):
-                raise ValueError("Invalid or incompatible local add-on index")
-            for record in installed["assets"]:
-                known.add(checked_key(record["user"], record["content"], record["version"]))
+                known.update(stored_addon_keys(json.loads(legacy_path.read_bytes())))
         batch = {}
         for source in selected_sources(paths, scope, result):
             record = {"source": source.origin, "kuid": label(source.key)}
@@ -987,7 +1000,7 @@ def add_sources(paths, state, assets, *, include_legacy=True, dependency_state=N
         def exclude_missing(candidates):
             while True:
                 changed = False
-                available = dependency_keys(known | vehicle_keys, candidates) | aliases
+                available = dependency_keys(known | provided, candidates) | aliases
                 for key, options in list(candidates.items()):
                     viable = []
                     for option in options:
@@ -1040,7 +1053,7 @@ def add_sources(paths, state, assets, *, include_legacy=True, dependency_state=N
                     record.update(status="conversion-failed", reason=str(error) or type(error).__name__)
 
         selected = exclude_missing(valid)
-        available = dependency_keys(known | vehicle_keys, selected) | aliases
+        available = dependency_keys(known | provided, selected) | aliases
         for key in sorted(selected):
             first, *duplicates = selected[key]
             for _, _, record in duplicates:
@@ -1142,7 +1155,7 @@ def package_sources(paths, assets, target, *, directory=False, dependency_state=
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--state-dir", type=Path,
-                        help="Game state directory. With package export, read installed prepared vehicle dependencies from this state.")
+                        help="Game state directory. With package export, read installed dependencies from this state.")
     parser.add_argument("--assets", type=Path, default=LAB / "assets",
                         help="Installed game asset root used to check KUID conflicts and dependencies")
     portable = parser.add_mutually_exclusive_group()

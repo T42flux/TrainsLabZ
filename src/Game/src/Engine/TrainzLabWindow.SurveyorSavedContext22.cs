@@ -38,8 +38,8 @@ public sealed partial class TrainzLabWindow
         bool routeOnly98=SurveyorNorthbayRouteOnly98.Matches(authoring93);
         if (highlandCheckpoint)
         {
-            if (expectedManifest is null || sessionScope != true || recovery93 is not null ||
-                !HighlandEditorCheckpoint98.Matches(authoring93))
+            if (expectedManifest is null || sessionScope is not bool highlandScope || recovery93 is not null ||
+                !HighlandEditorCheckpoint98.Matches(authoring93, highlandScope))
                 throw new InvalidDataException("The Highland editor checkpoint identifies a different editor document.");
         }
         else if (expectedManifest is not null && !routeOnly98)

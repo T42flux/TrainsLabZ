@@ -115,7 +115,7 @@ public sealed class ImportedContentInventory98
 
     private static string Section(string kind, bool powered) => kind switch
     {
-        "map" => "Routes", "profile" => "Sessions", "traincar" => powered ? "Locomotives" : "Trains",
+        "map" => "Routes", "profile" => "Sessions", "traincar" => powered ? "Locomotives" : "Trains", "consist" => "Trains",
         "track" => "Splines", "scenery" => "Objects", _ => "Assets"
     };
 
@@ -132,11 +132,22 @@ public sealed class ImportedContentInventory98
                 var key = AssetLoader.ImportedContentKey98(entry);
                 if (items.ContainsKey(key) || builtIn.Contains(key)) return;
                 string kind = Text(entry, "kind");
-                if (kind is not ("scenery" or "track" or "groundtexture")) return;
+                if (kind is not ("scenery" or "track" or "groundtexture" or "consist")) return;
                 string original = Path.Combine(local, AssetLoader.ImportedContentOriginal98(key));
                 string converted = Path.Combine(local, "converted", FormattableString.Invariant($"{key.User}-{key.Content}-{key.Version}"));
                 string config = Path.Combine(original, "config.chump"), configText = Path.Combine(original, "config.txt");
                 if (!File.Exists(config) && !File.Exists(configText)) return;
+                var refs = entry.GetProperty("dependencies").EnumerateArray()
+                    .Select(value => AssetLoader.ImportedContentKey98(value.GetString())).Distinct().ToDictionary(id => id);
+                if (kind == "consist")
+                {
+                    var consist = AssetLoader.ReadLocalConsist98(original, converted, key, Text(entry, "name"), refs.Keys);
+                    items.Add(key, new(key, consist.Name, kind, checked(TreeSize(original) + TreeSize(converted)), null, null, refs)
+                    {
+                        InstalledUtc = File.GetCreationTimeUtc(converted)
+                    });
+                    return;
+                }
                 using var asset = JsonDocument.Parse(PreparedLocalVehicleStore98.Read(Path.Combine(converted, "asset.json"), 4 * 1024 * 1024));
                 var row = asset.RootElement;
                 if (Text(row, "kind") != kind || Text(row, "name") != Text(entry, "name")) return;
@@ -154,8 +165,6 @@ public sealed class ImportedContentInventory98
                     size = checked(size + MemberSize(texture, Path.GetFileNameWithoutExtension(texture)));
                     if (kind == "groundtexture") thumbnail ??= texture;
                 }
-                var refs = entry.GetProperty("dependencies").EnumerateArray()
-                    .Select(value => AssetLoader.ImportedContentKey98(value.GetString())).Distinct().ToDictionary(id => id);
                 string description = native is not null ? Description(native) : "";
                 items.Add(key, new(key, Text(row, "name"), kind, size, thumbnail, model, refs)
                 {
@@ -343,7 +352,7 @@ public sealed class ImportedContentInventory98
             .Distinct().ToDictionary(key => key);
     }
 
-    private static SurveyorNativeConfig ConfigContainer(SurveyorNativeConfigField field)
+    internal static SurveyorNativeConfig ConfigContainer(SurveyorNativeConfigField field)
     {
         // Reuse the original chump field parser for the bounded table payload.
         var envelope = new byte[16 + field.Value.Length];

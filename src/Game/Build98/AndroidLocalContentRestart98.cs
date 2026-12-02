@@ -14,17 +14,24 @@ public static partial class AssetLoader
     // The Android Activity calls this once before creating a fresh game host. Route loads on
     // that host only read the published index, even if the document picker has queued more work.
     public static void ApplyAndroidLocalContentAtStartup98(string assets, string state)
+        => ApplyLocalContentAtStartup98(assets, state, applyAndroidRemovals: true);
+
+    internal static void ApplyDesktopLocalContentAtStartup98(string assets, string? state)
+        => ApplyLocalContentAtStartup98(assets, UserSessionSourceCoordinator93.StateRoot(state), applyAndroidRemovals: false);
+
+    private static void ApplyLocalContentAtStartup98(string assets, string state, bool applyAndroidRemovals)
     {
         var result = new LocalKuidAddons98();
         try
         {
             string userData = PlayerDataLayout98.UserData(state);
-            string removals = AndroidRemovalsDirectory98(userData);
+            string? removals = applyAndroidRemovals ? AndroidRemovalsDirectory98(userData) : null;
             if (!Directory.Exists(Path.Combine(userData, "editing", "kuid-inbox")) && !Directory.Exists(removals)) return;
             string legacy = Path.Combine(PlayerDataLayout98.LocalAddons(state), "index.json");
             string index = PlayerDataLayout98.LocalIndex(state);
             AdmitLocalKuidInbox98(assets, userData, legacy, index, result, new(StringComparer.Ordinal), null, startup: true);
-            if (Directory.Exists(removals)) ApplyAndroidLocalRemovals98(state, userData, removals, legacy, index, result);
+            if (removals is not null && Directory.Exists(removals))
+                ApplyAndroidLocalRemovals98(state, userData, removals, legacy, index, result);
         }
         catch (Exception error) when (LocalAddonDataError98(error))
         {

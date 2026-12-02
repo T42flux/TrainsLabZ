@@ -273,10 +273,10 @@ public sealed partial class TrainzLabWindow
                 ReopenSurveyorBundleScoped98(saved.Path, false, saved.ManifestSha256);
                 return;
             }
-            bool highlandEdit = editSession && !routes && HighlandEditorCheckpoint98.Matches(session);
-            if (highlandEdit && HighlandEditorCheckpoint98.Read(_options.StateDir) is { } highland)
+            bool highlandEdit = (routes || editSession) && HighlandEditorCheckpoint98.Matches(session);
+            if (highlandEdit && HighlandEditorCheckpoint98.ReadScoped(_options.StateDir, !routes) is { } highland)
             {
-                ReopenSurveyorBundleWithCheckpoint98(highland.Path, true, highland.ManifestSha256, highlandCheckpoint: true);
+                ReopenSurveyorBundleWithCheckpoint98(highland.Path, !routes, highland.ManifestSha256, highlandCheckpoint: true);
                 return;
             }
             var content = ReadSurveyorContent90(session, true, out var verifiedBundle);
@@ -573,20 +573,20 @@ public sealed partial class TrainzLabWindow
     private void SaveSurveyorCopy90() => SaveSurveyorCopy98();
 
     private bool IsHighlandEditorCheckpoint98() =>
-        _surveyorCurrentContent90 is { SessionScope: true, HighlandCheckpoint98: true } &&
+        _surveyorCurrentContent90 is { HighlandCheckpoint98: true } &&
         _surveyorEditor90 is { HighlandRetainedRuleRows98: not null } &&
         HighlandEditorCheckpoint98.Matches(_surveyorSceneSession90);
 
-    private sealed record PendingHighlandCheckpoint98(string Envelope, string Manifest, long Generation);
+    private sealed record PendingHighlandCheckpoint98(string Envelope, string Manifest, long Generation, bool SessionScope);
     private PendingHighlandCheckpoint98? _pendingHighlandCheckpoint98;
 
     private string PublishHighlandCheckpoint98(PendingHighlandCheckpoint98 pending, bool retry)
     {
-        HighlandEditorCheckpoint98.Write(_options.StateDir, pending.Envelope, pending.Manifest, retry);
+        HighlandEditorCheckpoint98.WriteScoped(_options.StateDir, pending.Envelope, pending.Manifest, retry, pending.SessionScope);
         _surveyorEditor90!.SetHighlandCheckpointPublicationPending98(false);
         _pendingHighlandCheckpoint98 = null;
         _svLatestManualSave98 = null;
-        _shellMessage = "Steaming Chips editor session saved.";
+        _shellMessage = pending.SessionScope ? "Steaming Chips editor session saved." : "Highland Valley Industries route saved.";
         return pending.Envelope;
     }
 
@@ -596,7 +596,9 @@ public sealed partial class TrainzLabWindow
         {
             var desktop=_surveyorDesktop90??throw new InvalidOperationException("No editor to save.");
             bool highland = IsHighlandEditorCheckpoint98();
-            if (highland && _pendingHighlandCheckpoint98 is { } pending && desktop.CanReuseManualSave98(pending.Generation))
+            bool sessionScope = _surveyorCurrentContent90?.SessionScope == true;
+            if (highland && _pendingHighlandCheckpoint98 is { } pending && pending.SessionScope == sessionScope &&
+                desktop.CanReuseManualSave98(pending.Generation))
                 return PublishHighlandCheckpoint98(pending, retry: true);
             RefreshSurveyorMinimaps96(); // build96
             string parent=Path.Combine(PlayerDataLayout98.LocalRoutes(_options.StateDir), "surveyor");Directory.CreateDirectory(parent);
@@ -612,7 +614,7 @@ public sealed partial class TrainzLabWindow
             if (highland)
             {
                 var checkpoint = new PendingHighlandCheckpoint98(receipt.Destination, receipt.EnvelopeManifestSha25698!,
-                    _surveyorEditor90!.ManualSaveGeneration93);
+                    _surveyorEditor90!.ManualSaveGeneration93, sessionScope);
                 _pendingHighlandCheckpoint98 = checkpoint;
                 _surveyorEditor90.SetHighlandCheckpointPublicationPending98(true);
                 return PublishHighlandCheckpoint98(checkpoint, retry: false);

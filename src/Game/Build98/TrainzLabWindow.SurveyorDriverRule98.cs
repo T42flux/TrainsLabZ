@@ -17,6 +17,17 @@ public sealed partial class TrainzLabWindow
         string path=Path.Combine(_options.AssetsDir,"ui","profile-rules","driver-commands.json");
         var rows=JsonSerializer.Deserialize<DriverRuleAsset98[]>(File.ReadAllBytes(path))
             ?? throw new InvalidDataException("The original Driver Command query is missing.");
+        if (rule.Kuid == HighlandRetainedDriverCommands98.Asset && HighlandRetainedSessionRules98.Applies(draft.Snapshot()))
+        {
+            _ = TrainzLab.Assets.PreparedLocalVehicleStore98.Read(Path.Combine(_options.AssetsDir, "ui", HighlandRetainedDriverCommands98.HaltIcon),
+                1024 * 1024, HighlandRetainedDriverCommands98.HaltIconSha);
+            rows = rows.Where(row => HighlandRetainedDriverCommands98.Contains(row.Key, row.Version))
+                .Append(new(HaltTrain98.Asset, 0, HaltTrain98.MenuLabel, HighlandRetainedDriverCommands98.HaltIcon, false))
+                .OrderBy(row => row.Title, StringComparer.OrdinalIgnoreCase).ToArray();
+            if (rows.Length != HighlandRetainedDriverCommands98.Count ||
+                rows.Select(row => row.Key).Distinct(StringComparer.Ordinal).Count() != rows.Length)
+                throw new InvalidDataException("The exact Highland Driver Command palette is incomplete.");
+        }
         var used=SurveyorAuthoring93.DecodeDriverCommands98(rule.Instance.GetProperty("commands")).ToList();
         var modified=rule.Instance.GetProperty("drivercommandrule.modified");
         if(used.Count==0&&modified[0].GetInt32()==0)

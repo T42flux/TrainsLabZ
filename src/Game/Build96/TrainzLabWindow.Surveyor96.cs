@@ -404,7 +404,7 @@ public sealed partial class TrainzLabWindow
             if (IsHighlandEditorCheckpoint98())
             {
                 if (SaveSurveyorCopy98() is not null)
-                    _shellMessage = "Steaming Chips editor session saved. " + HighlandEditorCheckpoint98.DriverUnavailable;
+                    _shellMessage += " " + HighlandEditorCheckpoint98.DriverUnavailable;
                 return;
             }
             var previous=_svLatestManualSave98;

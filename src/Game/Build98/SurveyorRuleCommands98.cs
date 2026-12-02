@@ -44,7 +44,7 @@ public sealed partial class SurveyorAuthoring93
         }
     }
 
-    private static void ValidateDriverCommandSoup98(JsonElement before,JsonElement after)
+    internal static void ValidateDriverCommandSoup98(JsonElement before,JsonElement after)
     {
         if(before.GetRawText()==after.GetRawText())return;
         _=DecodeDriverCommands98(after);
@@ -58,12 +58,23 @@ public sealed partial class SurveyorAuthoring93
     internal void SetDriverRuleCommands98(string sourceKey,IReadOnlyList<DriverCommandKey98> commands)
     {
         Permit(SurveyorScope93.Session);
-        var graph=RequireRuleAdmission93();
-        var node=graph.Nodes.Single(row=>row.SourceKey==sourceKey);
-        if(SurveyorRuleStructure93.DescribeTemplate98(graph,node).GetProperty("resolvedScriptAsset").GetString()!="-3:10057:0")
-            throw new InvalidOperationException("Only Driver Command uses the editable command list.");
+        bool highland = HighlandRetainedSessionRules98.Applies(_document);
+        int index;
+        if (highland)
+        {
+            index = Array.FindIndex(_document.Rules, rule => rule.SourceKey == sourceKey && rule.Kuid == HighlandRetainedDriverCommands98.Asset);
+            if (index < 0) throw new InvalidOperationException("Select the original Highland Driver Command rule.");
+        }
+        else
+        {
+            var graph=RequireRuleAdmission93();
+            var node=graph.Nodes.Single(row=>row.SourceKey==sourceKey);
+            if(SurveyorRuleStructure93.DescribeTemplate98(graph,node).GetProperty("resolvedScriptAsset").GetString()!="-3:10057:0")
+                throw new InvalidOperationException("Only Driver Command uses the editable command list.");
+            index = node.RuntimeIndex;
+        }
         ValidateDriverCommandKeys98(commands);
-        var rule=_document.Rules[node.RuntimeIndex];
+        var rule=_document.Rules[index];
         var oldCommands=rule.Instance.GetProperty("commands");
         var nextCommands=new JsonObject();
         for(int i=0;i<commands.Count;i++)
@@ -83,7 +94,8 @@ public sealed partial class SurveyorAuthoring93
         ValidatePropertyShape(beforeModified,modified);
         properties["drivercommandrule.modified"]=new JsonArray(1);
         var rules=_document.Rules.ToArray();
-        rules[node.RuntimeIndex]=rule with{Instance=JsonSerializer.SerializeToElement(properties)};
+        rules[index]=rule with{Instance=JsonSerializer.SerializeToElement(properties)};
+        if (highland) HighlandRetainedSessionRules98.Validate(rule, rules[index]);
         Commit(_document with{Rules=rules},"Edit available Driver Commands");
     }
 }

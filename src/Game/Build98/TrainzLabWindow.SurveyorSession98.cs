@@ -60,12 +60,12 @@ public sealed partial class TrainzLabWindow
     // The limits and serialized tags are defined by the installed GSL rule classes.
     private static RuleProperty98[] SessionRuleProperties98(string identity) => identity switch
     {
-        "-3:10089:0" =>
+        "-3:10089:0" or HighlandRetainedSessionRules98.WeatherAsset =>
         [
             new("weatherrule.type","weather_cond_name",7,"weather_list_"),
             new("weatherrule.changeability","weather_chng_name",2,"changeability_list_")
         ],
-        "-3:10113:0" =>
+        "-3:10113:0" or HighlandRetainedSessionRules98.TimeAsset =>
         [
             new("timeraterule.hour","time_hour_name",23),
             new("timeraterule.mins","time_mins_name",59),
@@ -657,7 +657,8 @@ public sealed partial class TrainzLabWindow
             var textChanges=new Dictionary<string,string>(StringComparer.Ordinal);
             var page=NewSurveyorDialog96("Properties");
             page.RuleBehind98=profile;
-            page.RuleBlackText98=identity is "-3:10089:0" or "-16:10212:0" or "-16:2033:0" or "-3:10299:0" or "-18:1201:0";
+            page.RuleBlackText98=identity is "-3:10089:0" or HighlandRetainedSessionRules98.WeatherAsset or "-16:10212:0" or
+                "-16:2033:0" or "-3:10299:0" or "-18:1201:0";
             page.Hidden.UnionWith(["LYRL","LYRS","EDGS"]);
             SetText96(page,"NAME",title);
             page.Cancel=RestoreProfile;
@@ -753,8 +754,8 @@ public sealed partial class TrainzLabWindow
                 }
                 page.RuleParagraphs98=identity switch
                 {
-                    "-3:10089:0" => [Weather("description_text","type")],
-                    "-3:10113:0" => [Clock("description")],
+                    "-3:10089:0" or HighlandRetainedSessionRules98.WeatherAsset => [Weather("description_text","type")],
+                    "-3:10113:0" or HighlandRetainedSessionRules98.TimeAsset => [Clock("description")],
                     "122381:10016:1" => [Paragraph("description",Field("time"),Field("variation"))],
                     "122381:10008:2" => [Paragraph("description",Field("time"))],
                     "-3:10200:0" => Penalty(),
@@ -873,7 +874,13 @@ public sealed partial class TrainzLabWindow
         profile.Commands["LIST:select"] = () =>
         {
             int row=profile.Choice["LIST"];
-            selected=draft.Snapshot().Rules[visible[row].Index].SourceKey;
+            var rule = draft.Snapshot().Rules[visible[row].Index];
+            selected = rule.SourceKey;
+            if (retainedRules is not null)
+            {
+                if (HighlandRetainedSessionRules98.Editable(rule)) profile.Hidden.Remove("BEDT");
+                else profile.Hidden.Add("BEDT");
+            }
         };
         profile.Commands["BADD"] = () =>
         {
@@ -913,6 +920,22 @@ public sealed partial class TrainzLabWindow
             var document=draft.Snapshot();
             var rule=document.Rules.SingleOrDefault(item=>item.SourceKey==selected);
             if(rule is null)return;
+            if (retainedRules is not null)
+            {
+                if (rule.Kuid == HighlandRetainedSessionRules98.ControlAsset)
+                    EditSurveyorSessionMode98(draft, rule, "Control Type", true, profile, RestoreProfile,
+                        (caption, options, accept, resume, initial) => Choose(caption, options, accept, resume, initial));
+                else if (rule.Kuid == HighlandRetainedSessionRules98.TimeAsset)
+                    EditTypedRule(rule, rule.Kuid, "Time and Rate", SessionRulePropertyStrings98("-3:10113:0") ??
+                        throw new InvalidDataException("The Time and Rate editor strings are missing."));
+                else if (rule.Kuid == HighlandRetainedSessionRules98.WeatherAsset)
+                    EditTypedRule(rule, rule.Kuid, "Weather", SessionRulePropertyStrings98("-3:10089:0") ??
+                        throw new InvalidDataException("The Weather editor strings are missing."));
+                else if (rule.Kuid == HighlandRetainedDriverCommands98.Asset)
+                    EditSurveyorDriverCommands98(draft, rule, "Driver Command", SessionRulePropertyStrings98("-3:10057:0") ??
+                        throw new InvalidDataException("The Driver Command editor strings are missing."), profile, RestoreProfile);
+                return;
+            }
             if(document.RuleGraph is { } graph&&SelectedNode(graph) is { } node&&
                 SurveyorRuleStructure93.DescribeTemplate98(graph,node).TryGetProperty("resolvedScriptAsset",out var identity)&&
                 identity.GetString() is { } key&&art.TryGetValue(key,out var visual))

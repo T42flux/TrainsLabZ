@@ -231,6 +231,16 @@ public sealed partial class SurveyorEditorSession
             _ruleCatalogueBytes93=catalogueBytes;_ruleSourceBytes93=sourceBytes;_ruleRuntimeSession93=runtimeSession;
         }
         else if(saved?.RuleGraph is not null)throw new InvalidDataException("Saved structural edits need their original admitted compiled metadata; preserve the saved envelope.");
+        if (highlandProfile && admittedGraph is null)
+        {
+            original = original with { HighlandEditorSessionScope98 = _allowSession };
+            if (saved is not null)
+            {
+                if (saved.HighlandEditorSessionScope98 is bool savedScope && savedScope != _allowSession)
+                    throw new InvalidDataException("The Highland save belongs to another editor scope.");
+                saved = saved with { HighlandEditorSessionScope98 = _allowSession };
+            }
+        }
         _sourceAuthoringFingerprint93=SurveyorAuthoring93.Hash(JsonSerializer.SerializeToUtf8Bytes(original,SurveyorAuthoring93.Json));
         if(saved is not null)
         {

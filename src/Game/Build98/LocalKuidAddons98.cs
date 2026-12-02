@@ -31,6 +31,7 @@ internal sealed class LocalKuidAddons98
     internal RosworthUkPointMotorResource98? UkPointMotor98 { get; set; }
     internal readonly Dictionary<SurveyorNativeKuid, BlankGroundTexture97f1> Ground = new();
     internal readonly Dictionary<SurveyorNativeKuid, string> GroundNames = new();
+    internal readonly Dictionary<SurveyorNativeKuid, LocalPreparedConsist98> Consists = new();
     internal readonly List<(string Source, string Message, string Detail)> Failures = [];
 }
 
@@ -91,7 +92,15 @@ public static partial class AssetLoader
                         throw new InvalidDataException("Duplicate or null local add-on KUID.");
                     string folder = Path.Combine(root, "converted",
                         FormattableString.Invariant($"{user}-{content}-{version}"));
-                    LoadLocalAddon98(root, folder, key, materials, meshes, textures, splines, ground, loaded);
+                    if (row.TryGetProperty("kind", out var kind) && kind.GetString() == "consist")
+                    {
+                        var dependencies = row.GetProperty("dependencies").EnumerateArray()
+                            .Select(reference => PortableKey98(reference.GetString()));
+                        var consist = ReadLocalConsist98(PortablePath98(root, PortableOriginalFolder98(key)), folder, key,
+                            PreparedLocalVehicleStore98.Text(row, "name"), dependencies);
+                        loaded.Consists.Add(key, consist);
+                    }
+                    else LoadLocalAddon98(root, folder, key, materials, meshes, textures, splines, ground, loaded);
                     seen.Add(key);
                 }
                 catch (Exception e) when (LocalAddonDataError98(e))
@@ -112,7 +121,7 @@ public static partial class AssetLoader
 
     private static bool LocalAddonDataError98(Exception e) => e is IOException or UnauthorizedAccessException
         or JsonException or InvalidDataException or ArgumentException or InvalidOperationException
-        or KeyNotFoundException or FormatException or OverflowException;
+        or KeyNotFoundException or FormatException or OverflowException or NotSupportedException;
 
     private static void LoadLocalAddon98(string root, string folder, SurveyorNativeKuid key,
         List<MaterialData> materials, List<MeshData> meshes,

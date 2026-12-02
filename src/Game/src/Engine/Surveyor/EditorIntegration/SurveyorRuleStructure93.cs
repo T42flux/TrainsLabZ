@@ -247,7 +247,10 @@ public sealed partial class SurveyorAuthoring93
     {
         Permit(SurveyorScope93.Session);
         if(Revision!=baseRevision)throw new InvalidOperationException("The session changed while its dialog was open.");
-        Commit(draft.Snapshot(),"Edit session");
+        var next = draft.Snapshot();
+        if (HighlandRetainedSessionRules98.Applies(_document))
+            ValidateSourceRules(next, _document);
+        Commit(next,"Edit session");
     }
     public string AddRuleFromAdmittedTemplate93(string templateSourceKey,int? parentIndex=null,int childPosition=0)
         => AddRuleFromTemplate98(templateSourceKey,parentIndex,childPosition,null,default);

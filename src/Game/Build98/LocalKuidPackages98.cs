@@ -234,6 +234,12 @@ public static partial class AssetLoader
             foreach (var row in incoming)
             {
                 string converted = PortablePath98(scratch, row.Converted);
+                if (row.Kind == "consist")
+                {
+                    ReadLocalConsist98(PortablePath98(scratch, row.Original), converted, row.Key,
+                        row.IndexRow["name"]!.GetValue<string>(), row.Dependencies);
+                    continue;
+                }
                 var payload = Path.Combine(converted, "asset.json");
                 using (var description = JsonDocument.Parse(File.ReadAllBytes(payload)))
                     if (description.RootElement.GetProperty("kind").GetString() != row.Kind)
@@ -286,7 +292,7 @@ public static partial class AssetLoader
             string original = traincar ? "vehicles/" + leaf : PortableOriginalFolder98(key);
             string converted = traincar ? original : "converted/" + leaf;
             if (row.GetProperty("folder").GetString() != original || row.GetProperty("converted").GetString() != converted ||
-                kind is not ("scenery" or "track" or "groundtexture" or "traincar") || traincar && rows.GetArrayLength() != 1)
+                kind is not ("scenery" or "track" or "groundtexture" or "traincar" or "consist") || traincar && rows.GetArrayLength() != 1)
                 throw new InvalidDataException($"Invalid package paths or kind for {key}.");
             var references = row.GetProperty("dependencies");
             if (references.GetArrayLength() > 4096 || traincar && references.GetArrayLength() != 0)
@@ -326,6 +332,7 @@ public static partial class AssetLoader
         long total = 0;
         var traincar = assets is [{ Kind: "traincar" }] ? assets[0] : null;
         var owned = assets.SelectMany(row => new[] { row.Original, row.Converted }).ToHashSet(StringComparer.Ordinal);
+        var consists = assets.Where(row => row.Kind == "consist").Select(row => row.Converted).ToHashSet(StringComparer.Ordinal);
         foreach (var row in rows.EnumerateObject())
         {
             string name = row.Name;
@@ -346,7 +353,8 @@ public static partial class AssetLoader
                     ? name == "textures/" + hash + ".png"
                     : folder >= 0 && owned.Contains(name[..folder]) &&
                         (!name.StartsWith("converted/", StringComparison.Ordinal) ||
-                         name[(folder + 1)..] is "asset.json" or "meshes.bin");
+                         (consists.Contains(name[..folder]) ? name[(folder + 1)..] == "consist.json" :
+                            name[(folder + 1)..] is "asset.json" or "meshes.bin"));
             if (!allowed || !result.TryAdd(name, (size, hash)))
                 throw new InvalidDataException($"Unexpected or repeated package member {name}.");
         }
@@ -358,10 +366,12 @@ public static partial class AssetLoader
         }
         foreach (var asset in assets)
         {
-            if (!exactNames.Contains(asset.Converted + "/asset.json") ||
-                asset.Kind != "groundtexture" && !exactNames.Contains(asset.Converted + "/meshes.bin") ||
+            bool consist = asset.Kind == "consist";
+            if (!exactNames.Contains(asset.Converted + (consist ? "/consist.json" : "/asset.json")) ||
+                !consist && asset.Kind != "groundtexture" && !exactNames.Contains(asset.Converted + "/meshes.bin") ||
                 !result.Keys.Any(name => name.StartsWith(asset.Original + "/", StringComparison.Ordinal) &&
-                    name[(asset.Original.Length + 1)..].ToLowerInvariant() is "config.txt" or "config.chump"))
+                    (name[(asset.Original.Length + 1)..].Equals("config.chump", StringComparison.OrdinalIgnoreCase) ||
+                     !consist && name[(asset.Original.Length + 1)..].Equals("config.txt", StringComparison.OrdinalIgnoreCase))))
                 throw new InvalidDataException($"Missing original config or converted payload for {asset.Key}.");
         }
         return result;

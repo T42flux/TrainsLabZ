@@ -58,15 +58,23 @@ public sealed partial class SurveyorEditorSession
             actualModels.TryGetValue(Identity(row), out var model) && model.Parts.Count > 0 &&
             model.Spec.Source != "fallback" && model.Spec.Engine is not null && model.Spec.Traincar == model.Kuid).ToArray();
         string path = Path.Combine(_actualScene18.Assets.AssetsDir, "catalog", "quickdrive_consists.json");
-        if (!File.Exists(path)) return;
-        var stock = _installedStockPalette98.GroupBy(Identity, StringComparer.Ordinal)
-            .ToDictionary(group => group.Key, group => group.First().Key, StringComparer.Ordinal);
-        foreach (var source in QuickDriveConsistCatalog.Load(path).Where(row => row.SurveyorOrder >= 0)
-            .OrderBy(row => row.SurveyorOrder))
+        if (File.Exists(path))
         {
-            if (!source.Vehicles.All(vehicle => stock.ContainsKey(vehicle.Kuid))) continue;
-            _installedConsists98.Add(source.Kuid, (source, source.Vehicles.Select(vehicle => stock[vehicle.Kuid]).ToArray()));
+            var stock = _installedStockPalette98.GroupBy(Identity, StringComparer.Ordinal)
+                .ToDictionary(group => group.Key, group => group.First().Key, StringComparer.Ordinal);
+            foreach (var source in QuickDriveConsistCatalog.Load(path).Where(row => row.SurveyorOrder >= 0)
+                .OrderBy(row => row.SurveyorOrder))
+            {
+                if (!source.Vehicles.All(vehicle => stock.ContainsKey(vehicle.Kuid))) continue;
+                _installedConsists98.Add(source.Kuid, (source, source.Vehicles.Select(vehicle => stock[vehicle.Kuid]).ToArray()));
+            }
         }
+        var local = _actualScene18.Assets.LocalAddons98.Consists;
+        if (local.Count == 0) return;
+        var sources = _installedConsists98.Values.Select(row => row.Source.SourceSha256).ToHashSet(StringComparer.Ordinal);
+        foreach (var bound in SurveyorLocalConsistPalette98.Bind(local.Values, _installedStockPalette98, actualModels))
+            if (!sources.Contains(bound.Source.SourceSha256))
+                _installedConsists98.TryAdd(bound.Source.Kuid, bound);
     }
     public IReadOnlyList<NativeTrainStock93> NativeStockPalette93 => _installedStockPalette98;
 

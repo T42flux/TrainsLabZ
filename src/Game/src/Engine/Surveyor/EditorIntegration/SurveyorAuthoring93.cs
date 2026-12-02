@@ -71,7 +71,9 @@ public sealed record SurveyorAuthoringDocument93(string Schema,string RouteId,st
     [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
     SurveyorHighlandRosterEdits98? HighlandRoster98=null,
     [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
-    TrainzLab.Assets.SurveyorHighlandEndpointMove98[]? HighlandEndpoints98=null);
+    TrainzLab.Assets.SurveyorHighlandEndpointMove98[]? HighlandEndpoints98=null,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    bool? HighlandEditorSessionScope98=null);
 
 /// <summary>Single-thread, copy-on-write authoring state. Unknown rule properties
 /// remain intact; preview state is deliberately absent from the persistent DTO.
@@ -144,6 +146,8 @@ public sealed partial class SurveyorAuthoring93
             int ordinal=0;foreach(var rule in rows.EnumerateArray())
             {
                 string script=rule.TryGetProperty("script",out var s)?s.GetString()??"":"";
+                if (script.Length == 0 && HighlandRetainedSessionRules98.Matches(routeId, profileId, sourceSha256))
+                    script = rule.GetProperty("scriptClass").GetString() ?? throw new InvalidDataException("Missing original Highland rule class.");
                 string kuid=rule.TryGetProperty("kuid",out var k)?k.GetString()??"":"";
                 if(!rule.TryGetProperty("instance",out var instance)||instance.ValueKind!=JsonValueKind.Object)
                     throw new InvalidDataException("Source rule has no editable properties object; retain its source rather than dropping it.");
@@ -199,6 +203,8 @@ public sealed partial class SurveyorAuthoring93
         ValidatePropertyShape(original,value);
         var properties=rule.Instance.EnumerateObject().ToDictionary(p=>p.Name,p=>p.Value.Clone(),StringComparer.Ordinal);properties[property]=value.Clone();
         rules[index]=rule with{Instance=JsonSerializer.SerializeToElement(properties)};
+        if (HighlandRetainedSessionRules98.Applies(_document))
+            HighlandRetainedSessionRules98.Validate(rule, rules[index]);
         Commit(_document with{Rules=rules},"Edit source rule property");
     }
     private static void ValidatePropertyShape(JsonElement original,JsonElement value)
@@ -388,6 +394,11 @@ public sealed partial class SurveyorAuthoring93
                 : throw new InvalidDataException("Rule template is absent from source.");
             var rule=actual.Rules[i];
             if(rule.Script!=sourceRule.Script||rule.Kuid!=sourceRule.Kuid||i<original.Rules.Length&&(rule.SourceKey!=sourceRule.SourceKey||rule.SourceOffset!=sourceRule.SourceOffset||rule.SourceRecordId!=sourceRule.SourceRecordId))throw new InvalidDataException("Source rule identity/class changed.");
+            if (HighlandRetainedSessionRules98.Applies(actual))
+            {
+                HighlandRetainedSessionRules98.Validate(sourceRule, rule);
+                continue;
+            }
             var before=sourceRule.Instance.EnumerateObject().ToArray();var after=rule.Instance.EnumerateObject().ToArray();
             string? scalarEditor=sourceRule.Kuid switch
             {
@@ -588,6 +599,10 @@ public sealed partial class SurveyorAuthoring93
     {
         if(value.Schema!=Schema||string.IsNullOrWhiteSpace(value.RouteId)||string.IsNullOrWhiteSpace(value.SessionId)||value.SourceSha256 is null||value.SourceSha256.Length!=64||value.SourceSha256.Any(c=>!Uri.IsHexDigit(c)))throw new InvalidDataException("Invalid source identity/schema.");
         if(value.RouteProperties is null||value.SessionProperties is null||value.Rules is null||value.Markers is null)throw new InvalidDataException("Missing authoring banks.");
+        if (value.HighlandEditorSessionScope98 is not null &&
+            (value.RouteId != HighlandProfile4Placement98.RouteKuid || value.SessionId != HighlandProfile4Placement98.ProfileKuid ||
+             value.SourceSha256 != HighlandProfile4Placement98.ProfileSha))
+            throw new InvalidDataException("The Highland editor scope belongs to its exact authored route and profile.");
         Text(value.RouteProperties.Name,1024);Text(value.RouteProperties.Description,32768);Text(value.SessionProperties.Name,1024);Text(value.SessionProperties.Description,32768);
         value.RouteEnvironment?.Validate();value.SessionEnvironment?.Validate();
         if (value.HighlandEndpoints98 is { } endpoints &&

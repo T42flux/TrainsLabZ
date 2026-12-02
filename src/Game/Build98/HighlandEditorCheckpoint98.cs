@@ -8,21 +8,27 @@ namespace TrainzLab.Engine;
 internal static class HighlandEditorCheckpoint98
 {
     internal const string DriverUnavailable = HighlandDriverSetup98.MissingServices;
-    private const string Marker = "highland-steaming-chips-editor98";
+    private const string SessionMarker = "highland-steaming-chips-editor98";
+    private const string RouteMarker = "highland-valley-industries-route-editor98";
     private const string SaveNameFormat = "yyyyMMdd-HHmmss-fffffff";
 
     internal static bool Matches(ShellSession? session) =>
         session is { State: "unavailable", SourceIdentity: HighlandProfile4Placement98.ProfileKuid } &&
         HighlandProfile4Session98.Matches(session.RouteId, session.AuthoredProfileId ?? "");
 
-    internal static bool Matches(SurveyorAuthoringDocument93? document) =>
-        document is { RouteId: HighlandProfile4Placement98.RouteKuid, SessionId: HighlandProfile4Placement98.ProfileKuid,
-            SourceSha256: HighlandProfile4Placement98.ProfileSha, RuleGraph: null };
+    internal static bool Matches(SurveyorAuthoringDocument93? document) => Matches(document, true);
 
-    internal static (string Path, string ManifestSha256)? Read(string? stateDirectory)
+    internal static bool Matches(SurveyorAuthoringDocument93? document, bool sessionScope) =>
+        document is { RouteId: HighlandProfile4Placement98.RouteKuid, SessionId: HighlandProfile4Placement98.ProfileKuid,
+            SourceSha256: HighlandProfile4Placement98.ProfileSha, RuleGraph: null } &&
+        (document.HighlandEditorSessionScope98 == sessionScope || sessionScope && document.HighlandEditorSessionScope98 is null);
+
+    internal static (string Path, string ManifestSha256)? Read(string? stateDirectory) => ReadScoped(stateDirectory, true);
+
+    internal static (string Path, string ManifestSha256)? ReadScoped(string? stateDirectory, bool sessionScope)
     {
         string root = Root(stateDirectory);
-        string marker = Path.Combine(root, Marker);
+        string marker = Path.Combine(root, sessionScope ? SessionMarker : RouteMarker);
         UserSessionRegistry93.NoLinks(marker);
         if (Directory.Exists(marker))
             throw new InvalidDataException("The Highland editor checkpoint locator is a directory.");
@@ -36,20 +42,23 @@ internal static class HighlandEditorCheckpoint98
         return (folder, fields[1]);
     }
 
-    internal static void Write(string? stateDirectory, string folder, string manifest, bool retry)
+    internal static void Write(string? stateDirectory, string folder, string manifest, bool retry) =>
+        WriteScoped(stateDirectory, folder, manifest, retry, true);
+
+    internal static void WriteScoped(string? stateDirectory, string folder, string manifest, bool retry, bool sessionScope)
     {
         string root = Root(stateDirectory);
         string name = Path.GetFileName(folder);
         if (!IsSaveName(name) || !IsHash(manifest) ||
             !string.Equals(Path.GetFullPath(folder), Path.Combine(root, name), StringComparison.Ordinal))
             throw new InvalidDataException("The Highland editor checkpoint must be in the active local route directory.");
-        string marker = Path.Combine(root, Marker);
+        string marker = Path.Combine(root, sessionScope ? SessionMarker : RouteMarker);
         string temporary = marker + "." + Guid.NewGuid().ToString("N");
         UserSessionRegistry93.NoLinks(folder);
-        if (Read(stateDirectory) is { } previous &&
-            !Matches(SurveyorAuthoringStore93.OpenPinned98(previous.Path, previous.ManifestSha256)))
+        if (ReadScoped(stateDirectory, sessionScope) is { } previous &&
+            !Matches(SurveyorAuthoringStore93.OpenPinned98(previous.Path, previous.ManifestSha256), sessionScope))
             throw new InvalidDataException("The previous Highland editor checkpoint identifies a different document.");
-        if (retry && !Matches(SurveyorAuthoringStore93.OpenPinned98(folder, manifest)))
+        if ((retry || !sessionScope) && !Matches(SurveyorAuthoringStore93.OpenPinned98(folder, manifest), sessionScope))
             throw new InvalidDataException("The pending Highland editor checkpoint identifies a different document.");
         try
         {
