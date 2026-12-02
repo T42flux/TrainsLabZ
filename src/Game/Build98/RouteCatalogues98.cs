@@ -38,6 +38,7 @@ public static class RouteCatalogues98
         new("scenerySounds", "sounds/scenery", 2, "placements", "original-placed-sound-scripts/1", false),
         new("lighting", "lighting", 1, null, "simulator-lighting/1", true),
         new("lightingProfiles", "lighting", 1, null, "simulator-lighting-profiles/2", false),
+        new(PreparedRouteWorldEnvironment98.Kind, "lighting", 1, null, PreparedRouteWorldEnvironment98.Schema, true),
         new("bufferSpeeds", "backend", 1, "maps", "original-route-buffer-speeds/1", true),
         new("installedTracksidePlacements", "catalog", 1, null, "trainzlab-classic-installed-trackside-placements/1", true),
         new("classicScenerySupplement", "catalog", 1, null, "trainzlab-classic-scenery-supplement/1", true),
@@ -235,6 +236,7 @@ public static class RouteCatalogues98
         "scenerySounds" => (NativeRouteContent111.SceneryFile(map), DeclaredSha(map, kind)),
         "lighting" => (NativeRouteContent111.LightingFile(map), DeclaredSha(map, kind)),
         "lightingProfiles" => (NativeRouteContent111.LightingProfilesFile(map), DeclaredSha(map, kind)),
+        PreparedRouteWorldEnvironment98.Kind => (DeclaredFile(map, kind) ?? "", DeclaredSha(map, kind)),
         _ when optional => (DeclaredFile(map, kind) ?? "", DeclaredSha(map, kind)),
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown route catalogue kind"),
     };

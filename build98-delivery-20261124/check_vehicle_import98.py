@@ -63,7 +63,7 @@ FORMATS = {
     "enginesound": ("one-off", "Garratt, C-41 and electric audio types"),
     "interior": ("one-off", "Garratt cab source only"),
     "smoke": ("one-off", "Garratt steam only"),
-    "queues": ("one-off", "PreparedProducts98 for specific vehicles"),
+    "queues": ("generic", "PreparedVehicleQueues98 passive single-Product queues; queueAdmission reports other cases"),
     "script": ("none", "authored script/class needs its GS port"),
     "pantograph": ("format", "PreparedElectricVehicle98 /3"),
 }
@@ -254,6 +254,57 @@ def truthy(value):
     return value not in (None, "", 0, "0", 0.0, [], [0], ["0"])
 
 
+def single_product_queue(queue):
+    if not isinstance(queue, dict) or set(queue) - {"size", "initial-count", "product-kuid"}:
+        raise ValueError("requires an alternate filter or attachment receiver")
+    reference = kuid_of(queue.get("product-kuid"))
+    capacity, quantity = safe(queue, "size"), safe(queue, "initial-count", 0)
+    if reference is None or type(capacity) is not int or not 0 < capacity <= 0x7fffffff:
+        raise ValueError("requires one Product and a positive integer capacity")
+    if type(quantity) is float and quantity == 0:
+        quantity = 0
+    if type(quantity) is not int or not 0 <= quantity <= capacity:
+        raise ValueError("requires an integer initial count within capacity")
+    return reference, capacity, quantity
+
+
+def queue_inventory(locator, queues, product_sources, dependencies):
+    if not isinstance(queues, dict) or not queues:
+        return {"queues": {"status": "unsupported", "reason": "requires a nonempty typed queue container"}}
+    rows = {}
+    for name, queue in queues.items():
+        try:
+            reference, capacity, quantity = single_product_queue(queue)
+        except ValueError as error:
+            rows[name] = dict(status="unsupported", reason=str(error))
+            continue
+        row = rows[name] = dict(status="supported", capacity=capacity, initialCount=quantity, product=label(reference))
+        product = product_sources.get(f"queues.{name}.product-kuid")
+        if product is None:
+            row.update(status="dependency", reason="Product source unavailable")
+            continue
+        if product.kind != "product":
+            row.update(status="unsupported", reason="resolved source is not a Product")
+            continue
+        if quantity == 0:
+            continue
+        category = kuid_of(product.config.get("product-category"))
+        if category is None:
+            row.update(status="unsupported", reason="initial Product omits its authored category")
+            continue
+        provider, how, where = locator.resolve(category, maximum_build=CLASSIC_MAX_BUILD)
+        entry = dict(field=f"queues.{name}.product-category", request=label(category), resolution=how, source=where)
+        dependencies.append(entry)
+        row["activeCategory"] = label(category)
+        if provider is None:
+            row.update(status="dependency", reason="original Product category source unavailable")
+        else:
+            entry.update(provider=label(provider.key), kind=provider.kind, name=provider.name)
+            if provider.key != category or provider.kind != "product-category":
+                row.update(status="unsupported", reason="requires the exact original Product category")
+    return rows
+
+
 def features(cfg, kinds, stock_engines):
     found = {"body": True}
     slots = cfg.get("mesh-table") if isinstance(cfg.get("mesh-table"), dict) else {}
@@ -335,7 +386,7 @@ def inspect(locator, key, stock_engines, obsolete_bindings=None):
         return row
     cfg = source.config
     row.update(provider=label(source.key), name=source.name, kind=source.kind)
-    dependencies, kinds = [], {}
+    dependencies, kinds, product_sources = [], {}, {}
     material_sources = {source.key: source}
     for field, ref in references(cfg):
         dep, dep_how, dep_where = locator.resolve_dependency(ref, obsolete_bindings or {})
@@ -343,6 +394,8 @@ def inspect(locator, key, stock_engines, obsolete_bindings=None):
         if dep is not None:
             entry.update(provider=label(dep.key), kind=dep.kind, name=dep.name)
             kinds[field] = dep.kind
+            if field.startswith("queues.") and field.endswith(".product-kuid"):
+                product_sources[field] = dep
             if dep.kind in ("bogey", "mesh", "mesh-library"):
                 material_sources.setdefault(dep.key, dep)
             if dep.kind == "interior":
@@ -352,6 +405,10 @@ def inspect(locator, key, stock_engines, obsolete_bindings=None):
     row["features"] = features(cfg, kinds, stock_engines)
     row["blocking"] = sorted(name for name in row["features"]
                              if FORMATS.get(name, ("none",))[0] not in ("generic",))
+    if "queues" in cfg:
+        reported = row["queueAdmission"] = queue_inventory(locator, cfg["queues"], product_sources, dependencies)
+        row["blocking"].extend(f"queue {name}: {result['reason']}" for name, result in reported.items()
+                               if result["status"] != "supported")
     row["missingDependencies"] = sorted({f"{entry['request']} ({entry['field']})" for entry in dependencies
                                          if entry["resolution"] == "missing"})
     row["unavailableDependencies"] = sorted({f"{entry['request']} ({entry['field']}) {entry['resolution']}"

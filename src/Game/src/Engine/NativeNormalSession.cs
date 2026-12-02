@@ -1165,17 +1165,20 @@ public sealed partial class NativeNormalSession : IDisposable
 
     private static NativeAuthoredClassification LoadAuthoredClassification98(SceneAssets assets, string mapDir)
     {
+        NativeAuthoredClassification classification;
         if (assets.MapId == HighlandCompoundDriver98.Map)
-            return HighlandTracksideClassification98.Load(assets, mapDir);
-        var original = AuthoredAssetMeshes.Load(mapDir);
-        if (assets.MapId == NorthbayFreeDrive98.MapId)
-            return new(original, NorthbayBufferSignals98.LoadBufferSpeeds(mapDir), NorthbayJunctionScene98.IsVerified(mapDir));
-        var bufferSpeeds = ClassicRouteBufferData98.Load(assets, mapDir);
+            classification = HighlandTracksideClassification98.Load(assets, mapDir);
+        else
+        {
+            var original = AuthoredAssetMeshes.Load(mapDir);
+            classification = assets.MapId == NorthbayFreeDrive98.MapId
+                ? new(original, NorthbayBufferSignals98.LoadBufferSpeeds(mapDir), NorthbayJunctionScene98.IsVerified(mapDir))
+                : new(original, ClassicRouteBufferData98.Load(assets, mapDir));
+        }
 #if TRAINZLAB_SURVEYOR_90S1
-        if (assets.NativeRemainingPlan93?.Scenery.InstalledTrackObjectMeshes98 is { Count: > 0 } installed)
-            return new(kuid => installed.TryGetValue(kuid, out var files) ? files : original(kuid), bufferSpeeds);
+        classification = classification.WithInstalledMeshes98(assets.NativeRemainingPlan93?.Scenery.InstalledTrackObjectMeshes98);
 #endif
-        return new(original, bufferSpeeds);
+        return classification;
     }
 
     /// <summary>The same authored registry population used by normal source

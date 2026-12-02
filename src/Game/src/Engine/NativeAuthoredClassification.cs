@@ -90,6 +90,13 @@ public sealed class NativeAuthoredClassification
         this.northbayJunctions = northbayJunctions;
     }
 
+#if TRAINZLAB_SURVEYOR_90S1
+    internal NativeAuthoredClassification WithInstalledMeshes98(IReadOnlyDictionary<string, IReadOnlyList<string>>? installed)
+        => installed is { Count: > 0 }
+            ? new(kuid => installed.TryGetValue(kuid, out var files) ? files : assetMeshes(kuid), bufferSpeeds, northbayJunctions)
+            : this;
+#endif
+
     /// <summary>True when the authored asset carries a rail-end mesh - the buffer stop whose
     /// objects are the blocking ones.</summary>
     public bool IsRailEndAsset(string assetKuid)

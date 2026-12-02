@@ -719,17 +719,26 @@ void main()
 
     /// <summary>Applies one sampled environment state to the sun, ambient,
     /// sky and fog values used by the scenery, sky and water shaders.</summary>
+    internal PreparedRouteWorldEnvironment98? PreparedWorldEnvironment98 { get; private set; }
+
     public void ConfigureWorldEnvironment111(string mapId, NativeWorldSettings? settings)
+        => ConfigureWorldEnvironment111(mapId, settings, _worldEnvironmentMap111 == mapId ? PreparedWorldEnvironment98 : null);
+
+    internal void ConfigureWorldEnvironment111(SceneAssets assets, NativeWorldSettings? settings)
+        => ConfigureWorldEnvironment111(assets.MapId, settings, PreparedRouteWorldEnvironment98.Read(assets));
+
+    private void ConfigureWorldEnvironment111(string mapId, NativeWorldSettings? settings, PreparedRouteWorldEnvironment98? prepared)
     {
         _worldEnvironmentMap111 = mapId;
         _worldEnvironmentSettings111 = settings;
+        PreparedWorldEnvironment98 = prepared;
         ApplyEnvironment(Environment);
     }
 
     public void ApplyEnvironment(in EnvironmentState sampled)
     {
         var environment = _worldEnvironmentMap111 is null ? sampled :
-            NativeWorldEnvironment111.Apply(_worldEnvironmentMap111, sampled, _worldEnvironmentSettings111);
+            NativeWorldEnvironment111.Apply(_worldEnvironmentMap111, sampled, _worldEnvironmentSettings111, PreparedWorldEnvironment98);
         Environment = environment;
         FogDensity = EditorFog97(environment.FogDensity * Visibility136.FogDensityMultiplier); // build97: capped in the Surveyor
         _sunDir = environment.SunDirection;
@@ -778,7 +787,7 @@ void main()
         var settings = _surveyorEnvironmentOwner97f11 ?? scene.ViewerSim?.WorldSettings;
         if (_worldEnvironmentMap111 != scene.Assets.MapId ||
             (settings is not null && _worldEnvironmentSettings111 != settings))
-            ConfigureWorldEnvironment111(scene.Assets.MapId, settings);
+            ConfigureWorldEnvironment111(scene.Assets, settings);
         else ApplyEnvironment(Environment); // current retained weather; no clock advance
         BindWeatherScene113(scene);
         DrawCalls = 0;

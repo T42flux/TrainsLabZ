@@ -17,7 +17,7 @@ declare one "bogey" tag and the port's stock catalogue; otherwise entry i goes o
 other count are refused until traced.
 
 Scope: unpowered traincars with an original Classic enginespec, static or animated trucks, and no additional scripted,
-cab, sound or mesh-slot receivers. The preparer supports empty queues with one accepted Product each and records
+cab, sound or mesh-slot receivers. The preparer supports empty and initially loaded queues with one accepted Product each and records
 approved substitutions. Each refusal identifies the unsupported source data.
 
   python -B prepare_fresh_vehicle98.py --vehicle 58422:10107:5 --out <UserData>/local/vehicles/58422-10107-5
@@ -37,7 +37,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from check_vehicle_import98 import CLASSIC_MAX_BUILD, Locator, kuid_of, parse_full_kuid, safe, truthy  # noqa: E402
+from check_vehicle_import98 import CLASSIC_MAX_BUILD, Locator, kuid_of, parse_full_kuid, safe, single_product_queue, truthy  # noqa: E402
 from import_local_kuid98 import SOURCE_ERRORS, checked_key, label, rights_restricted, safe_member, scalar, write_json  # noqa: E402
 from classic_vehicle_materials98 import ClassicVehicleConversion  # noqa: E402
 from prepare_local_vehicle98 import gl, levels  # noqa: E402
@@ -174,18 +174,15 @@ def prepare(vehicle, output, stock_physics=STOCK_PHYSICS, product_bindings=None,
         if refused:
             raise ValueError("Needs support beyond a passive car: " + ", ".join(refused))
         source_queues = cfg.get("queues", {})
-        if not isinstance(source_queues, dict):
-            raise ValueError("Original train queues are not a typed configuration container")
+        if "queues" in cfg and (not isinstance(source_queues, dict) or not source_queues):
+            raise ValueError("Original train queues are not a nonempty typed configuration container")
         choices = product_bindings or {}
         queue_rows, queue_sources, queue_references = [], {}, set()
         for name, queue in source_queues.items():
-            if not isinstance(queue, dict) or set(queue) - {"size", "initial-count", "product-kuid"}:
-                raise ValueError(f"{name} needs an additional original queue filter or mesh receiver")
-            reference = kuid_of(queue.get("product-kuid"))
-            capacity = scalar(queue, "size")
-            if (reference is None or type(capacity) is not int or not 0 < capacity <= 0xffffffff or
-                    scalar(queue, "initial-count", 0) != 0):
-                raise ValueError(f"{name} needs an original nonempty or alternate queue-state writer")
+            try:
+                reference, capacity, quantity = single_product_queue(queue)
+            except ValueError as error:
+                raise ValueError(f"{name} {error}") from error
             role = f"product-{len(queue_rows)}"
             binding = choices.get(label(reference))
             requested = tuple(map(int, binding["provider"].split(":"))) if binding else reference
@@ -199,7 +196,18 @@ def prepare(vehicle, output, stock_physics=STOCK_PHYSICS, product_bindings=None,
                 raise ValueError(f"{label(physical)} has no supported original unit mass")
             queue_sources[role] = product, owner
             queue_references.add(reference)
-            queue_rows.append(dict(name=name, capacity=capacity, requested=list(reference), provider=list(physical)))
+            prepared_queue = dict(name=name, capacity=capacity, requested=list(reference), provider=list(physical))
+            if quantity:
+                category = kuid_of(product_cfg.get("product-category"))
+                if category is None:
+                    raise ValueError(f"{name} initial Product omits its authored category")
+                category_role = f"product-category-{len(queue_rows)}"
+                category_asset, _, category_key, category_owner = source(category_role, category, "product-category")
+                if category_key != category:
+                    raise ValueError(f"{name} requires the exact original Product category {label(category)}")
+                queue_sources[category_role] = category_asset, category_owner
+                prepared_queue.update(initialCount=quantity, activeCategory=list(category))
+            queue_rows.append(prepared_queue)
         slots = mesh_slots(cfg, body_prepared)
         if set(slots) - {"default", "shadow"} or int(float(scalar(slots.get("default", {}), "auto-create", 0) or 0)) != 1:
             raise ValueError("Extra or animated mesh slots are step 3 of VEHICLE-IMPORT98.md")

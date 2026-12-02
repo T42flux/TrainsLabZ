@@ -162,11 +162,13 @@ public static class NativeWorldEnvironment111
         float rain = 0, float snow = 0, float goodFog = DefaultGoodWeatherFog,
         float badFog = DefaultBadWeatherFog, float[][]? lightingKeys = null, double? latitude = null)
     {
-        if (!Routes.TryGetValue(mapId == "new-route" ? "outback-australia" : mapId, out var route)) // build97-fix1: template keeps the Outback world origin
+        // The New Route template keeps the original Outback world origin.
+        if (!Routes.TryGetValue(mapId == "new-route" ? "outback-australia" : mapId, out var route) &&
+            (lightingKeys is null || latitude is null))
             throw new InvalidDataException("No original world environment for route: " + mapId);
         float phase = SurveyorLighting97f11.Phase(hours);
         float night = NativeLighting.EnvironmentNightFactorFromPhase(phase);
-        Bracket97f11(lightingKeys ?? route.Keys, phase, out var a, out var b, out float t);
+        Bracket97f11(lightingKeys ?? route!.Keys, phase, out var a, out var b, out float t);
         float Channel(int index) => a[index] + t * (b[index] - a[index]);
         Vector3 Color(int index) => new(Channel(index), Channel(index + 1), Channel(index + 2));
         Vector3 sampledFog = Color(SurveyorLighting97f11.Channel(3, a.Length)) * (1f - night);
@@ -175,7 +177,7 @@ public static class NativeWorldEnvironment111
         Vector3 fog = weatherFog * (1f - night);
         float minimumFog = MathF.Max(goodFog, .6f) * .002f;
         float density = minimumFog + (.01f - minimumFog) * badFog * MathF.Max(rain, snow);
-        return new(phase, Color(1), Color(5), Direction(phase, latitude ?? route.Latitude), fog, density, night)
+        return new(phase, Color(1), Color(5), Direction(phase, latitude ?? route!.Latitude), fog, density, night)
         {
             CloudColor113 = Color(SurveyorLighting97f11.Channel(1, a.Length)),
             SkyColor113 = Color(SurveyorLighting97f11.Channel(2, a.Length)),
@@ -212,11 +214,14 @@ public static class NativeWorldEnvironment111
     }
 
     public static EnvironmentState Apply(string mapId, in EnvironmentState skyAdapter,
-        NativeWorldSettings? settings)
+        NativeWorldSettings? settings) => Apply(mapId, skyAdapter, settings, null);
+
+    internal static EnvironmentState Apply(string mapId, in EnvironmentState skyAdapter,
+        NativeWorldSettings? settings, PreparedRouteWorldEnvironment98? route)
     {
         var state = SampleLighting97f11(mapId, skyAdapter.TimeOfDayHours,
-            settings?.RainValue ?? 0, settings?.SnowValue ?? 0, lightingKeys: settings?.LightingKeys97f11,
-            latitude: settings?.AuthoredWorldOrigin98?.Latitude);
+            settings?.RainValue ?? 0, settings?.SnowValue ?? 0, lightingKeys: settings?.LightingKeys97f11 ?? route?.Keys,
+            latitude: settings?.AuthoredWorldOrigin98?.Latitude ?? route?.Latitude);
         // Original GPU ParallelLight is .375*packets; original COLOR_X2 gives
         // .75. Device ambient is black. Do not add the unused CPU ambient owner.
         // r96 material ambient/diffuse ratio and emission remain in the shader.

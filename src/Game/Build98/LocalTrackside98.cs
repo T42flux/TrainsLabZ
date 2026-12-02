@@ -26,6 +26,8 @@ public static partial class AssetLoader
             if (!PortableMemberPath98(file) ||
                 !(file.EndsWith(".im", StringComparison.Ordinal) || file.EndsWith(".pm", StringComparison.Ordinal)))
                 throw new InvalidDataException("Invalid passive Track Object source mesh name.");
+            if (signal is not null && Path.GetFileName(file).StartsWith("rail_end", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("A local rail-end signal requires its own buffer runtime support.");
             files[index++] = file;
         }
 

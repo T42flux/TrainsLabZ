@@ -60,6 +60,9 @@ from prepare_classic_scene_models98 import prepare_static_scene  # noqa: E402
 
 SCHEMA = "trainzlab-route-catalogues/1"
 CLASSIC_TRACKSIDE = "classic-2ost/1"
+WORLD_ENVIRONMENT = "worldEnvironment"
+WORLD_ENVIRONMENT_SCHEMA = "trainzlab-route-world-environment/1"
+WORLD_ENVIRONMENT_FILE = "catalogues/world-environment.json"
 MOBILE = Path.home() / "Downloads/Trainz mobile/files (main trainz assets)/TrainzResources"
 # Same order as the older Highland scripts: Base.ja, then mobile-1.ja; other builtin archives after.
 DEFAULT_CONFIGS = [MOBILE / name for name in ("Base.ja", "builtin/mobile-1.ja", "builtin/mobile-2.ja",
@@ -627,6 +630,34 @@ def playtest_source_pins(assets, map_id, staged):
     return pins
 
 
+def read_world_environment(path, map_id):
+    raw = path.read_bytes()
+    if len(raw) > 64 * 1024:
+        raise ValueError("Route world environment exceeds 64 KiB")
+    value = json.loads(raw)
+    if not isinstance(value, dict) or value.get("schema") != WORLD_ENVIRONMENT_SCHEMA or value.get("map") != map_id:
+        raise ValueError("Route world environment names a different map or unknown schema")
+    latitude = value.get("latitude")
+    if type(latitude) not in (float, int) or not -90 <= latitude <= 90:
+        raise ValueError("Route world environment needs an authored latitude from -90 through 90")
+    words = value.get("lightingKeyWords")
+    if not isinstance(words, list) or not 1 <= len(words) <= 32:
+        raise ValueError("Route world environment needs one to 32 authored lighting rows")
+    phases = []
+    width = len(words[0]) if isinstance(words[0], list) else 0
+    for row in words:
+        if width not in (26, 28) or not isinstance(row, list) or len(row) != width or any(
+                type(word) is not int or not 0 <= word <= 0xFFFFFFFF for word in row):
+            raise ValueError("Route world environment lighting rows need matching 26- or 28-word binary32 layouts")
+        floats = struct.unpack(f"<{width}f", struct.pack(f"<{width}I", *row))
+        if not all(math.isfinite(sample) for sample in floats) or not 0 <= floats[0] < 1:
+            raise ValueError("Route world environment lighting requires finite words and phases in [0, 1)")
+        phases.append(floats[0])
+    if len(set(phases)) != len(phases) or sum(a > b for a, b in zip(phases, phases[1:] + phases[:1])) > 1:
+        raise ValueError("Route world environment phases must be distinct and ordered around one cycle")
+    return value
+
+
 def write(assets, map_id, files, pending, receipt, replace=False, scene_changes=None, sound_samples=None):
     directory = assets / "maps" / map_id
     declaration_path = directory / "route-catalogues.json"
@@ -638,6 +669,20 @@ def write(assets, map_id, files, pending, receipt, replace=False, scene_changes=
         data = compact_bytes(value)
         outputs[relative] = data
         catalogues[kind] = dict(file=relative, sha256=sha256(data).hexdigest(), **({"format": form} if form else {}))
+    if WORLD_ENVIRONMENT not in catalogues and declaration_path.exists():
+        retained = read(declaration_path).get("catalogues", {}).get(WORLD_ENVIRONMENT)
+        if retained is not None:
+            relative = retained.get("file")
+            if (not isinstance(relative, str) or "\\" in relative or ":" in relative or
+                    Path(relative).as_posix() != relative or Path(relative).is_absolute() or ".." in Path(relative).parts):
+                raise ValueError("The previous route-owned world environment has an invalid route path")
+            path = directory / relative
+            if not path.resolve(strict=True).is_relative_to(directory.resolve(strict=True)) or digest(path) != retained.get("sha256"):
+                raise ValueError("The previous route-owned world environment differs from its declaration")
+            read_world_environment(path, map_id)
+            catalogues[WORLD_ENVIRONMENT] = retained
+    world = catalogues.get(WORLD_ENVIRONMENT)
+    receipt = dict(receipt, worldEnvironment=world or {"reason": "No route-owned environment supplied"})
     declaration = dict(schema=SCHEMA, map=map_id, catalogues=catalogues,
                        pending={kind: why for kind, why in pending.items() if kind not in catalogues},
                        playtestSources=playtest_source_pins(assets, map_id, outputs))
@@ -689,13 +734,17 @@ def main(argv=None):
     parser.add_argument("--industry-provider", action="append", default=[], metavar="KUID",
                         help="installed industry KUID to check for an explicitly declared obsolete source KUID")
     parser.add_argument("--product-bindings", type=Path, help="product revision selections bound to this original route")
+    parser.add_argument("--world-environment", type=Path, help="authored latitude and binary32 diurnal keys for this route")
     parser.add_argument("--replace", action="store_true")
     args = parser.parse_args(argv)
+    environment = read_world_environment(args.world_environment, args.map) if args.world_environment else None
     config_paths = args.configs if args.configs else DEFAULT_CONFIGS
     scene_changes, sound_samples = {}, {}
     files, pending, gaps, receipt = build(args.assets, args.map, config_paths, args.elf, scene_changes,
         args.compound_layout, args.industry_source, args.product_bindings, sound_samples,
         [read(path) for path in args.attachment_projection], args.installed_trackside_reference, args.industry_provider)
+    if environment is not None:
+        files[WORLD_ENVIRONMENT] = (WORLD_ENVIRONMENT_FILE, environment, None)
     declaration, receipt = write(args.assets, args.map, files, pending, receipt, args.replace, scene_changes, sound_samples)
     print(json.dumps(dict(map=args.map, catalogues={k: v["file"] for k, v in declaration["catalogues"].items()},
                           pending=declaration["pending"], gaps=gaps,

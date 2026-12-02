@@ -19,7 +19,7 @@ public sealed partial class TrainzLabWindow
         _environment.SetDate(DateOnly.FromDateTime(DateTime.Today));
         _environmentDraft92 = null;
         _renderer?.LoadOriginalStars(_options.AssetsDir); // fix-20261103: global sky assets, not route context
-        _renderer?.ConfigureWorldEnvironment111(assets.MapId, _sim?.WorldSettings);
+        _renderer?.ConfigureWorldEnvironment111(assets, _sim?.WorldSettings);
         double hours=10;double? rateIndex=1;
         string source="original route QuickDrive constructor defaults";
         bool authored = assets.RouteQuickDrive115 is null&&EnvironmentClock.TryReadSourceSessionPath(assets.SourceSessionPath,

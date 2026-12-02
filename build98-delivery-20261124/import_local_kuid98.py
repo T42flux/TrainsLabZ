@@ -459,6 +459,8 @@ def unsupported(source):
               "snapgrid", "snapmode", "rotate-yz", "animation-loop-speed", "soundscript")
     simple_track = single_mesh_track(cfg) if source.kind == "track" else None
     active = [name for name in fields if name in cfg and (name != "track" or simple_track is None)]
+    if source.kind == "scenery":
+        active.extend(sorted(name for name in cfg if re.fullmatch(r"smoke[0-9]+", name)))
     if active:
         return "Authored fields require their own runtime support: " + ", ".join(active)
     return None

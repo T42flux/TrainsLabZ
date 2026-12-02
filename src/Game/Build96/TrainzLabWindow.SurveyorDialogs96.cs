@@ -1463,7 +1463,9 @@ public sealed partial class TrainzLabWindow
         var env = authoring.EffectiveEnvironment ?? new SurveyorEnvironment93(12, 1, 0, 0, null, null);
         var d = NewSurveyorDialog96("EditWorld", "Environment"); d.Pane = 1;
         string map = _scene!.Assets.MapId;
-        var lighting = new LightingEdit97f11(NativeWorldEnvironment111.CloneAuthoredKeys97f11(map), env.LightingKeys97f11,
+        var ownedKeys = _renderer?.PreparedWorldEnvironment98?.Keys;
+        var sourceKeys = ownedKeys?.Select(row => (float[])row.Clone()).ToArray() ?? NativeWorldEnvironment111.CloneAuthoredKeys97f11(map);
+        var lighting = new LightingEdit97f11(sourceKeys, env.LightingKeys97f11,
             env.WaterColour97f11, _scene.Assets.Water?.Color.Xyz ?? Vector3.Zero);
         d.Lighting97f11 = lighting;
         d.Values["TIME"] = (float)(env.Hours / 24.0);

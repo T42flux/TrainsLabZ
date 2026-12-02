@@ -112,7 +112,8 @@ public sealed partial class TrainzLabWindow
         if (!lighting || _renderer?.EnvironmentMap97f10 is not { } map) return true;
         double hours = dialog.Values.GetValueOrDefault("TIME", .5f) * 24d;
         NativeWorldEnvironmentSample111 sample;
-        try { sample = NativeWorldEnvironment111.SampleLighting97f11(map, hours, lightingKeys: dialog.Lighting97f11?.Keys); }
+        try { sample = NativeWorldEnvironment111.SampleLighting97f11(map, hours, lightingKeys: dialog.Lighting97f11?.Keys,
+            latitude: _renderer?.PreparedWorldEnvironment98?.Latitude); }
         catch (System.IO.InvalidDataException) { return true; }
         float sx = x + 110 * k, sw = 40 * k;
         void Swatch(float top, float height, Vector3 colour)

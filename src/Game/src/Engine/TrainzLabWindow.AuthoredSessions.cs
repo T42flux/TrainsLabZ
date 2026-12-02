@@ -40,10 +40,13 @@ public sealed partial class TrainzLabWindow
                 throw new InvalidOperationException("Route QuickDrive requires its actual direct service host.");
             BindCompiledPresentation83(routeHost);
             routeHost.RegisterRouteQuickDrive115(_scene.Assets,_sim,_clock,_browserPendingRestore is not null);
-            if (_browserPendingRestore is null && _scene.Assets.MapId == NorthbayFreeDrive98.MapId && _sim.Trains.Count == 0)
-                _northbayStarterWorld98 = _sim;
-            if (_browserPendingRestore is null && HighlandC41FreeDrive98.HasBootstrap(_scene.Assets))
-                _highlandStarterWorld98 = _sim;
+            if (_browserPendingRestore is null && _scene.Assets.RoutePlaytest98 is null)
+            {
+                if (_scene.Assets.MapId == NorthbayFreeDrive98.MapId && _sim.Trains.Count == 0)
+                    _northbayStarterWorld98 = _sim;
+                if (HighlandC41FreeDrive98.HasBootstrap(_scene.Assets))
+                    _highlandStarterWorld98 = _sim;
+            }
             if(_browserPendingRestore is null&&_shellLoad?.Session?.Id==RosworthFreeDrive922.SessionId)_seedRosworthPending922=true;
             if(_scene.Assets.MapId==NativeRouteContent111.Rosworth)_collectColdSourceWorld922=true;
             return;

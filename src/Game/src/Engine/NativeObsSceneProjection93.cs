@@ -201,7 +201,7 @@ public sealed partial class NativeObsSceneProjection93
                                 bundle.Layers.Hidden(actor.Layer),rows,attachedRows,installedScripts,installedSpeedboards98);
                             projected.Add(actor.Key,added);
                             if (installed.MeshFiles98 is { } files)
-                                trackObjectMeshes98.TryAdd(NativeDomainBytes93.Kuid(actor.Resource), files);
+                                trackObjectMeshes98.TryAdd(LocalTrackSignal98.ScriptKuid(assets, actor.Resource), files);
                             if (added.Hidden) foreach (int index in added.PlacementIndices) hidden.Add(index);
                             continue;
                         }
