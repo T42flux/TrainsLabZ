@@ -230,11 +230,25 @@ public sealed partial class TrainzLabWindow
         }
     }
 
+    private void CancelDriverMapPointer98()
+    {
+        _mapDragging = false;
+        _mapTapTrain = null;
+        _mapTapVehicle = null;
+        _mapTapJunction = -1;
+    }
+
     private bool HandleDriverMapPointer(Vector2 point,UiControl? hit,bool pressed,bool down)
     {
-        if(!DriverMapVisible&&!ContinuousMapUsesPlanarInput93){_mapDragging=false;return false;}
+        if(!DriverMapVisible&&!ContinuousMapUsesPlanarInput93){CancelDriverMapPointer98();return false;}
         if(!DriverMapVisible&&!ReferenceEquals(_mapAssets,_scene?.Assets))return true;
-        if(DriverUiOwnsInput){_mapDragging=false;return false;}
+        if(DriverUiOwnsInput){CancelDriverMapPointer98();return false;}
+        if (_mapDragging && !down && (hit is not null ||
+            _mapDragTouch98 && DriverWorldPointerBlockedAt96(point)))
+        {
+            CancelDriverMapPointer98();
+            return false;
+        }
         if(pressed && hit is null)
         {
             _mapDragTouch98=DriverMapVisible&&_pointerRouter.IsTouch;
@@ -279,7 +293,7 @@ public sealed partial class TrainzLabWindow
         if(!down)
         {
             _mapDragging=false;
-            if(!_mapDragMoved && (!_mapDragTouch98 || (DriverMapVisible && hit is null && !DriverWorldPointerBlocked96)))
+            if (!_mapDragMoved && (!_mapDragTouch98 || DriverMapVisible))
             {
                 if (_mapTapTrain is not null && _mapTapVehicle is { } vehicleKey)
                     SelectDriverMapVehicle10(vehicleKey, _mapTapTrain);
@@ -295,7 +309,7 @@ public sealed partial class TrainzLabWindow
                     }
                 }
             }
-            _mapTapTrain=null;_mapTapVehicle=null;_mapTapJunction=-1;
+            CancelDriverMapPointer98();
         }
         _shellClickConsumed=true;return true;
     }

@@ -823,6 +823,12 @@ def selected_sources(paths, scope, records):
                             "reason": "No KUID asset folders or supported package files found"})
 
 
+def dependency_keys(known, incoming):
+    keys = known.union(incoming)
+    # The original resolves unversioned (revision zero) references to an installed revision.
+    return keys.union((user, content, 0) for user, content, _ in keys)
+
+
 def add_sources(paths, state, assets, *, include_legacy=True):
     known = installed_keys(assets)
     user_data = data_root(state)
@@ -864,11 +870,12 @@ def add_sources(paths, state, assets, *, include_legacy=True):
         def exclude_missing(candidates):
             while True:
                 changed = False
+                available = dependency_keys(known, candidates)
                 for key, options in list(candidates.items()):
                     viable = []
                     for option in options:
                         _, deps, record = option
-                        missing = sorted(set(deps["kuid-table"]).difference(known, candidates))
+                        missing = sorted(set(deps["kuid-table"]).difference(available))
                         if missing:
                             record.update(status="missing-dependencies", missing=[label(value) for value in missing])
                             changed = True
@@ -914,6 +921,7 @@ def add_sources(paths, state, assets, *, include_legacy=True):
                     record.update(status="conversion-failed", reason=str(error) or type(error).__name__)
 
         selected = exclude_missing(valid)
+        available = dependency_keys(known, selected)
         for key in sorted(selected):
             first, *duplicates = selected[key]
             for _, _, record in duplicates:
@@ -934,7 +942,7 @@ def add_sources(paths, state, assets, *, include_legacy=True):
                                     "dependencies": [label(dep) for dep in deps["kuid-table"]]})
             record.update(status="installed", original=target.as_posix(), converted=f"converted/{output.name}",
                           missingOptional=[label(dep) for dep in deps["optional-kuid-table"]
-                                           if dep not in known and dep not in selected])
+                                           if dep not in available])
             if "dimensions" in data:
                 record["dimensions"] = data["dimensions"]
         if selected:

@@ -884,6 +884,11 @@ public sealed partial class TrainzLabWindow
     protected override void OnClosing(CancelEventArgs args)
     {
         if(_surveyorNavigationHelp93)CloseSurveyorNavigationHelp93();
+        // A system close during the ordinary Quit prompt must also close the app
+        // after the player confirms. Leave route replacement prompts with their own action.
+        if (!_surveyorDiscardAuthorized90 && _surveyorDiscard90 &&
+            _surveyorReopen90 is null && _pendingBlankRoute97f1 is null)
+            _surveyorWindowClose90 = true;
         if (!_surveyorDiscardAuthorized90 && _surveyorEditor90 is { HasFault:false, HasUnsavedChanges:false } pendingEditor &&
             _surveyorDesktop90?.HasUnpublishedEditorTools97f11 != true && HoldSurveyorExitForManualSave98(pendingEditor,true))
         {

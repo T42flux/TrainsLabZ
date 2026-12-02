@@ -267,8 +267,9 @@ public sealed partial class TrainzLabWindow
             ((hit.Id=="hud-train" && point.Y<=hit.Y) || !CanToggleDriverRoster98()))
             hit=null;
         // An overlay can consume the release before the Map handler sees it.
-        if(_mapDragging&&_mapDragTouch98&&!down&&(hit is not null||DriverWorldPointerBlocked96))
-            _mapDragging=false;
+        if (_mapDragging && !down && (hit is not null ||
+            _mapDragTouch98 && DriverWorldPointerBlockedAt96(point)))
+            CancelDriverMapPointer98();
         if(SurveyorShellOverlay98&&hit is null)
         {
             if(SettingsSliderCaptured98&&HandleSettingsSliderPointer(point,null,pressed,down))return;

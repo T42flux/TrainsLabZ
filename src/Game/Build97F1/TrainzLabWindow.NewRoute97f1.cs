@@ -17,6 +17,7 @@ public sealed partial class TrainzLabWindow
         BrowserAssetOrigin98 RouteOrigin);
     private sealed record UserRouteDiscovery98(IReadOnlyList<UserRouteVersion97f1> Rows, LocalRoutePackages98.Batch Imports);
     private Task<UserRouteDiscovery98>? _userRoutesTask97f1;
+    private bool _userRouteDiscoveryInvalidated97f1;
     private IReadOnlyList<UserRouteVersion97f1> _userRouteVersions97f1 = [];
     private List<ShellRoute> _userRoutes97f1 = new();
     private bool _userRoutesStale97f1 = true;
@@ -52,11 +53,16 @@ public sealed partial class TrainzLabWindow
         if (_userRoutesTask97f1 is { IsCompleted: true } task)
         {
             _userRoutesTask97f1 = null;
+            bool publishRows = !_userRouteDiscoveryInvalidated97f1;
+            _userRouteDiscoveryInvalidated97f1 = false;
             try
             {
                 var discovered = task.GetAwaiter().GetResult();
-                _userRouteVersions97f1 = discovered.Rows;
-                RebuildUserRoutes97f1();
+                if (publishRows)
+                {
+                    _userRouteVersions97f1 = discovered.Rows;
+                    RebuildUserRoutes97f1();
+                }
                 if (_shellState is ShellStateKind.Routes or ShellStateKind.MainMenu)
                 {
                     if (discovered.Imports.Refused > 0)
@@ -142,10 +148,7 @@ public sealed partial class TrainzLabWindow
             var refreshed = _userRoutes97f1.FirstOrDefault(r => r.UserRouteName97f1 == current);
             if (refreshed is null && _shellState == ShellStateKind.Routes) _shellRoute = null;
             else if (refreshed is not null && _shellState == ShellStateKind.Sessions)
-            {
-                var keep = _browserSession?.Id; _shellSessions = UserRouteSessions97f1(current);
-                _browserSession = _shellSessions.FirstOrDefault(s => s.Id == keep) ?? _shellSessions.FirstOrDefault();
-            }
+                PublishRefreshedSessionRows98(UserRouteSessions97f1(current));
         }
     }
     private static string RouteNameOf97f1(UserSessionPublishedRow93 row)

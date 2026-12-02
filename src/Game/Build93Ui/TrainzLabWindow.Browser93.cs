@@ -116,6 +116,9 @@ public sealed partial class TrainzLabWindow
             if((File.GetAttributes(source)&FileAttributes.ReparsePoint)!=0)throw new IOException("User session folder is a link.");
             Directory.CreateDirectory(bin);
             Directory.Move(source,Path.Combine(bin,id+"-"+DateTime.UtcNow.ToString("yyyyMMddHHmmss",System.Globalization.CultureInfo.InvariantCulture)));
+            // The running discovery may already have read this publication.
+            if (row.RouteId == NativeRouteContent111.NewRoute97f1 && _userRoutesTask97f1 is not null)
+                _userRouteDiscoveryInvalidated97f1 = true;
             _shellSessions.RemoveAll(s=>s.Id==row.Id);
             if(_browserSession?.Id==row.Id)_browserSession=_shellSessions.FirstOrDefault();
             _userRouteVersions97f1=_userRouteVersions97f1.Where(version=>version.Row.UserId!=id).ToArray();

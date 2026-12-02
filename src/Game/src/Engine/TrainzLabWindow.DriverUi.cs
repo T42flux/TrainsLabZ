@@ -524,8 +524,9 @@ public sealed partial class TrainzLabWindow
         Train t=_sim.Trains[nextIndex];
         if(t.Consumed || t.Vehicles.Count == 0)return;
         // The clone is a separate manager even when its parent index is unchanged.
-        if ((_quickDriveNativeSelection is not null || _consistIndex != nextIndex) &&
-            (_hornHeldActive || _nativeHornRequested))
+        bool rootChanged = _quickDriveNativeSelection is not null || _consistIndex != nextIndex;
+        bool sameRoot = !rootChanged && ReferenceEquals(_activeSelectionSim, _sim);
+        if (rootChanged && (_hornHeldActive || _nativeHornRequested))
             HornUp();
         _quickDriveNativeSelection = null;
         _consistIndex = nextIndex;
@@ -534,7 +535,9 @@ public sealed partial class TrainzLabWindow
         _activeSelectedVehicleKey=selectedVehicleKey is not null && t.Vehicles.Any(v=>v.SourceKey==selectedVehicleKey)
             ?selectedVehicleKey:t.Driver?.VehicleKey??t.Vehicles.FirstOrDefault()?.SourceKey;
         _driverDcc=t.VmDccThrottle??0;
-        _driverLastDccSign=_driverDcc<0?-1:1;
+        // At zero demand W/Up still uses the last direction of this consist.
+        if (_driverDcc != 0 || !sameRoot)
+            _driverLastDccSign = _driverDcc < 0 ? -1 : 1;
         _driverOwnerNotice="";
         if(t.ControlOwner!=TrainControlOwner.Manual)
         {

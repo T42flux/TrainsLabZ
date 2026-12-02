@@ -110,10 +110,13 @@ public static partial class AssetLoader
             throw new InvalidDataException("The prepared traincar conflicts with an indexed installed KUID.");
         var incoming = rows.Where(row => !known.Contains(row.Key)).ToArray();
         known.UnionWith(incoming.Select(row => row.Key));
+        // Use base identities for dependency checks only; installation and duplicates remain exact.
+        var available = new HashSet<SurveyorNativeKuid>(known);
+        available.UnionWith(known.Select(key => new SurveyorNativeKuid(key.Content, key.PackedUser & 0x01ffffffu)));
         foreach (var row in incoming)
             foreach (var dependency in row.Dependencies)
-                if (!known.Contains(dependency))
-                    throw new InvalidDataException($"{row.Key} requires {dependency}. Import that exact KUID first or in the same package.");
+                if (!available.Contains(dependency))
+                    throw new InvalidDataException($"{row.Key} requires {dependency}. Import that dependency first or in the same package.");
 
         // Stage, hash and decode paths under the inbox before touching the local store.
         string scratch = Path.Combine(Path.GetDirectoryName(package)!, ".admit-" + Guid.NewGuid().ToString("N"));

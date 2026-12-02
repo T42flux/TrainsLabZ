@@ -269,13 +269,18 @@ public sealed partial class TrainzLabWindow
     private void SelectNativeClone98(NativeQuickDriveRouteTarget target,IReadOnlyList<TrainVehicle> members,
         string? cameraVehicleKey)
     {
+        bool sameClone = ReferenceEquals(_quickDriveNativeSelection?.World, target.World) &&
+            ReferenceEquals(_quickDriveNativeSelection?.Manager, target.Manager);
         RetireManualDecoupleSelection118(target.Manager);
         if(_hornHeldActive||_nativeHornRequested)HornUp();
         _quickDriveNativeSelection=target;_activeSelectionSim=_sim;
         _activeSelectedVehicleKey=cameraVehicleKey is not null&&members.Any(c=>c.SourceKey==cameraVehicleKey)
             ?cameraVehicleKey:members[0].SourceKey;
         _driverDcc=_sim!.QuickDriveRouteDcc(target);
-        _driverLastDccSign=target.Manager is NativeManagerClone { State.Reverser: 0 } ? -1 : 1;
+        if (target.Manager is NativeManagerClone { State.Reverser: 0 })
+            _driverLastDccSign = -1;
+        else if (!sameClone || target.Manager is NativeManagerClone { State.Reverser: 2 })
+            _driverLastDccSign = 1;
         _driverOrdersScroll=0;ResetDriverChase();
     }
 

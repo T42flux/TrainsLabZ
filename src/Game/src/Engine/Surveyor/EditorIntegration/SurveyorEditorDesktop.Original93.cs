@@ -134,8 +134,8 @@ public sealed partial class SurveyorEditorDesktop
         // A group opens on its original first tool.
         switch(group.Com)
         {
-            case "M_TP":if(TerrainAllowed93)SetTool(SurveyorEditorTool.Raise);break;
-            case "M_PT":if(TerrainAllowed93)SetTool(SurveyorEditorTool.Paint);break;
+            case "M_TP":SetTool(TerrainAllowed93 ? SurveyorEditorTool.Raise : SurveyorEditorTool.None);break;
+            case "M_PT":SetTool(TerrainAllowed93 ? SurveyorEditorTool.Paint : SurveyorEditorTool.None);break;
             case "M_OB":SetTool(SplineMode96?SurveyorEditorTool.TrackAdd:SurveyorEditorTool.Add);break; // build97-fix10: keep the mode
             case "M_TK":if(TrackMode96==0)SetTool(SurveyorEditorTool.TrackAdd);else SelectTool96("TPLC");break;
             case "M_TN":SetTool(SurveyorEditorTool.Select);ArmTrainAdd97f5();break; // build97-fix5: original opens on "Add train"
