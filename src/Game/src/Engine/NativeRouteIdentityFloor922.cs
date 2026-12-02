@@ -17,7 +17,8 @@ internal static class NativeRouteIdentityFloor922
     private static uint Compute(SceneAssets assets)
     {
         var route=assets.RouteQuickDrive115??throw new InvalidDataException("Source identity floor requires a genuine route-only domain.");route.Validate(assets);
-        if(assets.AuthoredSession is not null||assets.NativeVehicleInitialInputs is not null||assets.Consists.Count!=0)
+        if(assets.AuthoredSession is not null||assets.NativeVehicleInitialInputs is not null||
+            assets.Consists.Count!=0&&!assets.HasVerifiedRouteOnlyPopulation98)
             throw new InvalidDataException("A source route-only floor cannot replace an authored session ceiling.");
         string map=Path.Combine(assets.AssetsDir,"maps",assets.MapId);
         var names=NativeMapNameSource.Load(map);using var doc=JsonDocument.Parse(File.ReadAllBytes(Path.Combine(map,"source_scenery.json")));
@@ -36,6 +37,12 @@ internal static class NativeRouteIdentityFloor922
         }
         var source = assets.AuthoredRoute ?? throw new InvalidDataException("Route identity floor has no original topology.");
         foreach (uint id in source.Knots.Keys.Concat(source.SerializedLinks98.Keys)) floor = Math.Max(floor, id);
+        if (assets.HasVerifiedRouteOnlyPopulation98 && assets.NativeRemainingPlan93 is { } edited)
+        {
+            foreach (uint id in edited.Source.Obs.Actors.Keys.Select(key => key.Id)
+                         .Concat(edited.Source.Vehicles.Trains.Select(train => train.Key.Id)))
+                floor = Math.Max(floor, id);
+        }
         if(floor>=uint.MaxValue-1)throw new InvalidDataException("Source identity domain has no allocation headroom.");
         return floor;
     }
