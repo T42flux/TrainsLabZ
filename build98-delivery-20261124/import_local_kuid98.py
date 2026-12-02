@@ -1408,6 +1408,14 @@ def publish_traincar_package(descriptor, local, work, target, directory):
     return {"kuid": label(key), "name": record["name"], "kind": record["kind"], "status": "prepared", "package": str(target)}
 
 
+def file_sha256(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(MIB), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
 def package_powered_sources(paths, key, target, red_archive=None, *, directory=False):
     from pack_prepared_traincar98 import describe_vehicle
     from prepare_powered_vehicle98 import install
@@ -1425,9 +1433,8 @@ def package_prepared_traincar(source, target, *, directory=False):
 
     check_package_target(target, directory)
     key, row = read_prepared_vehicle(source)
-    with (source / "meshes.bin").open("rb") as meshes:
-        if hashlib.file_digest(meshes, "sha256").hexdigest() != row["meshesSha256"]:
-            raise ValueError("Prepared traincar mesh bank differs from its manifest")
+    if file_sha256(source / "meshes.bin") != row["meshesSha256"]:
+        raise ValueError("Prepared traincar mesh bank differs from its manifest")
     original = source / "original" / "body" / "config.chump"
     if reparse(original) or not 0 < original.stat().st_size <= MIB:
         raise ValueError("Prepared traincar requires its original binary config")
@@ -1446,9 +1453,8 @@ def package_prepared_traincar(source, target, *, directory=False):
             donor = source / "donor.trc"
             if not donor.is_file() or reparse(donor) or not 0 < donor.stat().st_size <= 8 * MIB:
                 raise ValueError("Prepared traincar requires its native donor bank")
-            with donor.open("rb") as bank:
-                if hashlib.file_digest(bank, "sha256").hexdigest() != row["donor"]["bankSha256"]:
-                    raise ValueError("Prepared traincar donor differs from its manifest")
+            if file_sha256(donor) != row["donor"]["bankSha256"]:
+                raise ValueError("Prepared traincar donor differs from its manifest")
         elif row.get("nativePlacement") != "queue-free/1":
             raise ValueError("Prepared traincar requires its native donor or supported fresh placement")
 
@@ -1485,11 +1491,12 @@ def main():
         parser.error("--prepared-traincar requires one vehicle directory and --package or --package-folder")
     if args.red_corona_archive and not args.powered_vehicle:
         parser.error("--red-corona-archive requires --powered-vehicle")
-    try:
-        import numpy
-        from PIL import Image
-    except ImportError as error:
-        parser.exit(2, f"Local import needs the existing converter dependencies numpy and Pillow. {error}\n")
+    if not args.prepared_traincar:
+        try:
+            import numpy
+            from PIL import Image
+        except ImportError as error:
+            parser.exit(2, f"Local import needs the existing converter dependencies numpy and Pillow. {error}\n")
     try:
         paths = [path.absolute() for path in args.sources]
         assets = args.assets.resolve()

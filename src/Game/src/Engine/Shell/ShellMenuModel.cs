@@ -219,20 +219,82 @@ public sealed class ShellMenuModel
     private void LoadAuthoredSessions(string root, BrowserAssetOrigins98 origins)
     {
         string path=Path.Combine(root,"catalog","authored_sessions.json"),placementsPath=Path.Combine(root,"catalog","authored_session_placements.json");
-        if(!File.Exists(path)||!File.Exists(placementsPath))return;
-        using var source=JsonDocument.Parse(File.ReadAllBytes(path));using var placements=JsonDocument.Parse(File.ReadAllBytes(placementsPath));
-        if(Text(source.RootElement,"schema")!="original-authored-sessions/1"||Text(placements.RootElement,"schema")!="original-authored-session-placements/1")
-            throw new InvalidDataException("Unknown original session inventory.");
+        bool hasStock = File.Exists(path) && File.Exists(placementsPath);
+        using var stockInventory = hasStock ? JsonDocument.Parse(File.ReadAllBytes(path)) : null;
+        using var stockPlacements = hasStock ? JsonDocument.Parse(File.ReadAllBytes(placementsPath)) : null;
+        if (hasStock) RequireAuthoredCatalogues98(stockInventory!, stockPlacements!);
         // The normal in-process host admits direct authored programs without
         // the legacy diagnostic opt-in. Bind menu admission to the installed
         // compiled profile identity, not stale runtimeSupport metadata.
         string compiledPath=Path.Combine(root,"catalog","m5","compiled-sessions.json");
-        var compiled=File.Exists(compiledPath)?CompiledSessionCatalog83.Load(compiledPath):null;
-        foreach(var route in Routes)
+        var stockPrograms = hasStock && File.Exists(compiledPath) ? CompiledSessionCatalog83.Load(compiledPath) : null;
+        foreach (var route in Routes)
         {
-            if(!source.RootElement.GetProperty("routes").TryGetProperty(route.Id,out var entries))continue;
-            var available=placements.RootElement.GetProperty("profiles").EnumerateArray().Where(p=>Text(p,"mapId")==route.Id).Select(p=>Text(p,"id")).ToHashSet(StringComparer.Ordinal);
-            foreach(var profile in placements.RootElement.GetProperty("profiles").EnumerateArray().Where(p=>Text(p,"mapId")==route.Id))
+            RouteCatalogues98.AuthoredProfileFiles98? declared;
+            try
+            {
+                declared = RouteCatalogues98.AuthoredProfiles98(root, route.Id);
+                if (declared is not null)
+                {
+                    using var localInventory = JsonDocument.Parse(File.ReadAllBytes(declared.Inventory));
+                    using var localPlacements = JsonDocument.Parse(File.ReadAllBytes(declared.Placements));
+                    var localPrograms = CompiledSessionCatalog83.Load(declared.Programs);
+                    RequireAuthoredCatalogues98(localInventory, localPlacements);
+                    RequireOwnedAuthoredProfiles98(route, localInventory, localPlacements, localPrograms);
+                    AddAuthoredSessions98(root, origins, route, localInventory, localPlacements, localPrograms, true);
+                }
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or
+                                          InvalidDataException or InvalidOperationException or ArgumentException or KeyNotFoundException)
+            {
+                Console.Error.WriteLine($"authored-session-catalogues: {route.Id}: {error.Message}");
+                continue;
+            }
+            if (declared is null && hasStock)
+                AddAuthoredSessions98(root, origins, route, stockInventory!, stockPlacements!, stockPrograms, false);
+        }
+    }
+
+    private static void RequireAuthoredCatalogues98(JsonDocument inventory, JsonDocument placements)
+    {
+        if (Text(inventory.RootElement, "schema") != "original-authored-sessions/1" ||
+            Text(placements.RootElement, "schema") != "original-authored-session-placements/1")
+            throw new InvalidDataException("Unknown original session inventory.");
+    }
+
+    private static void RequireOwnedAuthoredProfiles98(ShellRoute route, JsonDocument inventory,
+        JsonDocument placements, CompiledSessionCatalog83 programs)
+    {
+        var routes = inventory.RootElement.GetProperty("routes").EnumerateObject().ToArray();
+        if (routes.Length != 1 || routes[0].Name != route.Id)
+            throw new InvalidDataException("An imported authored session inventory may name only its own route.");
+        var rows = routes[0].Value.GetProperty("sessions").EnumerateArray().ToDictionary(row => Text(row, "id"), StringComparer.Ordinal);
+        var population = placements.RootElement.GetProperty("profiles").EnumerateArray().ToDictionary(row => Text(row, "id"), StringComparer.Ordinal);
+        foreach (var row in population.Values)
+        {
+            if (Text(row, "mapId") != route.Id || !rows.TryGetValue(Text(row, "id"), out var owner) ||
+                Text(owner, "kuid") != Text(row, "kuid"))
+                throw new InvalidDataException("An imported placement index contains a different authored profile or route.");
+            RouteCatalogues98.RequireAuthoredProfileMember98(route.Id, Text(row, "placementPath"));
+            RouteCatalogues98.RequireAuthoredProfileMember98(route.Id, Text(row, "inputsPath"));
+        }
+        foreach (var program in programs.Sessions)
+        {
+            if (program.Route != route.Id || program.RouteKuid != route.SourceIdentity ||
+                !population.TryGetValue(program.SessionId, out var source) ||
+                program.Kuid != Text(source, "kuid") || program.SourceSha256 != Text(source, "sourceSha256"))
+                throw new InvalidDataException("An imported compiled program contains a different authored profile or route.");
+            RouteCatalogues98.RequireAuthoredProfileMember98(route.Id, program.DataPath);
+        }
+    }
+
+    private void AddAuthoredSessions98(string root, BrowserAssetOrigins98 origins, ShellRoute route,
+        JsonDocument source, JsonDocument placements, CompiledSessionCatalog83? compiled, bool declared)
+    {
+            if(!source.RootElement.GetProperty("routes").TryGetProperty(route.Id,out var entries))return;
+            var profiles=placements.RootElement.GetProperty("profiles").EnumerateArray().Where(p=>Text(p,"mapId")==route.Id).ToArray();
+            var available=profiles.Select(p=>Text(p,"id")).ToHashSet(StringComparer.Ordinal);
+            foreach(var profile in profiles)
             {
                 string Relative(string key)=>Path.GetRelativePath(Path.Combine(root,"maps",route.Id),Path.Combine(root,Text(profile,key))).Replace('\\','/');
                 _profileFiles[route.Id+"/"+Text(profile,"id")]=(Relative("placementPath"),Text(profile,"placementSha256"),Relative("inputsPath"),Text(profile,"inputsSha256"));
@@ -250,7 +312,7 @@ public sealed class ShellMenuModel
                 // Missing population, foreign KUID/route and unsupported rows still refuse.
                 bool directProfile=compiled is not null&&
                     compiled.SessionMap.TryGetValue(id,out var program)&&program.Kuid==Text(row,"kuid")&&program.Route==route.Id;
-                bool active=free||Text(row,"runtimeSupport")=="implemented"||compiledSessionsRequested||directProfile;
+                bool active = directProfile || !declared && (free || Text(row, "runtimeSupport") == "implemented" || compiledSessionsRequested);
                 string kuid = Text(row, "kuid");
                 sessions.Add(new(){Id=id,RouteId=route.Id,Name=name,SourceIdentity=kuid,AuthoredProfileId=id,
                     BrowserOrigin98 = origins.Installed(kuid),
@@ -261,7 +323,6 @@ public sealed class ShellMenuModel
                     RuleCount=row.GetProperty("ruleCount").GetInt32(),UnresolvedRules=row.GetProperty("unresolvedRules").GetInt32()});
             }
             if(sessions.Count>0){_sessions[route.Id]=sessions;route.SessionCount=sessions.Count;}
-        }
     }
     public ShellSession? ForSavedSession(string routeId,string? kuid,SnapshotIdentity? identity=null)
     {

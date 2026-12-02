@@ -77,6 +77,17 @@ public static partial class PreparedRuntimeScenes98
         return true;
     }
 
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> ResolvedViews98 =
+        new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+
+    internal static bool OwnsResolvedView98(string state, string assets)
+    {
+        string candidate = Path.TrimEndingDirectorySeparator(Path.GetFullPath(assets));
+        string store = Path.GetFullPath(Store98(state));
+        return ResolvedViews98.TryGetValue(candidate, out string? owner) &&
+            string.Equals(owner, store, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+    }
+
     public static string Resolve(string stock, string? state)
     {
         if (!OperatingSystem.IsWindows() && !OperatingSystem.IsAndroid()) return stock;
@@ -87,7 +98,12 @@ public static partial class PreparedRuntimeScenes98
             UserSessionRegistry93.NoLinks(inbox);
             string store = Store98(state);
             using var gate = OpenStartupLock98(store);
-            return ResolveLocked(stock, inbox, store);
+            string view = ResolveLocked(stock, inbox, store);
+            string fullView = Path.TrimEndingDirectorySeparator(Path.GetFullPath(view));
+            if (!string.Equals(fullView, Path.TrimEndingDirectorySeparator(Path.GetFullPath(stock)),
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+                ResolvedViews98[fullView] = Path.GetFullPath(store);
+            return view;
         }
         catch (Exception error) when (IsDataError(error))
         {

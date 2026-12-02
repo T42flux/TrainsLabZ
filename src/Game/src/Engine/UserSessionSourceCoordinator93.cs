@@ -137,7 +137,7 @@ public static class UserSessionSourceCoordinator93
     {string id=runtimeId.StartsWith("user-session:",StringComparison.Ordinal)?runtimeId[13..]:"";if(!Guid.TryParseExact(id,"N",out var g)||g.ToString("N")!=id)throw new InvalidDataException("Invalid user session runtime identity.");return id;}
     public static string CataloguePath(string assets,string route)=>CataloguePath(assets,route,null);
     internal static string CataloguePath(string assets,string route,string? profile)
-        =>Path.Combine(assets,"catalog","m5",NativeRouteContent111.SessionFile(route,profile));
+        =>NativeRouteContent111.AuthoredProgramPath98(assets,route,profile);
     public static string StateRoot(string? configured)=>Path.GetFullPath(configured??Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"TrainzLab"));
     public static IReadOnlyList<UserSessionPublishedRow93> Discover(string state,string assets,string route)
     {
@@ -314,7 +314,7 @@ public static class UserSessionSourceCoordinator93
     }
     private static (byte[] Catalogue,byte[] Source) ReadActualBase(string assets,UserSessionBase93 basis)
     {
-        byte[] cat=ReadOriginalMember(assets,"catalog/m5/"+NativeRouteContent111.SessionFile(basis.RuntimeRouteId,basis.RuntimeSessionId),32*1024*1024);
+        byte[] cat=Read(CataloguePath(assets,basis.RuntimeRouteId,basis.RuntimeSessionId),32*1024*1024);
         var catalogue=JsonSerializer.Deserialize<CompiledSessionCatalog83>(cat,CompiledSessionCatalog83.JsonOptions)!;catalogue.ValidateOrThrow();
         var entries=catalogue.Sessions.Where(s=>s.SessionId==basis.RuntimeSessionId).ToArray();if(entries.Length!=1||entries[0].Route!=basis.RuntimeRouteId||entries[0].SourceSha256!=basis.SourceSha256)throw new InvalidDataException("Selected physical source profile differs.");
         byte[] data=ReadOriginalMember(assets,entries[0].DataPath,8*1024*1024);

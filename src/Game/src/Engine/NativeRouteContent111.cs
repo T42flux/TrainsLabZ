@@ -47,6 +47,14 @@ public static class NativeRouteContent111
 
     internal static string EditorPlacementIndex97f11(string map) => map == Rosworth
         ? "maps/rosworth-vale-sp2/surveyor/default-session/index.json" : "catalog/authored_session_placements.json";
+
+    internal static string AuthoredPlacementPath98(string assets, string map, string? profile = null) =>
+        (!IsFreshSession98(map, profile) ? RouteCatalogues98.AuthoredProfiles98(assets, map)?.Placements : null) ??
+        System.IO.Path.Combine(assets, EditorPlacementIndex97f11(map, profile));
+
+    internal static string AuthoredProgramPath98(string assets, string map, string? profile = null) =>
+        (!IsFreshSession98(map, profile) ? RouteCatalogues98.AuthoredProfiles98(assets, map)?.Programs : null) ??
+        System.IO.Path.Combine(assets, "catalog", "m5", SessionFile(map, profile));
     public static string SessionFile(string map)=>map==BlackForest?"compiled-sessions-black-forest.json":map==NewRoute97f1?"compiled-sessions-new-route.json":
         map==Rosworth?"compiled-sessions-rosworth-editor.json":"compiled-sessions.json";
     public static string CommodityFile(string map)=>RouteCatalogues98.DeclaredFile(map,"commodityProducts")??StockCommodityFile(map);

@@ -109,7 +109,7 @@ public sealed partial class TrainzLabWindow
                 Text(g.X+g.W*.35f,g.Y+6*d,"Information...");
                 // Same description/native wrapping owner; larger UI exposes fewer
                 // rows. The existing info-scroll preference remains the owner.
-                var lines=PrepareRailyardInfoLines98(info.Description,3.3f);
+                var lines=PrepareRailyardInfoLines98(info.InformationText98,3.3f);
                 int visible=Math.Max(1,(int)((bottom-top)/(20*d)));
                 _railyardInfoScroll=Math.Clamp(_railyardInfoScroll,0,Math.Max(0,lines.Count-visible));
                 _ui.BeginClip(g.X,top,g.W-30*d,bottom-top);

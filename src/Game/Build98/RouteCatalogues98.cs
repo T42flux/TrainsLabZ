@@ -42,6 +42,9 @@ public static class RouteCatalogues98
         new("bufferSpeeds", "backend", 1, "maps", "original-route-buffer-speeds/1", true),
         new("installedTracksidePlacements", "catalog", 1, null, "trainzlab-classic-installed-trackside-placements/1", true),
         new("classicScenerySupplement", "catalog", 1, null, "trainzlab-classic-scenery-supplement/1", true),
+        new("authoredSessions", "catalog", 1, "routes", "original-authored-sessions/1", true),
+        new("authoredSessionPlacements", "catalog", 1, null, "original-authored-session-placements/1", true),
+        new("authoredSessionPrograms", "catalog/m5", 2, null, "avd-m5-compiled-sessions/1", true),
     ];
 
     public sealed record Entry(string Kind, string File, string Sha256, string? Format);
@@ -63,6 +66,32 @@ public static class RouteCatalogues98
     };
 
     public static Declaration? Find(string map) => active.TryGetValue(map, out var value) ? value.Declaration : null;
+
+    internal sealed record AuthoredProfileFiles98(string Inventory, string Placements, string Programs);
+
+    internal static AuthoredProfileFiles98? AuthoredProfiles98(string assetsDir, string map)
+    {
+        string assets = Path.GetFullPath(assetsDir);
+        string directory = Path.Combine(assets, "maps", map);
+        var declaration = active.TryGetValue(map, out var cached) && string.Equals(directory, cached.Directory, PathComparison)
+            ? cached.Declaration : Register(assets, map);
+        if (declaration is null) return null;
+        var entries = declaration.Catalogues;
+        string? File(string kind) => entries.TryGetValue(kind, out var entry) ? Path.Combine(directory, entry.File) : null;
+        string? inventory = File("authoredSessions");
+        string? placements = File("authoredSessionPlacements");
+        string? programs = File("authoredSessionPrograms");
+        if (inventory is null && placements is null && programs is null) return null;
+        if (inventory is null || placements is null || programs is null)
+            throw new InvalidDataException("A route's authored profiles require their inventory, placement index and compiled programs together.");
+        return new(inventory, placements, programs);
+    }
+
+    internal static void RequireAuthoredProfileMember98(string map, string relative)
+    {
+        if (!SafeRelative(relative) || !relative.StartsWith("maps/" + map + "/", StringComparison.Ordinal))
+            throw new InvalidDataException("An imported authored profile references content outside its own route: " + relative);
+    }
 
     /// <summary>Read and verify a route's declaration, or forget an earlier one when the route has none.
     /// AssetLoader calls this for every route it loads.</summary>

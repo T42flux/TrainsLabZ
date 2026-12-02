@@ -397,7 +397,8 @@ public static class UserNativeEnvelopeAdmission93
         }
         else
         {
-            using var selections=JsonDocument.Parse(Pinned(Member(scene, NativeRouteContent111.EditorPlacementIndex97f11(basis.RuntimeRouteId,basis.RuntimeSessionId)), 8*1024*1024));
+            string placementIndex = NativeRouteContent111.AuthoredPlacementPath98(scene, basis.RuntimeRouteId, basis.RuntimeSessionId);
+            using var selections=JsonDocument.Parse(Pinned(placementIndex, 8*1024*1024));
             if(selections.RootElement.GetProperty("schema").GetString()!="original-authored-session-placements/1")throw new InvalidDataException("Unknown original board session source.");
             var rows=selections.RootElement.GetProperty("profiles").EnumerateArray().Where(r=>r.GetProperty("mapId").GetString()==basis.RuntimeRouteId&&
                 r.GetProperty("id").GetString()==basis.RuntimeSessionId).ToArray();

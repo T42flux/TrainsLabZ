@@ -20,7 +20,7 @@ public sealed partial class TrainzLabWindow
         float travel=MathF.Max(0,bottom.Y-top-height);int max,position;
         bool mobile=MobileRailyardActive87;
         int infoLines=_railyardInfo&&_railyardPreview?.Selected is {} info
-            ? PrepareRailyardInfoLines98(info.Description,mobile?3.3f:RailyardCppWrapDensity93).Count : 0;
+            ? PrepareRailyardInfoLines98(info.InformationText98,mobile?3.3f:RailyardCppWrapDensity93).Count : 0;
         if(mobile)
         {
             var g=MobileRailyardGeometry87(w,h);float d=g.D;

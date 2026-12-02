@@ -60,17 +60,21 @@ public static class AuthoredSessionPopulation
         if (HighlandProfile4Session98.Matches(assets.MapId, sessionId))
             return HighlandProfile4Session98.Apply(assets);
         bool fresh = NativeRouteContent111.IsFreshSession98(assets.MapId, sessionId);
-        string index = fresh
+        var declared = fresh ? null : RouteCatalogues98.AuthoredProfiles98(assets.AssetsDir, assets.MapId);
+        string index = declared?.Placements ?? (fresh || assets.MapId == NativeRouteContent111.Rosworth && sessionId == "970000-3"
             ? Path.Combine(assets.AssetsDir, NativeRouteContent111.EditorPlacementIndex97f11(assets.MapId, sessionId))
-            : assets.MapId == NativeRouteContent111.Rosworth && sessionId == "970000-3"
-            ? Path.Combine(assets.AssetsDir, NativeRouteContent111.EditorPlacementIndex97f11(assets.MapId))
-            : Path.Combine(assets.AssetsDir,"catalog","authored_session_placements.json");
+            : Path.Combine(assets.AssetsDir, "catalog", "authored_session_placements.json"));
         using var manifest=JsonDocument.Parse(File.ReadAllBytes(index));
         if(manifest.RootElement.GetProperty("schema").GetString()!="original-authored-session-placements/1")throw new InvalidDataException("Unknown authored population manifest.");
         var rows=manifest.RootElement.GetProperty("profiles").EnumerateArray().Where(r=>r.GetProperty("mapId").GetString()==assets.MapId&&
             (r.GetProperty("id").GetString()==sessionId||r.GetProperty("kuid").GetString()==sessionId)).ToArray();
         if(rows.Length!=1)throw new InvalidDataException("Selected original population is missing or ambiguous: "+sessionId);
         var row=rows[0];string Text(string key)=>row.GetProperty(key).GetString()??throw new InvalidDataException("Missing selected session "+key);
+        if (declared is not null)
+        {
+            RouteCatalogues98.RequireAuthoredProfileMember98(assets.MapId, Text("placementPath"));
+            RouteCatalogues98.RequireAuthoredProfileMember98(assets.MapId, Text("inputsPath"));
+        }
         string placementPath=Inside(assets.AssetsDir,Text("placementPath")),inputsPath=Inside(assets.AssetsDir,Text("inputsPath"));
         byte[] placement=Verified(placementPath,Text("placementSha256"));_=Verified(inputsPath,Text("inputsSha256"));
         var selection=new AuthoredSessionSelection(Text("id"),Text("kuid"),Text("sourceSha256"),placementPath,Text("placementSha256"),inputsPath,Text("inputsSha256"),row.GetProperty("identityCeiling").GetUInt32());

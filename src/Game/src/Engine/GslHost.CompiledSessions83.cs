@@ -321,8 +321,9 @@ public sealed partial class GslHost
     {
         if (string.IsNullOrWhiteSpace(compiledSignalMapDir83)) return null;
         string route = Path.GetFileName(Path.TrimEndingDirectorySeparator(compiledSignalMapDir83));
-        return Path.GetFullPath(Path.Combine(compiledSignalMapDir83, "..", "..", "catalog", "m5",
-            NativeRouteContent111.SessionFile(route, profile)));
+        string assets = Path.GetFullPath(Path.Combine(compiledSignalMapDir83, "..", ".."));
+        return RouteQuickDrive115 is null ? NativeRouteContent111.AuthoredProgramPath98(assets, route, profile) :
+            Path.Combine(assets, "catalog", "m5", NativeRouteContent111.SessionFile(route, profile));
     }
 
     /// <summary>Explicit override first, then the actual selected assets. A bound host must

@@ -669,7 +669,71 @@ def read_world_environment(path, map_id):
     return value
 
 
-def write(assets, map_id, files, pending, receipt, replace=False, scene_changes=None, sound_samples=None):
+AUTHORED_SESSION_CATALOGUES = {
+    "authoredSessions": "original-authored-sessions/1",
+    "authoredSessionPlacements": "original-authored-session-placements/1",
+    "authoredSessionPrograms": "avd-m5-compiled-sessions/1",
+}
+
+
+def authored_session_catalogues(directory, map_id, members):
+    """Seal caller-prepared authored catalogues without rewriting native or derived bytes."""
+    if len(members) != len(AUTHORED_SESSION_CATALOGUES):
+        raise ValueError("Authored profiles require a matching inventory, placement index and compiled programs")
+    directory = directory.resolve(strict=True)
+    declarations = {}
+    documents = []
+    for (kind, schema), path in zip(AUTHORED_SESSION_CATALOGUES.items(), members):
+        source = path.resolve(strict=True)
+        relative = source.relative_to(directory).as_posix()
+        if not source.is_file() or path.is_symlink() or "\\" in relative or ":" in relative:
+            raise ValueError(f"Invalid route-owned authored catalogue: {path}")
+        raw = source.read_bytes()
+        document = json.loads(raw)
+        if document.get("schema") != schema:
+            raise ValueError(f"The {kind} catalogue has the wrong schema")
+        declarations[kind] = dict(file=relative, sha256=sha256(raw).hexdigest())
+        documents.append(document)
+
+    inventory, placements, programs = documents
+    if set(inventory["routes"]) != {map_id}:
+        raise ValueError("An authored inventory may declare only its own route")
+    sessions = inventory["routes"][map_id]["sessions"]
+    keys = {row["id"]: row["kuid"] for row in sessions}
+    if len(keys) != len(sessions):
+        raise ValueError("Duplicate authored inventory ID")
+
+    def require_member(relative, identity):
+        parts = relative.split("/")
+        if parts[:2] != ["maps", map_id] or len(parts) < 3 or any(
+                part in ("", ".", "..") or "\\" in part or ":" in part for part in parts):
+            raise ValueError(f"Foreign authored profile member: {relative}")
+        source = directory.joinpath(*parts[2:]).resolve(strict=True)
+        if not source.is_relative_to(directory) or digest(source) != identity:
+            raise ValueError(f"Authored profile member differs from its expected bytes: {relative}")
+
+    population = {}
+    for row in placements["profiles"]:
+        identity = row["id"]
+        if row["mapId"] != map_id or keys.get(identity) != row["kuid"] or identity in population:
+            raise ValueError("The placement index contains a different or duplicate authored profile")
+        require_member(row["placementPath"], row["placementSha256"])
+        require_member(row["inputsPath"], row["inputsSha256"])
+        population[identity] = (row["kuid"], row["sourceSha256"])
+    compiled_ids = set()
+    for row in programs["sessions"]:
+        session_id = row["sessionId"]
+        if session_id in compiled_ids:
+            raise ValueError(f"Duplicate compiled session ID: {session_id}")
+        compiled_ids.add(session_id)
+        if row["route"] != map_id or population.get(session_id) != (row["kuid"], row["sourceSha256"]):
+            raise ValueError("The compiled session differs from its authored placement source")
+        require_member(row["dataPath"], row["dataSha256"])
+    return declarations
+
+
+def write(assets, map_id, files, pending, receipt, replace=False, scene_changes=None, sound_samples=None,
+          authored_session_sources=None):
     directory = assets / "maps" / map_id
     declaration_path = directory / "route-catalogues.json"
     if declaration_path.exists() and not replace:
@@ -680,6 +744,18 @@ def write(assets, map_id, files, pending, receipt, replace=False, scene_changes=
         data = compact_bytes(value)
         outputs[relative] = data
         catalogues[kind] = dict(file=relative, sha256=sha256(data).hexdigest(), **({"format": form} if form else {}))
+    if authored_session_sources is not None:
+        catalogues.update(authored_session_catalogues(directory, map_id, authored_session_sources))
+    elif declaration_path.is_file():
+        previous = read(declaration_path).get("catalogues", {})
+        retained = {kind: previous[kind] for kind in AUTHORED_SESSION_CATALOGUES if kind in previous}
+        if retained:
+            if retained.keys() != AUTHORED_SESSION_CATALOGUES.keys():
+                raise ValueError("The previous route-owned authored profile catalogue is incomplete")
+            checked = authored_session_catalogues(directory, map_id, [directory / entry["file"] for entry in retained.values()])
+            if checked != retained:
+                raise ValueError("The previous authored profile catalogues differ from their declarations")
+            catalogues.update(retained)
     if WORLD_ENVIRONMENT not in catalogues and declaration_path.exists():
         retained = read(declaration_path).get("catalogues", {}).get(WORLD_ENVIRONMENT)
         if retained is not None:
@@ -746,6 +822,9 @@ def main(argv=None):
                         help="installed industry KUID to check for an explicitly declared obsolete source KUID")
     parser.add_argument("--product-bindings", type=Path, help="product revision selections bound to this original route")
     parser.add_argument("--world-environment", type=Path, help="authored latitude and binary32 diurnal keys for this route")
+    parser.add_argument("--authored-session-catalogues", nargs=3, type=Path,
+                        metavar=("INVENTORY", "PLACEMENTS", "PROGRAMS"),
+                        help="matching prepared authored catalogues already under this route")
     parser.add_argument("--replace", action="store_true")
     args = parser.parse_args(argv)
     environment = read_world_environment(args.world_environment, args.map) if args.world_environment else None
@@ -756,7 +835,8 @@ def main(argv=None):
         [read(path) for path in args.attachment_projection], args.installed_trackside_reference, args.industry_provider)
     if environment is not None:
         files[WORLD_ENVIRONMENT] = (WORLD_ENVIRONMENT_FILE, environment, None)
-    declaration, receipt = write(args.assets, args.map, files, pending, receipt, args.replace, scene_changes, sound_samples)
+    declaration, receipt = write(args.assets, args.map, files, pending, receipt, args.replace, scene_changes, sound_samples,
+                                 args.authored_session_catalogues)
     print(json.dumps(dict(map=args.map, catalogues={k: v["file"] for k, v in declaration["catalogues"].items()},
                           pending=declaration["pending"], gaps=gaps,
                           names=receipt["names"],

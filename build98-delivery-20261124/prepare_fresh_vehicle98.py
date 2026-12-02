@@ -16,10 +16,10 @@ numbered "bogeys" entries in that order. A single entry goes on every a.bogN poi
 declare one "bogey" tag and the port's stock catalogue; otherwise entry i goes on a.bog<i>. Reversed entries and any
 other count are refused until traced.
 
-Scope: unpowered traincars or basic diesels with original Classic enginespecs, static or animated trucks, and no
-additional scripted, cab, sound or mesh-slot receivers. Passive cars support empty and initially loaded queues
-with one accepted Product each. A basic diesel uses the exact powered Engine and its nine-notch traction table.
-Each refusal identifies the unsupported source data.
+Scope: unpowered traincars and basic diesels with static or animated trucks. Passive cars support empty and
+initially loaded queues with one accepted Product each. A basic diesel uses its powered Engine's nine-notch
+traction table and may declare an exact Classic ramping style 0 EngineSoundSpec. Other sound types, scripted
+receivers, cabs and extra mesh slots require separate support. Each refusal identifies the unsupported source data.
 
   python -B prepare_fresh_vehicle98.py --vehicle 58422:10107:5 --out <UserData>/local/vehicles/58422-10107-5
 """

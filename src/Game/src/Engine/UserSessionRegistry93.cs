@@ -45,7 +45,9 @@ public sealed partial class UserSessionRegistry93
         state=Path.TrimEndingDirectorySeparator(Path.GetFullPath(AppLinkPolicy95.FromOwnerRoot(stateDirectory)));
         originalRoot=Path.TrimEndingDirectorySeparator(Path.GetFullPath(originalAssetsRoot));cataloguePath=Path.GetFullPath(originalCataloguePath);
         Root=PlayerDataLayout98.UserSessions(state);
-        if(Within(originalRoot,state)||Within(state,originalRoot)||!Within(originalRoot,cataloguePath)||
+        bool resolvedView = PreparedRuntimeScenes98.OwnsResolvedView98(state, originalRoot);
+        if(Within(originalRoot,state)||Within(state,originalRoot)&&!resolvedView||!Within(originalRoot,cataloguePath)||
+            Within(Root,originalRoot)||Within(originalRoot,Root)||
             state.Contains(".tzarc",StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("Registry requires a separate actual user-state root.");
         NoLinks(state);
     }

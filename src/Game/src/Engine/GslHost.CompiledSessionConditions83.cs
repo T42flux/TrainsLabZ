@@ -287,7 +287,10 @@ public sealed partial class GslHost
         ValidateUserSessionWorld93();
         string physicalSessionId=userSessionLaunch93?.PhysicalProfileId(sessionId)??sessionId;
         string root=Path.GetFullPath(Path.Combine(compiledSignalMapDir83,"..",".."));
-        using var catalog=JsonDocument.Parse(File.ReadAllBytes(Path.Combine(root,"catalog","authored_session_placements.json")));
+        string map = Path.GetFileName(Path.TrimEndingDirectorySeparator(compiledSignalMapDir83));
+        string index = RouteCatalogues98.AuthoredProfiles98(root, map)?.Placements ??
+            Path.Combine(root, "catalog", "authored_session_placements.json");
+        using var catalog=JsonDocument.Parse(File.ReadAllBytes(index));
         var matches=catalog.RootElement.GetProperty("profiles").EnumerateArray().Where(r=>r.GetProperty("id").GetString()==physicalSessionId).ToArray();
         if(matches.Length!=1||compiledSessions83?.Catalog.SessionMap.TryGetValue(sessionId,out var source)!=true||source.SourceSha256!=matches[0].GetProperty("sourceSha256").GetString())
             throw new InvalidDataException("Native condition profile names have no exact original placement source.");

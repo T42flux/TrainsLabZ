@@ -42,7 +42,7 @@ public sealed class UserTrackMetadataFootprint93
             if (Hash(bytes) != pins[path]) throw new InvalidDataException("Original metadata changed while decoding: " + relative);
             return JsonDocument.Parse(bytes);
         }
-        string index = NativeRouteContent111.EditorPlacementIndex97f11(map);
+        string index = Path.GetRelativePath(assets, NativeRouteContent111.AuthoredPlacementPath98(assets, map)).Replace('\\', '/');
         string prefix = "maps/" + map + "/";
         string bridge = "catalog/source_bridge_specs.json";
         string? bridgeHash = null;

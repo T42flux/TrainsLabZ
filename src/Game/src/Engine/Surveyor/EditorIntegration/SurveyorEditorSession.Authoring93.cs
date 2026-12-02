@@ -186,10 +186,13 @@ public sealed partial class SurveyorEditorSession
         string sourceHash=scene.Assets.AuthoredSession?.SourceSha256??throw new InvalidDataException("Exact authored profile source identity is required.");
         byte[]? catalogueBytes=null;string runtimeSession=scene.Assets.AuthoredSession?.Id??"";
         SurveyorRuleGraph93? admittedGraph=null;
-        string preferredCatalogue = NativeRouteContent111.SessionFile(scene.Assets.MapId, runtimeSession);
-        foreach (string name in new[] { preferredCatalogue, "compiled-sessions.json" }.Distinct(StringComparer.Ordinal))
+        string assets = scene.Assets.AssetsDir;
+        string preferredCatalogue = NativeRouteContent111.AuthoredProgramPath98(assets, scene.Assets.MapId, runtimeSession);
+        var declared = RouteCatalogues98.AuthoredProfiles98(assets, scene.Assets.MapId);
+        string[] catalogues = declared is null ? [preferredCatalogue, Path.Combine(assets, "catalog", "m5", "compiled-sessions.json")] : [preferredCatalogue];
+        foreach (string path in catalogues.Distinct(StringComparer.Ordinal))
         {
-            string path=Path.Combine(scene.Assets.AssetsDir,"catalog","m5",name);if(!File.Exists(path))continue;
+            if(!File.Exists(path))continue;
             try
             {
                 if(new FileInfo(path).Length>32*1024*1024)throw new InvalidDataException("Compiled authoring metadata exceeds its bounded extent.");
