@@ -12,7 +12,7 @@ TOOLS = Path(__file__).resolve().parents[1] / "TrainsLabZ" / "tools"
 sys.path[:0] = [str(TOOLS / "content"), str(TOOLS / "research" / "scripts")]
 from build57_attachments import sample
 from mesh_read import parse_jirf
-from native_session import decode_session
+from native_session import check_editor_trailer, decode_session, records, vehicle, word
 
 
 def digest(data):
@@ -89,7 +89,28 @@ def project(row, vertices, paths, links):
                positionErrorM=error, positionDelta=delta.tolist())
 
 
-def prepare_population(route, map_id, profile_path, profile_kuid, semantics, contacts):
+def decode_map_population(data):
+    """Read the original TRC records without treating them as part of the profile DAT."""
+    result = []
+    for offset, payload, end in records(data, 0, len(data)):
+        manager, version, count = word(data, offset - 4), word(data, payload + 4), word(data, payload + 8)
+        if word(data, payload) != 0xcaffa1da or version not in (7, 9) or not 0 < count <= (end - payload - 28) // 17:
+            raise ValueError(f"Unsupported map TrainControls header for manager {manager}")
+        prefix = payload + 28
+        cars = []
+        for _ in range(count):
+            start = prefix + 17
+            member, prefix, evidence = vehicle(data, prefix, end)
+            member.update(bodySha256=digest(data[start:prefix]), profileEvidence=evidence)
+            cars.append(member)
+        if version == 9:
+            check_editor_trailer(data, prefix, end, count, manager)
+        result.append(dict(sourceMember="route/mapfile.trc", sourceRecordId=manager, sourceTrainOffset=offset,
+                           sourceRecordSha256=digest(data[offset - 4:end]), declaredVehicles=count, vehicles=cars))
+    return result
+
+
+def prepare_population(route, map_id, profile_path, profile_kuid, semantics, contacts, *, map_trc=None):
     """Return canonical sidecar bytes and counts for route catalogue admission."""
     route = Path(route)
     raw = Path(profile_path).read_bytes()
@@ -97,6 +118,11 @@ def prepare_population(route, map_id, profile_path, profile_kuid, semantics, con
     if report["sourceSha256"] != digest(raw):
         raise ValueError("Profile bytes changed while preparing its sidecars")
     report.update(source="original-profile:" + profile_kuid, semantics=semantics)
+    if map_trc is not None:
+        trains = decode_map_population(map_trc)
+        report.update(mapTrainRoster=dict(sourceSha256=digest(map_trc), trainCount=len(trains)),
+                      trains=trains + report["trains"],
+                      vehicles=report["vehicles"] + sum(row["declaredVehicles"] for row in trains))
     track = (route / "track.bin").read_bytes()
     count = struct.unpack_from("<I", track, 8)[0]
     vertices = np.frombuffer(track, dtype="<f4", count=count * 3, offset=12).reshape(-1, 3)
@@ -105,7 +131,8 @@ def prepare_population(route, map_id, profile_path, profile_kuid, semantics, con
     train_evidence, vehicles, meshes = [], [], {}
     for ci, group in enumerate(report["trains"]):
         header = group["sourceTrainOffset"]
-        train_evidence.append(dict(offset=header, count=group["declaredVehicles"], headerHex=raw[header:header + 28].hex()))
+        member = map_trc if group.get("sourceMember") == "route/mapfile.trc" else raw
+        train_evidence.append(dict(offset=header, count=group["declaredVehicles"], headerHex=member[header:header + 28].hex()))
         for vi, row in enumerate(group["vehicles"]):
             project(row, vertices, paths, links)
             for mesh, proof in contacts(tuple(row["kuid"])).items():

@@ -752,6 +752,8 @@ def unsupported(source, *, scenery_smoke_runtime=True):
             fields.update({"speedlimit", "surveyor-only"})
         if source.kind == "mosignal":
             fields.update({"signals", "lights", "buffer-speed", "overlap", *SIGNAL_FLAGS})
+            if "buffer-speed" in cfg:
+                fields.add("surveyor-only")
         active = sorted(field for field in cfg if field not in fields and field.casefold() not in RIGHTS_FLAGS and
                         not re.fullmatch(r"(?:(?:username|description|name)-[a-z]{2,3}|category-(?:era|region)-[0-9]+)",
                                          field) and
@@ -875,7 +877,7 @@ def classic_bridge_metadata(source, declared_dependencies):
         if shadow_flag not in (0, 1):
             raise ValueError("Classic bridge casts_shadows must be 0 or 1")
         casts_shadows = bool(shadow_flag)
-    for name, default in (("bendy", 1), ("repeats", 1), ("carrate", 0), ("light", 1)):
+    for name, default in (("repeats", 1), ("carrate", 0), ("light", 1)):
         if number(name, default) != default:
             raise ValueError(f"Classic bridge field requires its own runtime support: {name}")
     if number("width", 0) < 0 or number("uncached_alphas", 0) not in (0, 1):
@@ -884,6 +886,13 @@ def classic_bridge_metadata(source, declared_dependencies):
         raise ValueError("Classic bridge needs a positive authored segment length")
     offsets = words("trackoffsets")
     directions = words("trackdirections")
+    height = number("height", 0)
+    bendy = number("bendy", 1)
+    if bendy not in (0, 1) or bendy == 0 and (
+            flag("istrack") is not False or flag("isroad") is not True or flag("istunnel") or
+            height >= 0 or end_length <= 0 or sum(offset != 0 for offset in offsets) != 1 or
+            "alias" in cfg or number("upright", 0) != 0 or str(scalar(cfg, "type", "")).strip().casefold() != "bridges"):
+        raise ValueError("Classic bridge field requires its own runtime support: bendy")
     carried = cfg.get("bridgetrack")
     if carried is None:
         carried = checked_key(-1, 15, 127)
@@ -899,7 +908,7 @@ def classic_bridge_metadata(source, declared_dependencies):
         carried = config_key(carried)
     if any(offsets) and carried == source.key:
         raise ValueError("Classic bridge cannot carry its own deck")
-    descriptor = dict(sourceSha256=hashlib.sha256(raw).hexdigest(), height=number("height", 0),
+    descriptor = dict(sourceSha256=hashlib.sha256(raw).hexdigest(), height=height,
                       endLength=end_length, castsShadows=casts_shadows, carried=label(carried),
                       trackoffsets=offsets, trackdirections=directions,
                       istrack=flag("istrack"), isroad=flag("isroad"), istunnel=bool(flag("istunnel")))
@@ -1976,7 +1985,7 @@ def convert(source, payload, output):
                     if speed <= 0:
                         raise ValueError("Speedboard needs a positive authored speedlimit in metres per second")
                     row["trackside"]["speedMps"] = speed
-                if source.kind != "mosignal" and "surveyor-only" in cfg:
+                if (source.kind != "mosignal" or buffer) and "surveyor-only" in cfg:
                     # ANG1 0x4da7d8 reads an independent Boolean, false by default (RawTrackside.Read).
                     hidden = trackside_number(source, "surveyor-only")
                     if hidden not in (0, 1):

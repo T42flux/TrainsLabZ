@@ -29,7 +29,7 @@ from prepare_external_route_ground98 import classic_grid_binding, installed_grou
 from prepare_fresh_session_bundles98 import digest, encoded
 from prepare_legacy_route_import98 import MAX_BUILD, source_members, train_usage
 from prepare_classic_profile_vehicle_inputs98 import bind_profile_vehicles, prepare_profile_vehicle_packages
-from prepare_route_authored_population98 import prepare_population
+from prepare_route_authored_population98 import decode_map_population, prepare_population
 from prepare_runtime_scene_package98 import prepare as seal
 from stage_prepared_classic_playtest98 import sha
 from classic_compact_profile_dat98 import inspect_compact_trains
@@ -198,7 +198,7 @@ def source_identity_ceiling(frames, route_obs, profile_dat, profile, semantics):
 
 
 def authored_profile(assets, route, map_id, route_key, profile_key, profile_id, config, bundle, ceiling, semantics,
-                     contacts, bound_rules, profile_topology, separate):
+                     contacts, bound_rules, profile_topology, separate, map_trc=None):
     prefix = f"maps/{map_id}/authored" + (f"/{profile_id}" if separate else "")
     title, description = scalar(config, "username"), scalar(config, "description", "")
     descriptors, programs, native_programs, categories = bound_rules
@@ -208,7 +208,7 @@ def authored_profile(assets, route, map_id, route_key, profile_key, profile_id, 
     source_sha = sha(dat)
     placement, inputs, train_count, vehicle_count = prepare_population(
         route if profile_topology is None else route / "authored-track" / profile_id,
-        map_id, dat, profile_key, semantics, contacts.__getitem__)
+        map_id, dat, profile_key, semantics, contacts.__getitem__, map_trc=map_trc)
     parts = {}
 
     def emit(name, data):
@@ -405,15 +405,23 @@ def prepare(options):
                 bridge_lanes, bridge_specs = bind_bridge_lanes(stock, raw, links, bridges, roles)
             except (OSError, ValueError, KeyError) as error:
                 gaps["source bridge lane owners"] = str(error)
-        if trains := train_usage(working_route["mapfile.trc"], {handle: key for handle, (_, key) in links.items()}):
-            gaps["map train owners need domain-specific preparation"] = trains
-        population = {"trains": [train for profile, _ in native_profiles.values() for train in profile["trains"]]}
+        map_trc = working_route["mapfile.trc"]
+        map_train_usage = train_usage(map_trc, {handle: key for handle, (_, key) in links.items()})
+        map_trains = decode_map_population(map_trc) if map_train_usage else []
+        profile_trains = [train for profile, _ in native_profiles.values() for train in profile["trains"]]
+        population = {"trains": map_trains + profile_trains}
         vehicle_packages = list(getattr(options, "vehicle_package", ()))
         vehicle_packages.extend(prepare_profile_vehicle_packages(
             population, getattr(options, "vehicle_sources", {}), stock, Path(scratch)))
         contacts, companions, missing_vehicles = bind_profile_vehicles(population, vehicle_packages, home, Path(scratch))
         if missing_vehicles:
-            gaps["missing exact prepared profile traincar KUIDs"] = missing_vehicles
+            missing = set(missing_vehicles)
+            if unresolved := [dict(row, missingVehicles=unavailable) for row in map_train_usage
+                              if (unavailable := sorted(missing.intersection(row["vehicles"])))]:
+                gaps["missing exact prepared map traincar KUIDs"] = unresolved
+            if profile_missing := sorted(missing & {label(tuple(car["kuid"]))
+                                                    for train in profile_trains for car in train["vehicles"]}):
+                gaps["missing exact prepared profile traincar KUIDs"] = profile_missing
         scenery = set().union(*(scenery_keys(profile.bank["profile.obs"]) for profile in profiles))
         scenery_sources, scenery_companions = prepare_supplied_scenery(
             scenery, getattr(options, "profile_scenery_sources", {}), getattr(options, "scenery_source", ()),
@@ -522,8 +530,13 @@ def prepare(options):
             _, frames = validate_trk(track.graph if track is not None else raw)
             ceiling = source_identity_ceiling(frames, route_bank["mapfile.obs"], profile.bank["profile.dat"],
                                               native, semantics)
+            if map_trains:
+                ceiling = max(ceiling, max(row["sourceRecordId"] for row in map_trains))
+                if ceiling >= 0xfffffffe:
+                    raise ValueError("Classic authored map train identities leave no room for runtime allocation")
             row = authored_profile(assets, route, map_id, route_kuid, identity, profile.session, profile.config,
-                                   bundle, ceiling, semantics, contacts, profile_rules[profile.session], topology, separate)
+                                   bundle, ceiling, semantics, contacts, profile_rules[profile.session], topology, separate,
+                                   map_trc if map_trains else None)
             authored.append(row)
             dat_sha = row[1]["sourceSha256"]
             editors.append(dict(sourceIdentity=identity, bundle=bundle.relative_to(assets).as_posix(),
