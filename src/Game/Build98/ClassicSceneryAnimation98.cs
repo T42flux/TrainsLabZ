@@ -48,12 +48,14 @@ public static partial class ClassicSourceGroundTextures98
         }
 
         internal static Binding Bind(Declaration definition, Dictionary<string, byte[]> files,
-            IReadOnlyList<ClassicRigidImSkeleton98.Bone> bones, ClassicStaticIm98.Part[] geometry, int firstPart)
+            IReadOnlyList<ClassicRigidImSkeleton98.Bone> bones, ClassicStaticIm98.Part[] geometry, int firstPart,
+            Action<NativeKinAnimation>? validate = null)
         {
             string member = files.Keys.FirstOrDefault(path => path.Equals(definition.Member, StringComparison.OrdinalIgnoreCase))
                 ?? throw new InvalidDataException("Missing Classic scenery animation member: " + definition.Member);
             var clip = NativeKinAnimation.Read(files[member]);
             RequireEventless(clip);
+            validate?.Invoke(clip);
             if (bones.Count != clip.Bones.Count ||
                 !bones.Zip(clip.Bones).All(pair => pair.First.Name == pair.Second.Name && pair.First.Parent == pair.Second.Parent))
                 throw new InvalidDataException("Classic scenery IM and KIN skeletons do not match.");

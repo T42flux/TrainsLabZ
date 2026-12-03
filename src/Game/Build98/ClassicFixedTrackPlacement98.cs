@@ -5,27 +5,61 @@ using TrainzLab.Engine;
 using TrainzLab.Engine.Surveyor.Backend20;
 using TrainzLab.Engine.Surveyor.ManagedS1;
 using TrainzLab.Engine.Surveyor.Native;
+using RawCompound = TrainzLab.Assets.ClassicSourceGroundTextures98.RawFixedTrack98;
 
 namespace TrainzLab.Assets;
 
-internal sealed record LocalFixedTrack98(SurveyorCompositeShape98 Shape, uint Rotation,
-    DriverCompoundModels98.Entry Model)
+internal sealed record LocalRigidCompound98(SurveyorCompositeShape98 Shape, uint Rotation,
+    DriverCompoundModels98.Entry Model, RawCompound.HeightLimits? HeightLimits)
 {
-    internal const uint ActorTag = 0x6d465854;
+    internal bool Crossing => Shape.Kind == RawCompound.Crossing;
 
-    internal bool HasTrack(SceneAssets assets) => Shape.Spans98.All(span =>
-        assets.SplineAssets.TryGetValue(LocalBridgeDefinition98.Wire(span.Resource), out var spline) &&
-        spline.Class == "rail" && (spline.ChunkyTrack is not null || assets.HasSplineGeometry98(spline)));
+    internal (SurveyorCompositeShape98 Shape, bool[] Rail)? ResolveTrack(SceneAssets assets)
+    {
+        if (!Crossing)
+        {
+            bool loaded = Shape.Spans98.All(span =>
+                assets.SplineAssets.TryGetValue(LocalBridgeDefinition98.Wire(span.Resource), out var spline) &&
+                spline.Class == "rail" && assets.HasSplineGeometry98(spline));
+            return loaded ? (Shape, Shape.Spans98.Select(_ => true).ToArray()) : null;
+        }
+
+        var spans = new SurveyorCompositeSpan98[Shape.Spans98.Count];
+        var rails = new bool[spans.Length];
+        for (int index = 0; index < spans.Length; index++)
+        {
+            var span = Shape.Spans98[index];
+            var provider = AssetLoader.ResolveClassicCarriedSpline98(assets.SplineAssets, span.Resource, assets.ExternalSplineLod98);
+            if (provider is null || provider.Class is not ("rail" or "road") || !provider.Spline ||
+                (span.Flags == RawCompound.AdjoiningCrossingFlags && provider.Class != "rail"))
+                return null;
+            int colon = provider.Kuid.IndexOf(':');
+            if (colon <= 0 || !int.TryParse(provider.Kuid.AsSpan(0, colon), out int packedUser) ||
+                !uint.TryParse(provider.Kuid.AsSpan(colon + 1), out uint content))
+                throw new InvalidDataException("Invalid installed crossing spline key: " + provider.Kuid);
+            var physical = new SurveyorNativeKuid(content, unchecked((uint)packedUser));
+            if (physical.User != span.Resource.User || physical.Content != span.Resource.Content ||
+                span.Resource.Version != 0 && physical != span.Resource)
+                throw new InvalidDataException("Installed crossing spline differs from its declared owner.");
+            spans[index] = span with { Resource = physical };
+            rails[index] = provider.Class == "rail";
+        }
+        bool supportedLayout = Model.Animation is null
+            ? rails.Contains(true) && rails.Contains(false)
+            : rails is [true] && spans[0].Flags == RawCompound.FixedCrossingFlags;
+        return supportedLayout ? (Shape.WithSpans98(spans), rails) : null;
+    }
 }
 
 public static partial class AssetLoader
 {
-    private static LocalFixedTrack98 ReadLocalFixedTrack98(JsonElement asset, string root,
-        SurveyorNativeKuid key, string name, int firstMesh, IReadOnlyList<MeshData> meshes)
+    private static LocalRigidCompound98 ReadLocalRigidCompound98(JsonElement asset, string root,
+        SurveyorNativeKuid key, string kind, string name, int firstMesh, IReadOnlyList<MeshData> meshes)
     {
-        var declaration = asset.GetProperty("fixedTrack");
-        if (declaration.GetProperty("schema").GetString() != "trainzlab-classic-fixed-track-placement/1")
-            throw new InvalidDataException("Unknown Classic fixed-track placement record.");
+        bool crossing = kind == RawCompound.Crossing;
+        var declaration = asset.GetProperty(RawCompound.ManifestField(kind));
+        if (declaration.GetProperty("schema").GetString() != (crossing ? RawCompound.CrossingSchema : RawCompound.Schema))
+            throw new InvalidDataException("Unknown Classic attached-track placement record.");
         string original = PortablePath98(root, PortableOriginalFolder98(key));
         string config = Path.Combine(original, "config.chump");
         if (!File.Exists(config)) config = Path.Combine(original, "config.txt");
@@ -35,17 +69,39 @@ public static partial class AssetLoader
             throw new InvalidDataException("Fixed-track config differs from the placement source: " + key);
         var shape = SurveyorCompositeShapes98.ReadShape(declaration.GetProperty("shape"));
         byte[] frame = shape.OriginalObs.ToArray();
-        if (shape.Kind != "fixedtrack" || shape.Name != name || NativeBytes.U32(frame, 4) != LocalFixedTrack98.ActorTag ||
-            shape.Spans98.Count == 0 || shape.Spans98.Any(span => span.Flags != 0x84u || span.Resource.IsNullResource97f11) ||
+        uint tag = crossing ? RawCompound.CrossingTag : RawCompound.ActorTag;
+        if (shape.Kind != kind || shape.Name != name || NativeBytes.U32(frame, 4) != tag ||
+            shape.Spans98.Count == 0 || shape.Spans98.Any(span => span.Resource.IsNullResource97f11 ||
+                (crossing ? span.Flags is not (RawCompound.AdjoiningCrossingFlags or RawCompound.FixedCrossingFlags) :
+                    span.Flags != RawCompound.TrackFlags)) ||
             shape.Spans98.Count != SurveyorCompositeObs98.OwnedSpans(frame, key).Length ||
             shape.NodeSlots98.Count != 2 * shape.Spans98.Count)
             throw new InvalidDataException("Fixed-track shape differs from the original native owner: " + key);
+        RawCompound.HeightLimits? heightLimits = null;
+        ClassicSourceGroundTextures98.RawCrossingAnimation98.Declaration? motion = null;
+        if (crossing)
+        {
+            var fields = Path.GetFileName(config) == "config.chump"
+                ? ClassicSourceGroundTextures98.BinaryConfig(bytes) : ClassicSourceGroundTextures98.TextConfig(bytes);
+            var tracks = RawCompound.ReadTracks(fields, crossing: true);
+            heightLimits = RawCompound.CrossingHeightLimits(fields);
+            motion = ClassicSourceGroundTextures98.RawCrossingAnimation98.Read(fields);
+            if (!fields.TryGetValue("kind", out var sourceKind) || sourceKind is not RawCompound.Crossing ||
+                !shape.Spans98.Select(span => (span.Resource, span.Flags)).SequenceEqual(tracks.Select(track => (track.Resource, track.Flags))) ||
+                !shape.NodeSlots98.SequenceEqual(Enumerable.Range(0, shape.NodeSlots98.Count).Select(slot => (uint)slot)))
+                throw new InvalidDataException("Rigid crossing layout differs from its original attached-track declarations.");
+        }
         float rotation = asset.GetProperty("rotationRadians").GetSingle();
         if (!float.IsFinite(rotation) || rotation < 0)
             throw new InvalidDataException("Invalid fixed-track rotation step.");
-        var parts = meshes.Select((mesh, index) => new DriverCompoundModels98.Part(firstMesh + index,
-            mesh.Name, null, false, null)).ToArray();
-        return new(shape, BitConverter.SingleToUInt32Bits(rotation), new("fixedtrack", name, parts, null));
+        bool hasClip = asset.TryGetProperty(ClassicSourceGroundTextures98.RawCrossingAnimation98.Field, out var clipRow);
+        if (hasClip != (motion is not null))
+            throw new InvalidDataException("Installed crossing clip differs from its original config declaration.");
+        (DriverCompoundModels98.Part[] parts, DriverCompoundModels98.CrossingAnimation? clip) = motion is { } animation
+            ? ReadLocalCrossingAnimation98(clipRow, root, key, animation, firstMesh, meshes)
+            : (meshes.Select((mesh, index) => new DriverCompoundModels98.Part(firstMesh + index,
+                mesh.Name, null, false, null)).ToArray(), null);
+        return new(shape, BitConverter.SingleToUInt32Bits(rotation), new(kind, name, parts, clip), heightLimits);
     }
 }
 #endif

@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Globalization;
 using System.Text.RegularExpressions;
+using OpenTK.Mathematics;
 using TrainzLab.Engine.Surveyor.Native;
 
 namespace TrainzLab.Assets;
@@ -29,10 +30,15 @@ public static partial class ClassicSourceGroundTextures98
         {
             internal bool LegacyMode0 { get; init; }
         }
+        internal sealed record JunctionAttachment(string Mesh, string Effect, string Anchor, SurveyorNativeKuid Provider);
+        internal sealed record BoundJunctionAttachment(SurveyorNativeKuid Provider, Matrix4 Local);
+
         internal sealed record Owner(float Offset, float? Speed, float? BufferSpeed, bool SurveyorOnly, Signal? Signal, NameStyle? Name)
         {
             internal bool AmbientOnly98 { get; init; }
+            internal JunctionAttachment? SurveyorJunctionAttachment98 { get; init; }
             internal bool FollowGradient98 { get; init; }
+            internal bool SignalTrigger98 { get; init; }
         }
 
         internal static Owner Read(Dictionary<string, object> config, string kind, byte[]? binary)
@@ -42,6 +48,7 @@ public static partial class ClassicSourceGroundTextures98
             // The original MOTrackside spec sets the restriction flag on tag presence.
             bool hasSpeed = !isSignal && !isJunction && config.ContainsKey("speedlimit");
             bool buffer = isSignal && config.ContainsKey("buffer-speed");
+            bool signalTrigger = false;
             bool ambientOnly = false;
             if (config.TryGetValue("light", out var light))
             {
@@ -71,6 +78,15 @@ public static partial class ClassicSourceGroundTextures98
                 if (isSpeedboard && !hasSpeed && field == "___" && binary is not null && value is "" or byte[] { Length: 0 } &&
                     new SurveyorNativeConfig(binary).Fields.Any(entry => entry.Name == "___" && entry.Kind == 5))
                     continue;
+                if (isSignal && field == "trigger")
+                {
+                    // ANG1 MapObjectSpec installs the 0x4000 contact bit from this integer flag.
+                    float enabled = Number(value, "trigger");
+                    if (enabled is not (0 or 1))
+                        throw new InvalidDataException("Classic Signal trigger must be 0 or 1.");
+                    signalTrigger = enabled == 1;
+                    continue;
+                }
                 if (isSpeedboard && field == "trigger")
                     throw new InvalidDataException("An authored Classic crossing trigger needs its own runtime receiver.");
                 if (field == "light" || isSignal && field == "function" && value is string function &&
@@ -107,17 +123,69 @@ public static partial class ClassicSourceGroundTextures98
                     throw new InvalidDataException("Classic Track Object surveyor-only must be 0 or 1.");
                 surveyorOnly = value == 1;
             }
-            return new(offset, speed, bufferSpeed, surveyorOnly, isSignal ? ReadSignal(config, binary, buffer) : null, label)
+            Signal? signal = isSignal ? ReadSignal(config, binary, buffer) : null;
+            if (signalTrigger && (buffer || signal is not { LegacyMode0: false }))
+                throw new InvalidDataException("A Classic Signal trigger needs an indexed non-buffer signal.");
+            return new(offset, speed, bufferSpeed, surveyorOnly, signal, label)
             {
+                SignalTrigger98 = signalTrigger,
                 AmbientOnly98 = ambientOnly,
+                SurveyorJunctionAttachment98 = isJunction ? ReadSurveyorJunctionAttachment(config) : null,
                 // ANG1 0x4baa6c tests the authored binary32 word for zero.
                 FollowGradient98 = config.TryGetValue("follow-gradient", out var gradient) &&
                     BitConverter.SingleToUInt32Bits(Number(gradient, "follow-gradient")) != 0
             };
         }
 
-        internal static string[] ReadLegacyJunctionModes(Dictionary<string, object> config)
+        private static JunctionAttachment? ReadSurveyorJunctionAttachment(Dictionary<string, object> config)
         {
+            if (config.GetValueOrDefault("mesh-table") is not Dictionary<string, object> slots ||
+                !slots.Values.OfType<Dictionary<string, object>>().Any(slot => slot.ContainsKey("effects")))
+                return null;
+            if (slots.Count != 2 || config.ContainsKey("mode0") || config.ContainsKey("mode1"))
+                throw new InvalidDataException("Classic junction attachment effects need two independent keyed modes.");
+
+            var first = ReadMode("mode0");
+            var second = ReadMode("mode1");
+            if (first != second || !Dependencies(config, "kuid-table").Contains(first.Provider.ToString(), StringComparer.Ordinal))
+                throw new InvalidDataException("Classic junction attachment modes need the same authored mesh, locator and declared provider.");
+            return first;
+
+            JunctionAttachment ReadMode(string role)
+            {
+                if (slots.GetValueOrDefault(role) is not Dictionary<string, object> slot ||
+                    slot.Keys.Any(key => key is not ("mesh" or "auto-create" or "effects")) ||
+                    Text(slot, "mesh") is not { Length: > 0 } mesh ||
+                    Number(slot.GetValueOrDefault("auto-create", 0), "auto-create") != 1 ||
+                    slot.GetValueOrDefault("effects") is not Dictionary<string, object> { Count: 1 } effects)
+                    throw new InvalidDataException("Classic junction attachment mode needs an auto-created rigid mesh: " + role);
+                var (name, value) = effects.Single();
+                if (value is not Dictionary<string, object> effect ||
+                    effect.Keys.Any(key => key is not ("kind" or "att" or "default-mesh" or "surveyor-only")) ||
+                    Text(effect, "kind") != "attachment" || Text(effect, "att") is not { Length: > 0 } anchor ||
+                    Number(effect.GetValueOrDefault("surveyor-only", 0), "surveyor-only") != 1)
+                    throw new InvalidDataException("Classic junction attachment requires a Surveyor-only rigid child: " + name);
+                return new(ResolveRelative(mesh, ""), name, anchor, Kuid(effect.GetValueOrDefault("default-mesh")));
+            }
+        }
+
+        internal static BoundJunctionAttachment BindJunctionAttachment(JunctionAttachment attachment,
+            IReadOnlyList<ClassicStaticIm98.Attachment> points)
+        {
+            if (points.Count != 1 || !string.Equals(points[0].Name, attachment.Anchor, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Classic junction child needs its one authored ATCH locator: " + attachment.Anchor);
+            var point = points[0];
+            var local = VehicleBoneCatalogue.ToRenderMatrix(Vector3.Zero, point.Orientation);
+            local.Row3 = new(point.Position[0], point.Position[1], point.Position[2], 1f);
+            if (!float.IsFinite(local.Determinant) || local.Determinant <= 1e-6f)
+                throw new InvalidDataException("Classic junction child has an invalid ATCH basis: " + attachment.Anchor);
+            return new(attachment.Provider, local);
+        }
+
+        internal static string[] ReadLegacyJunctionModes(Dictionary<string, object> config, JunctionAttachment? attachment)
+        {
+            // The two keyed modes retain distinct selection slots and can share one compiled drawable.
+            if (attachment is not null) return [attachment.Mesh, attachment.Mesh];
             string[] modes;
             if (config.TryGetValue("mesh-table", out var table))
             {
@@ -125,8 +193,11 @@ public static partial class ClassicSourceGroundTextures98
                     table is not Dictionary<string, object> { Count: 2 } slots)
                     throw new InvalidDataException("A Classic junction mesh table needs two independent named modes.");
 
-                // The original MOJunction state selector (ANG1 0x363014) uses these modes by index.
-                modes = [MeshMode(slots, "mode0", 1), MeshMode(slots, "mode1", 0)];
+                // ANG1 0x17bd50 builds rigid modes in the CHUMP child order (0x87a818).
+                // Preserve the existing keyed mode order for installed portable packages.
+                string[] roles = slots.ContainsKey("mode0") && slots.ContainsKey("mode1")
+                    ? ["mode0", "mode1"] : slots.Keys.ToArray();
+                modes = [MeshMode(slots, roles[0], 1), MeshMode(slots, roles[1], 0)];
             }
             else
             {
@@ -166,6 +237,7 @@ public static partial class ClassicSourceGroundTextures98
             if (owner.Speed is { } speed) result.Add("speedMps", speed);
             if (owner.BufferSpeed is { } buffer) result.Add("bufferSpeedMps", buffer);
             if (owner.SurveyorOnly) result.Add("surveyorOnly", true);
+            if (owner.SignalTrigger98) result.Add("signalTrigger", true);
             if (owner.FollowGradient98) result.Add("followGradient", true);
             if (owner.AmbientOnly98) result.Add("ambientOnly", true);
             if (owner.Signal is not { } signal) return result;

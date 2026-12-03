@@ -10,7 +10,8 @@ internal static class DriverCompoundModels98
     internal const string DirectoryName = "driver-compound-models98";
     internal const string IndustryDirectoryName = "driver-industry-models98";
     internal sealed record Part(int MeshId, string File, string? Bone, bool Spinner, IReadOnlyList<float>? BindPose);
-    internal sealed record CrossingAnimation(float Fps, float[] Root, IReadOnlyDictionary<string, float[][]> Gates);
+    internal sealed record CrossingAnimation(float Fps, float[] Root, IReadOnlyDictionary<string, float[][]> Gates,
+        float? NativeDuration98 = null);
     internal sealed record Entry(string Kind, string Name, IReadOnlyList<Part> Parts, CrossingAnimation? Animation);
 
     internal static IReadOnlyDictionary<string, Entry> Read(SceneAssets assets)
@@ -19,8 +20,8 @@ internal static class DriverCompoundModels98
         var (catalogue, _) = InstalledTrackObjects98.CatalogueContext(assets.AssetsDir);
         ReadPack(DirectoryName, assets.LocalAddons98.DriverCompoundMeshOffset98, assets.LocalAddons98.DriverCompoundMeshCount98);
         ReadPack(IndustryDirectoryName, assets.LocalAddons98.DriverIndustryMeshOffset98, assets.LocalAddons98.DriverIndustryMeshCount98);
-        foreach (var (key, entry) in assets.LocalAddons98.FixedTrack98)
-            if (entry.HasTrack(assets)) result.Add(key.ToString(), entry.Model);
+        foreach (var (key, entry) in assets.LocalAddons98.RigidCompounds98)
+            if (entry.ResolveTrack(assets) is not null) result.Add(key.ToString(), entry.Model);
         return result;
 
         void ReadPack(string directory, int? offset, int count)

@@ -23,22 +23,23 @@ public static partial class SplineBuilder
     internal static IReadOnlyList<SurveyorSourceMesh20> BuildSurveyorSourceWithShades98(SceneAssets view,
         AuthoredRouteLink link,List<Vector3> actualCurrentPath,bool preservesCurve,bool? carriedRoad,
         Func<SourceMaterialEffects96.AuthoredShadeIndex98>? readShades, bool indexPaths98 = false,
-        bool capStart98 = true, bool capEnd98 = true)
+        bool capStart98 = true, bool capEnd98 = true, LegacyBentRoadSpan98? exactRoad = null)
     {
         if (!indexPaths98)
-            return EmitSurveyorSource98(view,link,actualCurrentPath,preservesCurve,carriedRoad,readShades,capStart98,capEnd98);
+            return EmitSurveyorSource98(view,link,actualCurrentPath,preservesCurve,carriedRoad,readShades,capStart98,capEnd98,exactRoad);
         // An emitter owns its concrete path and generated class chains until it
         // returns. Bound scratch to one emission per worker, like the regular
         // route builder's identical indexed sampler.
         var previous=_sampleIndices20261106;
         _sampleIndices20261106=new(ReferenceEqualityComparer.Instance);
-        try { return EmitSurveyorSource98(view,link,actualCurrentPath,preservesCurve,carriedRoad,readShades,capStart98,capEnd98); }
+        try { return EmitSurveyorSource98(view,link,actualCurrentPath,preservesCurve,carriedRoad,readShades,capStart98,capEnd98,exactRoad); }
         finally { _sampleIndices20261106=previous; }
     }
 
     private static IReadOnlyList<SurveyorSourceMesh20> EmitSurveyorSource98(SceneAssets view,
         AuthoredRouteLink link,List<Vector3> actualCurrentPath,bool preservesCurve,bool? carriedRoad,
-        Func<SourceMaterialEffects96.AuthoredShadeIndex98>? readShades, bool capStart98 = true, bool capEnd98 = true)
+        Func<SourceMaterialEffects96.AuthoredShadeIndex98>? readShades, bool capStart98, bool capEnd98,
+        LegacyBentRoadSpan98? exactRoad)
     {
         if(actualCurrentPath.Count<2||PolylineLength(actualCurrentPath)<=0)throw new InvalidDataException("Current native path has no finite length.");
         if(!view.SplineAssets.TryGetValue(link.Kuid,out var asset)||asset.Meshes.Count==0)throw new InvalidDataException("Actual non-profile spline mesh resource is missing: "+link.Kuid);
@@ -61,6 +62,8 @@ public static partial class SplineBuilder
             if (explicitRoles) EmitImportedRailDetails98(view, stats, asset, actualCurrentPath);
         }
         else if(asset.Class=="other")BuildOtherSplines(view,placements,stats,capStart98,capEnd98);
+        else if (asset.FitLegacyBentRoadBody98 && exactRoad is { } fit && view.Terrain is { } terrain)
+            EmitLegacyBentRoadBody98(view, stats, asset, actualCurrentPath, terrain, preservesCurve, fit);
         else if(asset.Class is "road" or "fence" or "wire" or "trees")
         {
             TrackData path=asset.Class switch{"road"=>view.Roads!,"fence"=>view.Fences!,"wire"=>view.Wires!,_=>view.Trees!};

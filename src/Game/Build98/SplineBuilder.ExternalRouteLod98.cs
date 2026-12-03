@@ -7,9 +7,13 @@ public static partial class SplineBuilder
 {
     internal static IReadOnlyList<ExternalSplineLodModule98> BuildExternalRouteLod98(SceneAssets assets)
     {
+        var context = assets.ExternalSplineLod98 ?? throw new InvalidDataException("Missing verified external spline LOD catalogue.");
+        var required = context.Styles.Values.Where(style => !style.IsLocalDistanceLod98).Select(style => style.WireKuid).ToArray();
+        if (required.Length == 0 && (assets.AuthoredRoute is not { } route ||
+            !route.Links.Values.Any(link => context.Styles.ContainsKey(link.Kuid))))
+            return Array.Empty<ExternalSplineLodModule98>();
         var source = assets.AuthoredRoute ?? throw new InvalidDataException("External spline LOD requires the actual source track bank.");
         var terrain = assets.AuthoredTerrain ?? throw new InvalidDataException("External spline LOD requires the native terrain bank.");
-        var context = assets.ExternalSplineLod98 ?? throw new InvalidDataException("Missing verified external spline LOD catalogue.");
         if (!assets.NativeSplineIdentities || assets.NativeCompletion93 is not null)
             throw new InvalidDataException("External spline LOD requires the current authored route graph.");
 
@@ -32,7 +36,7 @@ public static partial class SplineBuilder
             EmitExternalRouteLodLink98(source, link, asset, assets.Terrain, state,
                 arc => binding.Route.Position(new NativeTrackCoordinate(handle, arc, true)), modules);
         }
-        if (!covered.SetEquals(context.Styles.Keys)) throw new InvalidDataException("Authored route did not consume all three verified spline LOD styles.");
+        if (!covered.IsSupersetOf(required)) throw new InvalidDataException("Authored route did not consume all three verified spline LOD styles.");
         return modules;
     }
 
@@ -172,7 +176,8 @@ public sealed partial class Renderer
         var view = ExternalSplineLodView98.FromObserver(eye, 0, TrackDetail94 * .5f, speed);
         if (externalDraw is { } draw && scene.Assets.ExternalSplineLod98 is { } lod)
         {
-            var climate = settings is null ? lod.Climate : lod.Climate with { SnowLine = settings.SnowLine97f11 };
+            var climate = lod.Climate;
+            if (climate is not null && settings is not null) climate = climate with { SnowLine = settings.SnowLine97f11 };
             DrawExternalSplineLod98(draw, view, frustum, debugFlat, climate);
         }
         if (scene.HighlandProceduralDraw98 is { } highland)

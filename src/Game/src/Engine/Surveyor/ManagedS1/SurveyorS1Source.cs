@@ -593,7 +593,11 @@ public sealed partial class SurveyorS1Source : IDisposable
             if (SurveyorCompositeObs98.IsSupportedTag(afterRows[id].Tag))
             {
                 var compound = afterRows[id];
-                _catalog.Resolve(compound.Asset).ValidateResolved();
+                var compoundResource = _catalog.Resolve(compound.Asset);
+                compoundResource.ValidateResolved();
+                if (compoundResource.CrossingHeightLimits98 is not null &&
+                    !compoundResource.AllowsCrossingHeight98(compound.Tag, after.ReadActor(id).Rotation2Bits))
+                    throw new InvalidDataException("The saved crossing exceeds its authored height range.");
                 _ = SurveyorCompositeObs98.OwnedSpans(edited.AsSpan(compound.Offset, 20 + compound.PayloadLength).ToArray(), compound.Asset);
                 restored = WithMembership(restored, id, null);
                 continue;
@@ -673,9 +677,17 @@ public sealed partial class SurveyorS1Source : IDisposable
 #if TRAINZLAB_SURVEYOR_90S1
             supportsPose |= SurveyorCompositeObs98.IsSupportedTag(row.Tag);
 #endif
-            if (!supportsPose || !_catalog.TryResolve97(row.Asset, out _)) continue;
+            if (!supportsPose || !_catalog.TryResolve97(row.Asset, out var resource)) continue;
             SurveyorNativeActor actor;try{actor=before.ReadActor(id);}catch(NotSupportedException){continue;} // build97: opaque originals must stay byte-identical
             restore.SetActorPose(id,actor.Position,actor.YawBits,actor.Layer);
+#if TRAINZLAB_SURVEYOR_90S1
+            if (resource.CrossingHeightLimits98 is not null && resource.AllowsCrossingHeight98(row.Tag, actor.Rotation2Bits))
+            {
+                if (!resource.AllowsCrossingHeight98(current.Tag, after.ReadActor(id).Rotation2Bits))
+                    throw new InvalidDataException("The saved crossing exceeds its authored height range.");
+                restore.SetRigidCrossingHeightOffset98(id, actor.Rotation2Bits);
+            }
+#endif
         }
         byte[] normalized=restore.Encode();
 #if TRAINZLAB_SURVEYOR_90S1

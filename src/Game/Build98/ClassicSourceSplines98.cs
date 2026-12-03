@@ -41,10 +41,22 @@ public static partial class ClassicSourceGroundTextures98
         internal sealed record Owner(SurveyorNativeKuid Key, string Name, string[] Dependencies,
             string Class, string Type, float Length, int Upright, bool Silent, float? Grounded, bool River,
             bool Unlit, string Body, string? Initiator, string? Divider, string? Terminator, string? Dsid,
-            ChunkySource98? Chunky, bool? VisibleOnMinimap, bool Invisible, bool RigidLegacy);
+            ChunkySource98? Chunky, bool? VisibleOnMinimap, bool Invisible, bool RigidLegacy,
+            bool FitLegacyBentRoadBody = false);
 
-        internal static Owner ReadOwner(string configName, byte[] bytes, SurveyorNativeKuid? expected = null)
+        internal sealed record DistanceLod98(string Preview, float Period, ExternalSplineLodNode98 Tree,
+            IReadOnlyDictionary<string, string> References, JsonElement SourceTrack)
         {
+            internal string Role(string slot) => slot == Preview ? "body" : "lod/" + slot;
+        }
+
+        internal static Owner ReadOwner(string configName, byte[] bytes, SurveyorNativeKuid? expected = null) =>
+            ReadOwnerWithDistanceLod98(configName, bytes, expected, out _);
+
+        internal static Owner ReadOwnerWithDistanceLod98(string configName, byte[] bytes, SurveyorNativeKuid? expected,
+            out DistanceLod98? distanceLod)
+        {
+            distanceLod = null;
             if (bytes.Length is 0 or > MiB || !IsConfig(configName))
                 throw new InvalidDataException("Classic spline needs an original config within 1 MiB.");
             var config = configName.Equals("config.chump", StringComparison.OrdinalIgnoreCase)
@@ -96,6 +108,9 @@ public static partial class ClassicSourceGroundTextures98
                 initiator is null && divider is null && terminator is null;
             if ((normalizedType is "bridge" or "bridges" or "tunnel" or "tunnels") && !legacyTunnelLabel || rail && road)
                 throw new InvalidDataException("A compound or conflicting Classic spline declaration requires its own runtime support.");
+            // The legacy TrackSpec uses its rigid receiver for a capless, explicitly nonrail body with no bendy tag.
+            bool defaultRigid = legacyNonRailBody && !road && normalizedType.Length == 0 && !config.ContainsKey("bendy") &&
+                initiator is null && divider is null && terminator is null;
             string? splineClass = (rail, road, normalizedType) switch
             {
                 (true, _, _) => "rail",
@@ -104,7 +119,7 @@ public static partial class ClassicSourceGroundTextures98
                 (_, _, "foliage" or "tree" or "trees") => "trees",
                 (_, _, "trackside" or "tracksides") => "other",
                 (_, _, "") when (modern || table) && explicitNonRail => "other",
-                _ when river || initiator is not null || divider is not null || terminator is not null => "other",
+                _ when river || defaultRigid || initiator is not null || divider is not null || terminator is not null => "other",
                 // A legacy TrackSpec with an empty type and omitted isroad can still own an ordinary rigid tSkt.
                 // Nonrail legacy assets with bendy 1 may also carry a free-text type label.
                 _ when legacyNonRailBody && config.TryGetValue("bendy", out var bendMode) &&
@@ -140,7 +155,10 @@ public static partial class ClassicSourceGroundTextures98
             float length;
             if (modern)
             {
-                (body, length) = ReadTrackTable(config);
+                if (splineClass == "other" && normalizedType.Length == 0)
+                    distanceLod = ReadDistanceLod98(config);
+                (body, length) = distanceLod is null ? ReadTrackTable(config) :
+                    (distanceLod.References[distanceLod.Preview], distanceLod.Period);
                 if (initiator is not null || divider is not null || terminator is not null)
                     throw new InvalidDataException("Single-leaf Classic track cannot combine a mesh table with legacy mesh roles.");
                 if (config.TryGetValue("length", out var legacyLength) && Number(legacyLength, "length") != length)
@@ -154,7 +172,7 @@ public static partial class ClassicSourceGroundTextures98
             }
             if (length <= 0)
                 throw new InvalidDataException("Classic spline needs a positive authored segment length.");
-            bool rigidLegacy = config.TryGetValue("bendy", out var bendy) && Number(bendy, "bendy") == 0f;
+            bool rigidLegacy = defaultRigid || config.TryGetValue("bendy", out var bendy) && Number(bendy, "bendy") == 0f;
             bool rigidOther = splineClass == "other" && legacyNonRailBody &&
                 (config.ContainsKey("isroad") || normalizedType.Length == 0);
             if (rigidLegacy && (splineClass != "road" && !rigidOther || modern ||
@@ -173,9 +191,13 @@ public static partial class ClassicSourceGroundTextures98
             string? dsid = Text(config, "dsid");
             if (!string.IsNullOrEmpty(dsid) && !DownloadStationId.IsMatch(dsid))
                 throw new InvalidDataException("Invalid Classic spline download-station identity.");
+            bool fitLegacyBentRoadBody = splineClass == "road" && legacyNonRailBody && upright == 0 &&
+                initiator is null && divider is null && terminator is null &&
+                config.TryGetValue("bendy", out var fitMode) && Number(fitMode, "bendy") == 1f;
             return new(key, name, dependencies, splineClass, type, length, upright,
                 Integer(config, "is_silent") != 0, grounded, river, light == 0,
-                body, initiator, divider, terminator, dsid, chunky, visibleOnMinimap, invisible, rigidLegacy);
+                body, initiator, divider, terminator, dsid, chunky, visibleOnMinimap, invisible, rigidLegacy,
+                fitLegacyBentRoadBody);
         }
 
         internal static Package Convert(Dictionary<string, byte[]> members, SurveyorNativeKuid? expected,
@@ -186,7 +208,7 @@ public static partial class ClassicSourceGroundTextures98
                 ?? members.Keys.FirstOrDefault(path => path.Equals("config.txt", StringComparison.OrdinalIgnoreCase))
                 ?? throw new InvalidDataException("Classic spline has no original config.chump or config.txt.");
             byte[] config = members[configName];
-            var owner = ReadOwner(configName, config, expected);
+            var owner = ReadOwnerWithDistanceLod98(configName, config, expected, out var distanceLod);
 
             string original = OriginalFolder(owner.Key);
             string target = FormattableString.Invariant($"converted/{owner.Key.User}-{owner.Key.Content}-{owner.Key.Version}");
@@ -196,7 +218,8 @@ public static partial class ClassicSourceGroundTextures98
                 Add(original + "/" + SourcePath(path), bytes);
 
             var geometry = ClassicSourceSplineGeometry98.Prepare(members, owner.Name, owner.Body, owner.Initiator,
-                owner.Divider, owner.Terminator, MaximumPackageBytes - total, cancellation, allowAuthoredWorldTerms: !owner.River);
+                owner.Divider, owner.Terminator, MaximumPackageBytes - total, cancellation,
+                allowAuthoredWorldTerms: !owner.River && distanceLod is null, distanceLod: distanceLod);
             foreach (var (path, bytes) in geometry.Textures)
                 Add(path, bytes);
 
@@ -217,6 +240,8 @@ public static partial class ClassicSourceGroundTextures98
             if (owner.RigidLegacy)
                 spline.Add(owner.Class == "road" ? "legacyRigidRoad" : "legacyRigidOther",
                     new { config = configName, configSha256 = Hash(config) });
+            if (distanceLod is not null)
+                spline.Add("distanceLod", new { config = configName, configSha256 = Hash(config) });
             if (owner.Invisible)
                 spline.Add("invisibleInDriver", true);
             if (owner.VisibleOnMinimap is bool visibleOnMinimap)
@@ -287,6 +312,55 @@ public static partial class ClassicSourceGroundTextures98
             {
                 if (config.TryGetValue(field, out var value) && Number(value, field) != neutral)
                     throw new InvalidDataException("Classic spline field requires its own runtime support: " + field);
+            }
+        }
+
+        private static DistanceLod98? ReadDistanceLod98(Dictionary<string, object> config)
+        {
+            if (config.GetValueOrDefault("track") is not Dictionary<string, object> track ||
+                track.GetValueOrDefault("track-lod-tree") is not Dictionary<string, object> root ||
+                !root.ContainsKey("lod-distance"))
+                return null;
+
+            // SplineSpec29Mesh 0x1a5950 evaluates each distance branch independently.
+            // A missing far child is empty. Subdivisions above one need additional seats.
+            if (track.Count != 2 || !track.TryGetValue("mesh-length", out var length) ||
+                Number(length, "track/mesh-length") <= 0f ||
+                config.GetValueOrDefault("mesh-table") is not Dictionary<string, object> { Count: >= 2 and <= 16 } table)
+                throw new InvalidDataException("Distance LOD requires an authored period and no special track transforms.");
+            var references = new Dictionary<string, string>(StringComparer.Ordinal);
+            ExternalSplineLodNode98 tree = Parse(root, 0);
+            if (references.Count != table.Count)
+                throw new InvalidDataException("Every local distance LOD mesh-table slot must be referenced.");
+            var preview = tree;
+            while (preview.High is { } high) preview = high;
+            return new(preview.Mesh ?? throw new InvalidDataException("Local track LOD has no close mesh."),
+                Number(length, "track/mesh-length"), tree, references, JsonSerializer.SerializeToElement(track));
+
+            ExternalSplineLodNode98 Parse(Dictionary<string, object> node, int depth)
+            {
+                if (depth > 8) throw new InvalidDataException("Local track distance LOD tree is too deep.");
+                if (node.Count == 0) return new(null, null, null, null, null, null);
+                if (node.Count == 1 && Text(node, "mesh") is { Length: > 0 } source)
+                {
+                    string slot = source.ToLowerInvariant();
+                    if (table.GetValueOrDefault(slot) is not Dictionary<string, object> mesh ||
+                        mesh.Keys.Any(key => key is not ("mesh" or "auto-create")) ||
+                        mesh.ContainsKey("auto-create") && Integer(mesh, "auto-create") is not (0 or 1) ||
+                        Reference(mesh, "mesh") is not { } member)
+                        throw new InvalidDataException("Local track distance LOD leaf has no supported authored mesh.");
+                    references.TryAdd(slot, member);
+                    return new(slot, null, null, null, null, null);
+                }
+                if (node.Keys.Any(key => key is not ("lod-distance" or "subdivisions" or "high-detail" or "low-detail")) ||
+                    !node.TryGetValue("lod-distance", out var cutoff) || Number(cutoff, "track/lod-distance") <= 0f ||
+                    Integer(node, "subdivisions") != 1 ||
+                    node.GetValueOrDefault("high-detail") is not Dictionary<string, object> high ||
+                    node.TryGetValue("low-detail", out var low) && low is not Dictionary<string, object>)
+                    throw new InvalidDataException("Local track LOD branch requires a distance and one subdivision.");
+                var far = low is Dictionary<string, object> child ? Parse(child, depth + 1) :
+                    new ExternalSplineLodNode98(null, null, null, null, null, null);
+                return new(null, Number(cutoff, "track/lod-distance"), null, 1, Parse(high, depth + 1), far);
             }
         }
 

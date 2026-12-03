@@ -47,7 +47,19 @@ internal sealed record ExternalRouteSplineClimate98(float? TimeOfYear, float Ori
 }
 
 internal sealed record ExternalRouteSplineLods98(IReadOnlyDictionary<string, ExternalSplineLodAsset98> Styles,
-    ExternalRouteSplineClimate98 Climate);
+    ExternalRouteSplineClimate98? Climate)
+{
+    internal static ExternalRouteSplineLods98? IncludeLocalDistanceLods98(ExternalRouteSplineLods98? route,
+        IEnumerable<SplineAssetInfo> installed)
+    {
+        var local = installed.Select(asset => asset.LocalDistanceLod98).OfType<ExternalSplineLodAsset98>().ToArray();
+        if (local.Length == 0) return route;
+        var styles = route is null ? new Dictionary<string, ExternalSplineLodAsset98>(StringComparer.Ordinal) :
+            new Dictionary<string, ExternalSplineLodAsset98>(route.Styles, StringComparer.Ordinal);
+        foreach (var asset in local) styles.Add(asset.WireKuid, asset);
+        return new(styles, route?.Climate);
+    }
+}
 
 public sealed partial class SceneAssets
 {

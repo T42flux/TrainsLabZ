@@ -32,7 +32,7 @@ public sealed partial class SurveyorEditorDesktop
     private Vector3 _anchor96;
     private float _strokeTarget96;
     private uint? _strokePoint96; private SurveyorNativeCoordinate _strokePointStart96;
-    private SurveyorEditorActor? _strokeActor96; private SurveyorNativeCoordinate _strokeActorStart96;
+    private SurveyorEditorActor? _strokeActor96; private SurveyorNativeActor? _strokeActorStart96;
     private Dictionary<(int BX, int BY, short X, short Y), float?>? _waterBody96;
     private float _waterStart96, _waterHeightBeforeMove98;
     private Vector2? _boxStart96;
@@ -401,7 +401,7 @@ public sealed partial class SurveyorEditorDesktop
             case "OAHT":
             {
                 var selected = SelectVisibleObject98(ray); if (selected is null) { Status = "Touch an object to adjust its height."; return true; }
-                var actor = _editor.ReadActor(selected.Actor); _strokeActor96 = selected.Actor; _strokeActorStart96 = actor.Position;
+                var actor = _editor.ReadActor(selected.Actor); _strokeActor96 = selected.Actor; _strokeActorStart96 = actor;
                 _editor.BeginPoseStroke(selected.Actor); _pointer96 = true; _stroke96Pose = true; return true;
             }
             case "OPRO":
@@ -552,9 +552,9 @@ public sealed partial class SurveyorEditorDesktop
             }
             case "OAHT":
             {
-                if (_strokeActor96 is null) return;
+                if (_strokeActor96 is null || _strokeActorStart96 is not { } start) return;
                 float metres = -(y - _downY96) / d * .05f;
-                _editor.PreviewPose(_strokeActorStart96 with { ZBits = BitConverter.SingleToUInt32Bits(_strokeActorStart96.Z + metres) }); return;
+                _editor.PreviewObjectHeight98(start, metres); return;
             }
             case "OSHT": case "TSHT":
             {

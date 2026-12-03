@@ -1087,7 +1087,7 @@ public sealed partial class NativeNormalSession : IDisposable
             // Explicit current source context only. Old saves retain their queue
             // topology; a saved source owner has already restored after clone creation.
             if(!restored&&includeProfileObjects||legacySourceImport)world.InitializeSourcePostedRouter();
-            session.InitTrackTriggers(assets,assembled.Services,request.Restored,includeProfileObjects);
+            session.InitTrackTriggers(assets,assembled.Services,request.Restored,includeProfileObjects,placed.Values);
             world.InitializeNativeJunctionOccupancy83(assembled.Services,request.Restored?.World.JunctionEvents83);
             if(!request.DetachedPublication86)world.Network.JunctionController = junctionController;
             Console.WriteLine(

@@ -25,6 +25,8 @@ namespace TrainzLab.Engine.Surveyor.ManagedS1
         internal float? InstalledOffset98 { get; init; }
         internal bool FollowGradient98 { get; init; }
         internal int[]? InstalledMeshes98 { get; init; }
+        internal TrainzLab.Assets.ClassicSourceGroundTextures98.RawTrackside.BoundJunctionAttachment?
+            SurveyorJunctionAttachment98 { get; init; }
         internal SurveyorTracksideTemplate97? HistoricalMarker98 { get; init; }
     }
 

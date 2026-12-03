@@ -11,7 +11,8 @@ internal static class ClassicSourceSplineGeometry98
 
     internal static Result Prepare(Dictionary<string, byte[]> files, string assetName, string body,
         string? initiator, string? divider, string? terminator, int availablePackageBytes,
-        CancellationToken cancellation, bool allowAuthoredWorldTerms = true)
+        CancellationToken cancellation, bool allowAuthoredWorldTerms = true,
+        ClassicSourceGroundTextures98.RawSpline.DistanceLod98? distanceLod = null)
     {
         cancellation.ThrowIfCancellationRequested();
         if (string.IsNullOrWhiteSpace(body))
@@ -20,8 +21,11 @@ internal static class ClassicSourceSplineGeometry98
         var materials = new ClassicSourceSceneryMaterials98(files, cancellation);
         var roles = new Dictionary<string, List<Piece>>(StringComparer.Ordinal);
         var parts = new List<(ClassicStaticIm98.Part Geometry, int MaterialIndex, string Name)>();
-        (string Role, string? Reference)[] source = [("body", body), ("initiator", initiator),
-            ("divider", divider), ("terminator", terminator)];
+        var source = new List<(string Role, string? Reference)> { ("body", body), ("initiator", initiator),
+            ("divider", divider), ("terminator", terminator) };
+        if (distanceLod is not null)
+            foreach (var (slot, reference) in distanceLod.References)
+                if (slot != distanceLod.Preview) source.Add((distanceLod.Role(slot), reference));
         long packedBytes = 16;
         int meshBudget = Math.Min(availablePackageBytes, ClassicStaticIm98.MaximumMemberBytes);
         foreach (var (role, reference) in source)

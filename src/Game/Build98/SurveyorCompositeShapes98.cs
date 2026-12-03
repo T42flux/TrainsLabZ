@@ -37,6 +37,9 @@ internal sealed class SurveyorCompositeShape98
         _archiveKnots = archiveKnots;
     }
 
+    internal SurveyorCompositeShape98 WithSpans98(SurveyorCompositeSpan98[] spans) =>
+        new(Kind, Name, PlacementArchive, OriginalObs.ToArray(), _nodeSlots, spans, _archiveKnots);
+
     // The caller supplies the actor's committed ground-adjusted point and yaw.
     // Model ATCH offsets use east, north and up, in native metres.
     internal SurveyorCompositeTrackPlan98 Place(string archive, SurveyorNativeCoordinate actorPosition, uint yawWord)

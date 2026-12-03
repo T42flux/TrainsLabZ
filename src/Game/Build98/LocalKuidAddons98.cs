@@ -29,7 +29,7 @@ internal sealed class LocalKuidAddons98
     internal int? FreshSignalMeshOffset98 { get; set; }
     internal int? FreshDecorationMeshOffset98 { get; set; }
     internal int? FixedTrackMarkMeshOffset98 { get; set; }
-    internal readonly Dictionary<SurveyorNativeKuid, LocalFixedTrack98> FixedTrack98 = new();
+    internal readonly Dictionary<SurveyorNativeKuid, LocalRigidCompound98> RigidCompounds98 = new();
     internal int? DriverCompoundMeshOffset98 { get; set; }
     internal int DriverCompoundMeshCount98 { get; set; }
     internal int? DriverIndustryMeshOffset98 { get; set; }
@@ -156,7 +156,7 @@ public static partial class AssetLoader
         string name = row.GetProperty("name").GetString() ?? key.ToString();
         string kind = row.GetProperty("kind").GetString() ?? "";
         string wire = FormattableString.Invariant($"{unchecked((int)key.PackedUser)}:{key.Content}");
-        if (kind is not ("scenery" or "track" or "trackside" or "groundtexture" or "fixedtrack"))
+        if (kind is not ("scenery" or "track" or "trackside" or "groundtexture" or "fixedtrack" or "mocrossing"))
             throw new InvalidDataException("Unknown converted add-on kind.");
         if (kind == "track" && splines.ContainsKey(wire) ||
             kind == "scenery" && SurveyorGlobalPalette97f10.TryGet(key, out _))
@@ -171,7 +171,7 @@ public static partial class AssetLoader
         var localMaterials = ParseMaterials(materialRows);
         var authoredLighting = ClassicSceneryLighting98.ReadRows(materialRows, localMaterials, kind);
         var authoredFinishes = ReadClassicMeshFinishes98(materialRows, localMaterials);
-        if (authoredFinishes.Count != 0 && kind is not ("scenery" or "track" or "fixedtrack"))
+        if (authoredFinishes.Count != 0 && kind is not ("scenery" or "track" or "fixedtrack" or "mocrossing"))
             throw new InvalidDataException("Classic mesh finishes require ordinary scenery or spline geometry.");
         if (localMaterials.Count == 0 || localMaterials.Any(m => !LocalTexturePath98(m.Texture) ||
             !float.IsFinite(m.BaseColor.X) || !float.IsFinite(m.BaseColor.Y) ||
@@ -186,6 +186,7 @@ public static partial class AssetLoader
 #if TRAINZLAB_SURVEYOR_90S1
         LocalTrackSignal98? localSignal = null;
         bool localJunction = false;
+        ClassicSourceGroundTextures98.RawTrackside.BoundJunctionAttachment? junctionAttachment = null;
 #endif
         bool ambientTrackside = false;
         if (kind == "trackside")
@@ -200,7 +201,7 @@ public static partial class AssetLoader
 #if TRAINZLAB_SURVEYOR_90S1
             localJunction = trackside.TryGetProperty("junctionPartsPerMode", out _);
             if (localJunction)
-                RequireLocalJunctionSource98(row, trackside, root, key, name, packagePreview);
+                junctionAttachment = RequireLocalJunctionSource98(row, trackside, root, key, name, packagePreview);
             if (trackside.TryGetProperty("signal", out var definition))
             {
                 localSignal = ReadLocalTrackSignal98(definition, root, trackside.TryGetProperty("bufferSpeedMps", out _));
@@ -304,13 +305,13 @@ public static partial class AssetLoader
             }
 #if TRAINZLAB_SURVEYOR_90S1
             else if (kind == "trackside")
-                loaded.Trackside.Add(key, ReadLocalTrackside98(row.GetProperty("trackside"), key, name,
-                    meshes.Count, localMeshes.Count, localSignal));
-            else if (kind == "fixedtrack")
-                loaded.FixedTrack98.Add(key, ReadLocalFixedTrack98(row, root, key, name, meshes.Count, localMeshes));
+                loaded.Trackside.Add(key, ReadLocalTrackside98(row.GetProperty("trackside"), key, root, name,
+                    meshes.Count, localMeshes.Count, localSignal, junctionAttachment));
+            else if (kind is "fixedtrack" or "mocrossing")
+                loaded.RigidCompounds98.Add(key, ReadLocalRigidCompound98(row, root, key, kind, name, meshes.Count, localMeshes));
 #else
-            else if (kind == "fixedtrack")
-                throw new NotSupportedException("Classic fixed-track requires native compound authoring.");
+            else if (kind is "fixedtrack" or "mocrossing")
+                throw new NotSupportedException("Classic attached track requires native compound authoring.");
 #endif
             else
             {
@@ -322,10 +323,19 @@ public static partial class AssetLoader
                         PortablePath98(root, PortableOriginalFolder98(key)), key, profile, materialRows, localMaterials, materials.Count)
                     : null;
                 var info = ReadLocalSpline98(spline, wire, name, meshes.Count, localMeshes.Count, bridge, chunky);
+                if (spline.TryGetProperty("distanceLod", out var lod))
+                {
+                    if (bridge is not null || chunky is not null || authoredFinishes.Count != 0 || authoredLighting.Count != 0)
+                        throw new InvalidDataException("Local distance LOD requires its own plain track materials and roles.");
+                    info.LocalDistanceLod98 = ReadLocalDistanceLod98(root, key, info, lod, meshes.Count, localMeshes, localMaterials);
+                }
                 if (spline.TryGetProperty("legacyRigidRoad", out var rigidRoad))
                     CheckLocalRigidSpline98(PortablePath98(root, PortableOriginalFolder98(key)), key, info, rigidRoad, "road");
                 if (spline.TryGetProperty("legacyRigidOther", out var rigidOther))
                     CheckLocalRigidSpline98(PortablePath98(root, PortableOriginalFolder98(key)), key, info, rigidOther, "other");
+                if (info.Class == "road" && !info.RigidLegacyRoad98 && info.Roles.Count == 1)
+                    info.FitLegacyBentRoadBody98 = MatchesLegacyBentRoadSource98(
+                        PortablePath98(root, PortableOriginalFolder98(key)), key, info);
                 splines.Add(wire, info);
                 skipBridgeSunShadow = bridge?.CastsShadows == false;
             }
@@ -392,6 +402,32 @@ public static partial class AssetLoader
         return path.AsSpan(prefix.Length, 64).IndexOfAnyExcept("0123456789abcdef".AsSpan()) < 0;
     }
 
+    private static bool MatchesLegacyBentRoadSource98(string original, SurveyorNativeKuid key, SplineAssetInfo asset)
+    {
+        string config = File.Exists(Path.Combine(original, "config.chump")) ? "config.chump" : "config.txt";
+        string path = Path.Combine(original, config);
+        if (!File.Exists(path)) return false;
+        TrainzLab.Engine.UserSessionRegistry93.NoLinks(path);
+        try
+        {
+            using var stream = File.OpenRead(path);
+            byte[] bytes = ClassicSourceGroundTextures98.ReadBounded(stream, 1024 * 1024, CancellationToken.None);
+            var owner = ClassicSourceGroundTextures98.RawSpline.ReadOwner(config, bytes, key);
+            if (!owner.FitLegacyBentRoadBody || asset.Username != owner.Name || asset.SourceType != owner.Type ||
+                asset.SegmentLengthM != owner.Length || asset.GroundedOffsetM != owner.Grounded || asset.Upright != owner.Upright)
+                return false;
+            var members = OriginalMembers(original).Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(member => member, _ => Array.Empty<byte>(), StringComparer.OrdinalIgnoreCase);
+            string body = ClassicStaticIm98.ResolveMember(members, owner.Body, "road spline");
+            return asset.Meshes.All(piece => string.Equals(piece.File, body, StringComparison.OrdinalIgnoreCase));
+        }
+        catch (InvalidDataException)
+        {
+            // Previously prepared geometry can use a source form outside current raw admission.
+            return false;
+        }
+    }
+
     private static void CheckLocalRigidSpline98(string original, SurveyorNativeKuid key, SplineAssetInfo asset,
         JsonElement source, string expectedClass)
     {
@@ -418,6 +454,53 @@ public static partial class AssetLoader
             throw new InvalidDataException("Prepared Classic rigid spline disagrees with its authored body or config.");
     }
 
+    private static ExternalSplineLodAsset98 ReadLocalDistanceLod98(string root, SurveyorNativeKuid key,
+        SplineAssetInfo asset, JsonElement receipt, int offset, IReadOnlyList<MeshData> meshes,
+        IReadOnlyList<MaterialData> materials)
+    {
+        string original = PortablePath98(root, PortableOriginalFolder98(key));
+        string config = receipt.GetProperty("config").GetString() ?? "";
+        if (config is not ("config.chump" or "config.txt"))
+            throw new InvalidDataException("Local distance LOD needs its original config.");
+        string configPath = Path.Combine(original, config);
+        TrainzLab.Engine.UserSessionRegistry93.NoLinks(configPath);
+        using var input = File.OpenRead(configPath);
+        byte[] bytes = ClassicSourceGroundTextures98.ReadBounded(input, 1024 * 1024, CancellationToken.None);
+        if (!Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)).Equals(
+            receipt.GetProperty("configSha256").GetString(), StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Local distance LOD config changed after preparation.");
+        var source = ClassicSourceGroundTextures98.RawSpline.ReadOwnerWithDistanceLod98(config, bytes, key, out var lod);
+        if (lod is null || source.Class != asset.Class || source.Name != asset.Username ||
+            source.Length != asset.SegmentLengthM || source.Type != asset.SourceType ||
+            source.Grounded != asset.GroundedOffsetM || source.Upright != asset.Upright ||
+            source.Silent != asset.Silent || source.VisibleOnMinimap != asset.VisibleOnMinimap98 ||
+            asset.InvisibleInDriver98 || asset.RigidLegacyOther98 || asset.RigidLegacyRoad98 ||
+            lod.References.Count != asset.Roles.Count)
+            throw new InvalidDataException("Local distance LOD differs from its authored track config.");
+        var members = OriginalMembers(original).Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(name => name, _ => Array.Empty<byte>(), StringComparer.OrdinalIgnoreCase);
+        var leaves = new Dictionary<string, ExternalSplineLodMesh98>(StringComparer.Ordinal);
+        foreach (var (slot, file) in lod.References)
+        {
+            string member = ClassicStaticIm98.ResolveMember(members,
+                ClassicSourceGroundTextures98.ResolveRelative(file, ""), "distance LOD track");
+            if (!asset.Roles.TryGetValue(lod.Role(slot), out var pieces) || pieces.Count == 0 ||
+                pieces.Any(piece => !member.Equals(piece.File, StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidDataException("Local distance LOD mesh differs from its authored slot.");
+            string path = PortablePath98(original, member);
+            TrainzLab.Engine.UserSessionRegistry93.NoLinks(path);
+            string digest = TrainzLab.Engine.UserSessionSourceCoordinator93.HashFile(path, 64 * 1024 * 1024);
+            var parts = pieces.Select(piece => new ExternalSplineLodPart98(
+                piece.MeshId - offset, member, piece.LengthM, null)).ToArray();
+            leaves.Add(slot, new(key.ToString(), key.ToString(), digest, default, parts, null));
+        }
+        var files = materials.Select(material => material.Texture).OfType<string>().Distinct(StringComparer.Ordinal)
+            .ToDictionary(texture => texture, texture => PortablePath98(root, texture["addons/".Length..]), StringComparer.Ordinal);
+        return new(asset.Kuid, key.ToString(), asset.Username, lod.Period, null, lod.Tree,
+            leaves, meshes, materials, new Dictionary<int, ExternalSplineLodBump98>(), files)
+        { SourceTrack = lod.SourceTrack, IsLocalDistanceLod98 = true };
+    }
+
     private static SplineAssetInfo ReadLocalSpline98(JsonElement row, string wire, string name, int offset, int count,
         LocalBridgeDefinition98? bridge = null, SourceChunkyTrackProfile? chunky = null)
     {
@@ -431,9 +514,11 @@ public static partial class AssetLoader
         var meshes = new List<SplineAssetMeshInfo>();
         var roles = new Dictionary<string, List<SplineAssetMeshInfo>>(StringComparer.Ordinal);
         var ids = new HashSet<int>();
+        bool distanceLod = row.TryGetProperty("distanceLod", out _);
         foreach (var role in row.GetProperty("roles").EnumerateObject())
         {
-            if (role.Name is not ("body" or "initiator" or "divider" or "terminator"))
+            if (role.Name is not ("body" or "initiator" or "divider" or "terminator") &&
+                (!distanceLod || !role.Name.StartsWith("lod/", StringComparison.Ordinal)))
                 throw new InvalidDataException("Unknown legacy spline mesh role.");
             var pieces = new List<SplineAssetMeshInfo>();
             foreach (var piece in role.Value.EnumerateArray())
@@ -445,7 +530,7 @@ public static partial class AssetLoader
                 pieces.Add(new() { MeshId = offset + id, LengthM = meshLength, File = piece.GetProperty("file").GetString()! });
             }
             roles.Add(role.Name, pieces);
-            meshes.AddRange(pieces);
+            if (!distanceLod || role.Name == "body") meshes.AddRange(pieces);
         }
         if (ids.Count != count || !roles.TryGetValue("body", out var body) || body.Count == 0)
             throw new InvalidDataException("Legacy spline is missing its authored body mesh.");

@@ -23,6 +23,7 @@ public sealed class TracksideObject
     public required string AssetUsername { get; init; }
     /// <summary>Original3639b0/4b95a8 rejected occupied-knot attachment; no Seeking or primary window.</summary>
     public bool DetachedJunction {get;init;}
+    internal (float Inner, float Outer)? SignalTriggerWindow98 { get; init; }
     /// <summary>Authored domain: Edge is the source_handle, Distance the source_distance.</summary>
     public required NativeTrackCoordinate Coordinate { get; init; }
     /// <summary>host.facing, +1 or -1.</summary>
@@ -93,7 +94,26 @@ public static class TracksideObjectSource
                 host.GetProperty("facing").GetInt32() != (coordinate.Flipped ? 1 : -1) ||
                 row.GetProperty("asset").GetProperty("kuid").GetString() != scriptKuid)
                 throw new InvalidDataException("Current script metadata differs from its native actor resource/coordinate: " + id);
-            loaded.Add(new(){Id=id,Kind=Str(row,"kind"),Class=Str(row,"class"),AssetKuid=row.TryGetProperty("asset",out var asset)?Str(asset,"kuid"):"",AssetUsername=row.TryGetProperty("asset",out var caption)?Str(caption,"username"):"",Coordinate=coordinate,Facing=coordinate.Flipped?1:-1,SourceDistance=coordinate.Distance,WorldPosition=Floats(row,"world_pos"),Yaw=Num(row,"yaw"),NativeSlots=Slots(row),EntryPoints=Entries(row)});
+            (float Inner, float Outer)? signalTriggerWindow = null;
+            if (projected.SignalTrigger98)
+            {
+                var actor = projected.Actor;
+                float inner = BitConverter.UInt32BitsToSingle(actor.InnerBits);
+                float outer = BitConverter.UInt32BitsToSingle(actor.OuterBits);
+                if (Str(row,"kind") != "signal" || !actor.HasPrimaryWindow ||
+                    !float.IsFinite(inner) || !float.IsFinite(outer) || inner < 0 || outer < 0)
+                    throw new InvalidDataException("Current Signal trigger lacks a valid saved primary window: " + id);
+                signalTriggerWindow = (inner, outer);
+            }
+            loaded.Add(new()
+            {
+                Id=id, Kind=Str(row,"kind"), Class=Str(row,"class"),
+                AssetKuid=row.TryGetProperty("asset",out var asset)?Str(asset,"kuid"):"",
+                AssetUsername=row.TryGetProperty("asset",out var caption)?Str(caption,"username"):"",
+                Coordinate=coordinate, Facing=coordinate.Flipped?1:-1, SourceDistance=coordinate.Distance,
+                WorldPosition=Floats(row,"world_pos"), Yaw=Num(row,"yaw"), NativeSlots=Slots(row), EntryPoints=Entries(row),
+                SignalTriggerWindow98=signalTriggerWindow
+            });
         }
         if(includeMissingTriggers118)foreach(var row in NativeMissingMapTriggers118.Load(directory,route,plan.Scenery))if(!loaded.Any(o=>o.Id==row.Object.Id))loaded.Add(row.Object);
         return new(loaded,total,withoutHandle,foreign);

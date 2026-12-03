@@ -9,6 +9,7 @@ namespace TrainzLab.Engine;
 public sealed record NativeObsProjected93(NativeObsActor93 Actor,Vector3 RenderPosition,float RenderYawDegrees,NativeTrackCoordinate? ResolvedCoordinate,IReadOnlyList<int> PlacementIndices,bool Hidden)
 {
     public bool DormantTrackside98 { get; init; }
+    internal bool SignalTrigger98 { get; init; }
 }
 
 /// <summary>Existing source occurrence transforms are transported relative to
@@ -130,8 +131,8 @@ public sealed partial class NativeObsSceneProjection93
                     bool industry = actor.Tag == 0x6d494e44;
                     if (!industry || model?.Kind == "industry")
                     {
-                        var compoundSpec = actor.Tag == LocalFixedTrack98.ActorTag
-                            ? LocalFixedTrackSpec98(installedSignalAssets98, actor.Resource) : industry
+                        var compoundSpec = IsLocalRigidCompound98(installedSignalAssets98, actor)
+                            ? LocalRigidCompoundSpec98(installedSignalAssets98, actor.Resource) : industry
                             ? (industrySpecs ??= LoadDriverCompoundSpecs98(originals.MapDirectory93, industry: true)).GetValueOrDefault(actor.Resource.ToString())
                             : (compoundSpecs ??= LoadDriverCompoundSpecs98(originals.MapDirectory93)).GetValueOrDefault(actor.Resource.ToString());
                         if (compoundSpec is null)

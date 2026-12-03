@@ -25,6 +25,32 @@ public static partial class SplineBuilder
     private static float ImportedSplinePeriod98(SplineAssetInfo asset) =>
         MathF.Max(asset.SegmentLengthM, .1f);
 
+    internal readonly record struct LegacyBentRoadSpan98(NativeRailCurve Curve, float Length,
+        Func<float, Vector3> ProjectPosition);
+
+    private static void EmitLegacyBentRoadBody98(SceneAssets assets, SplineBuildStats stats,
+        SplineAssetInfo asset, List<Vector3> path, TerrainData terrain, bool preserveHeight, LegacyBentRoadSpan98 fit)
+    {
+        Vector3[] points = path.ToArray();
+        var distances = new float[points.Length];
+        for (int i = 1; i < distances.Length; i++)
+            distances[i] = distances[i - 1] + (points[i] - points[i - 1]).Length;
+        var preserve = new bool[points.Length - 1];
+        if (preserveHeight) Array.Fill(preserve, true);
+        var body = ImportedSplineModule(assets, asset, "body");
+        // TrackStretch 0x606a2c divides the native span into equally sized body cells.
+        int count = Math.Max(1, checked((int)(fit.Length / asset.SegmentLengthM)));
+        float step = fit.Length / count;
+        for (int cell = 0; cell < count; cell++)
+            foreach (var mesh in body.Meshes)
+            {
+                BendRoadPiece(assets, stats, points, distances, fit.Length, mesh, cell * step,
+                    terrain, 0f, 1f, 1f, 0f, 0f, step, null, asset.Kuid, null, preserve,
+                    sourceOrigin: 0f, sourceSpan: asset.SegmentLengthM, exactRoad: fit);
+                stats.RoadPieces++;
+            }
+    }
+
     private static void EmitImportedClassSpline98(SceneAssets assets, SplineBuildStats stats, SplineAssetInfo asset,
         List<Vector3> points, bool[]? preserveHeight, float lift, bool conform, CorridorScan? corridor, TrackNetwork? network)
     {

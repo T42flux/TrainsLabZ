@@ -376,6 +376,9 @@ namespace TrainzLab.Engine.Surveyor.ManagedS1
                         .FirstOrDefault(row => row.Key == template.Key)?.InstalledMeshes98 is { } installedMeshes)
                         foreach (int id in installedMeshes)
                             pieces.Add((id, meshes[id], Matrix4.Identity));
+                    if (template.SurveyorJunctionAttachment98 is { } junctionAttachment)
+                        SurveyorManualJunctionTracksideCatalogue98.AppendSurveyorAttachment98(
+                            junctionAttachment, inputs.LocalScenery98, meshes, pieces);
                     if(pieces.Count==0)continue; // placeable, just not drawn in the editor
                     result.Add(SurveyorS1Resource.FromScenePrototype97(template.Key,template.Name,0x3c8efa35,pieces));have.Add(template.Key);
                 }

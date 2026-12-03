@@ -42,6 +42,8 @@ public static partial class ClassicSourceGroundTextures98
                     BinaryPrimitives.ReadUInt32LittleEndian(field.Value))),
                 1 when field.Value.Length == 4 => BinaryPrimitives.ReadInt32LittleEndian(field.Value),
                 2 when field.Value.Length == 4 => BinaryPrimitives.ReadSingleLittleEndian(field.Value),
+                2 when depth == 0 && name == "height-range" && field.Value.Length == 8 =>
+                    new float[] { RgbComponent(field, 0), RgbComponent(field, 4) },
                 1 or 2 when field.Value.Length == 12 &&
                     (depth == 0 && name == "rgb" || field.Kind == 2 && name == "fontcolor") =>
                     new float[] { RgbComponent(field, 0), RgbComponent(field, 4), RgbComponent(field, 8) },
@@ -104,7 +106,7 @@ public static partial class ClassicSourceGroundTextures98
                 object value = token == "{" ? Read(depth + 1) : Unquote(token);
                 if (depth == 0 && name == "kuid" && int.TryParse(token, NumberStyles.None, CultureInfo.InvariantCulture, out int compactKuid))
                     value = compactKuid;
-                if (depth == 0 && name is ("trackoffsets" or "trackdirections" or "chunky_info" or "rgb") && value is string list && token[0] != '"')
+                if (depth == 0 && name is ("trackoffsets" or "trackdirections" or "chunky_info" or "rgb" or "height-range") && value is string list && token[0] != '"')
                 {
                     var previous = first;
                     while (cursor < tokens.Count && (list.EndsWith(',') || tokens[cursor].Value.StartsWith(',')))

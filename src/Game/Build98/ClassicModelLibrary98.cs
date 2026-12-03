@@ -11,15 +11,34 @@ public static partial class ClassicSourceGroundTextures98
     {
         internal const string Kind = "library";
 
-        internal sealed record Owner(SurveyorNativeKuid Key, string Name, string[] Dependencies);
+        internal sealed record Owner(SurveyorNativeKuid Key, string Name, string[] Dependencies, string? DefaultMesh);
+
+        // A passive Classic mesh source can expose model members to mesh-asset callers.
+        // Driver character sources have authored sitting/standing slots instead of this default.
+        internal static bool IsPassiveMesh(string name, byte[] bytes) =>
+            DefaultMeshReference(name.Equals("config.chump", StringComparison.OrdinalIgnoreCase)
+                ? BinaryConfig(bytes) : TextConfig(bytes)) is not null;
+
+        private static string? DefaultMeshReference(Dictionary<string, object> config)
+        {
+            if (config.GetValueOrDefault("mesh-table") is not Dictionary<string, object> { Count: 1 } slots ||
+                slots.GetValueOrDefault("default") is not Dictionary<string, object> { Count: 2 } entry ||
+                entry.GetValueOrDefault("auto-create") is not (1 or "1") ||
+                Text(entry, "mesh") is not { Length: > 0 } member ||
+                !member.EndsWith(".im", StringComparison.OrdinalIgnoreCase))
+                return null;
+            return SourcePath(member);
+        }
 
         internal static Owner ReadOwner(string name, byte[] bytes, SurveyorNativeKuid? expected)
         {
             if (bytes.Length is 0 or > MiB || !IsConfig(name))
                 throw new InvalidDataException("Classic model library needs an original config within 1 MiB.");
             var config = name.Equals("config.chump", StringComparison.OrdinalIgnoreCase) ? BinaryConfig(bytes) : TextConfig(bytes);
-            if (!string.Equals(Text(config, "kind"), Kind, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("Classic model library source requires its authored library kind.");
+            string? kind = Text(config, "kind")?.ToLowerInvariant();
+            string? defaultMesh = kind == DriverMesh.Kind ? DefaultMeshReference(config) : null;
+            if (kind != Kind && defaultMesh is null)
+                throw new InvalidDataException("Classic model library requires an authored library or a passive default mesh.");
             foreach (var (field, value) in config) CheckUnrestrictedField("Classic model library", field, value);
             if (config.GetValueOrDefault("script") is not (null or "" or 0) ||
                 config.GetValueOrDefault("class") is not (null or "" or 0) ||
@@ -36,7 +55,7 @@ public static partial class ClassicSourceGroundTextures98
             if (label.Length is < 1 or > 256 || label.Any(char.IsControl))
                 throw new InvalidDataException("Invalid Classic model library name.");
             _ = Dependencies(config, "optional-kuid-table");
-            return new(key, label, Dependencies(config, "kuid-table"));
+            return new(key, label, Dependencies(config, "kuid-table"), defaultMesh);
         }
 
         internal static Package Prepare(Dictionary<string, byte[]> files, SurveyorNativeKuid key,
@@ -44,7 +63,7 @@ public static partial class ClassicSourceGroundTextures98
         {
             var name = files.ContainsKey("config.chump") ? "config.chump" : "config.txt";
             var owner = ReadOwner(name, files[name], key);
-            RequireModels(files.Keys);
+            RequireModels(files.Keys, owner.DefaultMesh);
             string original = OriginalFolder(key);
             string converted = FormattableString.Invariant($"converted/{key.User}-{key.Content}-{key.Version}");
             var prepared = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
@@ -72,7 +91,7 @@ public static partial class ClassicSourceGroundTextures98
                 metadata.RootElement.GetProperty("name").GetString() != name ||
                 !owner.Dependencies.ToHashSet(StringComparer.Ordinal).SetEquals(dependencies))
                 throw new InvalidDataException("Classic model library index differs from its original owner.");
-            RequireModels(files.Keys);
+            RequireModels(files.Keys, owner.DefaultMesh);
             return files;
         }
 
@@ -88,8 +107,10 @@ public static partial class ClassicSourceGroundTextures98
                 $"Classic scenery requires {requested}. Import that model library dependency and restart, or select both together.");
         }
 
-        private static void RequireModels(IEnumerable<string> members)
+        private static void RequireModels(IEnumerable<string> members, string? defaultMesh)
         {
+            if (defaultMesh is not null && !members.Contains(defaultMesh, StringComparer.OrdinalIgnoreCase))
+                throw new InvalidDataException("Classic model library is missing its authored default mesh: " + defaultMesh);
             if (!members.Any(path => Path.GetExtension(path).ToLowerInvariant() is ".im" or ".pm"))
                 throw new InvalidDataException("Classic model library has no original models.");
         }

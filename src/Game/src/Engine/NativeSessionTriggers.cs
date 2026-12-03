@@ -98,6 +98,18 @@ public sealed class NativeSessionTriggers
             primaryMajors83.Add(row.ScriptIdentity,"Junction");
         }
     }
+    internal void AddSignalWindows98(IEnumerable<TracksideObject> placed, NativeTrackObjectIdentities identities)
+    {
+        foreach (var actor in placed)
+        {
+            if (actor.SignalTriggerWindow98 is not { } range) continue;
+            uint identity = identities.For(actor.Id);
+            windows.Add(actor.Id, new(identity, NativeTrackTriggerWindow.FromTrackside(
+                identity, range.Outer, range.Inner, false)));
+            primaryMajors83.Add(identity, "Trigger");
+        }
+    }
+
     internal string MessageMajor83(NativeTrackTriggerWindow.Event message)
         =>primaryMajors83.GetValueOrDefault(message.Source,"Object");
     private sealed record VerifiedMapInputs98(SceneAssets Owner, IReadOnlyDictionary<string, string> Digests);

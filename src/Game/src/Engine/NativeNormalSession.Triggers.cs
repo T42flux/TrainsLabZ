@@ -6,7 +6,7 @@ public sealed partial class NativeNormalSession
 {
     public NativeSessionTriggers? TrackTriggers {get;private set;}
     private void InitTrackTriggers(SceneAssets assets,NativeManagerSourceServices<TrainVehicle>.ObjectServices services,
-        SnapshotNativeContinuation? saved,bool includeProfileObjects)
+        SnapshotNativeContinuation? saved,bool includeProfileObjects,IEnumerable<TracksideObject> placed)
     {
         TrackTriggers=new(assets,ObjectIdentities,identity=>
         {
@@ -17,6 +17,7 @@ public sealed partial class NativeNormalSession
         },includeProfileObjects,World.SourceMapTargetRegistryVersion83>=2,World.SourceMapTargetRegistryVersion83>=5);
         if(World.SourceMapTargetRegistryVersion83>=3)
             TrackTriggers.AddJunctions83(assets,World.SourceTrackGraph??throw new InvalidDataException("Junction windows have no actual source graph."));
+        TrackTriggers.AddSignalWindows98(placed,ObjectIdentities);
         if(saved?.World.TrackTriggers is {} triggerState)TrackTriggers.Restore(triggerState);
         else if(saved is not null&&TrackTriggers.Count>0)
             ContinuationWarnings.Add("Legacy save has no source trigger-window continuation; original registered windows start empty.");

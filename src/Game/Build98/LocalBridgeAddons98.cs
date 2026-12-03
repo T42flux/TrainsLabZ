@@ -14,7 +14,7 @@ public static partial class AssetLoader
             .OfType<LocalBridgeDefinition98>().Where(bridge => bridge.Offsets.Length != 0)
             .Select(bridge => bridge.Carried);
 #if TRAINZLAB_SURVEYOR_90S1
-        var fixedRails = addons.FixedTrack98.Values.SelectMany(entry => entry.Shape.Spans98)
+        var fixedRails = addons.RigidCompounds98.Values.Where(entry => !entry.Crossing).SelectMany(entry => entry.Shape.Spans98)
             .Select(span => span.Resource).ToHashSet();
 #else
         var fixedRails = new HashSet<SurveyorNativeKuid>();
@@ -30,7 +30,7 @@ public static partial class AssetLoader
         return aliases;
     }
 
-    private static SplineAssetInfo? ResolveClassicCarriedSpline98(
+    internal static SplineAssetInfo? ResolveClassicCarriedSpline98(
         IReadOnlyDictionary<string, SplineAssetInfo> splines, SurveyorNativeKuid requested, ExternalRouteSplineLods98? lods)
     {
         if (splines.TryGetValue(LocalBridgeDefinition98.Wire(requested), out var exact))

@@ -14,7 +14,10 @@ public sealed class InProcessRouteRegistry83
         IReadOnlyList<double> Position, int Edge, double T, int Facing,
         IReadOnlyList<string> RecordIds);
     public sealed record RouteObject(int Index, string Kind, string Kuid, string Name,
-        string VmKey, IReadOnlyList<double> Position, int Edge, double T, int? Node, int? Entry);
+        string VmKey, IReadOnlyList<double> Position, int Edge, double T, int? Node, int? Entry)
+    {
+        internal bool SilentCrossing98 { get; init; }
+    }
 
     public string MapId { get; }
     public string TrackSha256 { get; }
@@ -22,6 +25,7 @@ public sealed class InProcessRouteRegistry83
     public IReadOnlyDictionary<string, string> SourceHashes { get; }
     public IReadOnlyList<Signal> Signals { get; }
     public IReadOnlyList<RouteObject> Objects { get; }
+    internal IReadOnlySet<string> SilentCrossings98 { get; }
     public IReadOnlyList<int> JunctionNodes { get; }
     public IReadOnlyList<string> PortalSourceKeys { get; }
     internal SourceGraph RegistrationGraph { get; }
@@ -35,6 +39,7 @@ public sealed class InProcessRouteRegistry83
         TrackSha256 = hashes["track.bin"];
         BindingsSha256 = hashes["trackside_scripts.json"];
         Signals = signals.AsReadOnly(); Objects = objects.AsReadOnly();
+        SilentCrossings98 = objects.Where(obj => obj.SilentCrossing98).Select(obj => obj.VmKey).ToHashSet(StringComparer.Ordinal);
         JunctionNodes = junctions.AsReadOnly(); PortalSourceKeys = portals.AsReadOnly();
         RegistrationGraph = graph;EffectiveTrackInput53=current53;
     }
@@ -340,7 +345,10 @@ public sealed class InProcessRouteRegistry83
                 string key = "route:compound-crossing:" + Text(row, "native_source_member") + ":" +
                     row.GetProperty("native_source_id").GetUInt32();
                 objects.Add(new(objects.Count, "crossing", Text(row, "kuid"), Text(row, "username"), key,
-                    Array.AsReadOnly(Position(row.GetProperty("pos_gl"))), edge, SourceRound(t, 4), null, null));
+                    Array.AsReadOnly(Position(row.GetProperty("pos_gl"))), edge, SourceRound(t, 4), null, null)
+                {
+                    SilentCrossing98 = row.TryGetProperty("native_silent_crossing98", out var silent) && silent.GetBoolean()
+                });
             }
         }
         if (highlandTargets is { Count: > 0 })

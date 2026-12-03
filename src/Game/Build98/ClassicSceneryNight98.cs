@@ -55,9 +55,10 @@ public static partial class ClassicSourceGroundTextures98
             }
             if (legacy is not null && references.Count != 1)
                 throw new InvalidDataException("Classic scenery legacy night reference cannot identify a single linked slot.");
-            // ANG1 0x50c888 skips each mesh-table slot without an authored night parent.
-            // A linked home scenery mesh with no night slot continues to draw its ordinary parts.
-            if (references.Count == 0 && !(allowUnlinkedHome && (mode is "home" or "Home" or "HOME")))
+            // ANG1 0x8ec884 skips legacy night synthesis when a mesh-table exists.
+            // The explicit slot reader marks a missing night-mesh-base as -1 at 0x17c6cc.
+            if (references.Count == 0 && !config.ContainsKey("mesh-table") &&
+                !(allowUnlinkedHome && (mode is "home" or "Home" or "HOME")))
                 throw new InvalidDataException("Classic scenery night mode has no authored night mesh.");
             return new(mode, references, legacy);
         }

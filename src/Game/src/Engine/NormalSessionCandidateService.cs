@@ -467,7 +467,7 @@ public static class NormalSessionCandidateService
         foreach(var c in doc.Crossings)
         {
             var crossing=crossings.Single(x=>x.Kuid==c.Kuid&&x.NativeOwner98==c.NativeOwner98&&(x.Position-V(c.Position)).Length<.001f);
-            if(!crossingSet.Add(crossing)||!float.IsFinite(c.Phase)||c.Phase<0||c.Phase>crossing.FrameCount-1)throw new InvalidDataException("Invalid saved barrier phase");
+            if(!crossingSet.Add(crossing)||!float.IsFinite(c.Phase)||c.Phase<0||c.Phase>crossing.OpenPhase98)throw new InvalidDataException("Invalid saved barrier phase");
             commits.Add(()=>{crossing.Phase=c.Phase;crossing.Closed=c.Closed;crossing.Updates=c.Updates;publishCrossing?.Invoke(crossing);crossing.Updates=c.Updates;});
         }
         if(doc.Ui.RoamingCamera is not null &&

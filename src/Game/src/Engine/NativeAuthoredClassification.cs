@@ -147,7 +147,7 @@ public sealed class NativeAuthoredClassification
     {
         ArgumentNullException.ThrowIfNull(actor);
         if (actor.Kind is "signal" or "trackside")
-            return ForSignalAsset(actor.AssetKuid);
+            return ForSignalAsset(actor.AssetKuid) | (actor.SignalTriggerWindow98.HasValue ? 0x4000UL : 0UL);
         if (actor.Kind == "speedboard")
             return SpeedboardWord;
         if(actor.Kind=="trackmark"&&actor.AssetKuid=="-1:6131")return ProfileTrackMarkWord;
