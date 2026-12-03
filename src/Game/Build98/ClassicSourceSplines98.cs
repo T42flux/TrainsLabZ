@@ -29,7 +29,7 @@ public static partial class ClassicSourceGroundTextures98
             "kuid-table", "optional-kuid-table", "obsolete-table",
             "asset-filename", "length", "istrack", "isroad", "type", "upright", "is_silent", "grounded",
             "initiator", "divider", "terminator", "track", "mesh-table", "light", "script", "class",
-            "width", "bendy", "repeats", "carrate", "casts_shadows", "shadows", "endlength",
+            "width", "bendy", "repeats", "carrate", "traffic-speed", "casts_shadows", "shadows", "endlength",
             "invisible", "hidden", "secret", "isfreeway", "numlanes", "uncached_alphas", "visible-on-minimap",
             "chunky_mesh", "chunky_info", "bumpmap", "unit_mesh", "unit_mesh_distance",
         };
@@ -42,7 +42,10 @@ public static partial class ClassicSourceGroundTextures98
             string Class, string Type, float Length, int Upright, bool Silent, float? Grounded, bool River,
             bool Unlit, string Body, string? Initiator, string? Divider, string? Terminator, string? Dsid,
             ChunkySource98? Chunky, bool? VisibleOnMinimap, bool Invisible, bool RigidLegacy,
-            bool FitLegacyBentRoadBody = false);
+            bool FitLegacyBentRoadBody = false)
+        {
+            internal ClassicRoadTrafficDefinition98? Traffic { get; init; }
+        }
 
         internal sealed record DistanceLod98(string Preview, float Period, ExternalSplineLodNode98 Tree,
             IReadOnlyDictionary<string, string> References, JsonElement SourceTrack)
@@ -228,7 +231,10 @@ public static partial class ClassicSourceGroundTextures98
             return new(key, name, dependencies, splineClass, type, length, upright,
                 Integer(config, "is_silent") != 0, grounded, river, light == 0,
                 body, initiator, divider, terminator, dsid, chunky, visibleOnMinimap, invisible, rigidLegacy,
-                fitLegacyBentRoadBody);
+                fitLegacyBentRoadBody)
+            {
+                Traffic = ReadRoadTraffic98(config, bytes, splineClass == "road"),
+            };
         }
 
         internal static Package Convert(Dictionary<string, byte[]> members, SurveyorNativeKuid? expected,
@@ -277,6 +283,8 @@ public static partial class ClassicSourceGroundTextures98
                     new { config = configName, configSha256 = Hash(config) });
             if (distanceLod is not null)
                 spline.Add("distanceLod", new { config = configName, configSha256 = Hash(config) });
+            if (owner.Traffic is { } traffic)
+                spline.Add("roadTraffic", traffic.PackageRow());
             if (owner.Invisible)
                 spline.Add("invisibleInDriver", true);
             if (owner.VisibleOnMinimap is bool visibleOnMinimap)
@@ -346,7 +354,7 @@ public static partial class ClassicSourceGroundTextures98
             if (config.TryGetValue("endlength", out var endLength) && Number(endLength, "endlength") != 0f &&
                 config.ContainsKey("track"))
                 throw new InvalidDataException("Classic spline field requires its own runtime support: endlength");
-            foreach (string field in new[] { "carrate", "casts_shadows", "shadows",
+            foreach (string field in new[] { "casts_shadows", "shadows",
                          "hidden", "secret", "isfreeway", "numlanes" })
                 Default(field, 0);
             if (Integer(config, "uncached_alphas") is not (0 or 1))

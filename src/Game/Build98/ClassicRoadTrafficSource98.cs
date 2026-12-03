@@ -54,7 +54,7 @@ public static partial class AssetLoader
     {
         bool hasPackaged = spline.TryGetProperty("roadTraffic", out var row) && row.ValueKind != JsonValueKind.Null;
         bool road = spline.GetProperty("class").GetString() == "road" || bridge is { IsRoad: true, IsTrack: false, IsTunnel: false };
-        if (!hasPackaged && !road) return null;
+        if (!hasPackaged) return null;
         string directory = PortablePath98(root, PortableOriginalFolder98(key));
         string name = File.Exists(Path.Combine(directory, "config.chump")) ? "config.chump" : "config.txt";
         string path = Path.Combine(directory, name);
@@ -65,8 +65,7 @@ public static partial class AssetLoader
         byte[] bytes = new byte[(int)file.Length];
         file.ReadExactly(bytes);
         var source = ClassicSourceGroundTextures98.ReadRoadTraffic98(name, bytes, key, road);
-        if (source is null && !hasPackaged) return null;
-        if (source is null || !hasPackaged || row.GetProperty("sourceSha256").GetString() != source.SourceSha256 ||
+        if (source is null || row.GetProperty("sourceSha256").GetString() != source.SourceSha256 ||
             Bits(row.GetProperty("rateSeconds").GetSingle()) != Bits(source.RateSeconds) ||
             Bits(row.GetProperty("speedMetersPerSecond").GetSingle()) != Bits(source.SpeedMetersPerSecond))
             throw new InvalidDataException("Prepared Classic road traffic differs from its original config: " + key);

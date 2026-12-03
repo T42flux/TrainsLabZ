@@ -7,6 +7,8 @@ public sealed partial class TrainzLabWindow
     private WeatherSound113? _weatherSound113;
     private VehicleSoundScriptSystem? _vehicleSoundScripts;
     private TrainSim? _garrattNamedSoundWorld98;
+    private ClassicRoadTrafficDriver98? _carzSoundFrame98;
+    private ClassicCarzSoundLifetime98? _carzSoundLifetime98;
     private void InitScenerySounds()
     {
         StopScenerySounds();
@@ -45,13 +47,34 @@ public sealed partial class TrainzLabWindow
         }
         _worldRawSounds?.Tick();
         _vehicleSoundScripts?.Tick();
+        TickClassicCarzSound98();
         if(_sceneryAudio is not null&&_nativeSession is {Suspended:false}&&_environment is not null&&_camera is not null)
             _sceneryAudio.Tick((float)_clock,_environment.TimeOfDayHours,_camera.Position);
         if(_routeAmbience is not null&&_nativeSession is {Suspended:false}&&_environment is not null)
             _routeAmbience.Tick((float)_clock,_environment.TimeOfDayHours);
     }
+    private void TickClassicCarzSound98()
+    {
+        var session = _nativeSession;
+        var frame = session?.RoadTrafficFrame98;
+        if (!ReferenceEquals(frame, _carzSoundFrame98)) StopClassicCarzSound98();
+        if (frame is null || session is not { Suspended: false } ||
+            _audio is not { Enabled: true } audio || _camera is null) return;
+        _carzSoundFrame98 = frame;
+        _carzSoundLifetime98 ??= new(audio, session.SoundScriptInteger, session.SoundScriptRange);
+        _carzSoundLifetime98.Tick(frame.Draws(), _camera.Position, (float)_clock);
+    }
+
+    private void StopClassicCarzSound98()
+    {
+        _carzSoundLifetime98?.Dispose();
+        _carzSoundLifetime98 = null;
+        _carzSoundFrame98 = null;
+    }
+
     private void StopScenerySounds()
     {
+        StopClassicCarzSound98();
         _weatherSound113?.Dispose();_weatherSound113=null;
         _renderer?.Weather113.Reset();
         if (_garrattNamedSoundWorld98 is { } garrattWorld) garrattWorld.GarrattCabPlay98 = null;

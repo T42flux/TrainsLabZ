@@ -255,9 +255,37 @@ public static partial class AssetLoader
             var previewSplines = new Dictionary<string, SplineAssetInfo>(StringComparer.Ordinal);
             if (ground?.Palette.Count > 0 && textures.TryGetValue(ground.Palette[0], out var first))
                 previewTextures.Add(ground.Palette[0], first);
+            var carzLibraries = new Dictionary<SurveyorNativeKuid, ClassicSourceGroundTextures98.ClassicCarzAssetBinding98.Library>();
             foreach (var row in incoming)
             {
                 string converted = PortablePath98(scratch, row.Converted);
+                if (row.Kind == ClassicSourceGroundTextures98.CarzPortable98.Kind)
+                {
+                    var carz = ClassicSourceGroundTextures98.CarzPortable98.ReadInstalled(
+                        PortablePath98(scratch, row.Original), converted, row.Key,
+                        row.IndexRow["name"]!.GetValue<string>(), row.Dependencies);
+                    if (!carzLibraries.TryGetValue(carz.Provider, out var library))
+                    {
+                        var selected = incoming.SingleOrDefault(item => item.Key == carz.Provider &&
+                            item.Kind == ClassicSourceGroundTextures98.ModelLibrary98.Kind);
+                        var published = index["assets"]!.AsArray().OfType<JsonObject>().SingleOrDefault(item =>
+                            item["kind"]?.GetValue<string>() == ClassicSourceGroundTextures98.ModelLibrary98.Kind &&
+                            PortableKey98(item["user"]!.GetValue<int>(), item["content"]!.GetValue<uint>(),
+                                item["version"]!.GetValue<uint>()) == carz.Provider);
+                        Dictionary<string, byte[]> original;
+                        if (published is not null)
+                            original = ReadClassicLibraryMembers98(local, carz.Provider, published["name"]!.GetValue<string>(),
+                                published["dependencies"]!.AsArray().Select(value => value!.GetValue<string>()), CancellationToken.None);
+                        else if (selected is not null)
+                            original = ReadClassicLibraryMembers98(scratch, selected.Key, selected.IndexRow["name"]!.GetValue<string>(),
+                                selected.Dependencies.Select(reference => reference.ToString()), CancellationToken.None);
+                        else throw new PortableDependencyUnavailable98($"{row.Key} requires exact Carz library {carz.Provider}.");
+                        library = new(original, carz.Provider);
+                        carzLibraries.Add(carz.Provider, library);
+                    }
+                    _ = ClassicSourceGroundTextures98.CarzPortable98.BindInstalled(carz, library);
+                    continue;
+                }
                 if (row.Kind == "consist")
                 {
                     ReadLocalConsist98(PortablePath98(scratch, row.Original), converted, row.Key,
@@ -405,7 +433,8 @@ public static partial class AssetLoader
             if (row.GetProperty("folder").GetString() != original || row.GetProperty("converted").GetString() != converted ||
                 kind is not ("scenery" or "track" or "trackside" or "groundtexture" or "traincar" or "consist" or "stockdonor" or "fixedtrack" or "mocrossing" or "turntable" or
                     ClassicSourceGroundTextures98.HtmlAsset.Kind or ClassicSourceGroundTextures98.DriverCharacter.Kind or
-                    ClassicSourceGroundTextures98.DriverMesh.Kind or ClassicSourceGroundTextures98.ModelLibrary98.Kind) ||
+                    ClassicSourceGroundTextures98.DriverMesh.Kind or ClassicSourceGroundTextures98.ModelLibrary98.Kind or
+                    ClassicSourceGroundTextures98.CarzPortable98.Kind) ||
                 stockDonor && rows.GetArrayLength() != 1)
                 throw new InvalidDataException($"Invalid package paths or kind for {key}.");
             var references = row.GetProperty("dependencies");
@@ -489,7 +518,7 @@ public static partial class AssetLoader
                         owner.Kind == ClassicSourceGroundTextures98.DriverCharacter.Kind
                             ? member is "asset.json" or ClassicSourceGroundTextures98.DriverCharacter.PortraitMember
                             : member == "asset.json" || owner.Kind is not (ClassicSourceGroundTextures98.DriverMesh.Kind or
-                                ClassicSourceGroundTextures98.ModelLibrary98.Kind) && member == "meshes.bin" ||
+                                ClassicSourceGroundTextures98.ModelLibrary98.Kind or ClassicSourceGroundTextures98.CarzPortable98.Kind) && member == "meshes.bin" ||
                                 owner.Kind == "trackside" && member == "bump_tangents.bin" && size > 0 && size % 12 == 0);
             }
             else if (ordinary)
@@ -515,7 +544,7 @@ public static partial class AssetLoader
             if (!exactNames.Contains(asset.Converted + (consist ? "/consist.json" : "/asset.json")) ||
                 !consist && asset.Kind is not ("groundtexture" or ClassicSourceGroundTextures98.HtmlAsset.Kind or
                     ClassicSourceGroundTextures98.DriverCharacter.Kind or ClassicSourceGroundTextures98.DriverMesh.Kind or
-                    ClassicSourceGroundTextures98.ModelLibrary98.Kind) &&
+                    ClassicSourceGroundTextures98.ModelLibrary98.Kind or ClassicSourceGroundTextures98.CarzPortable98.Kind) &&
                     !exactNames.Contains(asset.Converted + "/meshes.bin") ||
                 asset.Kind == ClassicSourceGroundTextures98.DriverCharacter.Kind &&
                     !exactNames.Contains(asset.Converted + "/" + ClassicSourceGroundTextures98.DriverCharacter.PortraitMember) ||

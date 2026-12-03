@@ -59,25 +59,47 @@ internal sealed class StockBumpMaterials98 : IDisposable
         string root = Path.Combine(assetsDir, "catalog");
         string dir = Path.Combine(root, "bump-materials98");
         string path = Path.Combine(dir, "manifest.json");
+        bool sharedLookup = false;
         if (!File.Exists(path))
         {
-            if (placed.Count != 0 || prepared?.Any(vehicle => vehicle.BumpParts98.Length > 0) == true)
-                throw new InvalidDataException("Prepared authored bump surfaces require the original specular lookup.");
-            return null;
+            if (AssetLoader.BuiltInSurveyorInstallation98(assetsDir) is { } installation)
+            {
+                string shared = Path.Combine(installation, "catalog", "bump-materials98");
+                string sharedManifest = Path.Combine(shared, "manifest.json");
+                if (File.Exists(sharedManifest))
+                {
+                    UserSessionRegistry93.NoLinks(assetsDir);
+                    dir = shared;
+                    path = sharedManifest;
+                    sharedLookup = true;
+                }
+            }
+            if (!sharedLookup)
+            {
+                if (placed.Count != 0 || prepared?.Any(vehicle => vehicle.BumpParts98.Length > 0) == true)
+                    throw new InvalidDataException("Prepared authored bump surfaces require the original specular lookup.");
+                return null;
+            }
         }
-        using var document = JsonDocument.Parse(File.ReadAllBytes(path));
+        using var document = JsonDocument.Parse(sharedLookup
+            ? PreparedLocalVehicleStore98.Read(path, 1024 * 1024)
+            : File.ReadAllBytes(path));
         var manifest = document.RootElement;
         if (manifest.GetProperty("schema").GetString() != "trainzlab-original-bump-materials/1" ||
             !BitConverter.IsLittleEndian)
             throw new InvalidDataException("Unsupported source bump catalogue.");
-        byte[] tangents = File.ReadAllBytes(Path.Combine(dir, "tangents.bin"));
-        byte[] lookup = File.ReadAllBytes(Path.Combine(dir, "specpow16.bin"));
-        if (!HasDigest(tangents, manifest.GetProperty("tangentStreamSha256").GetString()) ||
-            lookup.Length != 512 || !HasDigest(lookup, manifest.GetProperty("specPow16Sha256").GetString()))
+        const int lookupSize = 512;
+        string lookupPath = Path.Combine(dir, "specpow16.bin");
+        byte[] lookup = sharedLookup ? PreparedLocalVehicleStore98.Read(lookupPath, lookupSize) : File.ReadAllBytes(lookupPath);
+        byte[] tangents = sharedLookup ? [] : File.ReadAllBytes(Path.Combine(dir, "tangents.bin"));
+        if ((!sharedLookup && !HasDigest(tangents, manifest.GetProperty("tangentStreamSha256").GetString())) ||
+            lookup.Length != lookupSize || !HasDigest(lookup, manifest.GetProperty("specPow16Sha256").GetString()))
             throw new InvalidDataException("Source bump stream or power lookup identity differs.");
         var result = new StockBumpMaterials98(tangents, lookup);
         var maps = new Dictionary<string, TextureImage>(StringComparer.Ordinal);
-        foreach (var row in manifest.GetProperty("parts").EnumerateArray())
+        // Stock mesh IDs and tangents are local to the catalogue that declared them.
+        IEnumerable<JsonElement> stockParts = sharedLookup ? [] : manifest.GetProperty("parts").EnumerateArray();
+        foreach (var row in stockParts)
         {
             int meshId = row.GetProperty("meshId").GetInt32();
             var mesh = meshes[meshId];

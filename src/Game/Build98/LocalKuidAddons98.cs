@@ -1,6 +1,8 @@
 using System.Text.Json;
 using TrainzLab.Engine.Surveyor.ManagedS1;
 using TrainzLab.Engine.Surveyor.Native;
+using Carz = TrainzLab.Assets.ClassicSourceGroundTextures98.ClassicCarzAssetBinding98;
+using CarzPortable = TrainzLab.Assets.ClassicSourceGroundTextures98.CarzPortable98;
 
 namespace TrainzLab.Assets;
 
@@ -14,7 +16,9 @@ internal sealed class LocalKuidAddons98
 {
     internal static readonly LocalKuidAddons98 Empty = new();
     internal int BuiltInMeshCount98 { get; set; } = int.MaxValue;
+    internal readonly HashSet<SurveyorNativeKuid> ValidatedDisplayKeys98 = new();
     internal readonly Dictionary<SurveyorNativeKuid, SurveyorGlobalPalette97f10.Entry> Scenery = new();
+    internal readonly Dictionary<SurveyorNativeKuid, Carz.Binding> Carz98 = new();
 #if TRAINZLAB_SURVEYOR_90S1
     internal readonly Dictionary<SurveyorNativeKuid, SurveyorS1Resource> NightScenery98 = new();
     internal readonly Dictionary<SurveyorNativeKuid, TrainzLab.Engine.PlacedSceneryPfxCatalog27.Resource> Smoke98 = new();
@@ -68,7 +72,7 @@ public static partial class AssetLoader
         // Android publishes its staged packages before starting a new game host.
         if (!OperatingSystem.IsAndroid())
             AdmitLocalKuidInbox98(assets, userData, legacyIndex, localIndex, loaded, textures, ground);
-        var seen = new HashSet<SurveyorNativeKuid>();
+        var seen = loaded.ValidatedDisplayKeys98;
         // Legacy rows keep their ordering and existing material/mesh IDs.
         ReadLocalStore98(assets, legacyIndex, legacy, loaded, seen, materials, meshes, textures, splines, ground);
         ReadLocalStore98(assets, localIndex, Path.Combine(userData, "local"), loaded, seen, materials, meshes, textures, splines, ground);
@@ -89,7 +93,9 @@ public static partial class AssetLoader
             using var store = JsonDocument.Parse(File.ReadAllBytes(index));
             if (store.RootElement.GetProperty("schema").GetString() != "trainzlab-local-addons/1")
                 throw new InvalidDataException("Unknown local add-on store version.");
-            foreach (var row in store.RootElement.GetProperty("assets").EnumerateArray())
+            var localRows = store.RootElement.GetProperty("assets");
+            var carzLibraries = new Dictionary<SurveyorNativeKuid, Carz.Library>();
+            foreach (var row in localRows.EnumerateArray())
             {
                 string identity = "(invalid KUID)";
                 try
@@ -109,7 +115,30 @@ public static partial class AssetLoader
                     if (kind is "traincar" or ClassicSourceGroundTextures98.HtmlAsset.Kind or
                         ClassicSourceGroundTextures98.DriverCharacter.Kind or ClassicSourceGroundTextures98.DriverMesh.Kind or
                         ClassicSourceGroundTextures98.ModelLibrary98.Kind) continue;
-                    if (kind == "consist")
+                    if (kind == CarzPortable.Kind)
+                    {
+                        var dependencies = row.GetProperty("dependencies").EnumerateArray()
+                            .Select(reference => PortableKey98(reference.GetString()));
+                        var source = CarzPortable.ReadInstalled(PortablePath98(root, PortableOriginalFolder98(key)), folder,
+                            key, PreparedLocalVehicleStore98.Text(row, "name"), dependencies);
+                        if (!carzLibraries.TryGetValue(source.Provider, out var library))
+                        {
+                            var provider = localRows.EnumerateArray().SingleOrDefault(item =>
+                                item.TryGetProperty("kind", out var providerKind) &&
+                                providerKind.GetString() == ClassicSourceGroundTextures98.ModelLibrary98.Kind &&
+                                ImportedContentKey98(item) == source.Provider);
+                            if (provider.ValueKind == JsonValueKind.Undefined)
+                                throw new InvalidDataException("Moving Carz is missing its exact installed library: " + source.Provider);
+                            var original = ReadClassicLibraryMembers98(root, source.Provider,
+                                PreparedLocalVehicleStore98.Text(provider, "name"),
+                                provider.GetProperty("dependencies").EnumerateArray().Select(reference => reference.GetString()!),
+                                CancellationToken.None);
+                            library = new(original, source.Provider);
+                            carzLibraries.Add(source.Provider, library);
+                        }
+                        loaded.Carz98.Add(key, CarzPortable.BindInstalled(source, library));
+                    }
+                    else if (kind == "consist")
                     {
                         var dependencies = row.GetProperty("dependencies").EnumerateArray()
                             .Select(reference => PortableKey98(reference.GetString()));
@@ -394,6 +423,7 @@ public static partial class AssetLoader
                 var bridge = spline.TryGetProperty("bridge", out _)
                     ? ReadLocalBridge98(spline, root, key, name) : null;
                 var info = ReadLocalSpline98(spline, wire, name, meshes.Count, localMeshes.Count, bridge, chunky);
+                info.RoadTraffic98 = ReadLocalRoadTraffic98(spline, root, key, bridge);
                 if (spline.TryGetProperty("distanceLod", out var lod))
                 {
                     if (bridge is not null || chunky is not null || authoredFinishes.Count != 0 ||

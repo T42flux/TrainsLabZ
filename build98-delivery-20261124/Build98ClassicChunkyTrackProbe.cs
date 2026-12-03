@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
@@ -169,12 +170,179 @@ Reject("one material cannot stand for both owners", () => Read(JsonSerializer.Se
 File.AppendAllText(Path.Combine(directory, configMember), "\n// modified\n");
 Reject("tampered prepared source config", () => Read(stamp, rows), "receipt");
 File.WriteAllBytes(Path.Combine(directory, configMember), files[configMember]);
+TextureImage? importedBallastNormal = null;
+if (Environment.GetEnvironmentVariable("B98_CHUNKY_BUMP_FOLDER") is { Length: > 0 } bumpFolder)
+    importedBallastNormal = CheckGeneratedBump(bumpFolder);
+if (Environment.GetEnvironmentVariable("B98_CHUNKY_BRITISH_LOOKUP_ASSETS") is { Length: > 0 } assetsRoot)
+    CheckBritishLookup(assetsRoot, importedBallastNormal);
 File.WriteAllText(Path.Combine(output, "result.json"), JsonSerializer.Serialize(new
 {
     passed = true, checks, sourceAssembly = owner.Assembly.Location, assembly = game.Location,
     profile = bound.Profile.Select(BitConverter.SingleToInt32Bits), bound.Period, atlas = texture,
     configSha256 = Convert.ToHexString(SHA256.HashData(files[configMember])).ToLowerInvariant(),
 }, new JsonSerializerOptions { WriteIndented = true }));
+
+TextureImage CheckGeneratedBump(string folder)
+{
+    var bumpKey = new SurveyorNativeKuid(208, unchecked((uint)-25));
+    var source = Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).ToDictionary(
+        path => Path.GetRelativePath(folder, path).Replace('\\', '/'), File.ReadAllBytes,
+        StringComparer.OrdinalIgnoreCase);
+    string intake = Path.Combine(output, "bump-intake");
+    ClassicSourceImports98.QueueFolder(intake, "kuid2 -25 208 127",
+        source.Select(member => (member.Key, (Func<Stream>)(() => new MemoryStream(member.Value, writable: false)))));
+    string stagePath = Path.Combine(output, "bump-install");
+    ZipFile.ExtractToDirectory(Directory.EnumerateFiles(intake, "*.tlkuid", SearchOption.AllDirectories).Single(), stagePath);
+    using var package = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(stagePath, "package.json")));
+    var entry = package.RootElement.GetProperty("assets").EnumerateArray().Single();
+    string convertedPath = Path.Combine(stagePath, entry.GetProperty("converted").GetString()!);
+    using var description = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(convertedPath, "asset.json")));
+    var splineRow = description.RootElement.GetProperty("spline");
+    var profileRow = splineRow.GetProperty("chunkyTrack");
+    const string diffuseSource = "mstand_tex_bump/mstand_tex_bump.texture.txt";
+    const string normalSource = "mstand_tex_bump/mstand_tex_bump_bump.texture.txt";
+    Check(profileRow.GetProperty("atlas").GetString() == diffuseSource &&
+        profileRow.GetProperty("normalAtlas").GetString() == normalSource &&
+        splineRow.GetProperty("roles").GetProperty("body").GetArrayLength() == 2, "exact bump source keeps independent atlas roles and both preview materials");
+
+    var addon = game.GetType("TrainzLab.Assets.LocalKuidAddons98", true)!;
+    var bumpMaterials = new List<MaterialData>();
+    var bumpMeshes = new List<MeshData>();
+    var bumpTextures = new Dictionary<string, TextureImage>();
+    var bumpSplines = new Dictionary<string, SplineAssetInfo>();
+    Invoke(typeof(AssetLoader).GetMethod("LoadLocalAddon98", Hidden)!, stagePath, convertedPath, bumpKey,
+        bumpMaterials, bumpMeshes, bumpTextures, bumpSplines, null,
+        Activator.CreateInstance(addon, nonPublic: true)!, true);
+    var active = bumpSplines.Values.Single().ChunkyTrack!;
+    var ballast = bumpMaterials[active.BallastMaterialId];
+    var rail = bumpMaterials[active.RailMaterialId];
+    string normalPath = profileRow.GetProperty("normalTexture").GetString()!;
+    const BindingFlags instance = BindingFlags.NonPublic | BindingFlags.Instance;
+    Check(active.Period == 4f && active.Profile.SequenceEqual(new[] { 0f, 2f, 1.2f, .2f, .85f, .3f, .7f }) &&
+        ballast.Texture == rail.Texture && normalPath != rail.Texture &&
+        (string?)typeof(MaterialData).GetProperty("GeneratedBallastNormal98", instance)!.GetValue(ballast) == normalPath &&
+        (bool)typeof(MaterialData).GetProperty("GeneratedBumpRail98", instance)!.GetValue(rail)!,
+        "startup binds both generated material owners and keeps their opacity modes distinct");
+    Check(PixelSha(bumpTextures[ballast.Texture!]) == "897c799697fa670a82b3006601c1b03ea180a0f0747c1219b7a10f8d623428ab" &&
+        PixelSha(bumpTextures[normalPath]) == "a290443dd7d2841ea12cec6721308ea4083f18cc559a7a76dccef16d94d94543",
+        "both runtime atlas level-zero RGBA buffers match the retained native upload hashes");
+
+    var generateBump = typeof(NativeChunkyTrack).GetMethod("Generate", Hidden)!;
+    var graded = NativeRailCurve.FromHermite(Vector3.Zero, new(20, 0, 3), new(20, 0, 2), new(20, 0, 4));
+    var data = (NativeChunkyTrack.Geometry)Invoke(generateBump, graded, graded.Length, active.Period, active.Profile, null, true)!;
+    var plain = NativeChunkyTrack.Generate(graded, graded.Length, active.Period, active.Profile);
+    var attribute = typeof(NativeChunkyTrack.Surface).GetProperty("NativeTangents98", instance)!;
+    var tangent = (float[])attribute.GetValue(data.Ballast)!;
+    Check(data.Ballast.Vertices.SequenceEqual(plain.Ballast.Vertices) && data.Ballast.Indices.SequenceEqual(plain.Ballast.Indices) &&
+        data.Rails.Vertices.SequenceEqual(plain.Rails.Vertices) && data.Rails.Indices.SequenceEqual(plain.Rails.Indices) &&
+        tangent.Length == data.Ballast.Vertices.Length / 8 * 3 && attribute.GetValue(data.Rails) is null,
+        "graded ballast adds three floats per vertex while both ordinary streams and rail indices survive");
+    for (int i = 0; i < tangent.Length / 3; ++i)
+    {
+        int p = i * 8, t = i * 3;
+        var expectedTangent = Vector3.Cross(new(data.Ballast.Vertices[p + 3], data.Ballast.Vertices[p + 4],
+            data.Ballast.Vertices[p + 5]), Vector3.UnitX);
+        if (new Vector3(tangent[t], tangent[t + 1], tangent[t + 2]) != expectedTangent)
+            throw new InvalidDataException("Generated tangent does not use the horizontal derivative over grade.");
+    }
+    Check(true, "every ballast tangent uses the horizontal derivative across grades");
+
+    var world = (float[])typeof(NativeChunkyTrack.Surface).GetMethod("WorldTangents98", instance)!.Invoke(data.Ballast, null)!;
+    var pack = typeof(Mesh).GetMethod("CreateDeferredSplineSurface98", Hidden)!;
+    // The headless test never creates GPU buffers. Mesh.Dispose requires a current GL context.
+    var mesh = (Mesh)Invoke(pack, data.Ballast.Vertices, data.Ballast.Indices, world)!;
+    var railMesh = (Mesh)Invoke(pack, data.Rails.Vertices, data.Rails.Indices, null)!;
+    string cache = Path.Combine(output, "bump-world-cache");
+    using (var writer = new BinaryWriter(File.Create(cache)))
+        typeof(Mesh).GetMethod("WritePreparedWorld97f11", instance)!.Invoke(mesh, new object[] { writer });
+    using var reader = new BinaryReader(File.OpenRead(cache));
+    var restored = (Mesh)Invoke(typeof(Mesh).GetMethod("ReadPreparedWorld97f11", Hidden)!, reader, cache)!;
+    var stride = typeof(Mesh).GetProperty("WorldFloatsPerVertex98", instance)!;
+    var decoded = ((float[] Vertices, uint[] Indices))typeof(Mesh).GetMethod("BorrowDeferredGeometry97f11", instance)!
+        .Invoke(restored, null)!;
+    try
+    {
+        Check((int)stride.GetValue(restored)! == 11 && (int)stride.GetValue(railMesh)! == 8 &&
+            decoded.Vertices.AsSpan(0, 8).SequenceEqual(data.Ballast.Vertices.AsSpan(0, 8)) &&
+            decoded.Vertices.AsSpan(8, 3).SequenceEqual(world.AsSpan(0, 3)) &&
+            decoded.Indices.AsSpan(0, data.Ballast.Indices.Length).SequenceEqual(data.Ballast.Indices),
+            "deferred world packing and cold readback preserve attributed ballast and ordinary rail layouts");
+    }
+    finally { Invoke(typeof(Mesh).GetMethod("ReturnDeferredGeometry97f11", Hidden)!, decoded); }
+
+    var noNormal = new Dictionary<string, byte[]>(source, StringComparer.OrdinalIgnoreCase);
+    noNormal.Remove(normalSource);
+    Reject("bump profile missing its authored normal atlas",
+        () => Invoke(convert, noNormal, bumpKey, null, CancellationToken.None), "atlas");
+    var masked = new Dictionary<string, byte[]>(source, StringComparer.OrdinalIgnoreCase);
+    masked[diffuseSource] = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(masked[diffuseSource])
+        .Replace("semitransparent", "masked", StringComparison.Ordinal));
+    Reject("bump profile with an unproved rail atlas mode",
+        () => Invoke(convert, masked, bumpKey, null, CancellationToken.None), "semitransparent");
+
+    return bumpTextures[normalPath];
+
+    static string PixelSha(TextureImage image) => image.Width == 128 && image.Height == 128
+        ? Convert.ToHexString(SHA256.HashData(image.Rgba)).ToLowerInvariant() : "";
+}
+
+void CheckBritishLookup(string installationRoot, TextureImage? importedNormal)
+{
+    const BindingFlags instance = BindingFlags.NonPublic | BindingFlags.Instance;
+    const string originalLookupSha = "348f8a58448a0655701b913bae73bbaa16ef64189729ec94d4bc7870619d5bfe";
+    string british = Path.Combine(installationRoot, "surveyor-contexts", "british-builtin");
+    string shared = Path.Combine(installationRoot, "catalog", "bump-materials98");
+    using var manifest = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(shared, "manifest.json")));
+    var catalogue = manifest.RootElement;
+    byte[] expectedLookup = File.ReadAllBytes(Path.Combine(shared, "specpow16.bin"));
+    Check(!File.Exists(Path.Combine(british, "catalog", "bump-materials98", "manifest.json")) &&
+        catalogue.GetProperty("schema").GetString() == "trainzlab-original-bump-materials/1" &&
+        catalogue.GetProperty("specPow16Sha256").GetString() == originalLookupSha &&
+        expectedLookup.Length == 512 && Digest(expectedLookup) == originalLookupSha,
+        "the British context has no local bump catalogue and the parent installation carries the exact original specular lookup");
+
+    var receiver = game.GetType("TrainzLab.Engine.StockBumpMaterials98", true)!;
+    var load = receiver.GetMethod("Load", Hidden)!;
+    var decode = typeof(AssetLoader).GetMethod("LoadCatalogMeshes", Hidden)!;
+    using var main = LoadBump(installationRoot);
+    Check(Bytes(main, "_lookup").SequenceEqual(expectedLookup) &&
+        Digest(Bytes(main, "_tangents")) == catalogue.GetProperty("tangentStreamSha256").GetString() &&
+        Count(main, "_meshes") == catalogue.GetProperty("parts").GetArrayLength() &&
+        Count(main, "_meshes") > 0 && Count(main, "_materials") > 0,
+        "the main stock material owner keeps all of its checked mesh mappings, tangent bank and original lookup");
+
+    using var context = LoadBump(british);
+    Check(Bytes(context, "_lookup").SequenceEqual(expectedLookup) && Bytes(context, "_tangents").Length == 0 &&
+        Count(context, "_meshes") == 0 && Count(context, "_materials") == 0,
+        "the British stock material owner reuses the validated lookup with empty stock mesh, material and tangent mappings");
+
+    if (importedNormal is not null)
+    {
+        using var normalTexture = new Texture(importedNormal, deferGpuUpload: true);
+        object surface = receiver.GetMethod("ResolveGeneratedBallast98", instance)!.Invoke(context, [normalTexture])!;
+        var signature = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+        Check(ReferenceEquals(surface.GetType().GetProperty("Normal", signature)!.GetValue(surface), normalTexture) &&
+            ReferenceEquals(surface.GetType().GetProperty("Owner", signature)!.GetValue(surface), context) &&
+            normalTexture.Path == importedNormal.Path && normalTexture.Width == 128 && normalTexture.Height == 128 &&
+            Count(context, "_meshes") == 0 && Count(context, "_materials") == 0,
+            "the British generated ballast receiver binds the imported -25:208:127 normal to its own lookup");
+    }
+
+    IDisposable LoadBump(string root)
+    {
+        using var assets = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(root, "manifest.json")));
+        string cataloguePath = Path.Combine(root, assets.RootElement.GetProperty("catalog").GetString()!);
+        using var catalog = JsonDocument.Parse(File.ReadAllBytes(cataloguePath));
+        var (meshes, _) = ((List<MeshData>, List<string>))Invoke(decode, Path.GetDirectoryName(cataloguePath)!,
+            catalog.RootElement.GetProperty("meshes").GetString()!, false)!;
+        return (IDisposable)(Invoke(load, root, meshes, null) ??
+            throw new InvalidDataException("Missing bump lookup for " + root));
+    }
+
+    byte[] Bytes(object materialOwner, string name) => (byte[])receiver.GetField(name, instance)!.GetValue(materialOwner)!;
+    int Count(object materialOwner, string name) => ((IDictionary)receiver.GetField(name, instance)!.GetValue(materialOwner)!).Count;
+    static string Digest(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+}
 
 Dictionary<string, byte[]> Copy() => new(files, StringComparer.OrdinalIgnoreCase);
 ClassicSourceGroundTextures98.Package Prepare(Dictionary<string, byte[]> members) =>

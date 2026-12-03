@@ -2147,6 +2147,9 @@ public sealed partial class TrainzLabWindow : GameWindow
         // build97-fix7: this frame's main camera and draw distance for the readback's far-car visual refresh.
         NativeNormalReadback.SetView97f7(camera929.Position, renderer929.DrawDistance927);
         NativeNormalReadback.SetViewProjection97f10(camera929.ViewMatrix * camera929.ProjectionMatrix(aspect)); // build97-fix10: off-view cars
+        // Road traffic is published on this thread after the overlapped world step.
+        renderer929.PrepareClassicCarzDraws98(_nativeSession is { Suspended: false } traffic
+            ? traffic.RoadTrafficFrame98 : null, _environment.TimeOfDayHours, _clock);
         void DrawScene929()
         {
 #if TRAINZLAB_SURVEYOR_90S1
