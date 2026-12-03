@@ -16,7 +16,12 @@ internal static class DriverCompoundModels98
         internal bool LegacyAdjoining98 { get; init; }
         internal LegacyCrossingBell98? LegacyBell98 { get; init; }
     }
-    internal sealed record Entry(string Kind, string Name, IReadOnlyList<Part> Parts, CrossingAnimation? Animation);
+    internal sealed record Entry(string Kind, string Name, IReadOnlyList<Part> Parts, CrossingAnimation? Animation)
+    {
+        internal IReadOnlyList<LocalCrossingChildPart98> AttachmentParts98 { get; init; } = [];
+        internal IEnumerable<int> MeshIds98 => Parts.Select(part => part.MeshId)
+            .Concat(AttachmentParts98.Select(part => part.MeshId));
+    }
 
     internal static IReadOnlyDictionary<string, Entry> Read(SceneAssets assets)
     {
@@ -25,7 +30,13 @@ internal static class DriverCompoundModels98
         ReadPack(DirectoryName, assets.LocalAddons98.DriverCompoundMeshOffset98, assets.LocalAddons98.DriverCompoundMeshCount98);
         ReadPack(IndustryDirectoryName, assets.LocalAddons98.DriverIndustryMeshOffset98, assets.LocalAddons98.DriverIndustryMeshCount98);
         foreach (var (key, entry) in assets.LocalAddons98.RigidCompounds98)
-            if (entry.ResolveTrack(assets) is not null) result.Add(key.ToString(), entry.Model);
+        {
+            if (entry.ResolveTrack(assets) is null) continue;
+            var model = entry.Model;
+            if (entry.AttachedScenery98 is { } attachment && LocalCrossingChild98.Resolve(assets, attachment) is { } parts)
+                model = model with { AttachmentParts98 = parts };
+            result.Add(key.ToString(), model);
+        }
         return result;
 
         void ReadPack(string directory, int? offset, int count)

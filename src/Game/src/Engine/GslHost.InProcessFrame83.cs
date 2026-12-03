@@ -5,6 +5,7 @@ namespace TrainzLab.Engine;
 public sealed partial class GslHost
 {
     private InProcessCrossingRuntime83? inProcessCrossings83;
+    internal InProcessCrossingRuntime83? RoadCrossingRuntime98 => inProcessCrossings83;
     private IReadOnlyList<GslTrainFeed> inProcessTrainFeeds83 = Array.Empty<GslTrainFeed>();
     private readonly Dictionary<uint,GslTrainFeed> inProcessTrainIdentities83 = new();
     public long InProcessFrames83 { get; private set; }

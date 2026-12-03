@@ -23,6 +23,9 @@ internal sealed record SurveyorCompositeTrackPlacement98(IReadOnlyList<uint> Nod
 public sealed partial class SurveyorTrackGraph20
 {
     private readonly Dictionary<uint, (SurveyorNativeKuid Resource, uint Flags)> _createdCompositeSpans98 = new();
+    // Undo can return to any retained committed style. An attempt that fails
+    // geometry validation never contributes to this actor's save ownership.
+    private readonly Dictionary<uint, HashSet<SurveyorNativeKuid>> _adjoiningStyles98 = new();
 
     // Original fixed-track Add emits 0x84. Crossings, turntables and
     // industries retain their own stationary attached-track roles.
@@ -85,7 +88,10 @@ public sealed partial class SurveyorTrackGraph20
         _createdPoints.UnionWith(handles);
         _createdLinks.UnionWith(spanIds);
         for (int i = 0; i < spans.Length; i++)
+        {
+            _adjoiningStyles98.Remove(spanIds[i]);
             _createdCompositeSpans98[spanIds[i]] = (spans[i].Resource, spans[i].Flags);
+        }
 
         var knots = handles.Select((handle, i) => new SurveyorCompositeKnot98(handle, knotUses[i])).ToArray();
         return new(Array.AsReadOnly(nodeSlots), Array.AsReadOnly(knots), Array.AsReadOnly(spanIds));
@@ -128,8 +134,11 @@ public sealed partial class SurveyorTrackGraph20
 
     private bool IsCreatedCompositeSpan98(uint id, byte[] row)
     {
-        if (!_createdCompositeSpans98.TryGetValue(id, out var source) || NativeBytes.U32(row, 40) != source.Flags ||
-            NativeBytes.U32(row, 8) != source.Resource.Content || NativeBytes.U32(row, 12) != source.Resource.PackedUser)
+        if (!_createdCompositeSpans98.TryGetValue(id, out var source) || NativeBytes.U32(row, 40) != source.Flags)
+            return false;
+        var style = new SurveyorNativeKuid(NativeBytes.U32(row, 8), NativeBytes.U32(row, 12));
+        if (style != source.Resource && ((source.Flags & 0xc0) != 0x40 ||
+            !_adjoiningStyles98.TryGetValue(id, out var inherited) || !inherited.Contains(style)))
             return false;
         var plain = (byte[])row.Clone();
         NativeBytes.U32(plain, 40, 0);

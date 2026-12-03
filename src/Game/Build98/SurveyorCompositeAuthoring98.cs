@@ -51,9 +51,12 @@ namespace TrainzLab.Engine.Surveyor.Backend20
                 byte[] row=Link(model,spans[index]);
                 var span=plan.Spans[index];
                 uint flags=NativeBytes.U32(row,40);
-                bool validOwner=installed
-                    ? (flags&4)!=0&&NativeBytes.U32(row,8)==NativeBytes.U32(row,32)&&NativeBytes.U32(row,12)==NativeBytes.U32(row,36)
-                    : flags==span.Flags&&NativeBytes.U32(row,8)==span.Resource.Content&&NativeBytes.U32(row,12)==span.Resource.PackedUser;
+                bool mirrored = NativeBytes.U32(row, 8) == NativeBytes.U32(row, 32) &&
+                    NativeBytes.U32(row, 12) == NativeBytes.U32(row, 36);
+                bool adjoining = (span.Flags & 0xc0) == 0x40 && (flags & ~0x100u) == (span.Flags & ~0x100u) && mirrored;
+                bool validOwner = installed ? (flags & 4) != 0 && mirrored : adjoining ||
+                    flags == span.Flags && NativeBytes.U32(row, 8) == span.Resource.Content &&
+                    NativeBytes.U32(row, 12) == span.Resource.PackedUser;
                 if(!SurveyorTrackWire98.PlainWithEmptyLabel(row)||row[44]!=layer||!validOwner)
                     throw new InvalidDataException("The object has a foreign attached track.");
                 Bind(span.Start.Knot,NativeBytes.U32(row,24));
@@ -119,9 +122,16 @@ namespace TrainzLab.Engine.Surveyor.ManagedS1
                 if (key.ToString() != item.Key || model.Kind != item.Value.Kind)
                     throw new InvalidDataException("Compound catalogue model and OBS resource differ.");
                 var parts = model.Parts.Select(part => (part.MeshId, assets.Meshes[part.MeshId],
-                    part.BindPose is { } pose ? Scene.CrossingFrame(pose.ToArray()) : Matrix4.Identity)).ToArray();
+                    part.BindPose is { } pose ? Scene.CrossingFrame(pose.ToArray()) : Matrix4.Identity))
+                    .Concat(model.AttachmentParts98.Select(part => (part.MeshId, assets.Meshes[part.MeshId], part.Local))).ToArray();
                 var compound = assets.LocalAddons98.RigidCompounds98.GetValueOrDefault(key);
                 var resource = SurveyorS1Resource.FromScenePrototype97(key, model.Name, compound?.Rotation ?? 0x3c8efa35, parts);
+                if (model.AttachmentParts98.Count != 0)
+                {
+                    var animations = model.Parts.Select(part => new SurveyorSceneryPart97f11(false,
+                        Matrix4.Identity, null, 0, false)).Concat(model.AttachmentParts98.Select(part => part.Animation)).ToArray();
+                    resource.BindAnimatedParts97f11(animations, previewBindPose98: true);
+                }
                 resource.CrossingHeightLimits98 = compound?.HeightLimits;
                 result.Add(resource);
             }

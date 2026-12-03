@@ -169,6 +169,9 @@ internal sealed class StockBumpMaterials98 : IDisposable
         => new(normal, null, this, Color(terms, "ambient"), Color(terms, "diffuse"),
             Color(terms, "specular"), Color(terms, "emissive"), 0f);
 
+    internal StockBumpSurface98 ResolveGeneratedBallast98(Texture normal)
+        => new(normal, null, this, Vector3.One, Vector3.One, Vector3.Zero, Vector3.Zero, 0);
+
     internal StockBumpSurface98? Resolve(int materialId, Func<TextureImage, Texture> upload)
     {
         if (!_materials.TryGetValue(materialId, out var part)) return null;

@@ -24,6 +24,7 @@ internal sealed record ExternalSplineLodAsset98(string WireKuid, string BindingK
     IReadOnlyDictionary<string, string> TextureFiles)
 {
     internal bool IsLocalDistanceLod98 { get; init; }
+    internal IReadOnlyDictionary<int, ClassicSceneryLighting98>? LocalLighting98 { get; init; }
     internal float? LegacyUnitDistance98 { get; init; }
     internal JsonElement SourceTrack { get; init; }
     internal JsonElement SeasonSelector { get; init; }

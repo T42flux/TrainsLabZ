@@ -62,16 +62,16 @@ public sealed partial class TrainzLabWindow
     }
 
     private readonly record struct PreviewPart96(float[] Vertices, uint[] Indices, int Material, Matrix4 Model,
-        Vector3 Min, Vector3 Max, int TracksideBumpMesh = -1);
+        Vector3 Min, Vector3 Max, int TracksideBumpMesh = -1, float[]? GeneratedTangents = null);
 
     private static Mesh CreateSurveyorPreviewMesh98(Scene scene, PreviewPart96 part)
         => scene.CreateTracksideBumpPreview98(part.TracksideBumpMesh) ??
-            Mesh.Create(part.Vertices, part.Indices, MeshData.VertexStrideFloats, PrimitiveType.Triangles);
+            Mesh.CreateSplineSurface98(part.Vertices, part.Indices, part.GeneratedTangents);
 
     private static void BindSurveyorPreviewBump98(Shader shader, PreviewPart96 part, SceneMaterial material,
         Vector3 eye, Vector3 ambient, Vector3 diffuse)
     {
-        if (part.TracksideBumpMesh >= 0 && material.StockBump98 is { } bump)
+        if ((part.TracksideBumpMesh >= 0 || part.GeneratedTangents is not null) && material.StockBump98 is { } bump)
         {
             StockBumpShader98.BindSamplers(shader);
             shader.SetVector3("uCameraPos", eye);
@@ -137,7 +137,7 @@ public sealed partial class TrainzLabWindow
     {
         const float length = 14f;
         var curve = NativeRailCurve.FromHermite(Vector3.Zero, new(length, 0, 0), new(length, 0, 0), new(length, 0, 0));
-        var g = NativeChunkyTrack.Generate(curve, curve.Length, profile.Period, profile.Profile);
+        var g = NativeChunkyTrack.Generate(curve, curve.Length, profile.Period, profile.Profile, null, profile.BumpBallast98);
         void Add(NativeChunkyTrack.Surface s, int material)
         {
             var src = s.Vertices; var v = (float[])src.Clone();
@@ -148,7 +148,8 @@ public sealed partial class TrainzLabWindow
                 v[i] = p.X; v[i + 1] = p.Y; v[i + 2] = p.Z; v[i + 3] = src[i + 3]; v[i + 4] = src[i + 5]; v[i + 5] = -src[i + 4];
                 min = Vector3.ComponentMin(min, p); max = Vector3.ComponentMax(max, p);
             }
-            if (s.Indices.Length > 0) parts.Add(new(v, (uint[])s.Indices.Clone(), material, Matrix4.Identity, min, max));
+            if (s.Indices.Length > 0) parts.Add(new(v, (uint[])s.Indices.Clone(), material, Matrix4.Identity, min, max,
+                GeneratedTangents: s.WorldTangents98()));
         }
         Add(g.Ballast, profile.BallastMaterialId); Add(g.Rails, profile.RailMaterialId);
     }

@@ -12,7 +12,8 @@ public static partial class ClassicSourceGroundTextures98
     internal static class RawCrossingAnimation98
     {
         internal const string Field = "classicCrossingAnimation";
-        internal sealed record Declaration(string Mesh, string Member, RawFixedTrack98.Track[]? LegacyTracks = null);
+        internal sealed record Declaration(string Mesh, string Member, RawFixedTrack98.Track[]? LegacyTracks = null,
+            RawLinkedCrossing98.Attachment? Attachment = null);
 
         internal static Declaration? Read(Dictionary<string, object> config)
         {
@@ -21,15 +22,15 @@ public static partial class ClassicSourceGroundTextures98
                 !slots.Values.OfType<Dictionary<string, object>>().Any(candidate => candidate.ContainsKey("anim")))
                 return null;
             if (slots.Count != 1 || slots.GetValueOrDefault("default") is not Dictionary<string, object> slot ||
-                slot.Keys.Any(field => field is not ("mesh" or "auto-create" or "anim")) ||
+                slot.Keys.Any(field => field is not ("mesh" or "auto-create" or "anim" or "effects")) ||
                 slot.GetValueOrDefault("auto-create", 1) is not (1 or "1") ||
                 Text(slot, "mesh") is not { Length: > 0 } mesh || Text(slot, "anim") is not { Length: > 0 } animation)
-                throw new InvalidDataException("Classic crossing needs one unlinked default mesh and its native mode-0 clip.");
+                throw new InvalidDataException("Classic crossing needs one default mesh and its native mode-0 clip.");
             // ANG1 0x35f054 binds the native crossing mode to the owner's /anim.kin.
             string member = ResolveRelative(animation, "");
             if (!member.Equals("anim.kin", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("Classic crossing requires its native mode-0 anim.kin.");
-            return new(ResolveRelative(mesh, ""), member);
+            return new(ResolveRelative(mesh, ""), member, Attachment: RawLinkedCrossing98.Read(slot));
         }
 
         internal static Declaration? ReadLegacy(Dictionary<string, object> config)

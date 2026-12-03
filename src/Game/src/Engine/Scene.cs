@@ -645,7 +645,7 @@ public sealed partial class Scene : IDisposable
         if((SplineStats.SpatialChunks922&&driverDefer94) || exportGeometry)
         {
             var bents=SplineStats.BentMeshes;var built=new Mesh[bents.Count];
-            try{System.Threading.Tasks.Parallel.For(0,bents.Count,i=>built[i]=Mesh.CreateDeferredWorld922(bents[i].Vertices,bents[i].Indices));}
+            try{System.Threading.Tasks.Parallel.For(0,bents.Count,i=>built[i]=Mesh.CreateDeferredSplineSurface98(bents[i].Vertices,bents[i].Indices,bents[i].Tangents98));}
             catch(AggregateException e)when(e.InnerExceptions.Count>0)
             {System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(e.InnerExceptions[0]).Throw();throw;}
             deferred924=built;
@@ -681,7 +681,7 @@ public sealed partial class Scene : IDisposable
             var compressed = deferred924?[bentIndex924++];
             if (compressed is not null) exportedChunks?.Add((bent.MaterialId, compressed));
             bool deferred = SplineStats.SpatialChunks922 && driverDefer94;
-            Mesh actualGpu = deferred ? compressed! : Mesh.Create(bent.Vertices, bent.Indices, 8, PrimitiveType.Triangles);
+            Mesh actualGpu = deferred ? compressed! : Mesh.CreateSplineSurface98(bent.Vertices, bent.Indices, bent.Tangents98);
             if (!deferred) RegisterStructureBounds94(actualGpu, bent.Vertices);
             SplineStructureMeshes.Add((actualGpu,Materials[bent.MaterialId]));
 #if TRAINZLAB_SURVEYOR_90S1
@@ -1048,12 +1048,16 @@ public sealed partial class Scene : IDisposable
             bool authoredShade = authoredShades.Contains(m.Id);
             // Legacy glossy/reflective diffuse alpha is a reflection mask,
             // not coverage. Uniform material opacity still controls blending.
-            var bump98 = _stockBump98?.Resolve(m.Id, uploadBumpTexture);
-            bool textureAlphaIsOpacity = bump98?.PullmanParameters98 is null &&
+            var bump98 = m.GeneratedBallastNormal98 is { } normalPath
+                ? (_stockBump98 ?? throw new InvalidDataException("Generated ballast requires the original bump material receiver."))
+                    .ResolveGeneratedBallast98(BumpTexture(assets.Textures[normalPath]))
+                : _stockBump98?.Resolve(m.Id, uploadBumpTexture);
+            // The generated ballast material stores opaque mode explicitly. Its companion rail follows the atlas hint.
+            bool textureAlphaIsOpacity = m.GeneratedBallastNormal98 is null && bump98?.PullmanParameters98 is null &&
                 !m.Name.EndsWith("m.gloss", StringComparison.OrdinalIgnoreCase) &&
                 !m.Name.EndsWith("m.reflect", StringComparison.OrdinalIgnoreCase);
             bool alphaCut = textureAlphaIsOpacity && texture is { HasAlpha: true } && m.BaseColor.W >= 1f &&
-                            !wireSheet && !authoredShade && !m.UnlitAlphaSurface98;
+                            !wireSheet && !authoredShade && !m.UnlitAlphaSurface98 && !m.GeneratedBumpRail98;
             var source = sourceTerms.TryGetValue(m.Id, out var terms)
                 ? terms : new SourceMaterialAdjustment96(Vector3.One, Vector3.Zero);
             Texture? finishTexture = null;
@@ -1083,7 +1087,7 @@ public sealed partial class Scene : IDisposable
                 Texture = texture,
                 BaseColor = m.BaseColor,
                 DoubleSided = m.DoubleSided,
-                Blend = m.BaseColor.W < 1f || additiveMaterials.Contains(m.Id) || authoredShade ||
+                Blend = m.GeneratedBumpRail98 || m.BaseColor.W < 1f || additiveMaterials.Contains(m.Id) || authoredShade ||
                         ((wireSheet || m.UnlitAlphaSurface98) && texture is { HasAlpha: true }),
                 AlphaCut = alphaCut,
                 SuppressSunShadow98 = m.SuppressSunShadow98,

@@ -86,11 +86,17 @@ public static partial class ClassicSourceGroundTextures98
             if (legacyTracks is not null) return legacyTracks;
             if (config.GetValueOrDefault("mesh-table") is not Dictionary<string, object> { Count: > 0 } meshes ||
                 meshes.Values.Any(value => value is not Dictionary<string, object> slot ||
-                    slot.Keys.Any(key => key is not ("mesh" or "auto-create") && !(crossing && key == "anim"))))
+                    slot.Keys.Any(key => key is not ("mesh" or "auto-create") && !(crossing && key is ("anim" or "effects")))))
                 throw new InvalidDataException("Classic fixed track needs rigid auto-created mesh slots.");
-            bool animated = crossing && RawCrossingAnimation98.Read(config) is not null;
-            return ReadTrackDeclarations(config, owner, crossing ? FixedCrossingFlags : TrackFlags,
-                allowAdjoining: crossing, defaultAdjoining: crossing ? 1 : null, singleFixed: animated);
+            var animation = crossing ? RawCrossingAnimation98.Read(config) : null;
+            if (animation is null && meshes.Values.OfType<Dictionary<string, object>>().Any(slot => slot.ContainsKey("effects")))
+                throw new InvalidDataException("Classic crossing effect needs its own authored mesh receiver.");
+            var tracks = ReadTrackDeclarations(config, owner, crossing ? FixedCrossingFlags : TrackFlags,
+                allowAdjoining: crossing, defaultAdjoining: crossing ? 1 : null,
+                singleFixed: animation is { Attachment: null });
+            if (animation?.Attachment is not null && tracks is not [{ Flags: AdjoiningCrossingFlags }])
+                throw new InvalidDataException("Classic attached crossing needs one adjoining rail span.");
+            return tracks;
         }
 
         internal static Track[] ReadTrackDeclarations(Dictionary<string, object> config, string owner, uint fixedFlags,

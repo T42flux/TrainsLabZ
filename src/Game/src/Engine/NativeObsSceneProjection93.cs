@@ -138,7 +138,8 @@ public sealed partial class NativeObsSceneProjection93
                         if (compoundSpec is null)
                             throw new NotSupportedException("Unverified original compound asset: " + actor.Resource);
                         var compound = ProjectDriverCompound98(actor, compoundSpec, bundle, binding,
-                            originalPlacements, sourceRecords, placements, placementPrototypes, hidden, rows, model);
+                            originalPlacements, sourceRecords, placements, placementPrototypes, hidden, rows, model,
+                            installedSignalAssets98, installedParts);
                         addedCompounds.Add(compound);
                         projected.Add(actor.Key, compound.Projection);
                         continue;

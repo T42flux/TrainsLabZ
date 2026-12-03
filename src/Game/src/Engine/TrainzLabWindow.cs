@@ -1522,6 +1522,7 @@ public sealed partial class TrainzLabWindow : GameWindow
             ApplyCrossings();
         }
         ApplyCrossingVisuals();
+        UpdateClassicRoadTraffic98();
         ApplyTrainControls();
         CheckSignalSounds();
     }

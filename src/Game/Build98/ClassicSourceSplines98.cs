@@ -31,7 +31,7 @@ public static partial class ClassicSourceGroundTextures98
             "initiator", "divider", "terminator", "track", "mesh-table", "light", "script", "class",
             "width", "bendy", "repeats", "carrate", "casts_shadows", "shadows", "endlength",
             "invisible", "hidden", "secret", "isfreeway", "numlanes", "uncached_alphas", "visible-on-minimap",
-            "chunky_mesh", "chunky_info", "unit_mesh", "unit_mesh_distance",
+            "chunky_mesh", "chunky_info", "bumpmap", "unit_mesh", "unit_mesh_distance",
         };
         private static readonly Regex ArchivalMetadata = new(@"^(?:category-(?:era|region)-[0-9]+|name-[a-z]{2,3})$",
             RegexOptions.CultureInvariant);
@@ -49,6 +49,13 @@ public static partial class ClassicSourceGroundTextures98
         {
             internal float? LegacyUnitDistance { get; init; }
             internal string Role(string slot) => slot == Preview ? "body" : "lod/" + slot;
+        }
+
+        internal static bool IsExcludedFromStockListing98(string configName, byte[] bytes)
+        {
+            var config = configName == "config.chump" ? BinaryConfig(bytes) : TextConfig(bytes);
+            return config.TryGetValue("privileges", out var flags) && flags is Dictionary<string, object> privileges &&
+                privileges.ContainsKey("permit-listing") && Integer(privileges, "permit-listing") == 0;
         }
 
         internal static Owner ReadOwner(string configName, byte[] bytes, SurveyorNativeKuid? expected = null) =>
@@ -165,7 +172,7 @@ public static partial class ClassicSourceGroundTextures98
             float length;
             if (modern)
             {
-                if (splineClass == "other" && normalizedType.Length == 0)
+                if ((splineClass is "rail" or "other") && normalizedType.Length == 0)
                     distanceLod = ReadDistanceLod98(config);
                 (body, length) = distanceLod is null ? ReadTrackTable(config) :
                     (distanceLod.References[distanceLod.Preview], distanceLod.Period);
@@ -246,7 +253,8 @@ public static partial class ClassicSourceGroundTextures98
                     owner.Divider, owner.Terminator, MaximumPackageBytes - total, cancellation)
                 : ClassicSourceSplineGeometry98.Prepare(members, owner.Name, owner.Body, owner.Initiator,
                     owner.Divider, owner.Terminator, MaximumPackageBytes - total, cancellation,
-                    allowAuthoredWorldTerms: !owner.River && distanceLod is null, distanceLod: distanceLod);
+                    allowAuthoredWorldTerms: !owner.River && distanceLod is null, distanceLod: distanceLod,
+                    allowDiffuseLighting: distanceLod is not null && owner.Class == "rail" && !owner.Unlit && !owner.River);
             foreach (var (path, bytes) in geometry.Textures)
                 Add(path, bytes);
 
@@ -275,7 +283,8 @@ public static partial class ClassicSourceGroundTextures98
                 spline.Add("visibleOnMinimap", visibleOnMinimap);
             if (owner.Chunky is { } chunky)
             {
-                var (atlas, sourceAtlas, pixels) = PrepareChunkyAtlas98(chunky, members, cancellation);
+                var (atlas, sourceAtlas, pixels) = PrepareChunkyAtlas98(chunky.Atlas, members, cancellation,
+                    requireBlendHint: chunky.NormalAtlas is not null);
                 if (!prepared.ContainsKey(atlas))
                     Add(atlas, pixels);
                 int ballast = geometry.Materials.Count;
@@ -285,8 +294,16 @@ public static partial class ClassicSourceGroundTextures98
                     new { id = ballast, name = owner.Name + "/ballast", texture, baseColor = new[] { 1, 1, 1, 1 }, doubleSided = false },
                     new { id = ballast + 1, name = owner.Name + "/rails", texture, baseColor = new[] { 1, 1, 1, 1 }, doubleSided = false },
                 }).ToArray();
-                spline.Add("chunkyTrack", new { config = configName, configSha256 = Hash(config), atlas = sourceAtlas,
-                    ballastMaterialId = ballast, railMaterialId = ballast + 1 });
+                var profile = new Dictionary<string, object> { ["config"] = configName, ["configSha256"] = Hash(config),
+                    ["atlas"] = sourceAtlas, ["ballastMaterialId"] = ballast, ["railMaterialId"] = ballast + 1 };
+                if (chunky.NormalAtlas is { } normal)
+                {
+                    var (normalTexture, normalSource, normalPixels) = PrepareChunkyAtlas98(normal, members, cancellation, normalMap: true);
+                    if (!prepared.ContainsKey(normalTexture)) Add(normalTexture, normalPixels);
+                    profile.Add("normalAtlas", normalSource);
+                    profile.Add("normalTexture", "addons/" + normalTexture);
+                }
+                spline.Add("chunkyTrack", profile);
             }
             var description = new Dictionary<string, object>
             {
@@ -365,10 +382,10 @@ public static partial class ClassicSourceGroundTextures98
                 return null;
 
             // SplineSpec29Mesh 0x1a5950 evaluates each distance branch independently.
-            // A missing far child is empty. Subdivisions above one need additional seats.
+            // A missing far child is empty. ANG1 0x1ae890 defaults subdivisions to one.
             if (track.Count != 2 || !track.TryGetValue("mesh-length", out var length) ||
                 Number(length, "track/mesh-length") <= 0f ||
-                config.GetValueOrDefault("mesh-table") is not Dictionary<string, object> { Count: >= 2 and <= 16 } table)
+                config.GetValueOrDefault("mesh-table") is not Dictionary<string, object> { Count: >= 1 and <= 16 } table)
                 throw new InvalidDataException("Distance LOD requires an authored period and no special track transforms.");
             var references = new Dictionary<string, string>(StringComparer.Ordinal);
             ExternalSplineLodNode98 tree = Parse(root, 0);
@@ -396,7 +413,7 @@ public static partial class ClassicSourceGroundTextures98
                 }
                 if (node.Keys.Any(key => key is not ("lod-distance" or "subdivisions" or "high-detail" or "low-detail")) ||
                     !node.TryGetValue("lod-distance", out var cutoff) || Number(cutoff, "track/lod-distance") <= 0f ||
-                    Integer(node, "subdivisions") != 1 ||
+                    Integer(node, "subdivisions", 1) != 1 ||
                     node.GetValueOrDefault("high-detail") is not Dictionary<string, object> high ||
                     node.TryGetValue("low-detail", out var low) && low is not Dictionary<string, object>)
                     throw new InvalidDataException("Local track LOD branch requires a distance and one subdivision.");

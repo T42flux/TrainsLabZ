@@ -18,6 +18,7 @@ internal sealed class InProcessCrossingRuntime83
     }
     private readonly InProcessRouteRegistry83.SourceGraph graph;
     private readonly List<Owner> owners = new();
+    private Dictionary<int, (Owner Owner, JsonElement Source)>? roadOwners98;
     public string SourceSha256 { get; }
     public string? EffectiveGraphProof53 {get;}
     public long Frames { get; private set; }
@@ -54,6 +55,15 @@ internal sealed class InProcessCrossingRuntime83
             }
             if (matched is { } instance)
             {
+                if (instance.TryGetProperty("native_compound_fresh98", out var native) && native.GetBoolean() &&
+                    instance.TryGetProperty("native_automatic_crossing98", out var automatic) && automatic.GetBoolean() &&
+                    instance.TryGetProperty("trigger_pairs", out _) &&
+                    instance.GetProperty("attached").EnumerateArray().Any(row =>
+                        row.TryGetProperty("rail", out var roadRail) && roadRail.ValueKind == JsonValueKind.False))
+                {
+                    roadOwners98 ??= new();
+                    roadOwners98.Add(owner.Index, (owner, instance.Clone()));
+                }
                 float approach93=CrossingActivation93.Distance(instance.GetProperty("kuid").GetString()!,activation93);
                 foreach (var attachment in instance.GetProperty("attached").EnumerateArray())
                 {
@@ -73,6 +83,24 @@ internal sealed class InProcessCrossingRuntime83
             }
             owners.Add(owner);
         }
+    }
+
+    internal ClassicRoadTrafficGraph98.Crossing[] BindRoadCrossings98(TrainzLab.Assets.AuthoredRouteData current)
+    {
+        if (roadOwners98 is null) return [];
+        // Original MOCrossing construction at 0x514d70 initializes phase 2. The binary visual
+        // checkpoint has no saved road phase, so it is never used to restore that field.
+        return roadOwners98.Values.Select(row => ClassicRoadTrafficBinding98.CrossingFromSource(
+            row.Owner.Index, row.Source, current, ClassicRoadTrafficGraph98.CrossingPhase.Closed))
+            .OfType<ClassicRoadTrafficGraph98.Crossing>().ToArray();
+    }
+
+    internal bool TryRoadAutomatic98(int index, out bool automatic)
+    {
+        automatic = false;
+        if (roadOwners98 is null || !roadOwners98.TryGetValue(index, out var road)) return false;
+        automatic = road.Owner.Automatic;
+        return true;
     }
 
     public IReadOnlyList<Saved> Capture() => owners.Select(o => new Saved(o.Index, o.Automatic, o.State)).ToArray();

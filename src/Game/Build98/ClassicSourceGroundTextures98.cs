@@ -26,6 +26,7 @@ public static partial class ClassicSourceGroundTextures98
     private sealed record Image(int Width, int Height, byte[] Pixels, bool HasAlpha)
     {
         internal string? AuthoredTile { get; init; }
+        internal string? AuthoredAlphaHint { get; init; }
     }
 
     private static readonly UTF8Encoding Utf8 = new(false, true);
@@ -356,7 +357,8 @@ public static partial class ClassicSourceGroundTextures98
                     7471 * mask.Pixels[offset + 2] + 32768) >> 16);
             image.Pixels[offset + 3] = masked ? (coverage >= 128 ? (byte)255 : (byte)0) : coverage;
         }
-        return sceneryWrap ? image with { AuthoredTile = tile } : image;
+        return sceneryWrap || alphaHint is not null
+            ? image with { AuthoredTile = sceneryWrap ? tile : null, AuthoredAlphaHint = alphaHint } : image;
 
         Image Read(string binding)
         {

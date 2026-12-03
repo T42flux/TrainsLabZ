@@ -89,6 +89,14 @@ public sealed class SplineBuildStats
     internal List<(int Material, Mesh Source)> NativePackedMeshes97f11 { get; } = new();
     internal HashSet<int> DynamicDeckEdges { get; } = new();
     private Dictionary<int, (List<float> V, List<uint> I)>? _bentBuckets;
+    private readonly Dictionary<int, List<float>> _bentTangents98 = new();
+
+    internal void AddBentTangents98(int material, float[] tangents)
+    {
+        if (!_bentTangents98.TryGetValue(material, out var destination))
+            _bentTangents98.Add(material, destination = new());
+        destination.AddRange(tangents);
+    }
     private long _completedBentScratch922;
     private const int BentChunkBytes922=8*1024*1024;
     internal bool SpatialChunks922 {get;init;}
@@ -134,6 +142,7 @@ public sealed class SplineBuildStats
         // growable buckets on Scene.SplineStats retained a second full copy
         // (including List capacity) throughout every GPU upload and world run.
         _bentBuckets = null;
+        _bentTangents98.Clear();
     }
     private bool BentChunkFull922(int material)
         =>_bentBuckets!.TryGetValue(material,out var b)&&((long)b.V.Count*sizeof(float)+(long)b.I.Count*sizeof(uint))>=BentChunkBytes922;
@@ -141,7 +150,14 @@ public sealed class SplineBuildStats
     private void PublishBentChunk922(int material)
     {
         if(!_bentBuckets!.TryGetValue(material,out var b))throw new InvalidOperationException("Completed spline bucket has no owner.");
-        if(b.I.Count>0)BentMeshes.Add(new(){MaterialId=material,Vertices=b.V.ToArray(),Indices=b.I.ToArray()});
+        if(b.I.Count>0)
+        {
+            var tangents = _bentTangents98.GetValueOrDefault(material);
+            if (tangents is not null && tangents.Count != b.V.Count / 8 * 3)
+                throw new InvalidDataException("Generated ballast tangent and geometry extents differ.");
+            BentMeshes.Add(new(){MaterialId=material,Vertices=b.V.ToArray(),Indices=b.I.ToArray(), Tangents98=tangents?.ToArray()});
+            tangents?.Clear();
+        }
         // Publish immutable arrays, then reuse the growable per-material workspace.
         // Clearing retains capacity, so this phase creates no abandoned buffer
         // requiring the old forced compacting collection every64MiB. Final
@@ -165,6 +181,7 @@ public sealed class BentSplineMesh
     public required int MaterialId { get; init; }
     public required float[] Vertices { get; init; }
     public required uint[] Indices { get; init; }
+    internal float[]? Tangents98 { get; init; }
 }
 
 /// <summary>
@@ -978,7 +995,7 @@ public static partial class SplineBuilder
                 return projection.Projection.Project(link.Handle,ref sector,point).Z;
             }
             var geometry=NativeChunkyTrack.Generate(state.Curve!,state.TraversalLength,
-                profile.Period,profile.Profile,projection.Owners[link.Handle].PreservesCurve?null:Project);
+                profile.Period,profile.Profile,projection.Owners[link.Handle].PreservesCurve?null:Project, profile.BumpBallast98);
             void Add(NativeChunkyTrack.Surface surface,int material)
             {
                 float sourceEast922=(short)state.Sector*720f,sourceNorth922=(short)(state.Sector>>16)*720f;
@@ -997,6 +1014,8 @@ public static partial class SplineBuilder
                     vertices.Add(v[i+6]);vertices.Add(v[i+7]);
                 }
                 foreach(uint index in surface.Indices)indices.Add(first+index);
+                if (surface.WorldTangents98() is { } tangents)
+                    stats.AddBentTangents98(material, tangents);
 #if TRAINZLAB_SURVEYOR_90S1
                 stats.NativeTrackRanges18.Add(new(link.Handle,material,sourceFirstIndex18,surface.Indices.Length));
 #endif

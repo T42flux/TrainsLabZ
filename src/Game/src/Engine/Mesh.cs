@@ -27,7 +27,8 @@ public sealed class Mesh : IDisposable
     private VertexAttribute[]? _layout;
     private bool _verticesEdited;
     private List<PoseView>? _poseViews;
-    private sealed record WorldSource922(byte[]? Compressed, byte[] Digest, PreparedGeometry97f11.Slice Slice = default)
+    private sealed record WorldSource922(byte[]? Compressed, byte[] Digest, PreparedGeometry97f11.Slice Slice = default,
+        int FloatsPerVertex = 8)
     {
         internal byte[] Read() => Compressed ?? Slice.Read();
         internal long Length => Compressed?.LongLength ?? Slice.Length;
@@ -198,15 +199,48 @@ public sealed class Mesh : IDisposable
     /// spline chunks. CPU metadata is not GPU admission: the first visible draw
     /// creates the real buffers; offscreen eviction can recreate the same bytes.
     /// No physics, source geometry, visible detail or texture quality is cut.</summary>
-    internal static Mesh CreateDeferredWorld922(float[] vertices,uint[] indices)
+    private static readonly VertexAttribute[] WorldSplineLayout98 = [new(0, 3, 0), new(1, 3, 3), new(3, 2, 6)];
+    private static readonly VertexAttribute[] BumpedSplineLayout98 = [.. WorldSplineLayout98, new(9, 3, 8)];
+    internal int WorldFloatsPerVertex98 => _worldSource922?.FloatsPerVertex ?? 8;
+
+    private static VertexAttribute[] WorldSplineLayoutFor98(int stride)
+        => stride == 11 ? BumpedSplineLayout98 : WorldSplineLayout98;
+
+    internal static Mesh CreateSplineSurface98(float[] vertices, uint[] indices, float[]? tangents)
+        => tangents is null ? Create(vertices, indices, 8, PrimitiveType.Triangles)
+            : CreateAttributed(InterleaveSplineTangents98(vertices, tangents), indices, 11, PrimitiveType.Triangles, BumpedSplineLayout98);
+
+    internal static Mesh CreateDeferredSplineSurface98(float[] vertices, uint[] indices, float[]? tangents)
+        => tangents is null ? CreateDeferredWorld922(vertices, indices)
+            : CreateDeferredWorld922(InterleaveSplineTangents98(vertices, tangents), indices, 11);
+
+    private static float[] InterleaveSplineTangents98(float[] vertices, float[] tangents)
+    {
+        int count = vertices.Length / 8;
+        if (vertices.Length % 8 != 0 || tangents.Length != count * 3)
+            throw new InvalidDataException("Invalid generated ballast tangent extent.");
+        var interleaved = new float[checked(count * 11)];
+        for (int vertex = 0; vertex < count; vertex++)
+        {
+            vertices.AsSpan(vertex * 8, 8).CopyTo(interleaved.AsSpan(vertex * 11));
+            tangents.AsSpan(vertex * 3, 3).CopyTo(interleaved.AsSpan(vertex * 11 + 8));
+        }
+        return interleaved;
+    }
+
+    internal static Mesh CreateDeferredWorld922(float[] vertices, uint[] indices)
+        => CreateDeferredWorld922(vertices, indices, 8);
+
+    private static Mesh CreateDeferredWorld922(float[] vertices, uint[] indices, int stride)
     {
         GpuUploadQueue.CheckColdCancellation922();
-        if(vertices.Length==0||vertices.Length%8!=0||indices.Length==0||IndexOutOfRange924(indices,(uint)(vertices.Length/8)))throw new InvalidDataException("Invalid deferred source world geometry.");
+        if(vertices.Length==0||vertices.Length%stride!=0||indices.Length==0||IndexOutOfRange924(indices,(uint)(vertices.Length/stride)))throw new InvalidDataException("Invalid deferred source world geometry.");
         var min=new Vector3(float.PositiveInfinity);var max=new Vector3(float.NegativeInfinity);
-        for(int i=0;i<vertices.Length;i+=8){var p=new Vector3(vertices[i],vertices[i+1],vertices[i+2]);if(!float.IsFinite(p.X)||!float.IsFinite(p.Y)||!float.IsFinite(p.Z))throw new InvalidDataException("Nonfinite source world bound.");min=Vector3.ComponentMin(min,p);max=Vector3.ComponentMax(max,p);}
+        for(int i=0;i<vertices.Length;i+=stride){var p=new Vector3(vertices[i],vertices[i+1],vertices[i+2]);if(!float.IsFinite(p.X)||!float.IsFinite(p.Y)||!float.IsFinite(p.Z))throw new InvalidDataException("Nonfinite source world bound.");min=Vector3.ComponentMin(min,p);max=Vector3.ComponentMax(max,p);}
         using var digest=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);digest.AppendData(MemoryMarshal.AsBytes(vertices.AsSpan()));digest.AppendData(MemoryMarshal.AsBytes(indices.AsSpan()));
         byte[] compressed = PackDeferredWorld98(MemoryMarshal.AsBytes(vertices.AsSpan()),MemoryMarshal.AsBytes(indices.AsSpan()));
-        var result=new Mesh(PrimitiveType.Triangles,vertices.Length/8,indices.Length){WorldMin922=min,WorldMax922=max,_worldSource922=new(compressed,digest.GetHashAndReset())};
+        var result=new Mesh(PrimitiveType.Triangles,vertices.Length/stride,indices.Length)
+            { WorldMin922=min,WorldMax922=max,_worldSource922=new(compressed,digest.GetHashAndReset(),FloatsPerVertex:stride) };
         GpuUploadQueue.CheckColdCancellation922();return result;
     }
     internal static Mesh CreateResidentWorldReplacement98(float[] vertices, uint[] indices)
@@ -257,7 +291,7 @@ public sealed class Mesh : IDisposable
 
     internal (float[] Vertices, uint[] Indices) BorrowDeferredGeometry97f11()
         => Decode927(_worldSource922 ?? throw new InvalidOperationException("Mesh has no deferred geometry."),
-            checked(VertexCount * 8), IndexCount);
+            checked(VertexCount * WorldFloatsPerVertex98), IndexCount);
 
     internal static void ReturnDeferredGeometry97f11((float[] Vertices, uint[] Indices) geometry)
         => ReturnDecoded927(geometry);
@@ -265,7 +299,8 @@ public sealed class Mesh : IDisposable
     internal void WritePreparedWorld97f11(BinaryWriter writer)
     {
         var source = _worldSource922 ?? throw new InvalidOperationException("The spline chunk has no deferred source.");
-        writer.Write(VertexCount);
+        // A negative count marks the attributed world layout. Existing ordinary chunks keep their original bytes.
+        writer.Write(source.FloatsPerVertex == 11 ? -VertexCount : VertexCount);
         writer.Write(IndexCount);
         PreparedGeometry97f11.WriteVector(writer, WorldMin922);
         PreparedGeometry97f11.WriteVector(writer, WorldMax922);
@@ -275,8 +310,12 @@ public sealed class Mesh : IDisposable
 
     internal static Mesh ReadPreparedWorld97f11(BinaryReader reader, string path)
     {
-        int vertices = PreparedGeometry97f11.Count(reader, 4_000_000), indices = PreparedGeometry97f11.Count(reader, 12_000_000);
-        if (vertices == 0 || indices == 0 || indices % 3 != 0) throw new InvalidDataException("Prepared spline extent differs.");
+        int encodedCount = reader.ReadInt32();
+        if (encodedCount is < -4_000_000 or 0 or > 4_000_000)
+            throw new InvalidDataException("Prepared spline vertex count is outside its limit.");
+        int stride = encodedCount < 0 ? 11 : 8;
+        int vertices = Math.Abs(encodedCount), indices = PreparedGeometry97f11.Count(reader, 12_000_000);
+        if (indices == 0 || indices % 3 != 0) throw new InvalidDataException("Prepared spline extent differs.");
         var min = PreparedGeometry97f11.ReadVector(reader);
         var max = PreparedGeometry97f11.ReadVector(reader);
         byte[] digest = new byte[32];
@@ -284,17 +323,18 @@ public sealed class Mesh : IDisposable
         return new Mesh(PrimitiveType.Triangles, vertices, indices)
         {
             WorldMin922 = min, WorldMax922 = max,
-            _worldSource922 = new(null, digest, PreparedGeometry97f11.ReadSlice(reader, path, 64 * 1024 * 1024))
+            _worldSource922 = new(null, digest, PreparedGeometry97f11.ReadSlice(reader, path, 64 * 1024 * 1024), stride)
         };
     }
 
     internal Mesh RestorePreparedImmediate97f11()
     {
-        var decoded = Decode927(_worldSource922!, checked(VertexCount * 8), IndexCount);
+        int stride = WorldFloatsPerVertex98;
+        var decoded = Decode927(_worldSource922!, checked(VertexCount * stride), IndexCount);
         try
         {
-            return Create(decoded.Vertices.AsSpan(0, VertexCount * 8).ToArray(),
-                decoded.Indices.AsSpan(0, IndexCount).ToArray(), 8, PrimitiveType.Triangles);
+            return CreateAttributed(decoded.Vertices.AsSpan(0, VertexCount * stride).ToArray(),
+                decoded.Indices.AsSpan(0, IndexCount).ToArray(), stride, PrimitiveType.Triangles, WorldSplineLayoutFor98(stride));
         }
         finally { ReturnDecoded927(decoded); }
     }
@@ -311,7 +351,7 @@ public sealed class Mesh : IDisposable
         var source=_worldSource922??throw new InvalidOperationException("Queued mesh graphics have not been published.");
         // fix6: a chunk already being prepared on a worker is finished, not decoded twice.
         if(_prepare927 is {} pending){_prepare927=null;UploadDecoded927(pending.GetAwaiter().GetResult());return;}
-        UploadDecoded927(Decode927(source,checked(VertexCount*8),IndexCount));
+        UploadDecoded927(Decode927(source,checked(VertexCount*source.FloatsPerVertex),IndexCount));
     }
     // fix6 (chunk loading): the decode + fingerprint check of a deferred chunk runs on a worker thread before the
     // chunk is needed; only the GL upload stays on the owning thread. Same bytes, same verification.
@@ -322,7 +362,7 @@ public sealed class Mesh : IDisposable
     internal void BeginPrepare927()
     {
         if(_vao!=0||_prepare927 is not null||_disposed922||_worldSource922 is not {} source)return;
-        int floats=checked(VertexCount*8),count=IndexCount;
+        int floats=checked(VertexCount*source.FloatsPerVertex),count=IndexCount;
         _prepare927=System.Threading.Tasks.Task.Run(()=>Decode927(source,floats,count));
     }
     /// <summary>GL thread: uploads a finished worker preparation. Returns true when an upload happened.</summary>
@@ -363,8 +403,9 @@ public sealed class Mesh : IDisposable
 
     private void UploadWorldGeometry927(float[] vertices, uint[] indices)
     {
-        int floats = checked(VertexCount * 8);
-        UploadBuffers922(vertices, indices, 8, false, [new(0,3,0),new(1,3,3),new(3,2,6)], floats, IndexCount);
+        int stride = WorldFloatsPerVertex98;
+        int floats = checked(VertexCount * stride);
+        UploadBuffers922(vertices, indices, stride, false, WorldSplineLayoutFor98(stride), floats, IndexCount);
         // Track the real externally owned buffer bytes for their exact resource
         // lifetime, not a fabricated heap limit or a per-frame forced collection.
         _worldGpuBytes922=checked((long)floats*4+(long)IndexCount*4);GC.AddMemoryPressure(_worldGpuBytes922);

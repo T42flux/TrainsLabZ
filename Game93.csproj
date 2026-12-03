@@ -62,19 +62,19 @@
     <Reference Include="TrainzLab.Platform">
       <HintPath>$(TrainzLabLocalArtifacts)/mobile88-20261031/root/editor-player-environment-r28/candidate/TrainzLab.Platform.dll</HintPath>
     </Reference>
-    <EmbeddedResource Include="$(TrainzLabLocalArtifacts)/build93-validation-20261109/desktop-r98-774/files/res97f10/surveyor_global_palette97f10.json" LogicalName="TrainzLab.SurveyorGlobalPalette97f10.json" WithCulture="false" />
-    <EmbeddedResource Include="$(TrainzLabLocalArtifacts)/build93-validation-20261109/desktop-r98-774/files/res97f10/sv97f10_clicker.png" LogicalName="TrainzLab.Res97f10.sv97f10_clicker.png" WithCulture="false" />
-    <EmbeddedResource Include="$(TrainzLabLocalArtifacts)/build93-validation-20261109/desktop-r98-774/files/res97f10/sv97f10_clock.png" LogicalName="TrainzLab.Res97f10.sv97f10_clock.png" WithCulture="false" />
-    <EmbeddedResource Include="$(TrainzLabLocalArtifacts)/build93-validation-20261109/desktop-r98-774/files/res97f10/sv97f10_footer_plate.png" LogicalName="TrainzLab.Res97f10.sv97f10_footer_plate.png" WithCulture="false" />
-    <EmbeddedResource Include="$(TrainzLabLocalArtifacts)/build93-validation-20261109/desktop-r98-774/files/res97f10/sv97f10_tracks.png" LogicalName="TrainzLab.Res97f10.sv97f10_tracks.png" WithCulture="false" />
-    <EmbeddedResource Include="$(TrainzLabLocalArtifacts)/build93-validation-20261109/desktop-r98-774/files/res97f10/sv97f10_worldO_ed_off.png" LogicalName="TrainzLab.Res97f10.sv97f10_worldO_ed_off.png" WithCulture="false" />
-    <EmbeddedResource Include="$(TrainzLabLocalArtifacts)/build93-validation-20261109/desktop-r98-774/files/res97f10/sv97f10_worldO_ed_on.png" LogicalName="TrainzLab.Res97f10.sv97f10_worldO_ed_on.png" WithCulture="false" />
-    <EmbeddedResource Include="$(TrainzLabLocalArtifacts)/build93-validation-20261109/desktop-r98-774/files/res97f10/sv97f10_worldO_fnd_off.png" LogicalName="TrainzLab.Res97f10.sv97f10_worldO_fnd_off.png" WithCulture="false" />
-    <EmbeddedResource Include="$(TrainzLabLocalArtifacts)/build93-validation-20261109/desktop-r98-774/files/res97f10/sv97f10_worldO_fnd_on.png" LogicalName="TrainzLab.Res97f10.sv97f10_worldO_fnd_on.png" WithCulture="false" />
-    <EmbeddedResource Include="$(TrainzLabLocalArtifacts)/build93-validation-20261109/desktop-r98-774/files/res97f10/sv97f10_worldO_off.png" LogicalName="TrainzLab.Res97f10.sv97f10_worldO_off.png" WithCulture="false" />
-    <EmbeddedResource Include="$(TrainzLabLocalArtifacts)/build93-validation-20261109/desktop-r98-774/files/res97f10/sv97f10_worldO_on.png" LogicalName="TrainzLab.Res97f10.sv97f10_worldO_on.png" WithCulture="false" />
-    <EmbeddedResource Include="$(TrainzLabLocalArtifacts)/build93-validation-20261109/desktop-r98-774/files/res97f9/hud_font_4x.png" LogicalName="TrainzLab.HudFont97f9.png" WithCulture="false" />
-    <EmbeddedResource Include="$(TrainzLabLocalArtifacts)/build93-validation-20261109/desktop-r98-774/files/res97f9/hud_android_font_4x.png" LogicalName="TrainzLab.HudAndroidFont97f9.png" WithCulture="false" />
+    <EmbeddedResource Include="$(TrainzLabLocalArtifacts)/build93-validation-20261109/desktop-r98-775/files/res97f10/surveyor_global_palette97f10.json" LogicalName="TrainzLab.SurveyorGlobalPalette97f10.json" WithCulture="false" />
+    <EmbeddedResource Include="$(TrainzLabLocalArtifacts)/build93-validation-20261109/desktop-r98-775/files/res97f10/sv97f10_clicker.png" LogicalName="TrainzLab.Res97f10.sv97f10_clicker.png" WithCulture="false" />
+    <EmbeddedResource Include="$(TrainzLabLocalArtifacts)/build93-validation-20261109/desktop-r98-775/files/res97f10/sv97f10_clock.png" LogicalName="TrainzLab.Res97f10.sv97f10_clock.png" WithCulture="false" />
+    <EmbeddedResource Include="$(TrainzLabLocalArtifacts)/build93-validation-20261109/desktop-r98-775/files/res97f10/sv97f10_footer_plate.png" LogicalName="TrainzLab.Res97f10.sv97f10_footer_plate.png" WithCulture="false" />
+    <EmbeddedResource Include="$(TrainzLabLocalArtifacts)/build93-validation-20261109/desktop-r98-775/files/res97f10/sv97f10_tracks.png" LogicalName="TrainzLab.Res97f10.sv97f10_tracks.png" WithCulture="false" />
+    <EmbeddedResource Include="$(TrainzLabLocalArtifacts)/build93-validation-20261109/desktop-r98-775/files/res97f10/sv97f10_worldO_ed_off.png" LogicalName="TrainzLab.Res97f10.sv97f10_worldO_ed_off.png" WithCulture="false" />
+    <EmbeddedResource Include="$(TrainzLabLocalArtifacts)/build93-validation-20261109/desktop-r98-775/files/res97f10/sv97f10_worldO_ed_on.png" LogicalName="TrainzLab.Res97f10.sv97f10_worldO_ed_on.png" WithCulture="false" />
+    <EmbeddedResource Include="$(TrainzLabLocalArtifacts)/build93-validation-20261109/desktop-r98-775/files/res97f10/sv97f10_worldO_fnd_off.png" LogicalName="TrainzLab.Res97f10.sv97f10_worldO_fnd_off.png" WithCulture="false" />
+    <EmbeddedResource Include="$(TrainzLabLocalArtifacts)/build93-validation-20261109/desktop-r98-775/files/res97f10/sv97f10_worldO_fnd_on.png" LogicalName="TrainzLab.Res97f10.sv97f10_worldO_fnd_on.png" WithCulture="false" />
+    <EmbeddedResource Include="$(TrainzLabLocalArtifacts)/build93-validation-20261109/desktop-r98-775/files/res97f10/sv97f10_worldO_off.png" LogicalName="TrainzLab.Res97f10.sv97f10_worldO_off.png" WithCulture="false" />
+    <EmbeddedResource Include="$(TrainzLabLocalArtifacts)/build93-validation-20261109/desktop-r98-775/files/res97f10/sv97f10_worldO_on.png" LogicalName="TrainzLab.Res97f10.sv97f10_worldO_on.png" WithCulture="false" />
+    <EmbeddedResource Include="$(TrainzLabLocalArtifacts)/build93-validation-20261109/desktop-r98-775/files/res97f9/hud_font_4x.png" LogicalName="TrainzLab.HudFont97f9.png" WithCulture="false" />
+    <EmbeddedResource Include="$(TrainzLabLocalArtifacts)/build93-validation-20261109/desktop-r98-775/files/res97f9/hud_android_font_4x.png" LogicalName="TrainzLab.HudAndroidFont97f9.png" WithCulture="false" />
     <EmbeddedResource Include="$(TrainzLabLocalArtifacts)/account-continuation83-20261030/android-phone132/frozen-source84/DebugFont.png" LogicalName="TrainzLab.DebugFont.png" />
     <EmbeddedResource Include="$(TrainzLabLocalArtifacts)/account-continuation83-20261030/sessions/migration-r2/stage/assets/local/backend/legacy-v2-r38-class-layout.json" LogicalName="TrainzLab.Migrations.LegacyVmV2.R38.ClassLayout.json" WithCulture="false" />
     <EmbeddedResource Include="$(TrainzLabLocalArtifacts)/account-continuation83-20261030/sessions/migration-r2/stage/assets/local/backend/legacy-v2-r38-registration.json" LogicalName="TrainzLab.Migrations.LegacyVmV2.R38.Registration.json" WithCulture="false" />
@@ -1908,7 +1908,7 @@
   <ItemGroup><Compile Include="src/Game/Build98/TrainzLabWindow.PlaytestMenus98.cs" /></ItemGroup>
   <ItemGroup><Compile Include="src/Game/Build98/BrowserAssetOrigin98.cs" /></ItemGroup>
   <ItemGroup><Compile Include="src/Game/Build98/CustomBogieWheels98.cs" /></ItemGroup>
-  <ItemGroup><EmbeddedResource Include="$(TrainzLabLocalArtifacts)/build93-validation-20261109/desktop-r98-774/files/res98/custom_bogie_wheels98.json" LogicalName="TrainzLab.CustomBogieWheels98.json" WithCulture="false" /></ItemGroup>
+  <ItemGroup><EmbeddedResource Include="$(TrainzLabLocalArtifacts)/build93-validation-20261109/desktop-r98-775/files/res98/custom_bogie_wheels98.json" LogicalName="TrainzLab.CustomBogieWheels98.json" WithCulture="false" /></ItemGroup>
   <ItemGroup><Compile Include="src/Game/Build98/EngineSmokeNative98.cs" /></ItemGroup>
   <ItemGroup><Compile Include="src/Game/Build98/NativeWindField98.cs" /></ItemGroup>
   <ItemGroup><Compile Include="src/Game/Build98/DriverSetupRetirement98.cs" /></ItemGroup>
@@ -1916,11 +1916,11 @@
   <ItemGroup><Compile Include="src/Game/Build98/GslHost.NamedDecouple98.cs" /></ItemGroup>
   <ItemGroup><Compile Include="src/Game/Build98/SourceScriptExceptions98.cs" /></ItemGroup>
   <ItemGroup><Compile Include="src/Game/Build98/TrainzLabWindow.ScriptExceptions98.cs" /></ItemGroup>
-  <ItemGroup><EmbeddedResource Include="$(TrainzLabLocalArtifacts)/build93-validation-20261109/desktop-r98-774/files/res97f10/sv98_radius.png" LogicalName="TrainzLab.Res97f10.sv98_radius.png" WithCulture="false" /></ItemGroup>
+  <ItemGroup><EmbeddedResource Include="$(TrainzLabLocalArtifacts)/build93-validation-20261109/desktop-r98-775/files/res97f10/sv98_radius.png" LogicalName="TrainzLab.Res97f10.sv98_radius.png" WithCulture="false" /></ItemGroup>
   <ItemGroup><Compile Include="src/Game/Build98/UiBatch.NativeFontMobile98.cs" /></ItemGroup>
   <ItemGroup><Compile Include="src/Game/Build98/TrainzLabWindow.SurveyorUiReview98.cs" /></ItemGroup>
   <ItemGroup><Compile Include="src/Game/Build98/TrainzLabWindow.DriverLoading98.cs" /></ItemGroup>
-  <ItemGroup><EmbeddedResource Include="$(TrainzLabLocalArtifacts)/build93-validation-20261109/desktop-r98-774/files/res97f10/loading_surveyor_bg98.jpg" LogicalName="TrainzLab.Res97f10.loading_surveyor_bg98.jpg" WithCulture="false" /></ItemGroup>
+  <ItemGroup><EmbeddedResource Include="$(TrainzLabLocalArtifacts)/build93-validation-20261109/desktop-r98-775/files/res97f10/loading_surveyor_bg98.jpg" LogicalName="TrainzLab.Res97f10.loading_surveyor_bg98.jpg" WithCulture="false" /></ItemGroup>
   <ItemGroup><Compile Include="src/Game/Build98/TrainzLabWindow.FrameAudio98.cs" /></ItemGroup>
   <ItemGroup><Compile Include="src/Game/Build98/SurveyorRouteCameras98.cs" /></ItemGroup>
   <ItemGroup><Compile Include="src/Game/Build98/NativeVehicleAnimationModel.Pantograph98.cs" /></ItemGroup>
@@ -1950,7 +1950,7 @@
   <ItemGroup><Compile Include="src/Game/Build98/SurveyorSplineIndicators98.cs" /></ItemGroup>
   <ItemGroup><Compile Include="src/Game/Build98/SurveyorSignalLamps98.cs" /></ItemGroup>
   <ItemGroup><Compile Include="src/Game/Build98/SurveyorSignalLampData98.cs" /></ItemGroup>
-  <ItemGroup><EmbeddedResource Include="$(TrainzLabLocalArtifacts)/build93-validation-20261109/desktop-r98-774/files/res97f10/sv98_spline_arrow.png" LogicalName="TrainzLab.Res97f10.sv98_spline_arrow.png" WithCulture="false" /></ItemGroup>
+  <ItemGroup><EmbeddedResource Include="$(TrainzLabLocalArtifacts)/build93-validation-20261109/desktop-r98-775/files/res97f10/sv98_spline_arrow.png" LogicalName="TrainzLab.Res97f10.sv98_spline_arrow.png" WithCulture="false" /></ItemGroup>
   <ItemGroup><Compile Include="src/Game/Build98/SurveyorCompoundExternalJoin98.cs" /></ItemGroup>
   <ItemGroup><Compile Include="src/Game/Build98/SurveyorCompoundCurveOwners98.cs" /></ItemGroup>
   <ItemGroup><Compile Include="src/Game/Build98/DriverIndustryRuntimeSource98.cs" /></ItemGroup>
@@ -2235,6 +2235,15 @@
   <ItemGroup><Compile Include="src/Game/Build98/ClassicRawRotaryTurntable98.cs" /></ItemGroup>
   <ItemGroup><Compile Include="src/Game/Build98/ClassicSceneryGroundOpening98.cs" /></ItemGroup>
   <ItemGroup><Compile Include="src/Game/Build98/ClassicLinearTurntable98.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="src/Game/Build98/ClassicLinkedCrossing98.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="src/Game/Build98/AssetLoader.StockRuntimeSplines98.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="src/Game/Build98/ClassicRoadTrafficSource98.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="src/Game/Build98/ClassicRoadTrafficMotion98.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="src/Game/Build98/ClassicRoadTrafficWorld98.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="src/Game/Build98/ClassicRoadTrafficGraph98.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="src/Game/Build98/ClassicRoadTrafficBinding98.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="src/Game/Build98/ClassicCarzAssetBinding98.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="src/Game/Build98/ClassicRoadTrafficDriver98.cs" /></ItemGroup>
   <Target Name="RequireLocalInputs" BeforeTargets="PrepareForBuild">
     <Error Condition="'$(TrainzLabLocalArtifacts)' == ''" Text="Set TrainzLabLocalArtifacts to the local TrainsLabZ artifacts folder. See README.md." />
   </Target>

@@ -311,7 +311,7 @@ public string? GroundTexturePath94(SurveyorNativeKuid key)=>_groundTextures18.Te
 internal string? LocalGroundName98(SurveyorNativeKuid key)=>_actualScene18.Assets.LocalAddons98.GroundNames.GetValueOrDefault(key);
 internal string? LocalGroundRegion98(SurveyorNativeKuid key)=>_actualScene18.Assets.LocalAddons98.ClassicGround98.GetValueOrDefault(key).Region;
 public IReadOnlyList<SurveyorNativeKuid> TrackPalette18=>_actualScene18.Assets.SplineAssets
-    .Where(p => !_actualScene18.Assets.CarriedSplineAliases98.Contains(p.Key))
+    .Where(p => !p.Value.RuntimeOnlyStock98 && !_actualScene18.Assets.CarriedSplineAliases98.Contains(p.Key))
     .Where(p=>p.Value.ChunkyTrack is not null || _actualScene18.Assets.HasSplineGeometry98(p.Value) &&
         (p.Value.Class is "rail" or "road" or "fence" or "wire" or "trees" or "other" ||
          BridgeGuideGeometry97f11.AuthoringPlan(_actualScene18.Assets, p.Value) is not null)).Select(p=>
@@ -470,7 +470,8 @@ private uint? PickPublishedTrackStretch98(SurveyorWorldRay actualRay, Func<uint,
             ? packed.BorrowDeferredGeometry97f11() : (packet.Vertices, packet.Indices);
         try
         {
-            Vector3 P(uint index){int p=checked((int)index*8);return new(geometry.Vertices[p],geometry.Vertices[p+1],geometry.Vertices[p+2]);}
+            int stride = packet.Packed97f11?.WorldFloatsPerVertex98 ?? 8;
+            Vector3 P(uint index){int p=checked((int)index*stride);return new(geometry.Vertices[p],geometry.Vertices[p+1],geometry.Vertices[p+2]);}
             for(int i=0;i<packet.IndexCount97f11;i+=3)
             {
                 var a=P(geometry.Indices[i]);var e1=P(geometry.Indices[i+1])-a;var e2=P(geometry.Indices[i+2])-a;var cross=Vector3.Cross(ray.Direction,e2);float determinant=Vector3.Dot(e1,cross);if(MathF.Abs(determinant)<1e-8f)continue;

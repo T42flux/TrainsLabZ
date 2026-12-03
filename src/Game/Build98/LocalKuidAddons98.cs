@@ -54,6 +54,7 @@ public static partial class AssetLoader
         Dictionary<string, TextureImage> textures, Dictionary<string, SplineAssetInfo> splines, GroundData? ground)
     {
         var loaded = new LocalKuidAddons98();
+        LoadStockRuntimeSplines98(assets, materials, meshes, textures, splines, loaded);
         if (stateDir is null)
         {
             LoadInstalledSurveyorScenery98(assets, loaded, materials, meshes, textures);
@@ -226,6 +227,18 @@ public static partial class AssetLoader
             }
 #endif
         }
+        SourceChunkyTrackProfile? chunky = null;
+        if (kind == "track" && row.GetProperty("spline").TryGetProperty("chunkyTrack", out var chunkyRow))
+        {
+            chunky = ClassicSourceGroundTextures98.ReadPackagedChunky98(
+                PortablePath98(root, PortableOriginalFolder98(key)), key, chunkyRow, materialRows, localMaterials, materials.Count);
+            if (chunky.BallastNormal98 is { } normal)
+            {
+                if (!LocalTexturePath98(normal)) throw new InvalidDataException("Invalid Classic ChunkyTrack normal map path.");
+                if (!textures.ContainsKey(normal))
+                    missing.Add(new MaterialData { Id = chunky.BallastMaterialId - materials.Count, Name = name, Texture = normal });
+            }
+        }
         foreach (string path in missing.Select(m => m.Texture!).Distinct(StringComparer.Ordinal))
             TrainzLab.Engine.UserSessionRegistry93.NoLinks(Path.Combine(root, path["addons/".Length..]));
         var whiteFallback = new HashSet<string>(StringComparer.Ordinal);
@@ -380,16 +393,14 @@ public static partial class AssetLoader
                 var spline = row.GetProperty("spline");
                 var bridge = spline.TryGetProperty("bridge", out _)
                     ? ReadLocalBridge98(spline, root, key, name) : null;
-                var chunky = spline.TryGetProperty("chunkyTrack", out var profile)
-                    ? ClassicSourceGroundTextures98.ReadPackagedChunky98(
-                        PortablePath98(root, PortableOriginalFolder98(key)), key, profile, materialRows, localMaterials, materials.Count)
-                    : null;
                 var info = ReadLocalSpline98(spline, wire, name, meshes.Count, localMeshes.Count, bridge, chunky);
                 if (spline.TryGetProperty("distanceLod", out var lod))
                 {
-                    if (bridge is not null || chunky is not null || authoredFinishes.Count != 0 || authoredLighting.Count != 0)
-                        throw new InvalidDataException("Local distance LOD requires its own plain track materials and roles.");
-                    info.LocalDistanceLod98 = ReadLocalDistanceLod98(root, key, info, lod, meshes.Count, localMeshes, localMaterials);
+                    if (bridge is not null || chunky is not null || authoredFinishes.Count != 0 ||
+                        authoredLighting.Count != 0 && info.Class != "rail")
+                        throw new InvalidDataException("Local distance LOD requires supported track materials and roles.");
+                    info.LocalDistanceLod98 = ReadLocalDistanceLod98(root, key, info, lod, meshes.Count, localMeshes,
+                        localMaterials, authoredLighting);
                 }
                 if (spline.TryGetProperty("legacyRigidRoad", out var rigidRoad))
                     CheckLocalRigidSpline98(PortablePath98(root, PortableOriginalFolder98(key)), key, info, rigidRoad, "road");
@@ -432,7 +443,12 @@ public static partial class AssetLoader
                 UnlitAlphaSurface98 = material.UnlitAlphaSurface98,
                 AmbientOnly98 = ambientTrackside,
                 SuppressSunShadow98 = skipBridgeSunShadow,
-                ClassicLighting98 = !white && authoredLighting.TryGetValue(material.Id, out var lighting) ? lighting : null,
+                ClassicLighting98 = chunky is { BumpBallast98: true } && chunky.RailMaterialId == materials.Count
+                    ? new ClassicSceneryLighting98(OpenTK.Mathematics.Vector3.One, new(.3f), OpenTK.Mathematics.Vector3.Zero, 32)
+                    : !white && authoredLighting.TryGetValue(material.Id, out var lighting) ? lighting : null,
+                GeneratedBallastNormal98 = chunky is { } profile && profile.BallastMaterialId == materials.Count
+                    ? profile.BallastNormal98 : null,
+                GeneratedBumpRail98 = chunky is { BumpBallast98: true } && chunky.RailMaterialId == materials.Count,
                 InstalledSceneryFinish98 = authoredFinishes.TryGetValue(material.Id, out var finish)
                     ? finish.Bind(localImages.TryGetValue(finish.Map, out var environmentImage) ? environmentImage : textures[finish.Map])
                     : null
@@ -546,7 +562,7 @@ public static partial class AssetLoader
 
     private static ExternalSplineLodAsset98 ReadLocalDistanceLod98(string root, SurveyorNativeKuid key,
         SplineAssetInfo asset, JsonElement receipt, int offset, IReadOnlyList<MeshData> meshes,
-        IReadOnlyList<MaterialData> materials)
+        IReadOnlyList<MaterialData> materials, IReadOnlyDictionary<int, ClassicSceneryLighting98> lighting)
     {
         string original = PortablePath98(root, PortableOriginalFolder98(key));
         string config = receipt.GetProperty("config").GetString() ?? "";
@@ -565,7 +581,8 @@ public static partial class AssetLoader
             source.Grounded != asset.GroundedOffsetM || source.Upright != asset.Upright ||
             source.Silent != asset.Silent || source.VisibleOnMinimap != asset.VisibleOnMinimap98 ||
             asset.InvisibleInDriver98 || asset.RigidLegacyOther98 || asset.RigidLegacyRoad98 ||
-            lod.References.Count != asset.Roles.Count)
+            lod.References.Count != asset.Roles.Count ||
+            lighting.Count != 0 && (source.Unlit || source.River))
             throw new InvalidDataException("Local distance LOD differs from its authored track config.");
         var members = OriginalMembers(original).Distinct(StringComparer.OrdinalIgnoreCase)
             .ToDictionary(name => name, _ => Array.Empty<byte>(), StringComparer.OrdinalIgnoreCase);
@@ -588,7 +605,10 @@ public static partial class AssetLoader
             .ToDictionary(texture => texture, texture => PortablePath98(root, texture["addons/".Length..]), StringComparer.Ordinal);
         return new(asset.Kuid, key.ToString(), asset.Username, lod.Period, null, lod.Tree,
             leaves, meshes, materials, new Dictionary<int, ExternalSplineLodBump98>(), files)
-        { SourceTrack = lod.SourceTrack, IsLocalDistanceLod98 = true, LegacyUnitDistance98 = lod.LegacyUnitDistance };
+        {
+            SourceTrack = lod.SourceTrack, IsLocalDistanceLod98 = true, LegacyUnitDistance98 = lod.LegacyUnitDistance,
+            LocalLighting98 = lighting.Count == 0 ? null : lighting,
+        };
     }
 
     private static SplineAssetInfo ReadLocalSpline98(JsonElement row, string wire, string name, int offset, int count,

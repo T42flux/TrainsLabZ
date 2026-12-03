@@ -48,11 +48,54 @@ def walk_stage(base):
         pending.extend(source / name for name in reversed(dirs))
 
 
+STOCK_RUNTIME_SPLINES98 = Path("prebuilt/runtime-splines98")
+
+
+def stock_runtime_spline_members98(source, manifest_sha):
+    manifest_path = source / "package.json"
+    manifest_data = manifest_path.read_bytes()
+    if sha256(manifest_data).hexdigest() != manifest_sha:
+        raise ValueError(f"The stock runtime spline manifest differs from its pin: {manifest_path}")
+    document = json.loads(manifest_data)
+    if document.get("schema") != "trainzlab-prepared-kuid/1" or not document.get("members"):
+        raise ValueError(f"Invalid stock runtime spline package: {manifest_path}")
+    files = {"package.json": {"size": len(manifest_data), "sha256": manifest_sha}}
+    listed = set(files)
+    for name, row in document["members"].items():
+        folded = name.casefold()
+        if folded in listed or any(part in ("", ".", "..") or "\\" in part or ":" in part
+                                   for part in name.split("/")):
+            raise ValueError(f"Invalid stock runtime spline package member: {name!r}")
+        listed.add(folded)
+        data = (source / name).read_bytes()
+        if len(data) != row["size"] or sha256(data).hexdigest() != row["sha256"]:
+            raise ValueError(f"Stock runtime spline member differs from its pin: {name}")
+        files[name] = row
+    return [{"path": (STOCK_RUNTIME_SPLINES98 / name).as_posix(),
+             "bytes": row["size"], "sha256": row["sha256"]} for name, row in sorted(files.items())]
+
+
+def install_stock_runtime_splines98(assets, source, manifest_sha, rows):
+    if (assets / STOCK_RUNTIME_SPLINES98).exists():
+        raise ValueError("The destination already contains a stock runtime spline package")
+    for row in rows:
+        destination = assets / row["path"]
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        member = source / Path(row["path"]).relative_to(STOCK_RUNTIME_SPLINES98)
+        data = member.read_bytes()
+        if len(data) != row["bytes"] or sha256(data).hexdigest() != row["sha256"]:
+            raise ValueError(f"Stock runtime spline member changed during publication: {member}")
+        with destination.open("xb") as stream:
+            stream.write(data)
+    return {"manifestSha256": manifest_sha, "members": rows}
+
+
 def stage(root, revision, previous, regenerate_fresh_sessions=False, replace_original_splines=False,
           replace_surveyor_scenery=False, exclude_legacy_stock_alias=False, replace_track_objects=False,
           install_baseboard_edges=False, install_r350_content=False, install_compounds=False,
           install_industry_runtime=False, install_desktop_native_font=False, install_map_marker_textures=False,
-          install_desktop_release_runtime=False, install_imported_content_art=False, driver_vehicle_types=None):
+          install_desktop_release_runtime=False, install_imported_content_art=False, driver_vehicle_types=None,
+          stock_runtime_splines=None):
     if not all(re.fullmatch(r"r98-\d+", tag) for tag in (revision, previous)) or revision == previous:
         raise ValueError("Distinct Build 98 revisions are required")
     base, target = root / f"stage-{previous}", root / f"stage-{revision}"
@@ -61,6 +104,12 @@ def stage(root, revision, previous, regenerate_fresh_sessions=False, replace_ori
         raise ValueError("The source stage is not the exact requested test candidate")
     if sha256((base / "TrainzLab.dll").read_bytes()).hexdigest() != manifest["gameSha256"]:
         raise ValueError("The source candidate DLL differs from its receipt")
+    if stock_runtime_splines is not None:
+        if "stockRuntimeSplines98" in manifest or (base / manifest["assetRoot"] / STOCK_RUNTIME_SPLINES98).exists():
+            raise ValueError("The source stage already contains a stock runtime spline package")
+        package_folder, manifest_sha = stock_runtime_splines
+        stock_package = Path(package_folder).resolve(strict=True)
+        stock_rows = stock_runtime_spline_members98(stock_package, manifest_sha)
     if int(revision.rsplit("-", 1)[1]) >= 350:
         paths = json.loads((base / "config/paths.local.json").read_bytes())
         if manifest["assetRoot"] != "TrainzResources" or paths["assets"] != "../TrainzResources":
@@ -222,6 +271,9 @@ def stage(root, revision, previous, regenerate_fresh_sessions=False, replace_ori
     revision_number = int(revision.rsplit("-", 1)[1])
     previous_number = int(previous.rsplit("-", 1)[1])
     assets = target / manifest["assetRoot"]
+    if stock_runtime_splines is not None:
+        manifest["stockRuntimeSplines98"] = install_stock_runtime_splines98(assets, stock_package, manifest_sha, stock_rows)
+        manifest["overlayBytes"] += sum(row["bytes"] for row in stock_rows)
     new_cohorts = []
     if regenerate_fresh_sessions:
         new_cohorts = stage_verified_routes(assets, install=True, include_usa=revision_number >= USA_FRESH_REVISION)
@@ -255,9 +307,11 @@ if __name__ == "__main__":
     parser.add_argument("--install-desktop-release-runtime", action="store_true")
     parser.add_argument("--install-imported-content-art", action="store_true")
     parser.add_argument("--driver-vehicle-types", type=Path)
+    parser.add_argument("--stock-runtime-splines", nargs=2, metavar=("FOLDER", "MANIFEST_SHA256"))
     args = parser.parse_args()
     stage(args.root.resolve(strict=True), args.revision, args.previous, args.regenerate_fresh_sessions,
           args.replace_original_splines, args.replace_surveyor_scenery, args.exclude_legacy_stock_alias,
           args.replace_track_objects, args.install_baseboard_edges, args.install_r350_content, args.install_compounds,
           args.install_industry_runtime, args.install_desktop_native_font, args.install_map_marker_textures,
-          args.install_desktop_release_runtime, args.install_imported_content_art, args.driver_vehicle_types)
+          args.install_desktop_release_runtime, args.install_imported_content_art, args.driver_vehicle_types,
+          args.stock_runtime_splines)
