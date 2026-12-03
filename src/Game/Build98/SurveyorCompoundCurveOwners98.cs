@@ -1,4 +1,5 @@
 #if TRAINZLAB_SURVEYOR_90S1
+using TrainzLab.Assets;
 using TrainzLab.Engine.Surveyor.ManagedS1;
 using TrainzLab.Engine.Surveyor.Native;
 
@@ -56,6 +57,24 @@ namespace TrainzLab.Engine.Surveyor.EditorIntegration
     {
         private long _compoundRouteGeneration98 = -1, _compoundSessionGeneration98 = -1;
         private IReadOnlyList<NativeRouteResourceAcquisition.SceneOwner> _compoundCurveOwners98 = [];
+
+        private long _rotaryRouteGeneration98 = -1, _rotarySessionGeneration98 = -1;
+        private LocalRotaryTurntable98.Cut[] _rotaryCuts98 = [];
+
+        private IReadOnlyList<LocalRotaryTurntable98.Cut> ReadRotaryTerrainCuts98()
+        {
+            var assets = _actualScene18.Assets;
+            if (!LocalRotaryTurntable98.HasInstalled(assets)) return [];
+            if (_route.Generation != _rotaryRouteGeneration98 || _session.Generation != _rotarySessionGeneration98)
+            {
+                var route = NativeObsPopulation93.ReadBank93("route/mapfile.obs", _route.CaptureBytes98());
+                var session = NativeObsPopulation93.ReadBank93("session/profile.obs", _session.CaptureBytes98());
+                _rotaryCuts98 = LocalRotaryTurntable98.TerrainCuts(assets, route.Concat(session));
+                _rotaryRouteGeneration98 = _route.Generation;
+                _rotarySessionGeneration98 = _session.Generation;
+            }
+            return _rotaryCuts98;
+        }
 
         private IReadOnlyList<NativeRouteResourceAcquisition.SceneOwner> ReadEditorCompoundCurveOwners98()
         {

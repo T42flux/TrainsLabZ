@@ -21,22 +21,29 @@ namespace TrainzLab.Assets
 
             internal sealed record Group(string Name, string[] Samples, JsonObject Parameters);
 
-            internal sealed record Declaration(IReadOnlyList<Group> Groups);
+            internal sealed record Declaration(IReadOnlyList<Group> Groups, string? Attachment = null);
 
-            internal static Declaration? Read(string configName, byte[] bytes, Dictionary<string, object> config)
+            internal static Declaration? Read(string configName, byte[] bytes, Dictionary<string, object> config,
+                bool allowRigidAttachment = false)
             {
                 if (!config.TryGetValue("soundscript", out var source)) return null;
                 bool binary = configName.Equals("config.chump", StringComparison.OrdinalIgnoreCase);
                 JsonObject block = binary ? BinaryBlock(bytes) : TextObject(source, 0);
                 bool byKey = (int)(Build(config.GetValueOrDefault("trainz-build", 0)) * 100f) < 250;
                 var groups = new List<Group>();
+                string? rigidAttachment = null;
                 foreach (var (name, value) in block)
                 {
                     if (value is not JsonObject tags)
                         throw new InvalidDataException("Invalid Classic scenery SoundScript group: " + name);
                     if (tags["attachment"] is JsonValue attachment && attachment.TryGetValue(out string? frame) &&
                         frame.Length != 0)
-                        throw new InvalidDataException("Classic scenery SoundScript requires an original mesh attachment frame: " + name);
+                    {
+                        if (!allowRigidAttachment || block.Count != 1 || tags.ContainsKey("trigger") ||
+                            tags.ContainsKey("ambient") || frame.Length > 64 || frame.Contains('\0'))
+                            throw new InvalidDataException("Classic scenery SoundScript requires an original mesh attachment frame: " + name);
+                        rigidAttachment = frame;
+                    }
                     var samples = new List<string>();
                     if (tags["sound"] is { } sounds)
                     {
@@ -53,7 +60,7 @@ namespace TrainzLab.Assets
                     }
                     groups.Add(new(name, samples.ToArray(), tags));
                 }
-                return new(groups);
+                return new(groups, rigidAttachment);
             }
 
             internal static void RequireJunctionToggle(Declaration? declaration)
@@ -67,7 +74,7 @@ namespace TrainzLab.Assets
             }
 
             internal static JsonObject Definition(Declaration declaration, string name, Dictionary<string, byte[]> files,
-                string kind = "scenery")
+                string kind = "scenery", ClassicStaticIm98.Attachment? attachment = null)
             {
                 var rows = new JsonObject();
                 foreach (var (path, bytes) in files.OrderBy(pair => pair.Key, StringComparer.Ordinal))
@@ -98,10 +105,19 @@ namespace TrainzLab.Assets
                     foreach (string sample in group.Samples.Where(sample => !rows.ContainsKey(sample)))
                         missing.Add(new JsonObject { ["group"] = group.Name, ["sample"] = sample });
                 }
-                return new JsonObject
+                var result = new JsonObject
                 {
                     ["name"] = name, ["kind"] = kind, ["groups"] = groups, ["files"] = rows, ["missingSamples"] = missing,
                 };
+                if (declaration.Attachment is { } frame)
+                {
+                    if (attachment is null || attachment.Name != frame)
+                        throw new InvalidDataException("Classic scenery SoundScript is missing its authored day attachment: " + frame);
+                    if (missing.Count != 0 || declaration.Groups[0].Samples.Length == 0)
+                        throw new InvalidDataException("Classic scenery SoundScript is missing its attached recording: " + frame);
+                    result["attachmentPosition"] = new JsonArray(attachment.Position.Select(value => (JsonNode?)value).ToArray());
+                }
+                return result;
             }
 
             private static float Build(object value)
@@ -196,7 +212,7 @@ namespace TrainzLab.Assets
 
     /// <summary>An imported scenery package's SoundScript, ready for the scenery sound system.</summary>
     internal sealed record LocalScenerySound98(SurveyorNativeKuid Key, JsonElement Definition,
-        IReadOnlyList<(string Sample, string Path, string Sha256)> Samples);
+        IReadOnlyList<(string Sample, string Path, string Sha256)> Samples, float[]? AttachmentPosition = null);
 
     public static partial class AssetLoader
     {
@@ -211,14 +227,28 @@ namespace TrainzLab.Assets
                 sound.GetProperty("files").ValueKind != JsonValueKind.Object ||
                 sound.GetProperty("missingSamples").ValueKind != JsonValueKind.Array)
                 throw new InvalidDataException("Invalid imported scenery SoundScript.");
-            foreach (var group in sound.GetProperty("groups").EnumerateObject())
+            var groups = sound.GetProperty("groups").EnumerateObject().ToArray();
+            float[]? position = sound.TryGetProperty("attachmentPosition", out var point)
+                ? point.EnumerateArray().Select(value => value.GetSingle()).ToArray() : null;
+            if (position is not null && (kind != "scenery" || groups.Length != 1 ||
+                position.Length != 3 || position.Any(value => !float.IsFinite(value)) ||
+                sound.GetProperty("missingSamples").GetArrayLength() != 0))
+                throw new InvalidDataException("Invalid imported rigid scenery SoundScript attachment position.");
+            foreach (var group in groups)
             {
                 var parameters = group.Value.GetProperty("parameters");
+                var clips = group.Value.GetProperty("samples");
                 if (parameters.ValueKind != JsonValueKind.Object ||
-                    group.Value.GetProperty("samples").EnumerateArray().Any(sample => sample.ValueKind != JsonValueKind.String) ||
-                    parameters.TryGetProperty("attachment", out var attachment) &&
-                    (attachment.ValueKind != JsonValueKind.String || attachment.GetString()!.Length != 0))
+                    clips.EnumerateArray().Any(sample => sample.ValueKind != JsonValueKind.String))
                     throw new InvalidDataException("Invalid imported scenery SoundScript group: " + group.Name);
+                bool hasAttachment = parameters.TryGetProperty("attachment", out var attachment);
+                if (hasAttachment && attachment.ValueKind != JsonValueKind.String)
+                    throw new InvalidDataException("Invalid imported scenery SoundScript attachment: " + group.Name);
+                string? frame = hasAttachment ? attachment.GetString() : null;
+                if ((position is not null) != !string.IsNullOrEmpty(frame) || position is not null &&
+                    (frame!.Length > 64 || frame.Contains('\0') || parameters.TryGetProperty("trigger", out _) ||
+                     parameters.TryGetProperty("ambient", out _) || clips.GetArrayLength() == 0))
+                    throw new InvalidDataException("Invalid imported rigid scenery SoundScript group: " + group.Name);
             }
             string folder = Path.GetFullPath(PortablePath98(root, PortableOriginalFolder98(key))).TrimEnd(Path.DirectorySeparatorChar) +
                 Path.DirectorySeparatorChar;
@@ -244,7 +274,10 @@ namespace TrainzLab.Assets
                 ["missingSamples"] = JsonNode.Parse(sound.GetProperty("missingSamples").GetRawText()),
             };
             using var document = JsonDocument.Parse(definition.ToJsonString());
-            return new(key, document.RootElement.Clone(), samples);
+            if (position is not null && groups[0].Value.GetProperty("samples").EnumerateArray().Any(clip =>
+                    !samples.Any(sample => sample.Item1 == clip.GetString())))
+                throw new InvalidDataException("Imported rigid scenery SoundScript is missing its declared recording.");
+            return new(key, document.RootElement.Clone(), samples, position);
         }
 
         /// <summary>Records a validated SoundScript under the catalogue's version-less KUID; the highest imported

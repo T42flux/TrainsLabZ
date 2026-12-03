@@ -66,6 +66,7 @@ public sealed class SceneryBatch
     // Exact original slots are replaced by actual current editor instances.
     // Other shared-mesh occurrences retain their original lifetime/batch.
     internal bool[]? SurveyorReplacedSlots21;
+    internal ClassicSceneryDetailInstance98.Slot?[]? ClassicDetailSlots98;
     internal bool[]? SurveyorOriginalHiddenSlots26;
     internal Dictionary<int,Matrix4>? SurveyorTracksideMoves98;
     internal Dictionary<int,Matrix4>? SurveyorTracksidePreview98;
@@ -1491,6 +1492,9 @@ public sealed partial class Scene : IDisposable
         // ANG1 0x4dd9e4 checks Surveyor mode independently of track traversal.
         // The scene still registers each source occurrence for editor and save readback.
         bool driver = !EditorLoad94;
+#if TRAINZLAB_SURVEYOR_90S1
+        var details98 = PrepareClassicDetails98();
+#endif
         var counts = new int[assets.Meshes.Count];
         var assembly = LoadSceneryAssembly(assets, assemblySource);
         for (int i = 0; i < assets.Placements.Count; i++)
@@ -1588,6 +1592,7 @@ public sealed partial class Scene : IDisposable
                 ? (preparedTransforms![i].Min, preparedTransforms[i].Max)
                 : TransformAabb(src.AabbMin, src.AabbMax, model);
 #if TRAINZLAB_SURVEYOR_90S1
+            if (details98.TryGetValue(i, out var detail)) detail.Owner.Bind(batch, slot, detail.Part);
             RegisterSurveyorOccurrence21(i,batch,slot,src,false,kin is { Moving: true } ||
                 assembly.TryGetValue(i,out var occurrenceAnimation21)&&occurrenceAnimation21.Loop&&occurrenceAnimation21.Frames.Length>1);
 #endif
@@ -1654,6 +1659,7 @@ public sealed partial class Scene : IDisposable
             (batch.WorldMin[slot], batch.WorldMax[slot]) =
                 TransformAabb(src.AabbMin, src.AabbMax, model);
 #if TRAINZLAB_SURVEYOR_90S1
+            if (details98.TryGetValue(i, out var detail)) detail.Owner.Bind(batch, slot, detail.Part);
             RegisterSurveyorOccurrence21(i,batch,slot,src,true,false);
             if (EditorLoad94) _surveyedSceneryParts97f11.Add(i, new(true, model, null, 0, false));
 #endif

@@ -79,6 +79,8 @@ public sealed partial class TrainzLabWindow
                 {
                     var piece = resource.Pieces[index];
                     if (piece.Night) continue;
+                    if (editor.ActualScene96.Assets.LocalAddons98.ClassicDetailMeshes98.TryGetValue(piece.MeshId, out var detail) &&
+                        !detail.Part.Includes(detail.Detail.PreviewLevel)) continue;
                     Matrix4 pose = Matrix4.Identity;
                     if (resource.PreviewBindPose98 && resource.AnimatedParts97f11?[index] is { } part)
                         pose = part.Draw(pose, 0);

@@ -117,7 +117,7 @@ public sealed partial class Scene
                 bool followGradient = scene.Assets.LocalAddons98.Trackside.TryGetValue(row.Asset, out var installed) &&
                     installed.Template.FollowGradient98;
                 _trackside98.Add(binding.Key.Id, (pose, slots, followGradient));
-                if (row.Tag == SurveyorTrackside97.Signal && slots.Length > 0)
+                if (slots.Length > 0 && (row.Tag == SurveyorTrackside97.Signal || installed?.Template.PassiveName98 is not null))
                     lampSlots.Add(new(new(binding.Key.Session, binding.Key.Id), row.Asset, slots[0].Batch, slots[0].Slot));
             }
             SignalLampSlots98 = lampSlots.AsReadOnly();

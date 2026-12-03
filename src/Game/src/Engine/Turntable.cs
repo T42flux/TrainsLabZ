@@ -33,6 +33,7 @@ public sealed class TurntableRecord
     public required int RecordOffset { get; init; }
     internal uint? SourceActorId98 { get; init; }
     public NativeDomainKey93? CompoundOwner98 { get; init; }
+    internal bool AuthoredGridOpening98 { get; init; }
     public required Vector3 Pivot { get; init; }
     public required float SavedYawDeg { get; init; }
     public required int DeckHandle { get; init; }
@@ -182,6 +183,22 @@ public sealed class TurntableRecord
         }
 
         float[]? routeSourceStops = null;
+        bool authoredGridOpening = false;
+#if TRAINZLAB_SURVEYOR_90S1
+        if (row.TryGetProperty("native_compound_fresh98", out var freshSource) && freshSource.GetBoolean() &&
+            assets.NativeRemainingPlan93?.Source.Obs.Actors.TryGetValue(new NativeDomainKey93(
+                row.GetProperty("native_source_member").GetString()!, row.GetProperty("native_source_id").GetUInt32()),
+                out var sourceActor) == true &&
+            assets.LocalAddons98.RigidCompounds98.GetValueOrDefault(sourceActor.Resource)?.Rotary is { } rotary)
+        {
+            if (sourceActor.Tag != 0x74744f62 ||
+                !NativeObsPopulation93.CompositeMergeTrackIds98(sourceActor).SequenceEqual(authoredOrder) ||
+                authoredOrder[rotary.DeckSpan] != deck.Handle)
+                throw new InvalidDataException("Turntable stop authority differs from its saved rotary deck.");
+            routeSourceStops = rotary.Angles;
+            authoredGridOpening = true;
+        }
+#endif
         if (assets.MapId == NorthbayFreeDrive98.MapId && kuid == "63290:38201")
         {
             const string northbayTrack = "627a1e2a12f018e6dd2662f384cfb4731426e56cdec805ba357f1e9f3e55b7c5";
@@ -215,6 +232,7 @@ public sealed class TurntableRecord
             RecordOffset = offset,
             SourceActorId98 = row.TryGetProperty("recordId", out var sourceId98) ? sourceId98.GetUInt32() : null,
             RouteSourceStopAngles98 = routeSourceStops,
+            AuthoredGridOpening98 = authoredGridOpening,
             CompoundOwner98 = row.TryGetProperty("native_compound_fresh98", out var fresh) && fresh.GetBoolean()
                 ? new NativeDomainKey93(row.GetProperty("native_source_member").GetString()!, row.GetProperty("native_source_id").GetUInt32())
                 : null,

@@ -13,7 +13,7 @@ namespace TrainzLab.Engine
 
         internal static void Append(List<WorldSignalNameDraw98> output, string text, TracksideWorldName98 style, Matrix4 body)
         {
-            bool classic = style.Alias == TracksideWorldName98.ClassicSwiss;
+            bool classic = style.Alias is TracksideWorldName98.ClassicSwiss or TracksideWorldName98.ClassicArial;
             if (text.Length == 0 || (!classic && string.IsNullOrWhiteSpace(text))) return;
             string displayed = classic ? TracksideWorldName98.ClassicDisplay(text) : TracksideWorldName98.Display(text);
             foreach (var anchor in style.Anchors)
@@ -53,12 +53,12 @@ namespace TrainzLab.Engine
         private IEnumerable<(string Name, TracksideWorldName98 Style, int Placement)> DriverNames98()
         {
             var register = Assets.LocalAddons98.Trackside;
-            if (!register.Values.Any(entry => entry.LocalSignal98?.WorldName98 is not null) ||
+            if (!register.Values.Any(entry => entry.WorldName98 is not null && !entry.SurveyorOnly98) ||
                 Assets.NativeRemainingPlan93?.Scenery is not { } scenery) yield break;
             foreach (var occurrence in scenery.Actors.Values)
                 if (!occurrence.Hidden && !occurrence.DormantTrackside98 && occurrence.PlacementIndices.Count > 0 &&
                     occurrence.Actor.Name is { Length: > 0 } name &&
-                    register.GetValueOrDefault(occurrence.Actor.Resource)?.LocalSignal98?.WorldName98 is { } style)
+                    register.GetValueOrDefault(occurrence.Actor.Resource) is { SurveyorOnly98: false, WorldName98: { } style })
                     yield return (name, style, occurrence.PlacementIndices[0]);
         }
     }
@@ -99,7 +99,8 @@ namespace TrainzLab.Engine
             foreach (var label in _worldSignalNameDraws98)
             {
                 ClassicWorldGlyphAtlas98? atlas = null;
-                if (label.Alias == TracksideWorldName98.ClassicSwiss)
+                // The mobile Arial and Swiss styles share the same Android glyph callback and printable metrics.
+                if (label.Alias is TracksideWorldName98.ClassicSwiss or TracksideWorldName98.ClassicArial)
                 {
                     if (!_classicWorldGlyphsResolved98)
                     {
@@ -241,7 +242,7 @@ namespace TrainzLab.Engine.Surveyor.EditorIntegration
                     int slot = occurrence.Slot;
                     if (batch.HiddenSlots89?[slot] == true || batch.SurveyorReplacedSlots21?[slot] == true ||
                         batch.SurveyorOriginalHiddenSlots26?[slot] == true ||
-                        register.GetValueOrDefault(occurrence.Resource)?.LocalSignal98?.WorldName98 is not { } style) continue;
+                        register.GetValueOrDefault(occurrence.Resource)?.WorldName98 is not { } style) continue;
                     var source = occurrence.Actor.Session ? _session : _route;
                     WorldSignalNameDraw98.Append(output, source.TracksideName98(occurrence.Actor.Id), style,
                         SurveyorTracksideDraw98.Resolve(batch, slot).Model);

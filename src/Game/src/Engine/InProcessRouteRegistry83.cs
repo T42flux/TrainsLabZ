@@ -26,6 +26,9 @@ public sealed class InProcessRouteRegistry83
     public IReadOnlyList<Signal> Signals { get; }
     public IReadOnlyList<RouteObject> Objects { get; }
     internal IReadOnlySet<string> SilentCrossings98 { get; }
+#if TRAINZLAB_SURVEYOR_90S1
+    internal IReadOnlyDictionary<string, TrainzLab.Assets.LegacyCrossingBell98> LegacyCrossingBells98 { get; }
+#endif
     public IReadOnlyList<int> JunctionNodes { get; }
     public IReadOnlyList<string> PortalSourceKeys { get; }
     internal SourceGraph RegistrationGraph { get; }
@@ -40,6 +43,19 @@ public sealed class InProcessRouteRegistry83
         BindingsSha256 = hashes["trackside_scripts.json"];
         Signals = signals.AsReadOnly(); Objects = objects.AsReadOnly();
         SilentCrossings98 = objects.Where(obj => obj.SilentCrossing98).Select(obj => obj.VmKey).ToHashSet(StringComparer.Ordinal);
+#if TRAINZLAB_SURVEYOR_90S1
+        var bells = new Dictionary<string, TrainzLab.Assets.LegacyCrossingBell98>(StringComparer.Ordinal);
+        if (current53?.Assets93.NativeRemainingPlan93?.Source.Obs.Actors is { } actors &&
+            current53.Assets93.LocalAddons98.RigidCompounds98.Values.Any(entry => entry.Model.Animation?.LegacyBell98 is not null))
+        {
+            foreach (var (key, actor) in actors)
+                if (actor.Tag == TrainzLab.Assets.ClassicSourceGroundTextures98.RawFixedTrack98.CrossingTag &&
+                    current53.Assets93.LocalAddons98.RigidCompounds98.TryGetValue(actor.Resource, out var entry) &&
+                    entry.Model.Animation?.LegacyBell98 is { } bell)
+                    bells.Add("route:compound-crossing:" + key.Member + ":" + key.Id, bell);
+        }
+        LegacyCrossingBells98 = bells;
+#endif
         JunctionNodes = junctions.AsReadOnly(); PortalSourceKeys = portals.AsReadOnly();
         RegistrationGraph = graph;EffectiveTrackInput53=current53;
     }

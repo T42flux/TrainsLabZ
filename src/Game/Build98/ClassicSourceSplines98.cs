@@ -31,7 +31,7 @@ public static partial class ClassicSourceGroundTextures98
             "initiator", "divider", "terminator", "track", "mesh-table", "light", "script", "class",
             "width", "bendy", "repeats", "carrate", "casts_shadows", "shadows", "endlength",
             "invisible", "hidden", "secret", "isfreeway", "numlanes", "uncached_alphas", "visible-on-minimap",
-            "chunky_mesh", "chunky_info",
+            "chunky_mesh", "chunky_info", "unit_mesh", "unit_mesh_distance",
         };
         private static readonly Regex ArchivalMetadata = new(@"^(?:category-(?:era|region)-[0-9]+|name-[a-z]{2,3})$",
             RegexOptions.CultureInvariant);
@@ -47,6 +47,7 @@ public static partial class ClassicSourceGroundTextures98
         internal sealed record DistanceLod98(string Preview, float Period, ExternalSplineLodNode98 Tree,
             IReadOnlyDictionary<string, string> References, JsonElement SourceTrack)
         {
+            internal float? LegacyUnitDistance { get; init; }
             internal string Role(string slot) => slot == Preview ? "body" : "lod/" + slot;
         }
 
@@ -129,9 +130,12 @@ public static partial class ClassicSourceGroundTextures98
             if (splineClass is null)
                 throw new InvalidDataException("Legacy spline class is not present in its source config.");
             int invisibleFlag = Integer(config, "invisible");
-            if (invisibleFlag is not (0 or 1) || invisibleFlag == 1 && (splineClass != "rail" || modern ||
-                initiator is not null || divider is not null || terminator is not null))
-                throw new InvalidDataException("Classic spline invisible flag requires a legacy rail without end roles.");
+            bool legacyInvisibleRoad = invisibleFlag == 1 && splineClass == "road" && legacyNonRailBody &&
+                Integer(config, "isroad") == 1 && config.TryGetValue("bendy", out var invisibleBend) &&
+                Number(invisibleBend, "bendy") == 1f;
+            if (invisibleFlag is not (0 or 1) || invisibleFlag == 1 && (splineClass != "rail" && !legacyInvisibleRoad ||
+                modern || initiator is not null || divider is not null || terminator is not null))
+                throw new InvalidDataException("Classic spline invisible flag requires a supported legacy spline without end roles.");
             bool invisible = invisibleFlag == 1;
             // The legacy content folder icon is asset metadata, independent of placement and drawing.
             if (Integer(config, "folder-icon") < 0)
@@ -173,11 +177,13 @@ public static partial class ClassicSourceGroundTextures98
             if (length <= 0)
                 throw new InvalidDataException("Classic spline needs a positive authored segment length.");
             bool rigidLegacy = defaultRigid || config.TryGetValue("bendy", out var bendy) && Number(bendy, "bendy") == 0f;
+            bool hasEnds = initiator is not null || divider is not null || terminator is not null;
+            bool rigidEnds = splineClass == "other" && legacyNonRailBody &&
+                initiator is not null && terminator is not null && divider is null;
             bool rigidOther = splineClass == "other" && legacyNonRailBody &&
-                (config.ContainsKey("isroad") || normalizedType.Length == 0);
+                (config.ContainsKey("isroad") || normalizedType.Length == 0 || rigidEnds);
             if (rigidLegacy && (splineClass != "road" && !rigidOther || modern ||
-                chunky is not null || length < .1f ||
-                initiator is not null || divider is not null || terminator is not null))
+                chunky is not null || length < .1f || hasEnds && !rigidEnds))
                 throw new InvalidDataException("Classic spline field requires its own runtime support: bendy");
 
             float? grounded = config.GetValueOrDefault("grounded") is { } height && height is not ""
@@ -185,6 +191,14 @@ public static partial class ClassicSourceGroundTextures98
             int upright = Integer(config, "upright");
             if (rigidLegacy && ((grounded ?? 0f) != 0f || upright != 0))
                 throw new InvalidDataException("Classic rigid spline grounded and upright behavior needs its own receiver.");
+            if (config.ContainsKey("unit_mesh") || config.ContainsKey("unit_mesh_distance"))
+            {
+                if (modern || splineClass != "rail" || invisible || chunky is not null ||
+                    initiator is not null || divider is not null || terminator is not null ||
+                    upright != 0 || (grounded ?? 0f) != 0f || Integer(config, "bendy") != 1)
+                    throw new InvalidDataException("Classic unit_mesh requires a capless bendy rail.");
+                distanceLod = ReadLegacyUnitMesh98(config, body, length);
+            }
             int light = Integer(config, "light", 1);
             if (light != 1 && !(river && light == 0))
                 throw new InvalidDataException("Classic spline light override requires its own runtime support outside the authored unlit river form.");
@@ -217,9 +231,12 @@ public static partial class ClassicSourceGroundTextures98
             foreach (var (path, bytes) in members)
                 Add(original + "/" + SourcePath(path), bytes);
 
-            var geometry = ClassicSourceSplineGeometry98.Prepare(members, owner.Name, owner.Body, owner.Initiator,
-                owner.Divider, owner.Terminator, MaximumPackageBytes - total, cancellation,
-                allowAuthoredWorldTerms: !owner.River && distanceLod is null, distanceLod: distanceLod);
+            var geometry = owner.Unlit && distanceLod is null
+                ? ClassicSourceSplineGeometry98.PrepareUnlit(members, owner.Name, owner.Body, owner.Initiator,
+                    owner.Divider, owner.Terminator, MaximumPackageBytes - total, cancellation)
+                : ClassicSourceSplineGeometry98.Prepare(members, owner.Name, owner.Body, owner.Initiator,
+                    owner.Divider, owner.Terminator, MaximumPackageBytes - total, cancellation,
+                    allowAuthoredWorldTerms: !owner.River && distanceLod is null, distanceLod: distanceLod);
             foreach (var (path, bytes) in geometry.Textures)
                 Add(path, bytes);
 
@@ -313,6 +330,21 @@ public static partial class ClassicSourceGroundTextures98
                 if (config.TryGetValue(field, out var value) && Number(value, field) != neutral)
                     throw new InvalidDataException("Classic spline field requires its own runtime support: " + field);
             }
+        }
+
+        private static DistanceLod98 ReadLegacyUnitMesh98(Dictionary<string, object> config, string body, float period)
+        {
+            string stem = Reference(config, "unit_mesh") ??
+                throw new InvalidDataException("Classic unit_mesh needs its original mesh stem.");
+            // MeshReducingTrackSpec reads this distance at 0x5bbf70, with 80 m as the default.
+            float distance = Number(config.GetValueOrDefault("unit_mesh_distance", 80f), "unit_mesh_distance");
+            if (distance <= 0f)
+                throw new InvalidDataException("Classic unit_mesh_distance must be positive.");
+            string low = ResolveRelative(stem + "/" + stem[(stem.LastIndexOf('/') + 1)..] + ".im", "");
+            var references = new Dictionary<string, string>(StringComparer.Ordinal) { ["detail"] = body, ["unit"] = low };
+            var tree = new ExternalSplineLodNode98(null, distance, null, null,
+                new("detail", null, null, null, null, null), new("unit", null, null, null, null, null));
+            return new("detail", period, tree, references, default) { LegacyUnitDistance = distance };
         }
 
         private static DistanceLod98? ReadDistanceLod98(Dictionary<string, object> config)

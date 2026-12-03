@@ -221,7 +221,7 @@ public sealed class ImportedContentInventory98
     private static string Section(string kind, bool powered) => kind switch
     {
         "map" => "Routes", "profile" => "Sessions", "traincar" => powered ? "Locomotives" : "Trains", "consist" => "Trains",
-        "track" => "Splines", "scenery" or "trackside" or "fixedtrack" or "mocrossing" => "Objects", _ => "Assets"
+        "track" => "Splines", "scenery" or "trackside" or "fixedtrack" or "mocrossing" or "turntable" => "Objects", _ => "Assets"
     };
 
     private static void ReadAddons(string index, string local, Dictionary<SurveyorNativeKuid, Item> items,
@@ -237,7 +237,7 @@ public sealed class ImportedContentInventory98
                 var key = AssetLoader.ImportedContentKey98(entry);
                 if (items.ContainsKey(key) || builtIn.Contains(key)) return;
                 string kind = Text(entry, "kind");
-                if (kind is not ("scenery" or "track" or "trackside" or "groundtexture" or "consist" or "fixedtrack" or "mocrossing" or
+                if (kind is not ("scenery" or "track" or "trackside" or "groundtexture" or "consist" or "fixedtrack" or "mocrossing" or "turntable" or
                     ClassicSourceGroundTextures98.HtmlAsset.Kind or ClassicSourceGroundTextures98.DriverCharacter.Kind or
                     ClassicSourceGroundTextures98.DriverMesh.Kind or ClassicSourceGroundTextures98.ModelLibrary98.Kind)) return;
                 string original = Path.Combine(local, AssetLoader.ImportedContentOriginal98(key));
@@ -493,7 +493,7 @@ public sealed class ImportedContentInventory98
     {
         "traincar" => "train",
         "groundtexture" => "textureenv",
-        "trackside" or "fixedtrack" or "mocrossing" => "trackobjects",
+        "trackside" or "fixedtrack" or "mocrossing" or "turntable" => "trackobjects",
         "track" => splineClass switch
         {
             "rail" => "track", "road" => "road", "trees" => "flora",

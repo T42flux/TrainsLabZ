@@ -10,6 +10,7 @@ internal sealed record TracksideWorldName98(float Size, Vector4 Color, Trackside
 {
     internal const string Face = "trainzlab-block";
     internal const string ClassicSwiss = "classic-swiss";
+    internal const string ClassicArial = "classic-arial";
     internal string Alias { get; init; } = Face;
     private const float FontScale = .025f;
     private const int Cell = 3, Advance = 6 * Cell, Line = 9 * Cell, MaximumGlyphs = 128;
@@ -22,10 +23,14 @@ internal sealed record TracksideWorldName98(float Size, Vector4 Color, Trackside
 
     internal static bool ValidColor(float[]? color) => color is { Length: 3 } && color.All(word => word is >= 0 and <= 255);
 
-    internal static TracksideWorldName98 Read(JsonElement row)
+    internal static TracksideWorldName98 Read(JsonElement row) => ReadName(row, passiveTrackside: false);
+    internal static TracksideWorldName98 ReadPassive(JsonElement row) => ReadName(row, passiveTrackside: true);
+
+    private static TracksideWorldName98 ReadName(JsonElement row, bool passiveTrackside)
     {
         if (row.GetProperty("font").GetString() is not { } alias ||
-            ResolveAlias(alias) is not { } font || row.GetProperty("binding").GetString() != "name")
+            (passiveTrackside ? ResolvePassiveAlias(alias) : ResolveAlias(alias)) is not { } font ||
+            row.GetProperty("binding").GetString() != "name")
             throw new InvalidDataException("Unsupported portable Track Object world name font or binding.");
         var points = row.GetProperty("anchors");
         if (points.GetArrayLength() is < 1 or > 64) throw new InvalidDataException("A world name needs 1–64 authored frames.");
@@ -71,6 +76,13 @@ internal sealed record TracksideWorldName98(float Size, Vector4 Color, Trackside
         if (alias is null || alias.Equals("swiss", StringComparison.OrdinalIgnoreCase) ||
             alias.Equals(ClassicSwiss, StringComparison.OrdinalIgnoreCase)) return ClassicSwiss;
         return alias.Equals(Face, StringComparison.OrdinalIgnoreCase) ? Face : null;
+    }
+
+    internal static string? ResolvePassiveAlias(string alias)
+    {
+        if (alias.Equals("arial", StringComparison.OrdinalIgnoreCase) ||
+            alias.Equals(ClassicArial, StringComparison.OrdinalIgnoreCase)) return ClassicArial;
+        return ResolveAlias(alias) == ClassicSwiss ? ClassicSwiss : null;
     }
 
     internal static string ClassicDisplay(string text)

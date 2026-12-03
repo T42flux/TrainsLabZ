@@ -191,6 +191,7 @@ public sealed partial class Renderer
                 if (offered) return;
                 if (batch.HiddenSlots89 is { } hidden && hidden[slot]) return;
 #if TRAINZLAB_SURVEYOR_90S1
+                if (batch.ClassicDetailSlots98?[slot] is { IsVisible: false }) return;
                 if (batch.SurveyorReplacedSlots21 is { } replaced && replaced[slot]) return;
                 if (batch.SurveyorOriginalHiddenSlots26 is { } original && original[slot]) return;
 #endif

@@ -93,7 +93,7 @@ public sealed class UserNativeTopologyInput93
         bool isRosworth = map == NativeRouteContent111.Rosworth;
         string? reuseMismatch = closedGeometry is null ? "editor packet unavailable" : null;
 #if TRAINZLAB_SURVEYOR_90S1
-        var freshDecks98 = NativeObsSceneProjection93.FreshDriverTurntableDecks98(Snapshot.RemainingDomains93, directory);
+        var freshDecks98 = NativeObsSceneProjection93.FreshDriverTurntableDecks98(Snapshot.RemainingDomains93, original, directory);
         if (freshDecks98.Count != 0)
         {
             var external = actualExternalRenderOwners.ToHashSet();

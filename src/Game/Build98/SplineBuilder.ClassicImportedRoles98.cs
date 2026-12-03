@@ -52,7 +52,8 @@ public static partial class SplineBuilder
     }
 
     private static void EmitImportedClassSpline98(SceneAssets assets, SplineBuildStats stats, SplineAssetInfo asset,
-        List<Vector3> points, bool[]? preserveHeight, float lift, bool conform, CorridorScan? corridor, TrackNetwork? network)
+        List<Vector3> points, bool[]? preserveHeight, float lift, bool conform, CorridorScan? corridor,
+        TrackNetwork? network, bool openStart = true, bool openEnd = true)
     {
         Vector3[] chain = points.ToArray();
         var arc = new float[chain.Length];
@@ -63,7 +64,8 @@ public static partial class SplineBuilder
         var body = ImportedSplineModule(assets, asset, "body");
         if (asset.RigidLegacyRoad98 || asset.RigidLegacyOther98)
         {
-            EmitRigidLegacySpline98(assets, stats, asset, body.Meshes, chain, arc, preserveHeight, conform);
+            EmitRigidLegacySpline98(assets, stats, asset, body.Meshes, chain, arc, preserveHeight, conform,
+                openStart, openEnd);
             return;
         }
         var start = ImportedSplineModule(assets, asset, "initiator");
@@ -109,7 +111,8 @@ public static partial class SplineBuilder
     }
 
     private static void EmitRigidLegacySpline98(SceneAssets assets, SplineBuildStats stats, SplineAssetInfo asset,
-        List<SplineAssetMeshInfo> body, Vector3[] samples, float[] arc, bool[]? preserveHeight, bool conform)
+        List<SplineAssetMeshInfo> body, Vector3[] samples, float[] arc, bool[]? preserveHeight, bool conform,
+        bool openStart, bool openEnd)
     {
         if (body.Count == 0) return;
         float length = arc[^1];
@@ -126,31 +129,41 @@ public static partial class SplineBuilder
             Vector3 direction = next - position;
             if (direction.LengthSquared > 1e-8f)
             {
-                Matrix4 frame = Orient(direction.Normalized());
-                foreach (var piece in body)
-                {
-                    MeshData source = assets.Meshes[piece.MeshId];
-                    var (vertices, indices) = stats.BentBucket(source.MaterialId, position);
-                    uint first = (uint)(vertices.Count / MeshData.VertexStrideFloats);
-                    var words = source.Vertices;
-                    for (int at = 0; at < words.Length; at += MeshData.VertexStrideFloats)
-                    {
-                        Vector3 local = new(words[at], words[at + 1], words[at + 2] * scale);
-                        Vector3 world = position + Vector3.TransformVector(local, frame);
-                        Vector3 normal = new(words[at + 3], words[at + 4], words[at + 5] / scale);
-                        normal = Vector3.TransformVector(normal, frame);
-                        if (normal.LengthSquared > 0f) normal.Normalize();
-                        vertices.Add(world.X); vertices.Add(world.Y); vertices.Add(world.Z);
-                        vertices.Add(normal.X); vertices.Add(normal.Y); vertices.Add(normal.Z);
-                        vertices.Add(words[at + 6]); vertices.Add(words[at + 7]);
-                    }
-                    foreach (uint index in source.Indices) indices.Add(first + index);
-                    if (UsesClassicRigidCatenary98(asset)) stats.WirePieces++;
-                    else if (asset.RigidLegacyOther98) stats.OtherPieces++;
-                    else stats.RoadPieces++;
-                }
+                Emit(body, position, direction, scale);
+                // TrackSpec 0x5b4b34 and 0x5b4a28 keep the cap source scale and aim into the end cell.
+                if (cell == 0 && openStart && asset.Roles.ContainsKey("initiator"))
+                    Emit(ImportedSplineModule(assets, asset, "initiator").Meshes, position, direction, 1f);
+                if (cell == count - 1 && openEnd && asset.Roles.ContainsKey("terminator"))
+                    Emit(ImportedSplineModule(assets, asset, "terminator").Meshes, next, -direction, 1f);
             }
             position = next;
+        }
+
+        void Emit(List<SplineAssetMeshInfo> parts, Vector3 seat, Vector3 direction, float longitudinalScale)
+        {
+            Matrix4 frame = Orient(direction.Normalized());
+            foreach (var piece in parts)
+            {
+                MeshData source = assets.Meshes[piece.MeshId];
+                var (vertices, indices) = stats.BentBucket(source.MaterialId, seat);
+                uint first = (uint)(vertices.Count / MeshData.VertexStrideFloats);
+                var words = source.Vertices;
+                for (int at = 0; at < words.Length; at += MeshData.VertexStrideFloats)
+                {
+                    Vector3 local = new(words[at], words[at + 1], words[at + 2] * longitudinalScale);
+                    Vector3 world = seat + Vector3.TransformVector(local, frame);
+                    Vector3 normal = new(words[at + 3], words[at + 4], words[at + 5] / longitudinalScale);
+                    normal = Vector3.TransformVector(normal, frame);
+                    if (normal.LengthSquared > 0f) normal.Normalize();
+                    vertices.Add(world.X); vertices.Add(world.Y); vertices.Add(world.Z);
+                    vertices.Add(normal.X); vertices.Add(normal.Y); vertices.Add(normal.Z);
+                    vertices.Add(words[at + 6]); vertices.Add(words[at + 7]);
+                }
+                foreach (uint index in source.Indices) indices.Add(first + index);
+                if (UsesClassicRigidCatenary98(asset)) stats.WirePieces++;
+                else if (asset.RigidLegacyOther98) stats.OtherPieces++;
+                else stats.RoadPieces++;
+            }
         }
 
         Vector3 SampleSeat(float distance)

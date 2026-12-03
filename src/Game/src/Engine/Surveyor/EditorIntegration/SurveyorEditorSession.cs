@@ -1182,7 +1182,7 @@ public SurveyorLocalContent18.Registration SaveAs18(SurveyorLocalContent18 actua
             else
             {
                 using (trace is not null ? new LoadTiming(trace + " fit inputs") : null)
-                    terrain.BindSource21(source21);
+                    terrain.BindSource21(source21, ReadRotaryTerrainCuts98());
             }
             using (trace is not null ? new LoadTiming(trace + " terrain and scene") : null)
                 _scene.Publish(_layers.ExistingDocument(), source21, keepCommittedTerrain: splineDragPreview);

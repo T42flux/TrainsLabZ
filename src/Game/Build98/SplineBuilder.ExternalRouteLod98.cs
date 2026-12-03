@@ -8,7 +8,7 @@ public static partial class SplineBuilder
     internal static IReadOnlyList<ExternalSplineLodModule98> BuildExternalRouteLod98(SceneAssets assets)
     {
         var context = assets.ExternalSplineLod98 ?? throw new InvalidDataException("Missing verified external spline LOD catalogue.");
-        var required = context.Styles.Values.Where(style => !style.IsLocalDistanceLod98).Select(style => style.WireKuid).ToArray();
+        var required = context.Styles.Where(style => !style.Value.IsLocalDistanceLod98).Select(style => style.Key).ToArray();
         if (required.Length == 0 && (assets.AuthoredRoute is not { } route ||
             !route.Links.Values.Any(link => context.Styles.ContainsKey(link.Kuid))))
             return Array.Empty<ExternalSplineLodModule98>();
@@ -72,15 +72,17 @@ public static partial class SplineBuilder
         var curve = state.Curve ?? throw new InvalidDataException("External LOD source link has no native curve.");
         if (!(state.TraversalLength > 0f) || !float.IsFinite(state.TraversalLength) || !(curve.Length > 0f))
             throw new InvalidDataException("External LOD source link has an invalid native length.");
-        // Fit the source module period over this link using the rounded
-        // repeat convention from ANG1 0x1a5950. The live seam check uses
-        // the original owner to compare the generated module boundaries.
-        int count = Math.Max(1, checked((int)(state.TraversalLength / asset.ModuleLength + .5f)));
+        // TrackStretch 0x606a2c fits the legacy cells with a floor count. The modern LOD
+        // projector at 0x1a5950 uses the rounded repeat convention.
+        bool legacy = asset.LegacyUnitDistance98.HasValue;
+        int count = Math.Max(1, checked((int)(state.TraversalLength / asset.ModuleLength + (legacy ? 0f : .5f))));
         float pitch = curve.Length / count;
         var parts = asset.Leaves.Values.SelectMany(leaf => leaf.Parts.Select(part => (leaf, part)))
             .DistinctBy(pair => pair.part.MeshId).ToArray();
-        float floorThreshold = asset.SourceTrack.TryGetProperty("adjust-height-to-ground-threshold", out var threshold)
+        float floorThreshold = !legacy && asset.SourceTrack.TryGetProperty("adjust-height-to-ground-threshold", out var threshold)
             ? threshold[0].GetSingle() : float.MinValue;
+        var unit = legacy ? asset.Leaves[asset.Tree.Low!.Mesh!] : null;
+        float unitScale = state.TraversalLength / count / asset.ModuleLength;
 
         for (int i = 0; i < count; i++)
         {
@@ -92,6 +94,17 @@ public static partial class SplineBuilder
             foreach (var (leaf, part) in parts)
             {
                 MeshData shape = asset.Meshes[part.MeshId];
+                if (ReferenceEquals(leaf, unit))
+                {
+                    // MeshReducingTrackObject 0x5b179c aims along the 3D chord and uses the
+                    // fitted planar length for its longitudinal scale.
+                    var chord = to - from;
+                    if (!(chord.LengthSquared > 0f))
+                        throw new InvalidDataException("Legacy unit-mesh cell has coincident endpoints.");
+                    var model = Matrix4.CreateScale(1f, 1f, unitScale) * Orient(chord.Normalized()) * Matrix4.CreateTranslation(from);
+                    projected.Add(part.MeshId, new(shape, null, model));
+                    continue;
+                }
                 Matrix4 bind = ExternalSplineLodDraw98.RigidModel(leaf, part, Matrix4.Identity);
                 float[] geometry = new float[shape.Vertices.Length];
                 var originalTangents = asset.BumpMaterials.GetValueOrDefault(part.MeshId)?.Tangents;
@@ -156,9 +169,10 @@ public sealed partial class Renderer
     private Vector3 _externalLodEye98;
     private long _externalLodSample98;
 
-    private void DrawExternalRouteLod98(Scene scene, Vector3 eye, Frustum frustum, bool debugFlat,
+    private void DrawExternalRouteLod98(Scene scene, Camera camera, Frustum frustum, bool debugFlat,
         NativeWorldSettings? settings)
     {
+        Vector3 eye = camera.Position;
         var externalDraw = scene.SurveyorExternalSplineLod98 ?? scene.ExternalSplineLodDraw;
         if (externalDraw is null && scene.HighlandProceduralDraw98 is null)
         {
@@ -173,7 +187,8 @@ public sealed partial class Renderer
         _externalLodEye98 = eye;
         _externalLodSample98 = now;
         // The port exposes low, medium and high discrete Track Detail settings.
-        var view = ExternalSplineLodView98.FromObserver(eye, 0, TrackDetail94 * .5f, speed);
+        var view = ExternalSplineLodView98.FromObserver(eye, 0, TrackDetail94 * .5f, speed)
+            with { LegacyCameraView98 = camera.ViewMatrix };
         if (externalDraw is { } draw && scene.Assets.ExternalSplineLod98 is { } lod)
         {
             var climate = lod.Climate;

@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
+using OpenTK.Mathematics;
 
 namespace TrainzLab.Assets;
 
@@ -36,7 +37,8 @@ internal static class ClassicStaticIm98
 
     internal static Part[] ReadBounded(ReadOnlyMemory<byte> original, string memberName, int meshBudget, CancellationToken cancellation,
         List<Attachment>? lampAttachments = null, bool allowTangents = false, List<ClassicRigidImSkeleton98.Bone>? bones = null,
-        bool retainProgressive = false, List<ReadOnlyMemory<byte>>? legacyInfluences = null)
+        bool retainProgressive = false, List<ReadOnlyMemory<byte>>? legacyInfluences = null, bool allowEmptyPrimitive = false, int attachmentLimit = 64,
+        bool allowZeroAreaInvalidNormals = false)
     {
         cancellation.ThrowIfCancellationRequested();
         var header = original.Span;
@@ -61,10 +63,10 @@ internal static class ClassicStaticIm98
                     break;
                 case "CHNK" when parts.Count < MaximumParts:
                     parts.Add(ReadPart(section.Body, memberName, ref packedGeometryBytes, meshBudget, cancellation,
-                        allowTangents, bones is not null, legacyInfluences is not null));
+                        allowTangents, bones is not null, legacyInfluences is not null, allowEmptyPrimitive, allowZeroAreaInvalidNormals));
                     break;
                 case "ATCH" when lampAttachments is not null && !lampsRead:
-                    ReadLampAttachments(section.Body.Span, memberName, lampAttachments);
+                    ReadLampAttachments(section.Body.Span, memberName, lampAttachments, attachmentLimit);
                     lampsRead = true;
                     break;
                 case "SKEL" when bones is { Count: 0 }:
@@ -92,12 +94,44 @@ internal static class ClassicStaticIm98
         }
         if (legacyInfluences is not null && rigidInfo != (legacyInfluences.Count == 1))
             throw Invalid(memberName, "INFO rigid declaration and INFL bank disagree");
+        if (allowEmptyPrimitive && parts.Any(part => part.Indices.Length == 0))
+            OmitEmptyPrimitives(parts, memberName, cancellation);
         if (parts.Count == 0) throw Invalid(memberName, "No drawable IM parts");
         return parts.ToArray();
     }
 
+    private static void OmitEmptyPrimitives(List<Part> parts, string name, CancellationToken cancellation)
+    {
+        Vector3 min = new(float.PositiveInfinity);
+        Vector3 max = new(float.NegativeInfinity);
+        foreach (var part in parts.Where(part => part.Indices.Length != 0))
+        {
+            cancellation.ThrowIfCancellationRequested();
+            for (int i = 0; i < part.Vertices.Length; i += VertexWidth)
+            {
+                Vector3 p = new(part.Vertices[i], part.Vertices[i + 1], part.Vertices[i + 2]);
+                min = Vector3.ComponentMin(min, p);
+                max = Vector3.ComponentMax(max, p);
+            }
+        }
+
+        if (float.IsPositiveInfinity(min.X)) throw Invalid(name, "No drawable IM parts");
+        foreach (var part in parts.Where(part => part.Indices.Length == 0))
+        {
+            cancellation.ThrowIfCancellationRequested();
+            for (int i = 0; i < part.Vertices.Length; i += VertexWidth)
+                if (part.Vertices[i] < min.X || part.Vertices[i] > max.X ||
+                    part.Vertices[i + 1] < min.Y || part.Vertices[i + 1] > max.Y ||
+                    part.Vertices[i + 2] < min.Z || part.Vertices[i + 2] > max.Z)
+                    throw Invalid(name, "Empty GEOM section changes the drawable mesh bounds");
+        }
+        // Keep the source IM. The original indexed draw submits zero indices for these sections.
+        parts.RemoveAll(part => part.Indices.Length == 0);
+    }
+
     private static Part ReadPart(ReadOnlyMemory<byte> part, string name, ref long packedBytes, int meshBudget,
-        CancellationToken cancellation, bool allowTangents, bool allowParent, bool allowRigidInfluences)
+        CancellationToken cancellation, bool allowTangents, bool allowParent, bool allowRigidInfluences,
+        bool allowEmptyPrimitive, bool allowZeroAreaInvalidNormals)
     {
         var header = part.Span;
         if (header.Length < 8) throw Invalid(name, "Truncated CHNK header");
@@ -122,7 +156,9 @@ internal static class ClassicStaticIm98
         }
         if (material.IsEmpty || geometry.IsEmpty) throw Invalid(name, "CHNK requires one MATL and one GEOM section");
         var (vertices, indices, tangents, parent, rigidInfluence) = ReadGeometry(geometry.Span, name, ref packedBytes,
-            meshBudget, cancellation, allowTangents, allowParent, allowRigidInfluences);
+            meshBudget, cancellation, allowTangents, allowParent, allowRigidInfluences, allowEmptyPrimitive, allowZeroAreaInvalidNormals);
+        if (indices.Length == 0)
+            ClassicSourceSceneryMaterials98.RequireEmptyPrimitiveMaterial(material.Span, name);
         if (!neighbors.IsEmpty) CheckNeighborTable(neighbors.Span, indices.Length, name);
         return new(id, material, vertices, indices) { Tangents = tangents, Parent = parent, RigidInfluence = rigidInfluence };
     }
@@ -139,7 +175,7 @@ internal static class ClassicStaticIm98
 
     private static (float[] Vertices, uint[] Indices, float[]? Tangents, string? Parent, bool RigidInfluence) ReadGeometry(
         ReadOnlySpan<byte> data, string name, ref long packedBytes, int meshBudget, CancellationToken cancellation,
-        bool allowTangents, bool allowParent, bool allowRigidInfluences)
+        bool allowTangents, bool allowParent, bool allowRigidInfluences, bool allowEmptyPrimitive, bool allowZeroAreaInvalidNormals)
     {
         var reader = new Words(data, name);
         uint version = reader.Word();
@@ -148,7 +184,8 @@ internal static class ClassicStaticIm98
             throw Invalid(name, $"Unsupported GEOM version {version}");
         // Claude, 2 Dec 2026: the original GEOM loader (TrainzIndexedMeshDefinition::LoadChunk_GEOM, native 0x2b675c)
         // selects the primitive from flags & 0x1f; 0 and 4 are triangle lists. All original built-in meshes use 4.
-        if ((reader.Word() & 0x1f) is not (0 or 4)) throw Invalid(name, "Unsupported GEOM flags");
+        uint flags = reader.Word();
+        if ((flags & 0x1f) is not (0 or 4)) throw Invalid(name, "Unsupported GEOM flags");
         uint tangentFlag = version == 201 ? reader.Word() : 0;
         if (tangentFlag != 0 && (!allowTangents || tangentFlag != 1))
             throw Invalid(name, "GEOM vertex tangents require their own receiver");
@@ -171,7 +208,9 @@ internal static class ClassicStaticIm98
             parent = ClassicRigidImSkeleton98.Name(reader.Take((int)parentBytes), name);
         }
         long tangentBytes = tangentFlag * (long)vertexCount * 12;
-        if (vertexCount is 0 or > 65536 || indexCount == 0 || indexCount != triangleIndices ||
+        bool emptyPrimitive = allowEmptyPrimitive && version == 200 && flags == 4 && triangles == 0 &&
+            indexCount == 0 && faceNormals == 0 && influenceCount == 0 && parentBytes == 0;
+        if (vertexCount is 0 or > 65536 || (indexCount == 0 && !emptyPrimitive) || indexCount != triangleIndices ||
             vertexCount * 32L + indexCount * 2L + faceNormals * 12L + tangentBytes != reader.Remaining)
             throw Invalid(name, "Inconsistent GEOM vertex, triangle, normal or tangent extent");
 
@@ -189,6 +228,12 @@ internal static class ClassicStaticIm98
             vertices[i + 6] = reader.FiniteFloat();
             vertices[i + 7] = reader.FiniteFloat();
         }
+        if (emptyPrimitive)
+        {
+            // An empty primitive has no referenced normals. Only its positions can affect the drawn bank's bounds.
+            reader.Skip((int)vertexCount * 12);
+            return (vertices, indices, null, null, false);
+        }
         for (int i = 0; i < indices.Length; i++)
         {
             if ((i & 0x7fff) == 0) cancellation.ThrowIfCancellationRequested();
@@ -196,10 +241,18 @@ internal static class ClassicStaticIm98
             if (index >= vertexCount) throw Invalid(name, "GEOM index out of range");
             indices[i] = index;
         }
+        List<int>? invalidNormals = null;
         for (int i = 0; i < vertices.Length; i += VertexWidth)
         {
             if ((i & 0x7fff) == 0) cancellation.ThrowIfCancellationRequested();
-            float x = reader.FiniteFloat(), y = reader.FiniteFloat(), z = reader.FiniteFloat();
+            float x = reader.Float(), y = reader.Float(), z = reader.Float();
+            if (!float.IsFinite(x) || !float.IsFinite(y) || !float.IsFinite(z))
+            {
+                if (!allowZeroAreaInvalidNormals || tangentBytes != 0 || influenceCount != 0 ||
+                    !float.IsNaN(x) || !float.IsNaN(y) || !float.IsNaN(z))
+                    throw Invalid(name, "Nonfinite IM number");
+                (invalidNormals ??= []).Add(i / VertexWidth);
+            }
             vertices[i + 3] = x;
             vertices[i + 4] = z;
             vertices[i + 5] = -y;
@@ -216,14 +269,67 @@ internal static class ClassicStaticIm98
                 tangents[i + 1] = z;
                 tangents[i + 2] = -y;
             }
+        if (invalidNormals is not null)
+            (vertices, indices) = OmitZeroAreaInvalidNormals(name, vertices, indices, invalidNormals);
         return (vertices, indices, tangents, parent, influenceCount == 1);
     }
 
-    private static void ReadLampAttachments(ReadOnlySpan<byte> data, string name, List<Attachment> target)
+    private static (float[] Vertices, uint[] Indices) OmitZeroAreaInvalidNormals(string name, float[] vertices,
+        uint[] indices, List<int> invalidNormals)
+    {
+        var omitted = new HashSet<uint>(invalidNormals.Select(index => (uint)index));
+        var keptIndices = new List<uint>(indices.Length);
+        for (int index = 0; index < indices.Length; index += 3)
+        {
+            uint a = indices[index], b = indices[index + 1], c = indices[index + 2];
+            if (!omitted.Contains(a) && !omitted.Contains(b) && !omitted.Contains(c))
+            {
+                keptIndices.Add(a);
+                keptIndices.Add(b);
+                keptIndices.Add(c);
+                continue;
+            }
+            int ia = (int)a * VertexWidth, ib = (int)b * VertexWidth, ic = (int)c * VertexWidth;
+            double ux = (double)vertices[ib] - vertices[ia], vx = (double)vertices[ic] - vertices[ia];
+            double uy = (double)vertices[ib + 1] - vertices[ia + 1], vy = (double)vertices[ic + 1] - vertices[ia + 1];
+            double uz = (double)vertices[ib + 2] - vertices[ia + 2], vz = (double)vertices[ic + 2] - vertices[ia + 2];
+            if (uy * vz != uz * vy || uz * vx != ux * vz || ux * vy != uy * vx)
+                throw Invalid(name, "Nonfinite normals on a drawable IM triangle");
+        }
+        if (keptIndices.Count == 0)
+            throw Invalid(name, "Nonfinite normals on an empty IM part");
+        var remap = new uint[vertices.Length / VertexWidth];
+        var keptVertices = new float[vertices.Length - invalidNormals.Count * VertexWidth];
+        var minimum = new float[] { float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity };
+        var maximum = new float[] { float.NegativeInfinity, float.NegativeInfinity, float.NegativeInfinity };
+        int cursor = 0;
+        for (uint vertex = 0; vertex < remap.Length; ++vertex)
+        {
+            if (omitted.Contains(vertex)) continue;
+            int start = (int)vertex * VertexWidth;
+            remap[vertex] = (uint)(cursor / VertexWidth);
+            vertices.AsSpan(start, VertexWidth).CopyTo(keptVertices.AsSpan(cursor));
+            for (int axis = 0; axis < 3; ++axis)
+            {
+                minimum[axis] = MathF.Min(minimum[axis], vertices[start + axis]);
+                maximum[axis] = MathF.Max(maximum[axis], vertices[start + axis]);
+            }
+            cursor += VertexWidth;
+        }
+        foreach (int vertex in invalidNormals)
+            for (int axis = 0; axis < 3; ++axis)
+                if (vertices[vertex * VertexWidth + axis] < minimum[axis] ||
+                    vertices[vertex * VertexWidth + axis] > maximum[axis])
+                    throw Invalid(name, "Nonfinite normals change the drawable IM bounds");
+        // The source remains byte-exact in the add-on. A collinear indexed primitive produces no fragments.
+        return (keptVertices, keptIndices.Select(index => remap[index]).ToArray());
+    }
+
+    private static void ReadLampAttachments(ReadOnlySpan<byte> data, string name, List<Attachment> target, int limit)
     {
         var reader = new Words(data, name);
         uint version = reader.Word(), count = reader.Word();
-        if (version != 100 || count > 64 - target.Count)
+        if (version != 100 || count > limit - target.Count)
             throw Invalid(name, "Unsupported signal lamp ATCH version or count");
         for (int i = 0; i < count; i++)
         {

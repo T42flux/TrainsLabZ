@@ -23,7 +23,10 @@ public static partial class ClassicSourceGroundTextures98
         string? DownloadStationId = null);
     internal sealed record Registration(int User, uint Content, uint Version, string Name, string Kind,
         string Folder, string Converted, string[] Dependencies);
-    private sealed record Image(int Width, int Height, byte[] Pixels, bool HasAlpha);
+    private sealed record Image(int Width, int Height, byte[] Pixels, bool HasAlpha)
+    {
+        internal string? AuthoredTile { get; init; }
+    }
 
     private static readonly UTF8Encoding Utf8 = new(false, true);
     // Claude, 2 Dec 2026: a licence that forbids payware use is not a payware claim (ClassicRightsText98).
@@ -283,8 +286,15 @@ public static partial class ClassicSourceGroundTextures98
     // The prepared add-on schema carries a white swatch for authored untextured materials.
     internal static byte[] PrepareSceneryTexture(Dictionary<string, byte[]> files, string? member,
         CancellationToken cancellation = default, bool reportMissingImages = false)
-        => EncodePng(member is null ? new Image(1, 1, [255, 255, 255, 255], false) :
-            ReadTexture(files, member, cancellation, reportMissingImages));
+        => PrepareSceneryTextureWithWrap98(files, member, cancellation, reportMissingImages, allowSceneryWrap: false).Png;
+
+    internal static (byte[] Png, string? Tile) PrepareSceneryTextureWithWrap98(Dictionary<string, byte[]> files,
+        string? member, CancellationToken cancellation, bool reportMissingImages, bool allowSceneryWrap)
+    {
+        var image = member is null ? new Image(1, 1, [255, 255, 255, 255], false) :
+            ReadTexture(files, member, cancellation, reportMissingImages, allowSceneryWrap: allowSceneryWrap);
+        return (EncodePng(image), image.AuthoredTile);
+    }
 
     private static byte[] EncodePng(Image image)
     {
@@ -295,7 +305,7 @@ public static partial class ClassicSourceGroundTextures98
     }
 
     private static Image ReadTexture(Dictionary<string, byte[]> files, string path, CancellationToken cancellation,
-        bool reportMissingImages = false, bool allowNoTiling = false)
+        bool reportMissingImages = false, bool allowNoTiling = false, bool allowSceneryWrap = false)
     {
         if (path.EndsWith(".texture", StringComparison.OrdinalIgnoreCase))
             return DecodeBakedTexture(path, files[path], cancellation);
@@ -312,9 +322,10 @@ public static partial class ClassicSourceGroundTextures98
             if (equals <= 0 || !settings.TryAdd(field[..equals].Trim(), field[(equals + 1)..].Trim().Trim('"')))
                 throw new InvalidDataException("Invalid or duplicate Classic texture declaration setting.");
         }
-        settings.Remove("Tile", out string? tile);
-        if (tile is not null && !tile.Equals("st", StringComparison.OrdinalIgnoreCase) &&
-            !(allowNoTiling && tile.Equals("none", StringComparison.OrdinalIgnoreCase)) ||
+        settings.Remove("Tile", out string? authoredTile);
+        string? tile = authoredTile?.ToLowerInvariant();
+        bool sceneryWrap = allowSceneryWrap && tile is ("none" or "s" or "t");
+        if (tile is not (null or "st") && !(allowNoTiling && tile == "none") && !sceneryWrap ||
             !settings.Remove("Primary", out string? color))
             throw new InvalidDataException("Classic ground texture requires a repeating primary image.");
         settings.Remove("Alpha", out var alpha);
@@ -338,7 +349,7 @@ public static partial class ClassicSourceGroundTextures98
                     7471 * mask.Pixels[offset + 2] + 32768) >> 16);
             image.Pixels[offset + 3] = masked ? (coverage >= 128 ? (byte)255 : (byte)0) : coverage;
         }
-        return image;
+        return sceneryWrap ? image with { AuthoredTile = tile } : image;
 
         Image Read(string binding)
         {

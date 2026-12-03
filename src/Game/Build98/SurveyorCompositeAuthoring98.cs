@@ -196,10 +196,32 @@ namespace TrainzLab.Engine.Surveyor.EditorIntegration
             return _compoundShapes98.GetValueOrDefault(key.ToString());
         }
 
+        private SurveyorNativeCoordinate SnapImportedRotary98(SurveyorNativeKuid key, SurveyorNativeCoordinate position)
+        {
+            if (_actualScene18.Assets.LocalAddons98.RigidCompounds98.GetValueOrDefault(key)?.Rotary?.CenterOnCell != true)
+                return position;
+            // ANG1 0x4d9cc4 defaults to 10 m. The mode-2 pose at 0x4cf940 floors the
+            // two local axes and adds half a cell before the native ground height query.
+            var (sectorX, x) = Center(position.SectorX, position.X);
+            var (sectorY, y) = Center(position.SectorY, position.Y);
+            uint sector = (ushort)sectorX | ((uint)(ushort)sectorY << 16);
+            if (!_terrainScene.Current.NativeBoards.TryGetValue(sector, out var board))
+                throw new InvalidOperationException("The snapped rotary turntable has no loaded ground board.");
+            return SurveyorNativeCoordinate.FromLocal(sectorX, sectorY, x, y, board.Height(x, y));
+
+            static (short Sector, float Local) Center(short sector, float local)
+            {
+                float center = MathF.Floor(local / 10f) * 10f + 5f;
+                int offset = (int)MathF.Floor(center / 720f);
+                return (checked((short)(sector + offset)), center - offset * 720f);
+            }
+        }
+
         private SurveyorEditorActor CreateCompound98(bool session, SurveyorNativeKuid key,
             SurveyorS1Resource resource, SurveyorCompositeShape98 shape, SurveyorNativeCoordinate position,
             uint requestedYaw, byte layer)
         {
+            position = SnapImportedRotary98(key, position);
             uint yaw = resource.SnapYaw(requestedYaw);
             var plan = shape.Place(shape.PlacementArchive, position, yaw);
             string? name = shape.Kind == "industry" ? NextIndustryName98(shape) : null;
@@ -282,6 +304,7 @@ namespace TrainzLab.Engine.Surveyor.EditorIntegration
             SurveyorNativeCoordinate position, uint? requestedYaw, uint? heightOffset = null)
         {
             var shape = CompoundShape98(current.Asset) ?? throw new NotSupportedException("No original attached object layout.");
+            position = SnapImportedRotary98(current.Asset, position);
             uint yaw = requestedYaw is uint angle ? _resources.Resolve(current.Asset).SnapYaw(angle) : current.YawBits;
             if (position == current.Position && yaw == current.YawBits &&
                 (heightOffset is null || heightOffset.Value == current.Rotation2Bits)) return;

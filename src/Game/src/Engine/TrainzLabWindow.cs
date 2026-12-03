@@ -1615,7 +1615,12 @@ public sealed partial class TrainzLabWindow : GameWindow
             GslRouteObject obj = group.Object;
             bool changed = !_lastCrossing.TryGetValue(group.Key, out bool was) ||
                 was != group.Closed;
-            bool hasBell = _gslHost.InProcessRegistry83?.SilentCrossings98.Contains(obj.VmKey) != true;
+            var registry = _gslHost.InProcessRegistry83;
+            bool hasBell = registry?.SilentCrossings98.Contains(obj.VmKey) != true;
+#if TRAINZLAB_SURVEYOR_90S1
+            var bell = registry?.LegacyCrossingBells98.GetValueOrDefault(obj.VmKey);
+            hasBell |= bell is not null;
+#endif
             if (hasBell && group.Closed && !_crossingLoops.Contains(group.Key) &&
                 _crossingLoops.Count >= MaxCrossingBellLoops)
             {
@@ -1626,13 +1631,27 @@ public sealed partial class TrainzLabWindow : GameWindow
             }
             if (hasBell && group.Closed && _crossingLoops.Add(group.Key))
             {
-                string? id = _audio?.ResolveCrossing(obj.Kuid) ??
-                    _audio?.Resolve("crossing_bell");
-                _audio?.Play(id, obj.Position, 1f, loop: true,
-                    instanceKey: "crossing:" + group.Key,
-                    voiceClass: AudioEngine.VoiceClass.Critical);
-                _crossingBells.Add((obj.Kuid, group.Key, _clock, true));
-                Console.WriteLine($"crossing-audio: start {group.Key}");
+#if TRAINZLAB_SURVEYOR_90S1
+                if (bell is not null)
+                {
+                    if (_audio is { Enabled: true } &&
+                        !PlayLegacyCrossingBell98(_audio, bell, obj.Position, "crossing:" + group.Key))
+                        _crossingLoops.Remove(group.Key);
+                }
+                else
+#endif
+                {
+                    string? id = _audio?.ResolveCrossing(obj.Kuid) ??
+                        _audio?.Resolve("crossing_bell");
+                    _audio?.Play(id, obj.Position, 1f, loop: true,
+                        instanceKey: "crossing:" + group.Key,
+                        voiceClass: AudioEngine.VoiceClass.Critical);
+                }
+                if (_crossingLoops.Contains(group.Key))
+                {
+                    _crossingBells.Add((obj.Kuid, group.Key, _clock, true));
+                    Console.WriteLine($"crossing-audio: start {group.Key}");
+                }
             }
             if (changed)
                 Console.WriteLine($"vm-crossing: {group.Key} " +
@@ -1642,6 +1661,29 @@ public sealed partial class TrainzLabWindow : GameWindow
         if (_crossingBells.Count > 64)
             _crossingBells.RemoveRange(0, _crossingBells.Count - 64);
     }
+
+#if TRAINZLAB_SURVEYOR_90S1
+    private static bool PlayLegacyCrossingBell98(AudioEngine audio, LegacyCrossingBell98 bell, Vector3 position, string tag)
+    {
+        if (audio.Resolve(bell.Id) is null)
+        {
+            byte[]? bytes = null;
+            try
+            {
+                bytes = PreparedLocalVehicleStore98.Read(bell.Path, 16 * 1024 * 1024, bell.Sha256);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+            {
+                audio.Stub(bell.Id, "imported crossing recording differs from its package: " + error.Message);
+                return true;
+            }
+            audio.RegisterLocalScenerySample98(bell.Id, bytes);
+            if (audio.Resolve(bell.Id) is null) return true;
+        }
+        return audio.PlayDrivingLoop(bell.Id, tag, position, 1f, referenceDistance: bell.Reference,
+            maxDistance: bell.Maximum, voiceClass: AudioEngine.VoiceClass.Critical);
+    }
+#endif
 
     /// <summary>Signals ship no audio in the archives: the first decided
     /// aspect per asset registers one explicit stub (never silent).</summary>

@@ -1859,8 +1859,17 @@ public static partial class SplineBuilder
                     throw new InvalidDataException($"Rigid spline handle {link.Handle} has different native endpoints.");
                 points.Reverse();
             }
+            bool openStart = true, openEnd = true;
+            if (asset.Roles.ContainsKey("initiator") || asset.Roles.ContainsKey("terminator"))
+            {
+                if (assets.AuthoredRoute is not { } route || !route.Links.TryGetValue(link.Handle, out var native) ||
+                    native.Kuid != link.Kuid || native.Start != link.KnotA || native.End != link.KnotB)
+                    throw new InvalidDataException($"Rigid spline handle {link.Handle} has no native endpoint ownership.");
+                openStart = !HasOtherSplineNeighbour98(route, native.Start, link.Handle);
+                openEnd = !HasOtherSplineNeighbour98(route, native.End, link.Handle);
+            }
             // ANG1 TrackStretch seats cells over each native span, including spans joined at a shared knot.
-            EmitImportedClassSpline98(assets, stats, asset, points, null, 0f, false, null, null);
+            EmitImportedClassSpline98(assets, stats, asset, points, null, 0f, false, null, null, openStart, openEnd);
         }
     }
 
@@ -1888,24 +1897,25 @@ public static partial class SplineBuilder
             if (forward == backward) continue;
             bool hasExactOwner = route is not null && route.Links.TryGetValue(link.Handle, out var native) &&
                 native.Kuid == link.Kuid && native.Start == link.KnotA && native.End == link.KnotB;
-            bool? before = hasExactOwner ? HasNeighbour((uint)link.KnotA, link.Handle) : null;
-            bool? after = hasExactOwner ? HasNeighbour((uint)link.KnotB, link.Handle) : null;
+            bool? before = hasExactOwner ? HasOtherSplineNeighbour98(route!, (uint)link.KnotA, link.Handle) : null;
+            bool? after = hasExactOwner ? HasOtherSplineNeighbour98(route!, (uint)link.KnotB, link.Handle) : null;
             Add((link.Kuid, path[0], path[1]), new(forward, forward ? before : after));
             Add((link.Kuid, path[^1], path[^2]), new(backward, backward ? before : after));
         }
         return ends;
 
-        bool HasNeighbour(uint knotId, uint handle) =>
-            route!.Knots.TryGetValue(knotId, out var knot) && knot.Handles.Contains(handle) &&
-            NativeJunctionController.SelectExit(knot, knot.SelectedBranch, handle) is uint selected &&
-            route.Links.TryGetValue(selected, out var neighbour) &&
-            (neighbour.Start == knotId || neighbour.End == knotId);
 
         void Add((string, int, int) key, OtherSplineSourceEnd98 end)
         {
             if (!ends.TryAdd(key, end) && ends[key] != end) ends[key] = null;
         }
     }
+
+    private static bool HasOtherSplineNeighbour98(AuthoredRouteData route, uint knotId, uint handle) =>
+        route.Knots.TryGetValue(knotId, out var knot) && knot.Handles.Contains(handle) &&
+        NativeJunctionController.SelectExit(knot, knot.SelectedBranch, handle) is uint selected &&
+        route.Links.TryGetValue(selected, out var neighbour) &&
+        (neighbour.Start == knotId || neighbour.End == knotId);
 
     private static bool LegacyOtherSplineReversed98(List<LinkHandle> handles, string style, List<Vector3> path)
     {

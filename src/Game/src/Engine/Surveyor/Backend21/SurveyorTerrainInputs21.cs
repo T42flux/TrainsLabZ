@@ -29,6 +29,7 @@ public sealed class SurveyorTerrainInputs21
     internal IReadOnlyDictionary<uint,(Vector3 A,Vector3 B)[]> RailsByHandle98 { get; }
     public IReadOnlyList<SurveyorTunnelPath21> Tunnels{get;}
     public IReadOnlyList<TurntableRecord> Pits{get;}
+    internal IReadOnlyList<LocalRotaryTurntable98.Cut> RotaryCuts98 { get; }
     internal int ReusedPaths98 { get; }
     internal bool ReusedCpuSnapshot98 { get; }
 
@@ -36,9 +37,11 @@ public sealed class SurveyorTerrainInputs21
         : this(actual,source,snapshot,retainedTables,null) { }
 
     internal SurveyorTerrainInputs21(SceneAssets actual,SurveyorSourcePacket20 source,SurveyorTerrainSnapshot snapshot,
-        IReadOnlyList<TurntableRecord> retainedTables,SurveyorTerrainInputs21? editorBasis)
+        IReadOnlyList<TurntableRecord> retainedTables,SurveyorTerrainInputs21? editorBasis,
+        IReadOnlyList<LocalRotaryTurntable98.Cut>? rotaryCuts = null)
     {
         Assets=actual;Source=source;Snapshot=snapshot;Pits=retainedTables.ToArray();
+        RotaryCuts98 = rotaryCuts?.ToArray() ?? [];
         bool sameSnapshot = editorBasis is not null && ReferenceEquals(actual,editorBasis.Assets) &&
             ReferenceEquals(snapshot,editorBasis.Snapshot) && source.TerrainSha256 == editorBasis.Source.TerrainSha256;
         ReusedCpuSnapshot98 = sameSnapshot;
@@ -175,6 +178,15 @@ public sealed class SurveyorTerrainInputs21
                 if(asset.SourceType.Equals("Tunnels",StringComparison.OrdinalIgnoreCase))foreach(var mesh in SplineBuilder.MainModule(Assets,asset)){writer.Write(mesh.MeshId);var data=Assets.Meshes[mesh.MeshId];foreach(float value in new[]{data.AabbMin.X,data.AabbMin.Y,data.AabbMin.Z,data.AabbMax.X,data.AabbMax.Y,data.AabbMax.Z})writer.Write(value);}
             }
             foreach(var table in Pits){writer.Write(table.DeckHandle);writer.Write(table.Pivot.X);writer.Write(table.Pivot.Y);writer.Write(table.Pivot.Z);writer.Write(table.RingRadiusM);}
+            foreach (var cut in RotaryCuts98)
+            {
+                writer.Write(cut.Owner.Member);
+                writer.Write(cut.Owner.Id);
+                writer.Write(cut.MinX);
+                writer.Write(cut.MaxX);
+                writer.Write(cut.MinZ);
+                writer.Write(cut.MaxZ);
+            }
         }
         return Convert.ToHexString(SHA256.HashData(bytes.ToArray())).ToLowerInvariant();
     }

@@ -24,9 +24,16 @@ public sealed class NativeEditedSoundSource93
         using var document=JsonDocument.Parse(originalCatalogue);var root=document.RootElement;
         if(root.GetProperty("schema").GetString()!="original-placed-sound-scripts/1")throw new InvalidDataException("Unknown original sound catalogue schema.");
         var assets=root.GetProperty("assets");var native=new Dictionary<NativeDomainKey93,NativeEditedSoundOwner93>();var owners=new Dictionary<string,NativeEditedSoundOwner93>(StringComparer.Ordinal);
-        void Add(NativeDomainKey93 key,string ownerKey,NativeObsProjected93 projected,string kuid)
+        void Add(NativeDomainKey93 key,string ownerKey,NativeObsProjected93 projected,string kuid, float[]? attachment = null)
         {
-            var owner=new NativeEditedSoundOwner93(key,ownerKey,kuid,projected.RenderPosition,Array.AsReadOnly(projected.PlacementIndices.ToArray()),projected.Hidden);
+            var position = projected.RenderPosition;
+            if (attachment is not null)
+            {
+                var local = new Vector3(attachment[0], attachment[1], attachment[2]);
+                var yaw = Matrix4.CreateRotationY(MathHelper.DegreesToRadians(projected.RenderYawDegrees));
+                position += Vector3.TransformVector(local, yaw);
+            }
+            var owner=new NativeEditedSoundOwner93(key,ownerKey,kuid,position,Array.AsReadOnly(projected.PlacementIndices.ToArray()),projected.Hidden);
             if(!native.TryAdd(key,owner)||!owners.TryAdd(ownerKey,owner))throw new InvalidDataException("Duplicate current logical native sound receiver.");
         }
         foreach(var row in root.GetProperty("placements").GetProperty(mapId).EnumerateArray())
@@ -45,12 +52,16 @@ public sealed class NativeEditedSoundSource93
         foreach(var pair in plan.Scenery.Actors)
         {
             if(native.ContainsKey(pair.Key))continue;string kuid=NativeDomainBytes93.Kuid(pair.Value.Actor.Resource);
+            float[]? attachment = null;
             if (!assets.TryGetProperty(kuid, out var asset))
             {
 #if TRAINZLAB_SURVEYOR_90S1
                 // Claude, 2 Dec 2026: an imported Classic scenery SoundScript (LocalScenerySounds98).
-                if (sceneAssets is not null && LocalScenerySounds98.TryDefinition(sceneAssets, kuid, out var local98))
-                    asset = local98;
+                if (sceneAssets is not null && sceneAssets.LocalAddons98.Sounds98.TryGetValue(kuid, out var local98))
+                {
+                    asset = local98.Definition;
+                    attachment = local98.AttachmentPosition;
+                }
                 else
                 {
                     if (sceneAssets is null || kuid != InstalledBrickSound98.Kuid ||
@@ -65,7 +76,7 @@ public sealed class NativeEditedSoundSource93
 #endif
             }
             if (asset.GetProperty("kind").GetString() == "mocrossing") continue;
-            Add(pair.Key,"native-source:"+pair.Key,pair.Value,kuid);
+            Add(pair.Key,"native-source:"+pair.Key,pair.Value,kuid,attachment);
         }
         var aliases=new Dictionary<string,string>(StringComparer.Ordinal);
         foreach(var pair in plan.Scenery.ActorAliases)if(native.TryGetValue(pair.Value,out var owner))aliases.Add(pair.Key,owner.Key);

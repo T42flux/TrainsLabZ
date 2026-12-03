@@ -119,6 +119,14 @@ public static partial class AssetLoader
             files[index++] = file;
         }
 
+        bool autoName = row.TryGetProperty("autoname", out var autoNameValue);
+        bool hasName = row.TryGetProperty("nameEffect", out var nameEffect);
+        if ((autoName || hasName) && (signal is not null || row.TryGetProperty("speedMps", out _) ||
+            row.TryGetProperty("junctionPartsPerMode", out _) ||
+            autoName && autoNameValue.ValueKind != JsonValueKind.True))
+            throw new InvalidDataException("A local passive name needs an ordinary Track Object and a Boolean automatic naming flag.");
+        var worldName = hasName ? TracksideWorldName98.ReadPassive(nameEffect) : null;
+
         bool signalTrigger = row.TryGetProperty("signalTrigger", out var trigger);
         if (signalTrigger)
         {
@@ -182,7 +190,7 @@ public static partial class AssetLoader
             frame, new(actor, 1, suffix, window, coordinate))
         {
             InstalledOffset98 = offset, InstalledMeshes98 = Enumerable.Range(meshStart, meshCount).ToArray(),
-            FollowGradient98 = followGradient
+            FollowGradient98 = followGradient, AutoName98 = autoName, PassiveName98 = worldName
         };
         var attachment = new JsonObject
         {

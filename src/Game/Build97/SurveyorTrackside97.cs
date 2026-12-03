@@ -24,6 +24,8 @@ namespace TrainzLab.Engine.Surveyor.ManagedS1
     {
         internal float? InstalledOffset98 { get; init; }
         internal bool FollowGradient98 { get; init; }
+        internal bool AutoName98 { get; init; }
+        internal TrainzLab.Assets.TracksideWorldName98? PassiveName98 { get; init; }
         internal int[]? InstalledMeshes98 { get; init; }
         internal TrainzLab.Assets.ClassicSourceGroundTextures98.RawTrackside.BoundJunctionAttachment?
             SurveyorJunctionAttachment98 { get; init; }
@@ -205,18 +207,22 @@ namespace TrainzLab.Engine.Surveyor.ManagedS1
             return new(row.Id,row.Tag,row.Asset,p,yaw,r1,r2,layer,NativeBytes.Slice(_bytes,row.PayloadOffset,row.PayloadLength));
         }
         internal uint CreateTrackside97(SurveyorTracksideTemplate97 template,SurveyorNativeCoordinate position,uint yaw,byte layer,int handle,float distance,bool forward,float? range)
+            => CreateTracksideNamed98(template, position, yaw, layer, handle, distance, forward, range, null);
+
+        internal uint CreateTracksideNamed98(SurveyorTracksideTemplate97 template, SurveyorNativeCoordinate position,
+            uint yaw, byte layer, int handle, float distance, bool forward, float? range, string? authoredName)
         {
             Ready();Position(position);Layer(layer);
             uint id=_ids.Allocate(layer);
             try
             {
                 // ANG1 0x4bce00 formats the defaults with the allocated actor ID.
-                string name = SurveyorTrackside97.Wire(template.Key) switch
+                string name = authoredName ?? (SurveyorTrackside97.Wire(template.Key) switch
                 {
                     "-1:6131" => FormattableString.Invariant($"Trackmark {id}"),
                     "-1:6132" => FormattableString.Invariant($"Trigger {id}"),
                     _ => ""
-                };
+                });
                 byte[] frame = template.Tag == SurveyorManualJunctionWire98.Tag
                     ? SurveyorManualJunctionWire98.Create(template.Key,id,position,layer,checked((uint)handle),distance,forward)
                     : SurveyorTrackside97.Build(template,id,position,yaw,layer,name,handle,distance,forward,range);
@@ -456,12 +462,43 @@ namespace TrainzLab.Engine.Surveyor.EditorIntegration
             Change(session ? Domain.Session : Domain.Route,"Place trackside",() =>
             {
                 uint authoredYaw = NativeBytes.U32(template.Record,template.Layout.ActorCommon + 17);
-                created = new(session,source.CreateTrackside97(template,pose.Position,authoredYaw,layer,
-                    coordinate.Edge,coordinate.Distance,coordinate.Flipped,null));
+                string? name = template.AutoName98 ? NextTracksideName98(template.Name) : null;
+                created = new(session, source.CreateTracksideNamed98(template, pose.Position, authoredYaw, layer,
+                    coordinate.Edge, coordinate.Distance, coordinate.Flipped, null, name));
                 Selection = created;
             });
             return created;
         }
+        private string NextTracksideName98(string prefix)
+        {
+            var actors = NativeObsPopulation93.ReadBank93("route/mapfile.obs", _route.Snapshot().Encode()).Concat(
+                NativeObsPopulation93.ReadBank93("session/profile.obs", _session.Snapshot().Encode()));
+            byte[] pattern = Encoding.UTF8.GetBytes(prefix);
+            int next = 1;
+            // ANG1 0x4dc2a4 tests the actor-name prefix then scans one signed decimal, starting at one.
+            foreach (var actor in actors)
+            {
+                if (actor.Name.Length == 0) continue;
+                var name = Encoding.UTF8.GetBytes(actor.Name);
+                if (name.Length <= pattern.Length || !MatchesPrefix(name, pattern)) continue;
+                ReadOnlySpan<byte> suffix = name.AsSpan(pattern.Length);
+                while (!suffix.IsEmpty && suffix[0] is 32 or >= 9 and <= 13) suffix = suffix[1..];
+                if (System.Buffers.Text.Utf8Parser.TryParse(suffix, out int number, out _) && number >= next)
+                    next = checked(number + 1);
+            }
+            return FormattableString.Invariant($"{prefix} {next}");
+
+            static bool MatchesPrefix(ReadOnlySpan<byte> name, ReadOnlySpan<byte> pattern)
+            {
+                // The native prefix compare at 0x859a60 folds ASCII case and permits a one-byte '?' wildcard.
+                for (int index = 0; index < pattern.Length; index++)
+                    if (pattern[index] != '?' && AsciiLower(pattern[index]) != AsciiLower(name[index])) return false;
+                return true;
+            }
+
+            static int AsciiLower(byte value) => value is >= (byte)'A' and <= (byte)'Z' ? value + 32 : value;
+        }
+
         /// <summary>build97: the trackside object (any bank, originals included) nearest the pointer on screen.</summary>
         internal SurveyorEditorActor? PickTrackside97(Camera camera,Vector2 pixel,Vector2 viewport,bool marksOnly,float radius=40,bool exactMode=false)
             => PickTracksideCore98(camera,pixel,viewport,marksOnly,radius,exactMode,false);

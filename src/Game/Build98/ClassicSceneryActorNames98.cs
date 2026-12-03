@@ -10,6 +10,8 @@ namespace TrainzLab.Assets
         internal const uint MapObject = 0x6d4f424a;
         internal sealed record Declaration(float Size, float[] Color, string[]? Attachments)
         {
+            internal string Alias { get; init; } = TracksideWorldName98.ClassicSwiss;
+
             internal bool Matches(string name) => Attachments is null
                 ? name.StartsWith("a.name", StringComparison.OrdinalIgnoreCase)
                 : Attachments.Contains(name, StringComparer.OrdinalIgnoreCase);
@@ -26,21 +28,31 @@ namespace TrainzLab.Assets
             return new(Number(config.GetValueOrDefault("fontsize")), Color(config), null);
         }
 
-        internal static Declaration Explicit(object effects)
+        internal static Declaration Explicit(object effects, bool passiveTrackside = false)
         {
             if (effects is not Dictionary<string, object> rows || rows.Count is < 1 or > 64)
                 throw new InvalidDataException("Classic scenery needs a supported rigid actor-name effect table.");
             var attachments = new string[rows.Count];
             float size = 0;
             float[]? color = null;
-            for (int index = 0; index < rows.Count; index++)
+            string? alias = null;
+            var entries = passiveTrackside ? rows.Values.ToArray() : Enumerable.Range(0, rows.Count)
+                .Select(index => rows.GetValueOrDefault(index.ToString(CultureInfo.InvariantCulture))).ToArray();
+            for (int index = 0; index < entries.Length; index++)
             {
-                if (rows.GetValueOrDefault(index.ToString(CultureInfo.InvariantCulture)) is not Dictionary<string, object> row ||
-                    row.Keys.Any(key => !EffectFields.Contains(key, StringComparer.OrdinalIgnoreCase)) ||
+                if (entries[index] is not Dictionary<string, object> row ||
+                    row.Keys.Any(key => !EffectFields.Contains(key, StringComparer.OrdinalIgnoreCase) &&
+                        !(passiveTrackside && key == "font")) ||
                     row.GetValueOrDefault("kind") is not string kind || !kind.Equals("name", StringComparison.OrdinalIgnoreCase) ||
                     row.GetValueOrDefault("name") is not string binding || !binding.Equals("name", StringComparison.OrdinalIgnoreCase) ||
                     row.GetValueOrDefault("att") is not string attachment)
                     throw new InvalidDataException("Classic scenery needs a supported rigid actor-name effect declaration.");
+                string? font = TracksideWorldName98.ClassicSwiss;
+                if (row.TryGetValue("font", out var rawFont))
+                    font = rawFont is string name ? TracksideWorldName98.ResolvePassiveAlias(name) : null;
+                if (font is null || alias is not null && font != alias)
+                    throw new InvalidDataException("Classic passive Track Object name frames need one supported authored face.");
+                alias = font;
                 float sourceSize = Number(row.GetValueOrDefault("fontsize"));
                 float[] sourceColor = Color(row);
                 if (!float.IsFinite(sourceSize) || sourceSize is <= 0 or > 256 ||
@@ -51,7 +63,7 @@ namespace TrainzLab.Assets
                 color = sourceColor;
                 attachments[index] = attachment;
             }
-            return new(size, color!, attachments);
+            return new(size, color!, attachments) { Alias = alias! };
         }
 
         internal static object Bind(Declaration declaration, List<ClassicStaticIm98.Attachment> anchors)
@@ -61,7 +73,7 @@ namespace TrainzLab.Assets
                 throw new InvalidDataException("Classic scenery name effects require their authored rigid mesh frames.");
             var points = anchors.Select(anchor => new TracksideWorldName98.Anchor(anchor.Name, anchor.Position, anchor.Orientation)).ToList();
             var style = TracksideWorldName98.Create(declaration.Size, declaration.Color, points);
-            return new { font = TracksideWorldName98.ClassicSwiss, binding = "name", size = declaration.Size,
+            return new { font = declaration.Alias, binding = "name", size = declaration.Size,
                 color = declaration.Color, anchors = style.Anchors.Select(point => new {
                     name = point.Name, position = point.Position, orientation = point.Orientation }).ToArray() };
         }
