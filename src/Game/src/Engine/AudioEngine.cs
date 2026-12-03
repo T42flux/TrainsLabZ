@@ -89,7 +89,8 @@ public sealed partial class AudioEngine : IDisposable
     {
         // build97-fix9: velocities over the time the world (sources) / the listener actually moved; 0 = hold, not reset.
         float listenerSeconds97f9=ListenerSeconds97f9(seconds),sourceSeconds97f9=SourceMotionSeconds97f9(seconds);
-        var listener=_listenerMotion93.Advance(_listenerPosition,listenerSeconds97f9);
+        // Claude, 2 Dec 2026: the listener's Doppler velocity follows the point its camera names (original 0x18cb2c).
+        var listener=_listenerMotion93.Advance(ListenerMotionPoint98(),ListenerMotionSeconds98(listenerSeconds97f9,seconds));
         ApplyListenerVelocity93(SpatialSoundEnabled?listener:Vector3.Zero);
         for(int i=0;i<_sources.Length;i++)
         {

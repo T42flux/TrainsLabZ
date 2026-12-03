@@ -329,6 +329,7 @@ public sealed partial class TrainzLabWindow
             LayoutDriverRoster(w,h);
         if(_driverCommandMenuOpen)LayoutDriverCommandMenu(w,h);
             LayoutSourceSessionBrowser83(w,h);
+            RaiseDriverToolbarDropdowns98(); // Claude, 2 Dec 2026: the open drop-down takes clicks over the windows
             if(DriverConfirmOpen)LayoutDriverConfirm(w,h);
             else if(_driverSaveNameOpen)LayoutDriverSaveNameDialog(w,h);
             return;
@@ -371,6 +372,7 @@ public sealed partial class TrainzLabWindow
         LayoutDriverRoster(w,h);
         if(_driverCommandMenuOpen)LayoutDriverCommandMenu(w,h);
         LayoutSourceSessionBrowser83(w,h);
+        RaiseDriverToolbarDropdowns98(); // Claude, 2 Dec 2026: the open drop-down takes clicks over the windows
         if(DriverConfirmOpen)LayoutDriverConfirm(w,h);
         else if(_driverSaveNameOpen)LayoutDriverSaveNameDialog(w,h);
     }
@@ -468,7 +470,10 @@ public sealed partial class TrainzLabWindow
         }
         if(_driverMenuOpen)
         {
-            float ms=w/1600f;
+            // Claude, 2 Dec 2026: the Main menu drop-down hangs from the toolbar, so it takes the toolbar's scale as the
+            // Help and Camera views drop-downs do. w/1600 cancelled the HUD scale and ignored the window height, so at
+            // HUD scale 1.25 (or in a wide or short window) it overlapped the bar and no longer matched its button.
+            float ms=DriverToolbarScale;
             DriverButton("overlay-main-block92","",14*ms,46*ms,202*ms,246*ms,()=>{});
             _shellControls[^1].HitOnly=true;
             void Row(string id,string text,float top,Action? action,bool enabled=true,string? reason=null)
@@ -970,6 +975,7 @@ public sealed partial class TrainzLabWindow
         CommitDriverOrderScroll(w,h);
         float s=DriverDp;
         float toolbarScale=DriverToolbarScale;
+        UpdateDriverHudTopFloor98(w,h); // Claude, 2 Dec 2026: the telemetry boxes stay below the toolbar
         if(!TryDrawRootMapTransitionLayer93(w,h))DrawDriverMap(w,h);
         DrawContinuousMapStatus93(w,h);
         // World-projected labels belong below HUD/dialog surfaces. Keep
@@ -1018,18 +1024,42 @@ public sealed partial class TrainzLabWindow
         sample?.Part("HUD active train and status");
         // Paint base HUD controls first, then menu plates/dialogs, then their
         // controls. Backdrop sprites must never repaint above an open surface.
-        for(int layer92=0;layer92<2;layer92++)
+        // Claude, 2 Dec 2026: layer 2 is the open Main menu, Help or Camera views drop-down. The original's popup
+        // menus sit above every window, so the plate and its rows now paint together after the QuickDrive, aux and
+        // Find Object dialogs (layer 1) and the HUD windows; the plate used to paint under those dialogs and only the
+        // row text above them (DriverHudLayer98). Everything else keeps its order.
+        for(int layer92=0;layer92<3;layer92++)
         {
-        if(layer92==1)
+        if(layer92==2)
         {
+        sample?.Part("HUD toolbar controls");
+        DrawDriverRoster(w,h);
+        // Preserve the toolbar's established final opaque plate/text pass.
+        DrawToolbarMenuSurface(w,h);
+        // The rule-menu entry owns the foreground over every ordinary HUD painter.
+        // Keep its single bordered entry; telemetry retains its own plate.
+        DrawQuickDriveMenu(w);
+        // MSG-01 is a user-invoked overlay; draw it above the HUD but below the
+        // modal confirm dialog. Its plate is the original hud_ai_messagebar art.
+        DrawPlayerMessageWindow(w,h);
+        DrawSourceVehicleDetails78(w,h);
+        DrawSourceAchievements78(w,h);
+        DrawMinimizedWindows98();
+        DrawWaybillWindow98(w,h);
+        DrawSourceSessionBrowser83(w,h);
+        sample?.Part("HUD roster and browser");
         if(_driverMenuOpen)
         {
-            float ms=w/1600f;NativeDriverMenu98(14*ms,46*ms,202*ms,246*ms);
+            // Claude, 2 Dec 2026: the toolbar's scale, as LayoutDriverMenus places the rows.
+            float ms=DriverToolbarScale;NativeDriverMenu98(14*ms,46*ms,202*ms,246*ms);
             _ui!.Rect(15*ms,136*ms,200*ms,ms,new(.08f,.16f,.19f,1));
             _ui.Rect(15*ms,231*ms,200*ms,ms,new(.08f,.16f,.19f,1));
         }
         if(_driverHelpOpen)NativeDriverMenu98(w-253.5f*toolbarScale,48*toolbarScale,241.5f*toolbarScale,(DriverHelpLabels97.Length*CameraMenuRow97+13.2f)*toolbarScale); // build97
         if(_driverCameraOpen)NativeDriverMenu98(w-250*toolbarScale,48*toolbarScale,238*toolbarScale,(5*CameraMenuRow97+13.2f)*toolbarScale); // build97: original position/size
+        }
+        if(layer92==1)
+        {
         // Tools has one owner/drawer: DrawToolbarMenuSurface. Its former fixed
         // panel here remained visible behind the measured responsive menu.
         // User-invoked dialogs (QuickDrive, aux windows, Find Object) are overlays, not the
@@ -1039,7 +1069,7 @@ public sealed partial class TrainzLabWindow
         }
         foreach(UiControl c in _driverBackdropControls.Concat(_shellControls))
         {
-            if(DriverOverlayControl92(c)!=(layer92==1))continue;
+            if(DriverHudLayer98(c)!=layer92)continue; // Claude, 2 Dec 2026: layer 2 = the open drop-down's rows
             // A modal can take ownership after the backdrop was collected.
             // Never repaint stale maneuver buttons over that modal/dropdown.
             if(c.Id is "hud-free-move" or "hud-free-look" && !DriverCameraPadVisible)continue;
@@ -1112,22 +1142,8 @@ public sealed partial class TrainzLabWindow
             }
         }
         }
-        sample?.Part("HUD toolbar controls");
-        DrawDriverRoster(w,h);
-        // Preserve the toolbar's established final opaque plate/text pass.
-        DrawToolbarMenuSurface(w,h);
-        // The rule-menu entry owns the foreground over every ordinary HUD painter.
-        // Keep its single bordered entry; telemetry retains its own plate.
-        DrawQuickDriveMenu(w);
-        // MSG-01 is a user-invoked overlay; draw it above the HUD but below the
-        // modal confirm dialog. Its plate is the original hud_ai_messagebar art.
-        DrawPlayerMessageWindow(w,h);
-        DrawSourceVehicleDetails78(w,h);
-        DrawSourceAchievements78(w,h);
-        DrawMinimizedWindows98();
-        DrawWaybillWindow98(w,h);
-        DrawSourceSessionBrowser83(w,h);
-        sample?.Part("HUD roster and browser");
+        // Claude, 2 Dec 2026: the roster, the Tools and QuickDrive menus and the HUD windows now paint at the start of
+        // layer 2 above, in the same order, followed by the open toolbar drop-down.
         // The free-roam compass is the original world-space 3-D tool, drawn in the
         // scene pass after the depth buffer exists (DrawFreeRoamCompassWorld), not
         // a HUD bitmap. Nothing heading-shaped is drawn here in this view.

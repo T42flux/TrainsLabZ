@@ -315,6 +315,11 @@ internal sealed class SurveyorEnvironmentHost28 : ISurveyorEnvironmentHost28
         }
     }
     public void FinishAudio(float seconds)
-    {if(_audio is{Enabled:true}){_audio.SetListener(_camera.Position,_camera.Forward,_camera.Up);_audio.Tick(seconds);}}
+    {if(_audio is{Enabled:true}){_audio.SetListener(_camera.Position,_camera.Forward,_camera.Up);
+        // Claude, 2 Dec 2026: the Surveyor camera has no target, so its listener has no Doppler speed (original
+        // 0x5512d8), and the scenery voices are timed over the Surveyor frame, not a Driver step left from F2.
+        _audio.SetListenerMotionAnchor98(AudioEngine.ListenerMotionAnchor98.Fixed);
+        _audio.MotionSeconds97f9=_audio.ListenerMotionSeconds97f9=float.NaN;
+        _audio.Tick(seconds);}}
 }
 #endif

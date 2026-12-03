@@ -317,6 +317,9 @@ public sealed class RailyardPreview : IDisposable
         {
             audio.SetMasterVolume(SoundVolume);audio.SetSpatialSound(SpatialSound);
             audio.SetListener(Camera.Position,Camera.Forward,Vector3.UnitY);
+            // Claude, 2 Dec 2026: the Railyard orbit camera's target is the parked vehicle, so rotating or zooming
+            // gives its listener no Doppler speed (original 0x5512d8).
+            audio.SetListenerMotionAnchor98(AudioEngine.ListenerMotionAnchor98.Fixed);
             audio.Tick(seconds);
         }
     }
