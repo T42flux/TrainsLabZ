@@ -10,29 +10,47 @@ namespace TrainzLab.Assets;
 
 public static partial class AssetLoader
 {
-    private static void RequireLocalJunctionSource98(JsonElement asset, JsonElement row, string root,
-        SurveyorNativeKuid key, string name, bool packagePreview)
+    private static ClassicSourceGroundTextures98.RawScenery.Owner ReadLocalTracksideSource98(string root,
+        SurveyorNativeKuid key, out string original)
     {
-        string original = PortablePath98(root, PortableOriginalFolder98(key));
+        original = PortablePath98(root, PortableOriginalFolder98(key));
         string configPath = Path.Combine(original, "config.chump");
         if (!File.Exists(configPath)) configPath = Path.Combine(original, "config.txt");
         byte[] config = PreparedLocalVehicleStore98.Read(configPath, 1024 * 1024);
-        var owner = ClassicSourceGroundTextures98.RawScenery.ReadOwner(Path.GetFileName(configPath), config, key);
+        return ClassicSourceGroundTextures98.RawScenery.ReadOwner(Path.GetFileName(configPath), config, key);
+    }
+
+    private static ClassicSourceGroundTextures98.RawTrackside.BoundJunctionAttachment? RequireLocalJunctionSource98(
+        JsonElement asset, JsonElement row, string root,
+        SurveyorNativeKuid key, string name, bool packagePreview)
+    {
+        var owner = ReadLocalTracksideSource98(root, key, out string original);
         int width = row.GetProperty("junctionPartsPerMode").GetInt32();
         if (owner.SourceKind != "mojunction" || owner.Trackside is not { } trackside ||
             owner.Name != name || width is < 1 or > 256 ||
             BitConverter.SingleToInt32Bits(trackside.Offset) != BitConverter.SingleToInt32Bits(row.GetProperty("offset").GetSingle()))
             throw new InvalidDataException("The local junction descriptor differs from its original owner.");
         var files = row.GetProperty("meshFiles").EnumerateArray().Select(file => file.GetString()).ToArray();
-        if (files.Length != width * 2 || !files.Take(width).All(file =>
+        var declaredAttachment = trackside.SurveyorJunctionAttachment98;
+        if (files.Length != width * (declaredAttachment is null ? 2 : 1) || !files.Take(width).All(file =>
                 string.Equals(file, owner.MeshReferences[0], StringComparison.OrdinalIgnoreCase)) ||
             !files.Skip(width).All(file => string.Equals(file, owner.MeshReferences[1], StringComparison.OrdinalIgnoreCase)))
             throw new InvalidDataException("The local junction mode parts differ from their original file references.");
+        ClassicSourceGroundTextures98.RawTrackside.BoundJunctionAttachment? attachment = null;
+        if (declaredAttachment is not null)
+        {
+            var points = new List<ClassicStaticIm98.Attachment>();
+            byte[] sourceMesh = PreparedLocalVehicleStore98.Read(PortablePath98(original, declaredAttachment.Mesh),
+                ClassicStaticIm98.MaximumMemberBytes);
+            _ = ClassicStaticIm98.ReadBounded(sourceMesh, declaredAttachment.Mesh, ClassicStaticIm98.MaximumMemberBytes,
+                default, points);
+            attachment = ClassicSourceGroundTextures98.RawTrackside.BindJunctionAttachment(declaredAttachment, points);
+        }
         bool ambientOnly = row.TryGetProperty("ambientOnly", out var light) && light.GetBoolean();
         if (row.TryGetProperty("unlit", out _) || trackside.AmbientOnly98 != ambientOnly)
             throw new InvalidDataException("The local junction lighting differs from its authored light value.");
         var sound = ReadLocalScenerySound98(asset, root, key, "mojunction");
-        if (owner.Sound98 is null && sound is null) return;
+        if (owner.Sound98 is null && sound is null) return attachment;
         if (owner.Sound98 is null || sound is null ||
             sound.Definition.GetProperty("missingSamples").GetArrayLength() != 0)
             throw new InvalidDataException("The local junction SoundScript differs from its original owner.");
@@ -52,10 +70,12 @@ public static partial class AssetLoader
                 throw new InvalidDataException("The local junction toggle recording differs from its original member.");
             _ = PreparedLocalVehicleStore98.Read(sources[0].Path, 16 * 1024 * 1024, sources[0].Sha256);
         }
+        return attachment;
     }
 
     private static InstalledSignals98.Entry ReadLocalTrackside98(JsonElement row, SurveyorNativeKuid key,
-        string name, int meshStart, int meshCount, LocalTrackSignal98? signal)
+        string root, string name, int meshStart, int meshCount, LocalTrackSignal98? signal,
+        ClassicSourceGroundTextures98.RawTrackside.BoundJunctionAttachment? junctionAttachment)
     {
         float offset = row.GetProperty("offset").GetSingle();
         if (!float.IsFinite(offset) || string.IsNullOrWhiteSpace(name) || SurveyorTrackside97.IsMark(key))
@@ -99,19 +119,31 @@ public static partial class AssetLoader
             files[index++] = file;
         }
 
+        bool signalTrigger = row.TryGetProperty("signalTrigger", out var trigger);
+        if (signalTrigger)
+        {
+            if (trigger.ValueKind != JsonValueKind.True || signal is null || signal.LegacyFlares98 is not null ||
+                bufferSpeed is not null ||
+                ReadLocalTracksideSource98(root, key, out _).Trackside is not { SignalTrigger98: true })
+                throw new InvalidDataException("The local Signal trigger differs from its original indexed signal owner.");
+        }
+
         if (row.TryGetProperty("junctionPartsPerMode", out var modeSize))
         {
             int width = modeSize.GetInt32();
-            if (width < 1 || width > 256 || meshCount != 2 * width || signal is not null ||
+            if (width is < 1 or > 256 || meshCount != width * (junctionAttachment is null ? 2 : 1) || signal is not null ||
                 row.TryGetProperty("speedMps", out _) || row.TryGetProperty("surveyorOnly", out _) ||
                 row.TryGetProperty("bufferSpeedMps", out _) || row.TryGetProperty("followGradient", out _))
                 throw new InvalidDataException("A local junction requires two equally sized rigid modes and no signal, speed or visibility fields.");
-            var modes = new[] { Enumerable.Range(meshStart, width).ToArray(), Enumerable.Range(meshStart + width, width).ToArray() };
+            int[] first = Enumerable.Range(meshStart, width).ToArray();
+            int[] second = junctionAttachment is null ? Enumerable.Range(meshStart + width, width).ToArray() : first;
+            int[][] modes = [first, second];
             byte[] junctionFrame = SurveyorManualJunctionWire98.Create(key, 0, default, 0, 0, 0, true);
             return new(new(key, SurveyorManualJunctionWire98.Tag, name, false, junctionFrame, new(29, 1, 64, -1, 69))
             {
                 InstalledOffset98 = offset,
-                InstalledMeshes98 = modes[^1]
+                InstalledMeshes98 = modes[1],
+                SurveyorJunctionAttachment98 = junctionAttachment
             }, new JsonObject
             {
                 ["kuid"] = SurveyorTrackside97.Wire(key), ["tag"] = "bOnj", ["assetName"] = name,
@@ -123,11 +155,12 @@ public static partial class AssetLoader
             };
         }
 
-        // The original factory at 0x1b32b4 emits this frame for ordinary
-        // MOTrackside2 and default MOSignal actors, using their distinct tags.
-        // The shared placement writer fills the ID, pose, layer, and rail coordinate.
-        const int headerBytes = 20, actor = 29, suffix = 64, coordinate = 69;
-        byte[] frame = new byte[87];
+        // The original factory and OBS writer supply an optional primary window
+        // between the version-2 suffix and the rail coordinate.
+        const int headerBytes = 20, actor = 29, suffix = 64, windowFlag = suffix + 4;
+        int window = signalTrigger ? windowFlag + 1 : -1;
+        int coordinate = windowFlag + 1 + (signalTrigger ? 8 : 0);
+        byte[] frame = new byte[coordinate + 18];
         uint tag = signal is null ? SurveyorTrackside97.Trackside2 : SurveyorTrackside97.Signal;
         NativeBytes.U32(frame, 4, tag);
         NativeBytes.U32(frame, 8, key.Content);
@@ -138,9 +171,15 @@ public static partial class AssetLoader
         frame[actor] = 1;
         NativeBytes.U32(frame, actor + 30, 1);
         NativeBytes.U32(frame, suffix, 2);
+        if (signalTrigger)
+        {
+            frame[windowFlag] = 1;
+            // ANG1 0x4b9e1c initializes an empty inner window and a 20 m outer window.
+            NativeBytes.U32(frame, window + 4, BitConverter.SingleToUInt32Bits(20f));
+        }
         NativeBytes.U32(frame, coordinate + 12, 1);
         var template = new SurveyorTracksideTemplate97(key, tag, name, false,
-            frame, new(actor, 1, suffix, -1, coordinate))
+            frame, new(actor, 1, suffix, window, coordinate))
         {
             InstalledOffset98 = offset, InstalledMeshes98 = Enumerable.Range(meshStart, meshCount).ToArray(),
             FollowGradient98 = followGradient
@@ -184,7 +223,7 @@ public static partial class AssetLoader
         return new(template, attachment, scripts)
         {
             MeshFiles98 = files, Speedboard98 = speedboard, LocalSignal98 = signal,
-            BufferSpeed98 = bufferSpeed, SurveyorOnly98 = surveyorOnly
+            BufferSpeed98 = bufferSpeed, SurveyorOnly98 = surveyorOnly, SignalTrigger98 = signalTrigger
         };
     }
 }

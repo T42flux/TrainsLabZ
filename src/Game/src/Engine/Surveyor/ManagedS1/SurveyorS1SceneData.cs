@@ -93,7 +93,11 @@ public sealed partial class SurveyorS1SceneData
                 return;
             }
 #endif
-            if (r1 != 0 || r2 != 0 && !SurveyorNativeActor.IsCargoShipHeightOffset97f11(record.Tag, record.Asset, r1, r2)) return;
+            bool authoredHeight = SurveyorNativeActor.IsCargoShipHeightOffset97f11(record.Tag, record.Asset, r1, r2);
+#if TRAINZLAB_SURVEYOR_90S1
+            authoredHeight |= resource.AllowsCrossingHeight98(record.Tag, r2);
+#endif
+            if (r1 != 0 || r2 != 0 && !authoredHeight) return;
             float yaw=BitConverter.UInt32BitsToSingle(yawBits);
             if(!float.IsFinite(yaw)||!float.IsFinite(p.X)||!float.IsFinite(p.Y)||!float.IsFinite(p.Z))return;
             if(validated.Add(record.Asset))resource.ValidateResolved();

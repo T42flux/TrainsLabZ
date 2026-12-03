@@ -1615,7 +1615,8 @@ public sealed partial class TrainzLabWindow : GameWindow
             GslRouteObject obj = group.Object;
             bool changed = !_lastCrossing.TryGetValue(group.Key, out bool was) ||
                 was != group.Closed;
-            if (group.Closed && !_crossingLoops.Contains(group.Key) &&
+            bool hasBell = _gslHost.InProcessRegistry83?.SilentCrossings98.Contains(obj.VmKey) != true;
+            if (hasBell && group.Closed && !_crossingLoops.Contains(group.Key) &&
                 _crossingLoops.Count >= MaxCrossingBellLoops)
             {
                 string oldest = _crossingLoops.First();
@@ -1623,7 +1624,7 @@ public sealed partial class TrainzLabWindow : GameWindow
                 _audio?.Stop("crossing:" + oldest);
                 Console.WriteLine($"crossing-audio: stop {oldest} (bell voice cap)");
             }
-            if (group.Closed && _crossingLoops.Add(group.Key))
+            if (hasBell && group.Closed && _crossingLoops.Add(group.Key))
             {
                 string? id = _audio?.ResolveCrossing(obj.Kuid) ??
                     _audio?.Resolve("crossing_bell");

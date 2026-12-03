@@ -665,10 +665,16 @@ public sealed partial class SurveyorSourceGeometry20
                 }
                 else
                 {
+                    SplineBuilder.LegacyBentRoadSpan98? exactRoad = null;
+                    if (input.Asset.FitLegacyBentRoadBody98)
+                    {
+                        var state = curves[input.Link.Id];
+                        exactRoad = new(state.Cache.SamplingCurve(), state.TraversalLength, ProjectedArc98(state, input.Link.Id));
+                    }
                     using (sampledSections is null ? null : view.Terrain.ObserveSplineSections98(sampledSections))
                         produced=SplineBuilder.BuildSurveyorSourceWithShades98(view,input.Link,input.Path,
                             input.PreservesCurve,input.RoadDeck,readAuthoredShades,indexPaths98,
-                            input.CapStart98,input.CapEnd98);
+                            input.CapStart98,input.CapEnd98,exactRoad);
                 }
                 if(produced.Count==0)
                     throw new InvalidDataException("Production source emitter did not reconstruct the current spline: "+input.Link.Id);

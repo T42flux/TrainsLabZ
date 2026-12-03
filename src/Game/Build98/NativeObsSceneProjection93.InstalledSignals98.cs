@@ -114,7 +114,10 @@ public sealed partial class NativeObsSceneProjection93
             speedboard["host"] = (uint)resolved.Edge;
             speedboardRows.Add(speedboard);
         }
-        return new(actor,position,yaw,resolved,indices.AsReadOnly(),hidden);
+        return new(actor,position,yaw,resolved,indices.AsReadOnly(),hidden)
+        {
+            SignalTrigger98 = installed.SignalTrigger98
+        };
     }
 }
 #endif

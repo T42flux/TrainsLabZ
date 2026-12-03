@@ -23,6 +23,7 @@ internal sealed record ExternalSplineLodAsset98(string WireKuid, string BindingK
     IReadOnlyList<MaterialData> Materials, IReadOnlyDictionary<int, ExternalSplineLodBump98> BumpMaterials,
     IReadOnlyDictionary<string, string> TextureFiles)
 {
+    internal bool IsLocalDistanceLod98 { get; init; }
     internal JsonElement SourceTrack { get; init; }
     internal JsonElement SeasonSelector { get; init; }
     internal JsonElement AttachedSplines { get; init; }

@@ -1,5 +1,7 @@
 using System.Buffers.Binary;
+using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace TrainzLab.Assets;
 
@@ -10,6 +12,12 @@ internal static class ClassicStaticIm98
     internal const int MaximumParts = 4096;
     internal const int VertexWidth = 8;
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
+    private const RegexOptions SelectorOptions = RegexOptions.CultureInvariant | RegexOptions.IgnoreCase;
+    private static readonly TimeSpan SelectorTimeout = TimeSpan.FromSeconds(1);
+    private static readonly Regex SelectorHeader = new(@"\A\s*version\s+1\.0\b", SelectorOptions, SelectorTimeout);
+    private static readonly Regex SelectorField = new(@"\G\s*(?<key>[a-zA-Z]+)\s*=\s*(?<value>[^\s;]+)\s*;", SelectorOptions, SelectorTimeout);
+    private static readonly Regex SelectorMesh = new(@"\G\s*mesh\s*\(\s*""(?<threshold>[^""]+)""\s*\)\s*\{\s*name\s*=\s*""(?<name>[^""]+)""\s*;\s*\}\s*\z",
+        SelectorOptions, SelectorTimeout);
 
     internal sealed record Part(uint ChunkId, ReadOnlyMemory<byte> Material, float[] Vertices, uint[] Indices)
     {
@@ -264,8 +272,14 @@ internal static class ClassicStaticIm98
         return (tag, body);
     }
 
+    internal static bool IsRigidSelectorReference(string reference) =>
+        reference.EndsWith(".lm", StringComparison.OrdinalIgnoreCase) ||
+        reference.EndsWith(".lm.txt", StringComparison.OrdinalIgnoreCase);
+
     internal static string ResolveMember(Dictionary<string, byte[]> files, string reference, string kind)
     {
+        if (kind == "scenery" && IsRigidSelectorReference(reference))
+            return ResolveRigidSelector(files, reference);
         if (files.ContainsKey(reference) && (reference.EndsWith(".im", StringComparison.OrdinalIgnoreCase) ||
             reference.EndsWith(".pm", StringComparison.OrdinalIgnoreCase)))
             return reference;
@@ -276,6 +290,54 @@ internal static class ClassicStaticIm98
         if (matches.Length != 1)
             throw new InvalidDataException($"Expected one authored Classic {kind} IM/PM mesh at {reference}");
         return matches[0];
+    }
+
+    private static string ResolveRigidSelector(Dictionary<string, byte[]> files, string reference)
+    {
+        string member = files.ContainsKey(reference) || reference.EndsWith(".txt", StringComparison.OrdinalIgnoreCase)
+            ? reference : reference + ".txt";
+        if (!files.TryGetValue(member, out var bytes) || bytes.Length is 0 or > 64 * 1024)
+            throw Invalid(reference, "Missing or oversized scenery LM selector");
+
+        string text;
+        try { text = StrictUtf8.GetString(bytes).TrimStart('\ufeff'); }
+        catch (DecoderFallbackException error) { throw new InvalidDataException("Invalid scenery LM encoding: " + member, error); }
+        var header = SelectorHeader.Match(text);
+        if (!header.Success)
+            throw Invalid(member, "Unsupported scenery LM selector version");
+
+        int cursor = header.Length;
+        var fields = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        while (SelectorField.Match(text, cursor) is { Success: true } field)
+        {
+            if (!fields.TryAdd(field.Groups["key"].Value, field.Groups["value"].Value))
+                throw Invalid(member, "Repeated scenery LM selector field");
+            cursor += field.Length;
+        }
+
+        // ANG1 0x2d83bc defaults renderCutOff to zero. The single terminal level has no
+        // branch changes. Its attachment cutoff is safe only for the attachment-free leaf checked by RawScenery.
+        if (fields.Keys.Any(key => key.ToLowerInvariant() is not
+                ("offset" or "multiplier" or "calcpoint" or "animationcutoff" or "rendercutoff" or "attachmentcutoff")) ||
+            !fields.GetValueOrDefault("calcPoint", "center").Equals("center", StringComparison.OrdinalIgnoreCase) ||
+            Number("offset", 0) is < 0 or >= 1 || Number("multiplier", 1) <= 0 ||
+            Number("animationCutOff", 0) != 0 || Number("renderCutOff", 0) != 0 ||
+            Number("attachmentCutOff", 0) is < 0 or > 1 || SelectorMesh.Match(text, cursor) is not { Success: true } mesh ||
+            ParseNumber(mesh.Groups["threshold"].Value) != 1)
+            throw Invalid(member, "Scenery LM selector requires one terminal rigid mesh with zero render and animation cutoffs");
+
+        string parent = member.Contains('/') ? member[..member.LastIndexOf('/')] : "";
+        string leaf = ClassicSourceGroundTextures98.ResolveRelative(mesh.Groups["name"].Value, parent);
+        if (!leaf.EndsWith(".im", StringComparison.OrdinalIgnoreCase) || !files.ContainsKey(leaf))
+            throw Invalid(member, "Missing scenery LM selector IM leaf: " + leaf);
+        return leaf;
+
+        float Number(string field, float fallback) =>
+            fields.TryGetValue(field, out var value) ? ParseNumber(value) : fallback;
+
+        float ParseNumber(string value) =>
+            float.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out float number) && float.IsFinite(number)
+                ? number : throw Invalid(member, "Nonfinite or malformed scenery LM selector number");
     }
 
     internal static byte[] Pack(IReadOnlyList<(Part Geometry, int MaterialIndex, string Name)> parts)

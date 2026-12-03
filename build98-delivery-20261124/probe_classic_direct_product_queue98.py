@@ -37,11 +37,11 @@ def queue_field(count):
 
 
 class DirectQueueReplay(QueueReplay):
-    def __init__(self, native, scene, donor, source):
+    def __init__(self, native, scene, donor, source, queue_name=QUEUE_NAME):
         self.native, self.scene, self.donor = native, scene, donor
         self.donor_spec = native.read(donor + 0x32C)
         self.soup = read_soup(native, source)
-        self.queue_row, self.queue_name = self.source_row("queues", QUEUE_NAME)
+        self.queue_row, self.queue_name = self.source_row("queues", queue_name)
 
     def native_bytes(self, quantity):
         n = self.native

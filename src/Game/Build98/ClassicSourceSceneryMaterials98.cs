@@ -120,7 +120,8 @@ internal sealed partial class ClassicSourceSceneryMaterials98(Dictionary<string,
         }
     }
 
-    private static SourceBinding ReadBinding(ref MaterialReader input) => new(input.UInt(), input.Text(), input.Number());
+    private static SourceBinding ReadBinding(ref MaterialReader input) =>
+        new(input.UInt(), input.Text(texturePath: true), input.Number());
 
     private FinishBinding Bind(SourceBinding binding, string meshPath) => new(binding.Role, binding.Reference,
         binding.Amount, PrepareTexture(ResolveTexture(binding.Reference, meshPath)));
@@ -249,7 +250,7 @@ internal sealed partial class ClassicSourceSceneryMaterials98(Dictionary<string,
 
         public Vector3 Color() => new(Number(), Number(), Number());
 
-        public string Text()
+        public string Text(bool texturePath = false)
         {
             uint length = UInt();
             if ((length & 0x80000000u) != 0)
@@ -258,16 +259,34 @@ internal sealed partial class ClassicSourceSceneryMaterials98(Dictionary<string,
             int count = (int)(length & 0x3fffffffu);
             if (count > 8192 || wide && count % 2 != 0)
                 throw Invalid("invalid MATL string extent");
+            ReadOnlySpan<byte> raw = Take(count);
             try
             {
-                string result = (wide ? Utf16 : Utf8).GetString(Take(count)).TrimEnd('\0');
+                string result = (wide ? Utf16 : Utf8).GetString(raw).TrimEnd('\0');
                 if (result.Contains('\0')) throw Invalid("embedded terminator in MATL string");
                 return result;
             }
             catch (DecoderFallbackException exception)
             {
+                if (!wide && texturePath && LegacyTextureLeaf(raw) is { } leaf) return leaf;
                 throw new InvalidDataException($"{path}: invalid MATL string encoding", exception);
             }
+        }
+
+        private static string? LegacyTextureLeaf(ReadOnlySpan<byte> raw)
+        {
+            // ANG1's MATL binding reader passes the raw path through 0xac4c64,
+            // which strips the authoring directory before combining the local texture path.
+            raw = raw.TrimEnd((byte)0);
+            if (raw.Length <= 3 || !char.IsAsciiLetter((char)raw[0]) || raw[1] != ':' ||
+                raw[2] is not ((byte)'/' or (byte)'\\') || raw.Contains((byte)0) ||
+                raw[2..].Contains((byte)':')) return null;
+            int separator = Math.Max(raw.LastIndexOf((byte)'/'), raw.LastIndexOf((byte)'\\'));
+            var leaf = raw[(separator + 1)..];
+            if (leaf.IsEmpty) return null;
+            foreach (byte value in leaf)
+                if (value is < 0x20 or > 0x7e) return null;
+            return "/" + Encoding.ASCII.GetString(leaf);
         }
 
         private ReadOnlySpan<byte> Take(int count)

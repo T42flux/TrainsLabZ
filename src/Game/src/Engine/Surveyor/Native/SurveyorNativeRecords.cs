@@ -169,6 +169,18 @@ public sealed class SurveyorNativeRecords
         if(yawBits is {} rotation)NativeBytes.U32(_bytes,p+17,rotation);
         if(layer is {} target)_bytes[p+29]=target;
     }
+#if TRAINZLAB_SURVEYOR_90S1
+    internal void SetRigidCrossingHeightOffset98(uint id, uint offset)
+    {
+        var row = Record(id);
+        if (row.Tag != TrainzLab.Assets.ClassicSourceGroundTextures98.RawFixedTrack98.CrossingTag)
+            throw new InvalidDataException("Expected a native crossing height offset.");
+        NativeBytes.Finite(BitConverter.UInt32BitsToSingle(offset));
+        // Actor1 writer at 0x182548 stores actor + 0x84 as the last pose word.
+        int common = row.PayloadOffset + ActorCommonOffset(row, _bytes, row.PayloadOffset);
+        NativeBytes.U32(_bytes, common + 25, offset);
+    }
+#endif
     internal static byte[] RewriteHeldActorPose98(byte[] bytes, SurveyorNativeRecord row,
         SurveyorNativeCoordinate position, uint? yaw)
     {

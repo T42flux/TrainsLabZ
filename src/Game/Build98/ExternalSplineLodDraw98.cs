@@ -118,7 +118,7 @@ internal sealed class ExternalSplineLodDraw98 : IDisposable
         foreach (var module in _modules)
         {
             var source = module.Source;
-            var current = climate is { } season ? view with {
+            var current = climate is { } season && !source.Asset.IsLocalDistanceLod98 ? view with {
                 SeasonIndex = season.Select(source.Asset, (source.ChordStart.Y + source.ChordEnd.Y) * .5f)
             } : view;
             string? name = Select(source.Asset.Tree, DistanceSquared(source.ChordStart, source.ChordEnd, view.Eye),

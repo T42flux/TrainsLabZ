@@ -129,7 +129,7 @@ public sealed class NativeTrackBank93
             if (owned.TryGetValue(row.Id, out var owner))
             {
                 uint flags = NativeDomainBytes93.U(b, 40);
-                bool fixedTrack = owner.Tag == TrainzLab.Assets.LocalFixedTrack98.ActorTag;
+                bool fixedTrack = owner.Tag == TrainzLab.Assets.ClassicSourceGroundTextures98.RawFixedTrack98.ActorTag;
                 if (!SurveyorTrackWire98.PlainWithEmptyLabel(b) || b[44] != owner.Layer ||
                     (fixedTrack ? flags != 0x84u : flags is not (0x54u or 0x94u)) ||
                     NativeDomainBytes93.U(b, 8) != NativeDomainBytes93.U(b, 32) ||

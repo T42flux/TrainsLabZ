@@ -440,7 +440,9 @@ public sealed class SplineAssetInfo
 {
 
     internal bool UsesImportedSplineRoles98 { get; init; }
+    internal bool FitLegacyBentRoadBody98 { get; set; }
     internal bool RigidLegacyRoad98 { get; init; }
+    internal ExternalSplineLodAsset98? LocalDistanceLod98 { get; set; }
     internal bool RigidLegacyOther98 { get; init; }
     internal bool? VisibleOnMinimap98 { get; init; }
 

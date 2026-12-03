@@ -1363,12 +1363,29 @@ public SurveyorLocalContent18.Registration SaveAs18(SurveyorLocalContent18 actua
         Publish();
     }
 
-    public void PreviewPose(SurveyorNativeCoordinate position,uint? requestedYaw=null)
+    internal void PreviewObjectHeight98(SurveyorNativeActor start, float delta)
+    {
+        uint? savedOffset = null;
+        if (_resources.TryResolve97(start.Asset, out var resource) &&
+            resource.AllowsCrossingHeight98(start.Tag, start.Rotation2Bits) && resource.CrossingHeightLimits98 is { } limits)
+        {
+            float initialOffset = BitConverter.UInt32BitsToSingle(start.Rotation2Bits);
+            float offset = limits.Adjust(initialOffset + delta);
+            delta = offset - initialOffset;
+            savedOffset = BitConverter.SingleToUInt32Bits(offset);
+        }
+        var position = start.Position with { ZBits = BitConverter.SingleToUInt32Bits(start.Position.Z + delta) };
+        PreviewPose98(position, null, savedOffset);
+    }
+
+    public void PreviewPose(SurveyorNativeCoordinate position,uint? requestedYaw=null) => PreviewPose98(position, requestedYaw, null);
+
+    private void PreviewPose98(SurveyorNativeCoordinate position, uint? requestedYaw, uint? heightOffset)
     {
         Ready(false);if(_strokeDomain is not {} domain||domain==Domain.Terrain||Selection is not {} actor)throw new InvalidOperationException("No selected scenery stroke.");Editable(actor);LoadedPosition(position);
         if (domain == Domain.TrackFactory27)
         {
-            MoveCompound98(actor, Source(actor.Session).Actor(actor.Id), position, requestedYaw);
+            MoveCompound98(actor, Source(actor.Session).Actor(actor.Id), position, requestedYaw, heightOffset);
             return;
         }
         long generation=Source(domain).Generation;var before=_expected;

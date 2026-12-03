@@ -114,6 +114,8 @@ public sealed class CrossingVisual
     public required float FramesPerSecond { get; init; }
     public List<CrossingGate> Gates { get; } = new();
     internal string? NativeOwner98 { get; init; }
+    internal float? NativeDuration98 { get; init; }
+    internal int OpenPhase98 => NativeDuration98.HasValue ? FrameCount : FrameCount - 1;
     public float Phase { get; set; }
     public bool Closed { get; set; } = true;
     public int Updates { get; set; }
@@ -340,6 +342,7 @@ public sealed partial class Scene : IDisposable
         public string Username = "";
         public int FrameCount;
         public float Fps = 30f;
+        public float? NativeDuration98;
         /// <summary>parent bone -> catalog material string of its chunk.</summary>
         public Dictionary<string, string> ChunkMaterial = new();
         /// <summary>gate bone -> decoded source KIN frames (GL, bone space).</summary>
@@ -1183,24 +1186,22 @@ public sealed partial class Scene : IDisposable
         if (visual is null || visual.Gates.Count == 0)
             return;
         visual.Closed = closed;
-        float target = closed ? 0f : visual.FrameCount - 1;
+        float target = closed ? 0f : visual.OpenPhase98;
         if (MathF.Abs(visual.Phase - target) > 1e-4f)
         {
-            // KIN's 30 fps is the keyframe sampling rate. Playing its 17
-            // frames at that rate finishes in half a second and still looks
-            // like a snap. Use a three-second barrier stroke, interpolating
-            // the original poses throughout; reverse from the current pose.
-            float rate = (visual.FrameCount - 1) / 3f;
+            // Local mode-0 clips use the native 0x500288 transition duration.
+            // The existing stock barrier receiver keeps its three-second stroke.
+            float rate = visual.OpenPhase98 / (visual.NativeDuration98 ?? 3f);
             float dir = MathF.Sign(target - visual.Phase);
             visual.Phase += dir * rate * MathF.Max(dt, 0f);
             if ((dir > 0f && visual.Phase > target) ||
                 (dir < 0f && visual.Phase < target))
                 visual.Phase = target;
         }
-        int frame = Math.Clamp((int)MathF.Floor(visual.Phase), 0,
-            visual.FrameCount - 1);
+        float sample = MathF.Min(visual.Phase, visual.FrameCount - 1);
+        int frame = Math.Clamp((int)MathF.Floor(sample), 0, visual.FrameCount - 1);
         int next = Math.Min(frame + 1, visual.FrameCount - 1);
-        float blend = visual.Phase - frame;
+        float blend = sample - frame;
         int phaseBits = BitConverter.SingleToInt32Bits(visual.Phase);
         foreach (CrossingGate gate in visual.Gates)
         {
@@ -1416,6 +1417,7 @@ public sealed partial class Scene : IDisposable
                     {
                         Kuid = part.Kuid, Username = part.Name, Fps = part.Animation.Fps,
                         FrameCount = part.Animation.Gates.Values.First().Length,
+                        NativeDuration98 = part.Animation.NativeDuration98,
                         RootFrame = CrossingFrame(part.Animation.Root),
                         GateFrames = part.Animation.Gates.ToDictionary(gate => gate.Key,
                             gate => gate.Value.Select(CrossingFrame).ToList(), StringComparer.Ordinal)
@@ -1688,8 +1690,10 @@ public sealed partial class Scene : IDisposable
             NativeOwner98 = nativeOwner98,
             FrameCount = asset.FrameCount,
             FramesPerSecond = asset.Fps,
-            Phase = asset.FrameCount - 1,   // resting open pose
-            Closed = false,
+            NativeDuration98 = asset.NativeDuration98,
+            // Crossing construction starts at state 2. The native clip begins at frame zero.
+            Phase = asset.NativeDuration98.HasValue ? 0 : asset.FrameCount - 1,
+            Closed = asset.NativeDuration98.HasValue,
         };
         CrossingVisuals.Add(visual);
         return visual;

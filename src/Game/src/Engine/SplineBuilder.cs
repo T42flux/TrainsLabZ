@@ -1766,7 +1766,7 @@ public static partial class SplineBuilder
                 List<int> section = chain.GetRange(first, last-first+1);
                 first = last;
                 SplineAssetInfo asset = assets.SplineAssets[kuid];
-                if (asset.RigidLegacyOther98) continue;
+                if (asset.RigidLegacyOther98 || asset.LocalDistanceLod98 is not null) continue;
                 if (asset.Roles.Count == 0)
                     throw new InvalidDataException($"Unrendered other spline {kuid}: no authored file roles");
                 if (asset.Roles.TryGetValue("divider", out var divider) &&
@@ -2482,14 +2482,15 @@ public static partial class SplineBuilder
         SplineAssetMeshInfo info, float seat, TerrainData terrain,
         float surfLocal, float scale, float sx, float tx, float extraYaw,
         float span, CorridorScan? corridor, string kuid, TrackNetwork? network,
-        bool[]? preserveHeight = null, float lift = RoadLift, float? sourceOrigin = null, float? sourceSpan = null)
+        bool[]? preserveHeight = null, float lift = RoadLift, float? sourceOrigin = null, float? sourceSpan = null,
+        LegacyBentRoadSpan98? exactRoad = null)
     {
         if(_roadBatch926 is{}batch)
         {
             int index=Array.BinarySearch(chainArc,seat);if(index<0)index=~index-1;
-            batch.Add(local=>BendRoadPieceCore926(assets,local,chainPts,chainArc,chainLen,info,seat,terrain,surfLocal,scale,sx,tx,extraYaw,span,corridor,kuid,network,preserveHeight,lift,sourceOrigin,sourceSpan),assets.Meshes[info.MeshId].MaterialId,chainPts[Math.Clamp(index,0,chainPts.Length-1)]);return;
+            batch.Add(local=>BendRoadPieceCore926(assets,local,chainPts,chainArc,chainLen,info,seat,terrain,surfLocal,scale,sx,tx,extraYaw,span,corridor,kuid,network,preserveHeight,lift,sourceOrigin,sourceSpan,exactRoad),assets.Meshes[info.MeshId].MaterialId,chainPts[Math.Clamp(index,0,chainPts.Length-1)]);return;
         }
-        BendRoadPieceCore926(assets,stats,chainPts,chainArc,chainLen,info,seat,terrain,surfLocal,scale,sx,tx,extraYaw,span,corridor,kuid,network,preserveHeight,lift,sourceOrigin,sourceSpan);
+        BendRoadPieceCore926(assets,stats,chainPts,chainArc,chainLen,info,seat,terrain,surfLocal,scale,sx,tx,extraYaw,span,corridor,kuid,network,preserveHeight,lift,sourceOrigin,sourceSpan,exactRoad);
     }
 
     private struct RoadSubdivisionVertex98((Vector3 P, Vector3 N, Vector2 Uv) source)
@@ -2504,7 +2505,8 @@ public static partial class SplineBuilder
         SplineAssetMeshInfo info, float seat, TerrainData terrain,
         float surfLocal, float scale, float sx, float tx, float extraYaw,
         float span, CorridorScan? corridor, string kuid, TrackNetwork? network,
-        bool[]? preserveHeight = null, float lift = RoadLift, float? sourceOrigin = null, float? sourceSpan = null)
+        bool[]? preserveHeight = null, float lift = RoadLift, float? sourceOrigin = null, float? sourceSpan = null,
+        LegacyBentRoadSpan98? exactRoad = null)
     {
         MeshData src = assets.Meshes[info.MeshId];
         int sourceOriginIndex922=Array.BinarySearch(chainArc,seat);if(sourceOriginIndex922<0)sourceOriginIndex922=~sourceOriginIndex922-1;
@@ -2540,10 +2542,18 @@ public static partial class SplineBuilder
             float clen = cd.Length;
             float ct = clen > 1e-6f ? Math.Clamp((arc - chainArc[ck]) / clen, 0f, 1f) : 0f;
             Vector3 along = clen > 1e-6f ? cd / clen : Vector3.UnitZ;
+            Vector3 center = ca + cd * ct;
+            if (exactRoad is { } fit)
+            {
+                // The original bent vertex receiver samples its native position and derivative at each arc.
+                center = fit.ProjectPosition(arc);
+                Vector3 tangent = fit.Curve.PlanarTangentAt(arc);
+                along = new(tangent.X, 0f, -tangent.Y);
+            }
             float yaw = MathF.Atan2(along.X, along.Z) + yawBase;
             var right = new Vector3(MathF.Cos(yaw), 0f, -MathF.Sin(yaw));
             float lx = x * sx + tx;
-            Vector3 basePos = ca + cd * ct + right * lx;
+            Vector3 basePos = center + right * lx;
             Vector3 normal = local.N;
             var frame = Matrix4.CreateRotationY(yaw);
             float wy;

@@ -6,13 +6,14 @@ using System.Text.Json.Nodes;
 using OpenTK.Mathematics;
 using TrainzLab.Assets;
 using TrainzLab.Engine.Surveyor.Native;
+using RawCompound = TrainzLab.Assets.ClassicSourceGroundTextures98.RawFixedTrack98;
 
 namespace TrainzLab.Engine;
 
 public sealed partial class NativeObsSceneProjection93
 {
     private sealed record CompoundSpan98(uint PackedUser, uint Content, uint Flags, bool Rail);
-    private sealed record CompoundSpec98(string Kind, string Name, CompoundSpan98[] Spans);
+    private sealed record CompoundSpec98(string Kind, string Name, CompoundSpan98[] Spans, bool SilentCrossing = false, RawCompound.HeightLimits? HeightLimits = null);
     private sealed record CompoundOwner98(NativeObsProjected93 Projection, CompoundSpec98 Spec,
         IReadOnlyList<AuthoredRouteLink> Links, JsonArray CrossingAttachments, JsonArray KnotReferences,
         IReadOnlyList<int> SpinnerPlacements, DriverCompoundModels98.Entry? Model);
@@ -52,10 +53,11 @@ public sealed partial class NativeObsSceneProjection93
             if (!NativeObsPopulation93.OwnsCompositeTracks98(actor.Tag) ||
                 bundle.Obs.TryOriginalLayerMergeActor98(actor, out _)) continue;
             bool industry = actor.Tag == 0x6d494e44;
-            bool fixedTrack = actor.Tag == LocalFixedTrack98.ActorTag;
+            bool fixedTrack = actor.Tag == RawCompound.ActorTag;
             models ??= DriverCompoundModels98.Read(assets);
             string key = actor.Resource.ToString();
-            var spec = fixedTrack ? LocalFixedTrackSpec98(assets, actor.Resource) : industry
+            var spec = IsLocalRigidCompound98(assets, actor)
+                ? LocalRigidCompoundSpec98(assets, actor.Resource) : industry
                 ? (industrySpecs ??= LoadDriverCompoundSpecs98(mapDirectory, true)).GetValueOrDefault(key)
                 : (crossingSpecs ??= LoadDriverCompoundSpecs98(mapDirectory)).GetValueOrDefault(key);
             if (spec is null || !models.TryGetValue(key, out var model) || model.Kind != spec.Kind)
@@ -134,12 +136,17 @@ public sealed partial class NativeObsSceneProjection93
         throw new FileNotFoundException("Original compound asset table is unavailable.");
     }
 
-    private static CompoundSpec98? LocalFixedTrackSpec98(SceneAssets? assets, SurveyorNativeKuid key)
+    private static bool IsLocalRigidCompound98(SceneAssets? assets, NativeObsActor93 actor) =>
+        actor.Tag == RawCompound.ActorTag || actor.Tag == RawCompound.CrossingTag &&
+            assets?.LocalAddons98.RigidCompounds98.ContainsKey(actor.Resource) == true;
+
+    private static CompoundSpec98? LocalRigidCompoundSpec98(SceneAssets? assets, SurveyorNativeKuid key)
     {
-        if (assets is null || !assets.LocalAddons98.FixedTrack98.TryGetValue(key, out var entry) || !entry.HasTrack(assets))
+        if (assets is null || !assets.LocalAddons98.RigidCompounds98.TryGetValue(key, out var entry) ||
+            entry.ResolveTrack(assets) is not { } installed)
             return null;
-        return new("fixedtrack", entry.Shape.Name, entry.Shape.Spans98.Select(span => new CompoundSpan98(
-            span.Resource.PackedUser, span.Resource.Content, span.Flags, true)).ToArray());
+        return new(installed.Shape.Kind, installed.Shape.Name, installed.Shape.Spans98.Select((span, index) => new CompoundSpan98(
+            span.Resource.PackedUser, span.Resource.Content, span.Flags, installed.Rail[index])).ToArray(), entry.Crossing, entry.HeightLimits);
     }
 
     private static CompoundOwner98 ProjectDriverCompound98(NativeObsActor93 actor, CompoundSpec98 spec,
@@ -152,7 +159,7 @@ public sealed partial class NativeObsSceneProjection93
             "turntable" => ("bOtt", 0x74744f62u),
             "mocrossing" => ("rCbo", 0x6f624372u),
             "industry" => ("DNIm", 0x6d494e44u),
-            "fixedtrack" => ("TXFm", LocalFixedTrack98.ActorTag),
+            "fixedtrack" => ("TXFm", RawCompound.ActorTag),
             _ => throw new InvalidDataException("Unknown original compound owner class.")
         };
         if (actor.Tag != nativeTag)
@@ -200,9 +207,12 @@ public sealed partial class NativeObsSceneProjection93
         var spinnerPlacements = new List<int>();
         bool isHidden = bundle.Layers.Hidden(actor.Layer);
         DriverCompoundModels98.Entry? installedModel = null;
+        float offset = BitConverter.UInt32BitsToSingle(actor.Rotation2Bits);
+        if (spec.HeightLimits is { } limits && !limits.AllowsSaved(offset))
+            throw new InvalidDataException("The saved crossing exceeds its authored height range: " + actor.Key);
         if (model is not null && model.Kind == spec.Kind &&
             BitConverter.UInt32BitsToSingle(actor.Rotation1Bits) == 0 &&
-            BitConverter.UInt32BitsToSingle(actor.Rotation2Bits) == 0 &&
+            (offset == 0 || spec.HeightLimits is not null) &&
             (model.Animation is not null || model.Parts.All(part => part.Bone is null or "b.r.levelcrossing")))
         {
             installedModel = model;
@@ -248,7 +258,7 @@ public sealed partial class NativeObsSceneProjection93
             ["bank"] = Bank(actor.Key), ["recordOffset"] = actor.IdOffset + 4, ["recordId"] = actor.Key.Id,
             ["tag"] = tag, ["kuid"] = kuid, ["placementIndices"] = Array(indices)
         };
-        if (actor.Tag == LocalFixedTrack98.ActorTag) row["native_fixed_track_fresh98"] = true;
+        if (actor.Tag == RawCompound.ActorTag) row["native_fixed_track_fresh98"] = true;
         rows.Add(row);
         return new(projection, spec, links.AsReadOnly(), attachments, references, spinnerPlacements.AsReadOnly(), installedModel);
     }
@@ -299,7 +309,9 @@ public sealed partial class NativeObsSceneProjection93
         row["rot_deg"] = projection.RenderYawDegrees;
         row["attached"] = owner.CrossingAttachments;
         row["trigger_pairs"] = owner.KnotReferences;
-        row["native_automatic_crossing98"] = owner.Spec.Spans.Any(span => !span.Rail);
+        row["native_automatic_crossing98"] = owner.Spec.Spans.Any(span => !span.Rail) ||
+            owner.Model?.Animation?.NativeDuration98 is not null;
+        if (owner.Spec.SilentCrossing) row["native_silent_crossing98"] = true;
         instances.Add(row);
         attachments.Add(new JsonObject
         {

@@ -74,12 +74,27 @@ namespace TrainzLab.Engine.Surveyor.ManagedS1
             }
         }
 
+        internal static void AppendSurveyorAttachment98(
+            ClassicSourceGroundTextures98.RawTrackside.BoundJunctionAttachment attachment,
+            IReadOnlyDictionary<SurveyorNativeKuid, SurveyorGlobalPalette97f10.Entry> scenery,
+            IReadOnlyList<MeshData> meshes, List<(int MeshId, MeshData Mesh, Matrix4 Local)> parts)
+        {
+            if (!scenery.TryGetValue(attachment.Provider, out var child) || child.Meshes.Length != 1 ||
+                (uint)child.Meshes[0] >= (uint)meshes.Count)
+                throw new InvalidOperationException("A junction's Surveyor attachment is missing its exact rigid scenery provider: " +
+                    attachment.Provider);
+            int meshId = child.Meshes[0];
+            parts.Add((meshId, meshes[meshId], attachment.Local));
+        }
+
         internal static SurveyorS1Resource AuthoredPreview98(SceneAssets assets, SurveyorManualJunctionTracksideTemplate98 junction)
         {
             int initial = junction.PreviewMeshId;
             int[] parts = junction.LocalModeParts98?[0] ?? [initial];
-            return SurveyorS1Resource.FromScenePrototype97(junction.Key, junction.Name, 0x3c8efa35,
-                parts.Select(id => (id, assets.Meshes[id], Matrix4.Identity)).ToArray());
+            var pieces = parts.Select(id => (id, assets.Meshes[id], Matrix4.Identity)).ToList();
+            if (assets.LocalAddons98.Trackside.GetValueOrDefault(junction.Key)?.Template.SurveyorJunctionAttachment98 is { } attachment)
+                AppendSurveyorAttachment98(attachment, assets.LocalAddons98.Scenery, assets.Meshes, pieces);
+            return SurveyorS1Resource.FromScenePrototype97(junction.Key, junction.Name, 0x3c8efa35, pieces);
         }
 
         private static IReadOnlyList<SurveyorManualJunctionTracksideTemplate98> Read(

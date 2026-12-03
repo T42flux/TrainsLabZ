@@ -5,6 +5,7 @@ using TrainzLab.Assets;
 using TrainzLab.Engine.Surveyor.Backend20;
 using TrainzLab.Engine.Surveyor.ManagedS1;
 using TrainzLab.Engine.Surveyor.Native;
+using RawCompound = TrainzLab.Assets.ClassicSourceGroundTextures98.RawFixedTrack98;
 
 namespace TrainzLab.Engine.Surveyor.Backend20
 {
@@ -74,6 +75,14 @@ namespace TrainzLab.Engine.Surveyor.Backend20
 
 namespace TrainzLab.Engine.Surveyor.ManagedS1
 {
+    public sealed partial class SurveyorS1Resource
+    {
+        internal RawCompound.HeightLimits? CrossingHeightLimits98 { get; set; }
+
+        internal bool AllowsCrossingHeight98(uint tag, uint offset) => tag == RawCompound.CrossingTag &&
+            CrossingHeightLimits98 is { } limits && limits.AllowsSaved(BitConverter.UInt32BitsToSingle(offset));
+    }
+
     internal static class InstalledSurveyorCompounds98
     {
         internal static IReadOnlyDictionary<string, SurveyorCompositeShape98> Shapes(string assetsDir)
@@ -93,8 +102,8 @@ namespace TrainzLab.Engine.Surveyor.ManagedS1
         internal static IReadOnlyDictionary<string, SurveyorCompositeShape98> Shapes(SceneAssets assets)
         {
             var result = new Dictionary<string, SurveyorCompositeShape98>(Shapes(assets.AssetsDir), StringComparer.Ordinal);
-            foreach (var (key, entry) in assets.LocalAddons98.FixedTrack98)
-                if (entry.HasTrack(assets)) result.Add(key.ToString(), entry.Shape);
+            foreach (var (key, entry) in assets.LocalAddons98.RigidCompounds98)
+                if (entry.ResolveTrack(assets) is { } resolved) result.Add(key.ToString(), resolved.Shape);
             return result;
         }
 
@@ -111,9 +120,10 @@ namespace TrainzLab.Engine.Surveyor.ManagedS1
                     throw new InvalidDataException("Compound catalogue model and OBS resource differ.");
                 var parts = model.Parts.Select(part => (part.MeshId, assets.Meshes[part.MeshId],
                     part.BindPose is { } pose ? Scene.CrossingFrame(pose.ToArray()) : Matrix4.Identity)).ToArray();
-                uint rotation = assets.LocalAddons98.FixedTrack98.TryGetValue(key, out var fixedTrack)
-                    ? fixedTrack.Rotation : 0x3c8efa35;
-                result.Add(SurveyorS1Resource.FromScenePrototype97(key, model.Name, rotation, parts));
+                var compound = assets.LocalAddons98.RigidCompounds98.GetValueOrDefault(key);
+                var resource = SurveyorS1Resource.FromScenePrototype97(key, model.Name, compound?.Rotation ?? 0x3c8efa35, parts);
+                resource.CrossingHeightLimits98 = compound?.HeightLimits;
+                result.Add(resource);
             }
             return result;
         }
@@ -161,13 +171,14 @@ namespace TrainzLab.Engine.Surveyor.ManagedS1
             _ids.Remove(id);
         }
 
-        internal void SetCompoundPose98(uint id, SurveyorNativeCoordinate position, uint yaw)
+        internal void SetCompoundPose98(uint id, SurveyorNativeCoordinate position, uint yaw, uint? heightOffset)
         {
             Ready();
             Position(position);
             _ = CompoundMoveOwners98(id);
             var doc = Parse(_bytes);
             doc.SetActorPose(id, position, yaw);
+            if (heightOffset is uint bits) doc.SetRigidCrossingHeightOffset98(id, bits);
             Apply(doc.Encode(), [id], "Move original attached object");
         }
     }
@@ -268,18 +279,19 @@ namespace TrainzLab.Engine.Surveyor.EditorIntegration
         }
 
         private void MoveCompound98(SurveyorEditorActor actor, SurveyorNativeActor current,
-            SurveyorNativeCoordinate position, uint? requestedYaw)
+            SurveyorNativeCoordinate position, uint? requestedYaw, uint? heightOffset = null)
         {
             var shape = CompoundShape98(current.Asset) ?? throw new NotSupportedException("No original attached object layout.");
             uint yaw = requestedYaw is uint angle ? _resources.Resolve(current.Asset).SnapYaw(angle) : current.YawBits;
-            if (position == current.Position && yaw == current.YawBits) return;
+            if (position == current.Position && yaw == current.YawBits &&
+                (heightOffset is null || heightOffset.Value == current.Rotation2Bits)) return;
             var (spans, installed) = Source(actor.Session).CompoundMoveOwners98(actor.Id);
             foreach (uint handle in spans) RequireUnoccupiedSplineStretch98(handle);
             var plan = shape.Place(shape.PlacementArchive, position, yaw);
             AuthorJunctionTrack27("Move original attached object", () =>
             {
                 _routeTrack18.MoveCompositeTracks98(plan, spans, current.Layer, installed);
-                Source(actor.Session).SetCompoundPose98(actor.Id, position, yaw);
+                Source(actor.Session).SetCompoundPose98(actor.Id, position, yaw, heightOffset);
             });
         }
     }

@@ -433,6 +433,7 @@ public static partial class AssetLoader
             "contract ground vertices");
         LoadOriginalSplineSupplement98(catalogDir, materials, meshes, textures, splineAssets);
         var localAddons98 = LoadLocalAddons98(assetsDir, addonStateDir, materials, meshes, textures, splineAssets, ground);
+        externalSplineLod98 = ExternalRouteSplineLods98.IncludeLocalDistanceLods98(externalSplineLod98, splineAssets.Values);
         if (!mapMan.TryGetProperty("splineClasses", out JsonElement splineClasses))
             throw new InvalidDataException(
                 "map manifest has no splineClasses block (report 19 data missing)");

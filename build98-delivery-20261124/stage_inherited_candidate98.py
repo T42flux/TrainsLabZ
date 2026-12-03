@@ -90,6 +90,8 @@ def stage(root, revision, previous, regenerate_fresh_sessions=False, replace_ori
         for name in ("TrainzLab.exe", "TrainzLab.runtimeconfig.json"):
             runtime_files[name] = sha256((built / name).read_bytes()).hexdigest()
         manifest["desktopRuntimeSha256"] = runtime_files
+    from prepare_fresh_session_bundles98 import USA_FRESH_REVISION, stage_verified_routes, stage_verified_usa
+
     target.mkdir()
     count = 0
     copied = []
@@ -217,8 +219,6 @@ def stage(root, revision, previous, regenerate_fresh_sessions=False, replace_ori
                     published.append(row)
                     by_name[name] = row
                     manifest["overlayBytes"] += len(data)
-    from prepare_fresh_session_bundles98 import USA_FRESH_REVISION, stage_verified_routes, stage_verified_usa
-
     revision_number = int(revision.rsplit("-", 1)[1])
     previous_number = int(previous.rsplit("-", 1)[1])
     assets = target / manifest["assetRoot"]

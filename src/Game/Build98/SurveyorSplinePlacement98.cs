@@ -326,14 +326,18 @@ namespace TrainzLab.Engine.Surveyor.Backend20
                     meshes.Add(ChunkySplineSurface98(original?.Id, generated.Ballast, generated.Origin, state.Sector, profile.BallastMaterialId));
                     return;
                 }
+                Vector3 AtArc(float distance)
+                {
+                    uint sector = state.Sector;
+                    var local = Project(ref sector, curve.PositionAt(distance));
+                    return PlacementWorld98(sector, local);
+                }
                 var path = new List<Vector3>();
                 int steps = Math.Max(32, checked((int)MathF.Ceiling(curve.Length / 2)));
                 if (steps > 1000000) return;
                 for (int i = 0; i <= steps; i++)
                 {
-                    uint sector = state.Sector;
-                    var local = Project(ref sector, curve.PositionAt(curve.Length * i / steps));
-                    var world = PlacementWorld98(sector, local);
+                    var world = AtArc(curve.Length * i / steps);
                     if (path.Count == 0 || path[^1] != world) path.Add(world);
                 }
                 if (path.Count < 2) return;
@@ -366,8 +370,11 @@ namespace TrainzLab.Engine.Surveyor.Backend20
                     capStart98 = Open(original is null ? span.StartKnot : original.Start, state.PlacementStartBranch98);
                     capEnd98 = Open(original is null ? span.EndKnot : original.End, state.PlacementEndBranch98);
                 }
-                var parts = SplineBuilder.BuildSurveyorSource20(view, link, path, projectionOwner.PreservesCurve, roadDeck,
-                    capStart98, capEnd98);
+                SplineBuilder.LegacyBentRoadSpan98? exactRoad = selected.FitLegacyBentRoadBody98
+                    ? new(curve, state.TraversalLength, AtArc) : null;
+                var parts = SplineBuilder.BuildSurveyorSourceWithShades98(view, link, path,
+                    projectionOwner.PreservesCurve, roadDeck, null, capStart98: capStart98, capEnd98: capEnd98,
+                    exactRoad: exactRoad);
                 meshes.AddRange(parts.Select(part => part with { Handle = original?.Id }));
             }
 
