@@ -47,7 +47,10 @@ namespace TrainzLab.Engine
                 if (!occurrence.Hidden && occurrence.Actor.Tag == ClassicSceneryActorNames98.MapObject &&
                     occurrence.Actor.Name.Length > 0 && occurrence.PlacementIndices.Count > 0 &&
                     styles.TryGetValue(occurrence.Actor.Resource, out var style))
-                    yield return (occurrence.Actor.Name, style, occurrence.PlacementIndices[0]);
+                {
+                    int placement = ClassicNamePlacement98(occurrence.PlacementIndices);
+                    if (placement >= 0) yield return (occurrence.Actor.Name, style, placement);
+                }
         }
 
         private IEnumerable<(string Name, TracksideWorldName98 Style, int Placement)> DriverNames98()

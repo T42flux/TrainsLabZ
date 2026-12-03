@@ -17,6 +17,13 @@ internal static class PreparedVehicleMaterials98
     {
         var parts = row.GetProperty("bodyLevels").EnumerateArray().Concat(row.GetProperty("bogeys").EnumerateArray())
             .SelectMany(level => level.GetProperty("parts").EnumerateArray()).ToArray();
+        return ReadBumpParts98(directory, row, parts, meshes, meshBase, existing, added);
+    }
+
+    internal static PreparedVehicleBumpPart98[] ReadBumpParts98(string directory, JsonElement row,
+        IReadOnlyList<JsonElement> parts, IReadOnlyList<MeshData> meshes, int meshBase,
+        IReadOnlyDictionary<string, TextureImage> existing, IReadOnlyDictionary<string, TextureImage> added)
+    {
         var materials = row.GetProperty("materials");
         bool expected = NormalMaps(materials).Any();
         string bank = Path.Combine(directory, "bump_tangents.bin");

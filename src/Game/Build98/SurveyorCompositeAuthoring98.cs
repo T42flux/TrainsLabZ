@@ -198,15 +198,31 @@ namespace TrainzLab.Engine.Surveyor.EditorIntegration
 
         private SurveyorNativeCoordinate SnapImportedRotary98(SurveyorNativeKuid key, SurveyorNativeCoordinate position)
         {
-            if (_actualScene18.Assets.LocalAddons98.RigidCompounds98.GetValueOrDefault(key)?.Rotary?.CenterOnCell != true)
+            return _actualScene18.Assets.LocalAddons98.RigidCompounds98.GetValueOrDefault(key)?.Rotary?.CenterOnCell == true
+                ? SnapClassicCellCenter98(position)
+                : position;
+        }
+
+        private SurveyorNativeCoordinate SnapImportedScenery98(SurveyorNativeKuid key, SurveyorNativeCoordinate position,
+            SurveyorNativeCoordinate? current = null)
+        {
+            if (_actualScene18.Assets.LocalAddons98.SceneryGroundOpenings98.GetValueOrDefault(key)?.CenterOnCell != true)
                 return position;
+            if (current is { } prior && prior.SectorX == position.SectorX && prior.SectorY == position.SectorY &&
+                prior.XBits == position.XBits && prior.YBits == position.YBits)
+                return position;
+            return SnapClassicCellCenter98(position);
+        }
+
+        private SurveyorNativeCoordinate SnapClassicCellCenter98(SurveyorNativeCoordinate position)
+        {
             // ANG1 0x4d9cc4 defaults to 10 m. The mode-2 pose at 0x4cf940 floors the
             // two local axes and adds half a cell before the native ground height query.
             var (sectorX, x) = Center(position.SectorX, position.X);
             var (sectorY, y) = Center(position.SectorY, position.Y);
             uint sector = (ushort)sectorX | ((uint)(ushort)sectorY << 16);
             if (!_terrainScene.Current.NativeBoards.TryGetValue(sector, out var board))
-                throw new InvalidOperationException("The snapped rotary turntable has no loaded ground board.");
+                throw new InvalidOperationException("The snapped Classic actor has no loaded ground board.");
             return SurveyorNativeCoordinate.FromLocal(sectorX, sectorY, x, y, board.Height(x, y));
 
             static (short Sector, float Local) Center(short sector, float local)

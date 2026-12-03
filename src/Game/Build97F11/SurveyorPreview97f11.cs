@@ -161,7 +161,7 @@ namespace TrainzLab.Engine
             }
             if (parts.Count == 0 || !float.IsFinite(min.X + min.Y + min.Z + max.X + max.Y + max.Z)) return;
             foreach (var p in parts)
-                _svLiveMeshes97f11.Add((Mesh.Create(p.Vertices, p.Indices, MeshData.VertexStrideFloats, PrimitiveType.Triangles), p));
+                _svLiveMeshes97f11.Add((CreateSurveyorPreviewMesh98(scene, p), p));
             var size = max - min;
             _svLiveCentre97f11 = (min + max) * .5f;
             float half = MathF.Max(size.X, MathF.Max(size.Y, size.Z)) * .5f * PreviewScale97f11(wanted.Kuid);
@@ -247,6 +247,7 @@ namespace TrainzLab.Engine
                 shader.Use();
                 shader.SetInt("uTexture", 0);
                 BindSurveyorPreviewLighting98(shader, null);
+                shader.SetInt("uBumpMode98", 0);
                 // Backdrop: the shader's per-vertex light term interpolates linearly, so a unit normal on the top edge and a
                 // zero normal on the bottom edge give exactly the original two-colour vertical blend (colour = 2 x light).
                 GL.Disable(EnableCap.DepthTest); GL.Disable(EnableCap.CullFace); GL.Disable(EnableCap.Blend);
@@ -297,6 +298,8 @@ namespace TrainzLab.Engine
                         if (material.Blend != blended) continue;
                         shader.SetMatrix("uModel", part.Model);
                         BindSurveyorPreviewLighting98(shader, material);
+                        BindSurveyorPreviewBump98(shader, part, material, _svLiveCentre97f11 + toEye * distance,
+                            new Vector3(.15f), new Vector3(.35f));
                         shader.SetFloat("uOpacity", material.Blend ? Math.Clamp(material.BaseColor.W, .05f, 1f) : 1f);
                         shader.SetInt("uHasTexture", material.Texture is null ? 0 : 1);
                         shader.SetInt("uTextureAlphaIsOpacity", material.TextureAlphaIsOpacity ? 1 : 0);

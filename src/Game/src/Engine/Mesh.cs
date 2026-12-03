@@ -489,6 +489,7 @@ public sealed class InstancedMesh : IDisposable
     private int _ebo;
     private int _instanceVbo;
     private readonly int _floatsPerVertexSun98;
+    private readonly bool _sunShadowTangents98;
 
     public int IndexCount { get; }
     public int VertexCount { get; }
@@ -516,11 +517,15 @@ public sealed class InstancedMesh : IDisposable
     internal static InstancedMesh CreateExternalSpline98(float[] vertices, uint[] indices, int count, bool hasTangents)
         => new(vertices, indices, hasTangents ? 11 : 8, count, true, hasTangents);
 
+    internal static InstancedMesh CreateBumpScenery98(float[] vertices, uint[] indices, int count, bool stream)
+        => new(vertices, indices, 11, count, stream, true, sunShadowTangents98: true);
+
     private InstancedMesh(float[] interleaved, uint[] indices, int floatsPerVertex,
-        int capacity, bool deferSceneryUpload97f11, bool tangentLayout98)
+        int capacity, bool deferSceneryUpload97f11, bool tangentLayout98, bool sunShadowTangents98 = false)
     {
         Capacity = capacity;
         _floatsPerVertexSun98 = floatsPerVertex;
+        _sunShadowTangents98 = sunShadowTangents98;
         DeferredScenery97f11 = deferSceneryUpload97f11;
         Scratch = new Matrix4[capacity];
         IndexCount = indices.Length;
@@ -580,8 +585,8 @@ public sealed class InstancedMesh : IDisposable
         else GpuUploadQueue.Run(UploadGeometry);
     }
 
-    internal bool SunShadowResident98 => _vao != 0 && _floatsPerVertexSun98 == 8 && !SceneryUploadPending97f11;
-    internal bool SunShadowLayout98 => _floatsPerVertexSun98 == 8;
+    internal bool SunShadowResident98 => _vao != 0 && SunShadowLayout98 && !SceneryUploadPending97f11;
+    internal bool SunShadowLayout98 => _floatsPerVertexSun98 == 8 || _sunShadowTangents98;
 
     internal void BindSunShadowGeometry98(int casterVao)
     {

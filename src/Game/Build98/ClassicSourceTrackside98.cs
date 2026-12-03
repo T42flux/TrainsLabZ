@@ -65,9 +65,12 @@ public static partial class ClassicSourceGroundTextures98
                 if (Metadata.Contains(field) || LocalizedMetadata.IsMatch(field) || field == "trackside" ||
                     ClassicRightsText98.IsFlag(field) && CheckUnrestrictedField("Classic Track Object", field, value) ||
                     hasSpeed && field == "speedlimit" || buffer && field == "buffer-speed" ||
+                    kind == "scenery" && !hasSpeed && field == "mesh-detail-level-count" ||
                     !isJunction && field is ("surveyor-only" or "follow-gradient") ||
                     isJunction && field is ("mode0" or "mode1" or "soundscript") ||
                     isSignal && (field is "signals" or "lights" or "overlap" || SignalFlags.Contains(field) || IsSignalLabelField98(field)))
+                    continue;
+                if (kind == "scenery" && !hasSpeed && field == "nightmode" && value is "lamp")
                     continue;
                 // The legacy author's version is retained in the original config. KUID identity carries its own revision.
                 if (isJunction && field == "version")

@@ -27,6 +27,7 @@ namespace TrainzLab.Engine.Surveyor.ManagedS1
         internal bool AutoName98 { get; init; }
         internal TrainzLab.Assets.TracksideWorldName98? PassiveName98 { get; init; }
         internal int[]? InstalledMeshes98 { get; init; }
+        internal IReadOnlySet<int>? InstalledNightMeshes98 { get; init; }
         internal TrainzLab.Assets.ClassicSourceGroundTextures98.RawTrackside.BoundJunctionAttachment?
             SurveyorJunctionAttachment98 { get; init; }
         internal SurveyorTracksideTemplate97? HistoricalMarker98 { get; init; }

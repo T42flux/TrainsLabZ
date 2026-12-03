@@ -126,7 +126,10 @@ public sealed partial class Scene
                 foreach (var binding in _bindings)
                     if (binding.Tag == ClassicSceneryActorNames98.MapObject && binding.PlacementIndices.Length > 0 &&
                         names.TryGetValue(binding.Asset, out var style))
-                        SceneryNameSlots98.Add((binding.Key.Id, style, binding.PlacementIndices[0]));
+                    {
+                        int placement = scene.ClassicNamePlacement98(binding.PlacementIndices);
+                        if (placement >= 0) SceneryNameSlots98.Add((binding.Key.Id, style, placement));
+                    }
             if(_batches.Any(b=>b.SurveyorOriginalHiddenSlots26 is not null))
                 throw new InvalidOperationException("Another owner has original Scene layer masks.");
             Verify();

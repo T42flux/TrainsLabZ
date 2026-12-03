@@ -450,7 +450,23 @@ public static class NormalSessionCandidateService
         {
             var table=tables.Single(x=>x.Record.RecordOffset==t.RecordOffset&&x.Record.Kuid==t.Kuid&&x.Record.CompoundOwner98==t.CompoundOwner98);
             if(!float.IsFinite(t.DeltaDeg)||!float.IsFinite(t.TargetDeltaDeg)||!float.IsFinite(t.SignedVelocityDegPerSec)||MathF.Abs(t.SignedVelocityDegPerSec)>TurntableNetwork.MaxRotationDegPerSec+.001f||t.TargetStop < -1||t.TargetStop>=table.Record.StopYawsDeg.Count||t.Moving&&t.Locked)throw new InvalidDataException("Invalid saved turntable motion");
-            commits.Add(()=>{table.DeltaDeg=t.DeltaDeg;table.TargetDeltaDeg=t.TargetDeltaDeg;table.SignedVelocityDegPerSec=t.SignedVelocityDegPerSec;table.Moving=t.Moving;table.Locked=t.Locked;table.TargetStop=t.TargetStop;});
+            if (table.Record.Linear98 is { } linear
+                ? t.LinearFrame98 is not float frame || t.LinearTargetStop98 is not int stop ||
+                    !linear.ValidState(frame, stop, t.Moving) || t.TargetStop != -1 ||
+                    t.DeltaDeg != 0 || t.TargetDeltaDeg != 0 || t.SignedVelocityDegPerSec != 0
+                : t.LinearFrame98.HasValue || t.LinearTargetStop98.HasValue)
+                throw new InvalidDataException("Invalid saved traverser motion");
+            commits.Add(() =>
+            {
+                table.DeltaDeg = t.DeltaDeg;
+                table.TargetDeltaDeg = t.TargetDeltaDeg;
+                table.SignedVelocityDegPerSec = t.SignedVelocityDegPerSec;
+                table.Moving = t.Moving;
+                table.Locked = t.Locked;
+                table.TargetStop = t.TargetStop;
+                table.LinearFrame98 = t.LinearFrame98 ?? 0;
+                table.LinearTargetStop98 = t.LinearTargetStop98 ?? 0;
+            });
         }
         var junctionKeys=new HashSet<(int,int)>();
         var savedPointRows=new Dictionary<(int Vertex,int Incoming),int>();

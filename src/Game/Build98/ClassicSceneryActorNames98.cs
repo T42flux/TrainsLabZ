@@ -204,7 +204,7 @@ namespace TrainzLab.Engine.Surveyor.EditorIntegration
             foreach (var entry in _sceneryNameSlots98)
             {
                 var (actor, style, batch, slot) = entry;
-                if (batch.HiddenSlots89?[slot] == true) continue;
+                if (batch.HiddenSlots89?[slot] == true || batch.ClassicDetailSlots98?[slot] is { IsVisible: false }) continue;
                 var source = actor.Session ? _session : _route;
                 WorldSignalNameDraw98.Append(output, source.SceneryActorName98(actor.Id), style, batch.Models[slot]);
             }

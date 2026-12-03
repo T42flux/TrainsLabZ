@@ -333,6 +333,21 @@ public sealed partial class Scene : IDisposable
 
     private readonly List<Texture> _textures = new();
     private StockBumpMaterials98? _stockBump98;
+
+    internal InstancedMesh CreatePlacedSceneryMesh98(int meshId, MeshData mesh, int count, bool stream)
+    {
+#if TRAINZLAB_SURVEYOR_90S1
+        if (Assets.LocalAddons98.ClassicTracksideBump98.ContainsKey(meshId))
+            return _stockBump98!.CreateInstancedScenery98(meshId, mesh, count, stream)!;
+#endif
+        return new(mesh.Vertices, mesh.Indices, MeshData.VertexStrideFloats, count, stream);
+    }
+
+#if TRAINZLAB_SURVEYOR_90S1
+    internal Mesh? CreateTracksideBumpPreview98(int meshId)
+        => Assets.LocalAddons98.ClassicTracksideBump98.ContainsKey(meshId)
+            ? _stockBump98!.CreateMesh(meshId, Assets.Meshes[meshId]) : null;
+#endif
     private readonly Dictionary<int, Mesh> _consistMeshes = new();
     private TrainSim? _viewerSim;
 
@@ -961,7 +976,12 @@ public sealed partial class Scene : IDisposable
             assets.AssetsDir, assets.Meshes, assets.Materials);
         var authoredShades = SourceMaterialEffects96.AuthoredShadeMaterials(assets);
         var finishes = WorldMaterialFinish97f12.Load(assets);
+#if TRAINZLAB_SURVEYOR_90S1
+        _stockBump98 = StockBumpMaterials98.LoadWorld98(assets.AssetsDir, assets.Meshes, assets.PreparedVehicles98,
+            assets.LocalAddons98.ClassicTracksideBump98.Values);
+#else
         _stockBump98 = StockBumpMaterials98.Load(assets.AssetsDir, assets.Meshes, assets.PreparedVehicles98);
+#endif
         var textureCache = new Dictionary<string, Texture>(StringComparer.Ordinal);
         Texture BumpTexture(TextureImage image)
         {
@@ -1511,8 +1531,7 @@ public sealed partial class Scene : IDisposable
             if (counts[i] == 0)
                 continue;
             MeshData src = assets.Meshes[i];
-            var shared = new InstancedMesh(src.Vertices, src.Indices,
-                MeshData.VertexStrideFloats, counts[i], stream);
+            var shared = CreatePlacedSceneryMesh98(i, src, counts[i], stream);
             if (!stream) Materials[src.MaterialId].Texture?.EnsureGpuUpload();
             batchById[i] = new SceneryBatch
             {

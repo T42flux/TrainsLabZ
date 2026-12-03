@@ -289,10 +289,12 @@ public static partial class ClassicSourceGroundTextures98
         => PrepareSceneryTextureWithWrap98(files, member, cancellation, reportMissingImages, allowSceneryWrap: false).Png;
 
     internal static (byte[] Png, string? Tile) PrepareSceneryTextureWithWrap98(Dictionary<string, byte[]> files,
-        string? member, CancellationToken cancellation, bool reportMissingImages, bool allowSceneryWrap)
+        string? member, CancellationToken cancellation, bool reportMissingImages, bool allowSceneryWrap,
+        bool normalMap = false)
     {
         var image = member is null ? new Image(1, 1, [255, 255, 255, 255], false) :
-            ReadTexture(files, member, cancellation, reportMissingImages, allowSceneryWrap: allowSceneryWrap);
+            ReadTexture(files, member, cancellation, reportMissingImages, allowSceneryWrap: allowSceneryWrap,
+                normalMap: normalMap);
         return (EncodePng(image), image.AuthoredTile);
     }
 
@@ -305,7 +307,8 @@ public static partial class ClassicSourceGroundTextures98
     }
 
     private static Image ReadTexture(Dictionary<string, byte[]> files, string path, CancellationToken cancellation,
-        bool reportMissingImages = false, bool allowNoTiling = false, bool allowSceneryWrap = false)
+        bool reportMissingImages = false, bool allowNoTiling = false, bool allowSceneryWrap = false,
+        bool normalMap = false)
     {
         if (path.EndsWith(".texture", StringComparison.OrdinalIgnoreCase))
             return DecodeBakedTexture(path, files[path], cancellation);
@@ -328,6 +331,9 @@ public static partial class ClassicSourceGroundTextures98
         if (tile is not (null or "st") && !(allowNoTiling && tile == "none") && !sceneryWrap ||
             !settings.Remove("Primary", out string? color))
             throw new InvalidDataException("Classic ground texture requires a repeating primary image.");
+        if (normalMap && settings.Remove("NormalMapHint", out string? hint) &&
+            !string.Equals(hint, "normalmap", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Unsupported Classic texture NormalMapHint: " + hint);
         settings.Remove("Alpha", out var alpha);
         settings.Remove("AlphaHint", out string? alphaHint);
         bool masked = string.Equals(alphaHint, "masked", StringComparison.OrdinalIgnoreCase);
@@ -339,6 +345,7 @@ public static partial class ClassicSourceGroundTextures98
 
         string parent = path.Contains('/') ? path[..path.LastIndexOf('/')] : "";
         var image = Read(color);
+        if (normalMap && alpha is null && alphaHint is null) return image;
         Image? mask = alpha is null ? null : Read(alpha);
         if (mask is not null && (mask.Width != image.Width || mask.Height != image.Height))
             throw new InvalidDataException("Ground texture's declared alpha dimensions disagree.");

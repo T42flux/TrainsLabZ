@@ -100,6 +100,12 @@ public static partial class ClassicSourceGroundTextures98
             bool rail = Integer(config, "istrack") != 0;
             bool road = Integer(config, "isroad") != 0 || normalizedType is "road" or "roads";
             bool explicitNonRail = config.ContainsKey("istrack") && !rail;
+            int upright = Integer(config, "upright");
+            bool defaultRigidEnd = !modern && !table && explicitNonRail && !road && normalizedType.Length == 0 &&
+                !config.ContainsKey("asset-filename") && !config.ContainsKey("bendy") && upright == 1 &&
+                initiator is null && divider is null && terminator is not null;
+            // Original TrackSpec resolves default.im when this legacy body reference is omitted.
+            if (defaultRigidEnd) rigidBody = "default.im";
             bool legacyNonRailBody = !modern && !table && explicitNonRail && rigidBody is not null;
             bool river = explicitNonRail && !road && normalizedType == "river";
             // The legacy Tunnel type label can accompany an ordinary TrackSpec. Runtime class comes from its flags.
@@ -109,9 +115,9 @@ public static partial class ClassicSourceGroundTextures98
                 initiator is null && divider is null && terminator is null;
             if ((normalizedType is "bridge" or "bridges" or "tunnel" or "tunnels") && !legacyTunnelLabel || rail && road)
                 throw new InvalidDataException("A compound or conflicting Classic spline declaration requires its own runtime support.");
-            // The legacy TrackSpec uses its rigid receiver for a capless, explicitly nonrail body with no bendy tag.
+            // Untyped nonroad TrackSpec uses its original rigid mode without a bendy tag.
             bool defaultRigid = legacyNonRailBody && !road && normalizedType.Length == 0 && !config.ContainsKey("bendy") &&
-                initiator is null && divider is null && terminator is null;
+                initiator is null && divider is null && (terminator is null || defaultRigidEnd);
             string? splineClass = (rail, road, normalizedType) switch
             {
                 (true, _, _) => "rail",
@@ -178,7 +184,7 @@ public static partial class ClassicSourceGroundTextures98
                 throw new InvalidDataException("Classic spline needs a positive authored segment length.");
             bool rigidLegacy = defaultRigid || config.TryGetValue("bendy", out var bendy) && Number(bendy, "bendy") == 0f;
             bool hasEnds = initiator is not null || divider is not null || terminator is not null;
-            bool rigidEnds = splineClass == "other" && legacyNonRailBody &&
+            bool rigidEnds = defaultRigidEnd || splineClass == "other" && legacyNonRailBody &&
                 initiator is not null && terminator is not null && divider is null;
             bool rigidOther = splineClass == "other" && legacyNonRailBody &&
                 (config.ContainsKey("isroad") || normalizedType.Length == 0 || rigidEnds);
@@ -188,8 +194,7 @@ public static partial class ClassicSourceGroundTextures98
 
             float? grounded = config.GetValueOrDefault("grounded") is { } height && height is not ""
                 ? Number(height, "grounded") : splineClass == "road" ? 0f : null;
-            int upright = Integer(config, "upright");
-            if (rigidLegacy && ((grounded ?? 0f) != 0f || upright != 0))
+            if (rigidLegacy && ((grounded ?? 0f) != 0f || upright != 0 && !defaultRigidEnd))
                 throw new InvalidDataException("Classic rigid spline grounded and upright behavior needs its own receiver.");
             if (config.ContainsKey("unit_mesh") || config.ContainsKey("unit_mesh_distance"))
             {
@@ -200,8 +205,13 @@ public static partial class ClassicSourceGroundTextures98
                 distanceLod = ReadLegacyUnitMesh98(config, body, length);
             }
             int light = Integer(config, "light", 1);
-            if (light != 1 && !(river && light == 0))
-                throw new InvalidDataException("Classic spline light override requires its own runtime support outside the authored unlit river form.");
+            // Original TrackSpec +0x110 selects the unlit instance flag independently of diffuse coverage.
+            bool unlitFence = splineClass == "fence" && legacyNonRailBody && !rigidLegacy &&
+                chunky is null && upright == 0 && (grounded ?? 0f) == 0 &&
+                initiator is null && divider is null && terminator is null &&
+                config.TryGetValue("bendy", out var fenceBend) && Number(fenceBend, "bendy") == 1f;
+            if (light != 1 && !(light == 0 && (river || unlitFence)))
+                throw new InvalidDataException("Classic spline light override requires its own runtime support outside the supported legacy surfaces.");
             string? dsid = Text(config, "dsid");
             if (!string.IsNullOrEmpty(dsid) && !DownloadStationId.IsMatch(dsid))
                 throw new InvalidDataException("Invalid Classic spline download-station identity.");
