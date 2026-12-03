@@ -22,7 +22,7 @@ internal sealed class ClassicSceneryDetail98
     internal const int Unselected = 255;
 
     internal sealed record Mesh(string Reference, int Levels);
-    internal sealed record Part(int Levels, bool Night, Vector3 Min, Vector3 Max)
+    internal sealed record Part(int Levels, bool Night, Vector3 Min, Vector3 Max, bool NameMount)
     {
         internal bool Includes(int level) => level == Unselected || (Levels & (1 << level)) != 0;
     }
@@ -103,8 +103,11 @@ internal sealed class ClassicSceneryDetail98
             masks.Any(mask => mask <= 0 || mask >= 1 << count) ||
             masks.Where((_, index) => night?.Contains(index) != true).Aggregate(0, (sum, mask) => sum | mask) != (1 << count) - 1)
             throw new InvalidDataException("Invalid imported scenery mesh detail slots.");
+        int? namePart = row.TryGetProperty("namePart", out var name) ? name.GetInt32() : null;
+        if (namePart is int named && ((uint)named >= (uint)parts.Count || night?.Contains(named) == true))
+            throw new InvalidDataException("An imported scenery name requires its own day mesh detail slot.");
         return new(count, parts.Select((part, index) => new Part(masks[index], night?.Contains(index) == true,
-            part.AabbMin, part.AabbMax)).ToArray());
+            part.AabbMin, part.AabbMax, index == namePart)).ToArray());
     }
 }
 
@@ -113,7 +116,8 @@ public static partial class ClassicSourceGroundTextures98
     internal static class RawSceneryDetail98
     {
         internal sealed record Declaration(int Count, ClassicSceneryDetail98.Mesh[] Day,
-            ClassicSceneryDetail98.Mesh[] Night, string Mode);
+            ClassicSceneryDetail98.Mesh[] Night, string Mode, int NameSlot,
+            ClassicSceneryActorNames98.Declaration? Name);
 
         internal static Declaration? Read(Dictionary<string, object> config)
         {
@@ -131,10 +135,12 @@ public static partial class ClassicSourceGroundTextures98
             int all = (1 << count) - 1;
             var day = new Dictionary<string, ClassicSceneryDetail98.Mesh>(StringComparer.Ordinal);
             var children = new List<(string Reference, int Levels, string Parent)>();
+            int nameSlot = -1;
+            ClassicSceneryActorNames98.Declaration? nameEffect = null;
             foreach (var (name, value) in table)
             {
                 if (value is not Dictionary<string, object> fields ||
-                    fields.Keys.Any(key => key is not ("mesh" or "lod-level" or "auto-create" or "night-mesh-base")) ||
+                    fields.Keys.Any(key => key is not ("mesh" or "lod-level" or "auto-create" or "night-mesh-base" or "effects")) ||
                     Text(fields, "mesh") is not { Length: > 0 } reference ||
                     !reference.EndsWith(".im", StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("Classic scenery mesh detail requires passive rigid IM slots: " + name);
@@ -146,13 +152,22 @@ public static partial class ClassicSourceGroundTextures98
                 int levels = level == ClassicSceneryDetail98.Unselected ? all : 1 << level;
                 if (fields.ContainsKey("night-mesh-base"))
                 {
-                    if (Text(fields, "night-mesh-base") is not { Length: > 0 } parent ||
+                    if (fields.ContainsKey("effects") || Text(fields, "night-mesh-base") is not { Length: > 0 } parent ||
                         Number(fields, "auto-create", 0) is not (0 or 1))
                         throw new InvalidDataException("Classic scenery mesh detail night slot has no valid day parent: " + name);
                     children.Add((reference, levels, parent));
                 }
                 else if (Number(fields, "auto-create", 0) == 1)
+                {
+                    if (fields.TryGetValue("effects", out var effects))
+                    {
+                        if (nameEffect is not null)
+                            throw new InvalidDataException("Classic scenery names on separate detail bodies require separate effect declarations.");
+                        nameEffect = ClassicSceneryActorNames98.Explicit(effects);
+                        nameSlot = day.Count;
+                    }
                     day.Add(name, new(reference, levels));
+                }
                 else
                     throw new InvalidDataException("Classic scenery mesh detail needs auto-created day slots: " + name);
             }
@@ -167,7 +182,7 @@ public static partial class ClassicSourceGroundTextures98
                 if (mode != "none") night.Add(new(reference, levels & mesh.Levels));
             }
 
-            return new(count, day.Values.ToArray(), night.ToArray(), mode);
+            return new(count, day.Values.ToArray(), night.ToArray(), mode, nameSlot, nameEffect);
         }
 
         private static int Number(Dictionary<string, object> row, string field, int fallback) =>

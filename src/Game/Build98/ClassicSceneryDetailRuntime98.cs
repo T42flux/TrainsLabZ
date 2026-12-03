@@ -62,6 +62,15 @@ public sealed partial class Scene
         return result;
     }
 
+    internal int ClassicNamePlacement98(IEnumerable<int> placements)
+    {
+        var details = Assets.LocalAddons98.ClassicDetailMeshes98;
+        foreach (int placement in placements)
+            if (!details.TryGetValue(Assets.Placements[placement].MeshId, out var part) || part.Part.NameMount)
+                return placement;
+        return -1;
+    }
+
     internal bool HasClassicDetails98 => _placedClassicDetails98.Count != 0 || EditorClassicDetails98.Length != 0;
 
     internal void PrepareClassicDetailFrame98(Vector3 eye, float observerMinimum, int preset, bool night)

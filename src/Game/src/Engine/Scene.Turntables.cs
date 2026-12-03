@@ -10,8 +10,9 @@ public sealed partial class Scene
         int Slot, Matrix4 Base, Vector3 Min, Vector3 Max)> _turntableVisuals = new();
     private Dictionary<int,List<TurntableNetwork.Table>>? _turntablesByMesh97f11;
 
-    private static Matrix4 DeckRotation(TurntableNetwork.Table table) =>
-        Matrix4.CreateTranslation(-table.Record.Pivot) *
+    private static Matrix4 DeckRotation(TurntableNetwork.Table table) => table.Record.Linear98 is not null
+        ? Matrix4.CreateTranslation(table.LinearDisplacement98)
+        : Matrix4.CreateTranslation(-table.Record.Pivot) *
         Matrix4.CreateRotationY(MathHelper.DegreesToRadians(-table.DeltaDeg)) *
         Matrix4.CreateTranslation(table.Record.Pivot);
 
@@ -85,6 +86,11 @@ public sealed partial class Scene
 
         void AddVisual(TurntableNetwork.Table table)
         {
+                if (table.Record.Linear98 is not null)
+                {
+                    _turntableVisuals.Add((table,batch,slot,model,mesh.AabbMin,mesh.AabbMax));
+                    return;
+                }
                 Vector3 axis=Vector3.TransformVector(Vector3.UnitZ,model);
                 float error=TurntableNetwork.Wrap180(table.Record.SavedYawDeg-TrackNetwork.YawDeg(axis));
                 if(error>90) error-=180; if(error< -90) error+=180;
@@ -103,7 +109,7 @@ public sealed partial class Scene
             var source=assets.LinkHandles.Single(h=>h.Handle==(uint)table.Record.DeckHandle);
             if(!assets.SplineAssets.TryGetValue(source.Kuid,out var style))
                 throw new InvalidDataException("Turntable rail style missing: "+source.Kuid);
-            if (table.Record.AuthoredGridOpening98 && style.InvisibleInDriver98) continue;
+            if ((table.Record.AuthoredGridOpening98 || table.Record.Linear98 is not null) && style.InvisibleInDriver98) continue;
             Vector3 a=table.Record.DeckA0, d=Vector3.Normalize(table.Record.DeckB0-a);
             Vector3 right=Vector3.Normalize(new Vector3(d.Z,0,-d.X));
             foreach(var info in style.Meshes)

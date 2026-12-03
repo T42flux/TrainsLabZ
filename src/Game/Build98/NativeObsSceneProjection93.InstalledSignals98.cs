@@ -11,7 +11,8 @@ public sealed partial class NativeObsSceneProjection93
     private static NativeObsProjected93 ProjectInstalledSignal98(NativeObsActor93 actor,
         InstalledSignals98.Entry installed, JsonNode? assembly, SceneAssets assets, NativeAuthoredTrackRoute route,
         List<SceneryPlacementData> placements, bool hidden, JsonArray rows, JsonArray attachedRows,
-        List<JsonObject> scriptRows, List<JsonObject> speedboardRows)
+        List<JsonObject> scriptRows, List<JsonObject> speedboardRows,
+        Dictionary<int, SurveyorSceneryPart97f11> installedParts)
     {
         if (!SurveyorTrackside97.IsInstance(installed.Template,actor.Record.Capture()) ||
             actor.Coordinate is not { Edge: >= 0 } coordinate)
@@ -40,6 +41,8 @@ public sealed partial class NativeObsSceneProjection93
         foreach (int id in meshes)
         {
             if ((uint)id >= (uint)assets.Meshes.Count) continue;
+            if (installed.Template.InstalledNightMeshes98?.Contains(id) == true)
+                installedParts.Add(placements.Count, new(true, Matrix4.Identity, null, 0, false));
             indices.Add(placements.Count);
             placements.Add(new SceneryPlacementData
             {

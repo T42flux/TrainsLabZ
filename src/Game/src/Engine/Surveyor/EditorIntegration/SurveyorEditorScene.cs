@@ -173,7 +173,7 @@ internal sealed partial class SurveyorEditorScene : IDisposable
                 MeshData mesh=rows[0].Geometry;
                 if(!ReferenceEquals(mesh,_scene.Assets.Meshes[group.Key.MeshId])||rows.Any(r=>!ReferenceEquals(r.Geometry,mesh))||mesh.MaterialId<0||mesh.MaterialId>=_scene.Materials.Count)throw new InvalidDataException("Editor sources do not share the real Scene geometry/material catalog.");
                 bool stream = _scene.Assets.MapId == NativeRouteContent111.Rosworth;
-                var gpu=stagedOwners21.Own(new InstancedMesh(mesh.Vertices,mesh.Indices,MeshData.VertexStrideFloats,rows.Length,stream));
+                var gpu=stagedOwners21.Own(_scene.CreatePlacedSceneryMesh98(group.Key.MeshId,mesh,rows.Length,stream));
                 var batch = new SceneryBatch { Mesh=gpu, Material=_scene.Materials[mesh.MaterialId],
                     MeshName=mesh.Name, Models=rows.Select(r=>r.Model).ToArray(),
                     WorldMin=rows.Select(r=>r.Min).ToArray(), WorldMax=rows.Select(r=>r.Max).ToArray() };
@@ -192,7 +192,8 @@ internal sealed partial class SurveyorEditorScene : IDisposable
                     }
                     if (rows[i].Animation97f11 is null && !_route.Catalog.TracksideTemplates97.ContainsKey(rows[i].Resource))
                         poseSlots.Add(rows[i],(batch,i));
-                    if (!rows[i].Night && sceneryNames.TryGetValue(rows[i].Resource, out var sceneryStyle))
+                    if (!rows[i].Night && sceneryNames.TryGetValue(rows[i].Resource, out var sceneryStyle) &&
+                        (!detailMeshes.TryGetValue(group.Key.MeshId, out var nameBody) || nameBody.Part.NameMount))
                     {
                         var actor = new SurveyorEditorActor(entries[i].Session, rows[i].ActorId);
                         if (namedActors.Add(actor)) sceneryNameSlots.Add(new(actor, sceneryStyle, batch, i));

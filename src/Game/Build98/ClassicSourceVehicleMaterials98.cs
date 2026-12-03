@@ -16,7 +16,10 @@ internal sealed partial class ClassicSourceSceneryMaterials98
     }
 
     internal sealed record VehicleMaterial(string Name, string Texture, Vector4 Color, bool DoubleSided, object Terms,
-        VehicleBinding[]? SourceBindings = null, VehicleFinish? Finish = null, string? NormalTexture = null);
+        VehicleBinding[]? SourceBindings = null, VehicleFinish? Finish = null, string? NormalTexture = null)
+    {
+        internal ClassicSceneryLighting98? WorldLighting { get; init; }
+    }
 
     private readonly record struct MaterialTerms(uint Sided, float Opacity, Vector3 Ambient, Vector3 Diffuse,
         Vector3 Specular, Vector3 Emissive, float Shininess, uint Count)
@@ -106,12 +109,12 @@ internal sealed partial class ClassicSourceSceneryMaterials98
         return result;
     }
 
-    internal VehicleMaterial AddVehicle(ReadOnlySpan<byte> material, string meshPath)
+    internal VehicleMaterial AddVehicle(ReadOnlySpan<byte> material, string meshPath, bool tracksideBump = false)
     {
         cancellation.ThrowIfCancellationRequested();
         var reader = new MaterialReader(material, meshPath);
         var (name, kind, version) = ReadName(ref reader);
-        if (kind is not ("notex" or "onetex" or "reflect" or "tbumptex"))
+        if (kind is not ("notex" or "onetex" or "reflect" or "tbumptex") || tracksideBump && kind != "tbumptex")
             throw reader.Invalid("unsupported MATL type " + name);
 
         var terms = ReadTerms(ref reader, version);
@@ -144,15 +147,17 @@ internal sealed partial class ClassicSourceSceneryMaterials98
                 throw reader.Invalid("unsupported Classic vehicle MATL binding role for " + name);
         }
         if (!reader.End || primary is null || map is null ||
-            bindings.Any(binding => binding.Role == 3 && binding.Path != primary.Path))
+            bindings.Any(binding => binding.Role == 3 && binding.Path != primary.Path) ||
+            tracksideBump && (primary.Amount != 1 || map.Amount is <= 0 or > 1))
             throw reader.Invalid("invalid Classic vehicle diffuse/map bindings for " + name);
 
         string main = PrepareTexture(ResolveTexture(primary.Path, meshPath));
-        string secondary = PrepareTexture(ResolveTexture(map.Path, meshPath));
+        string secondary = PrepareTexture(ResolveTexture(map.Path, meshPath), normalMap: tracksideBump);
         // The native reflected-material setters replace the environment slot in MATL order.
         return kind == "reflect"
             ? new(name, main, terms.Color, terms.Sided != 0, terms.PortableRow(), bindings,
                 new(secondary, map.Amount, terms.Specular, terms.Shininess))
-            : new(name, main, terms.Color, terms.Sided != 0, terms.PortableRow(), bindings, NormalTexture: secondary);
+            : new VehicleMaterial(name, main, terms.Color, terms.Sided != 0, terms.PortableRow(), bindings,
+                NormalTexture: secondary) { WorldLighting = lighting };
     }
 }

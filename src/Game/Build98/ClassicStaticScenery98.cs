@@ -24,7 +24,7 @@ public static partial class ClassicSourceGroundTextures98
         [
             // Claude, 2 Dec 2026: nightmode and soundscript are read by RawSceneryNight98 and RawScenerySound98.
             "track", "track-lod-tree", "trackside", "bridgetrack", "attached-track",
-            "snapgrid", "snapmode", "rotate-yz", "animation-loop-speed",
+            "rotate-yz", "animation-loop-speed",
         ];
         private static readonly string[] UnsupportedMeshFields =
             ["anim", "animation-loop-speed", "att", "att-parent", "mesh-asset", "effects"];
@@ -38,6 +38,7 @@ public static partial class ClassicSourceGroundTextures98
             internal RawScenerySmoke98.Definition[] Smoke98 { get; init; } = [];
             internal RawFixedTrack98.Track[] FixedTrack98 { get; init; } = [];
             internal RawRotaryTurntable98.Declaration? RotaryTurntable98 { get; init; }
+            internal ClassicSceneryGroundOpening98? GroundOpening98 { get; init; }
             internal (string? Mesh, ClassicSceneryActorNames98.Declaration Style)? ActorName98 { get; init; }
             internal SurveyorNativeKuid? MeshLibrary98 { get; init; }
             internal RawSceneryDetail98.Declaration? Detail98 { get; init; }
@@ -106,26 +107,44 @@ public static partial class ClassicSourceGroundTextures98
             if (trackside is not null && smoke.Length > 0)
                 throw new InvalidDataException("Classic Track Object smoke requires an attached emitter owner.");
             bool ordinary = trackside is null && !hasCompoundTracks;
+            var groundOpening = ordinary ? ClassicSceneryGroundOpening98.Read(config, binary ? bytes : null) : null;
+#if !TRAINZLAB_SURVEYOR_90S1
+            if (groundOpening is not null)
+                throw new InvalidDataException("Classic scenery ground openings require the native terrain runtime.");
+#endif
             (string? Mesh, ClassicSceneryActorNames98.Declaration Style)? actorName = null;
             SurveyorNativeKuid? meshLibrary = null;
             var animations = new Dictionary<int, RawSceneryAnimation98.Declaration>();
             bool passiveScenery = kind == SceneryKind && trackside is { Signal: null, Speed: null };
             var crossingAnimation = isCrossing ? RawCrossingAnimation98.Read(config) : null;
-            var detail = ordinary ? RawSceneryDetail98.Read(config) : null;
+            var detail = ordinary || passiveScenery ? RawSceneryDetail98.Read(config) : null;
+            if (passiveScenery && detail is not null && detail.Night.Length != 0)
+                throw new InvalidDataException("Classic Track Object detail night meshes need their own mounted owner.");
 #if !TRAINZLAB_SURVEYOR_90S1
             if (detail is not null)
                 throw new InvalidDataException("Classic scenery mesh detail requires the native actor renderer.");
 #endif
             if (detail is not null && smoke.Length != 0)
                 throw new InvalidDataException("Classic scenery mesh detail smoke needs its own mounted emitter.");
+            bool tracksideLamp = passiveScenery && Text(config, "nightmode") == "lamp";
+            if (tracksideLamp && (detail is not null || config.ContainsKey("night") || config.ContainsKey("soundscript")))
+                throw new InvalidDataException("Classic linked Track Object lamps need a single passive day model and no separate effects.");
             IReadOnlyList<string> meshes = detail is not null ? detail.Day.Select(mesh => mesh.Reference).ToArray() :
                 rotary is not null ? new[] { rotary.BaseMesh, rotary.DeckMesh } :
                 crossingAnimation is { } motion ? new[] { motion.Mesh } :
                 isJunction ? RawTrackside.ReadLegacyJunctionModes(config, trackside!.SurveyorJunctionAttachment98) :
-                    ReadMeshReferences(config, trackside is not null, ordinary, out actorName, out meshLibrary, animations, passiveScenery);
+                    ReadMeshReferences(config, trackside is not null, ordinary, out actorName, out meshLibrary, animations,
+                        passiveScenery, tracksideLamp);
             var night = detail is not null ? new RawSceneryNight98.Declaration(detail.Mode,
                 detail.Night.Select(mesh => mesh.Reference).ToArray()) :
-                trackside is null ? RawSceneryNight98.Read(config, allowUnlinkedHome: meshLibrary.HasValue) : RawSceneryNight98.None;
+                trackside is null || tracksideLamp
+                    ? RawSceneryNight98.Read(config, allowUnlinkedHome: meshLibrary.HasValue) : RawSceneryNight98.None;
+            if (tracksideLamp && (meshes.Count != 1 || night.References.Count != 1 || actorName is not null))
+                throw new InvalidDataException("Classic linked Track Object lamps require one mounted day slot and its one night slot.");
+#if !TRAINZLAB_SURVEYOR_90S1
+            if (tracksideLamp)
+                throw new InvalidDataException("Classic Track Object lamps require the native actor renderer.");
+#endif
             if (meshLibrary is { } library)
             {
                 if (library.IsNullResource97f11 || library.User == key.User && library.Content == key.Content)
@@ -154,6 +173,7 @@ public static partial class ClassicSourceGroundTextures98
                 Smoke98 = smoke,
                 FixedTrack98 = fixedTrack,
                 RotaryTurntable98 = rotary,
+                GroundOpening98 = groundOpening,
                 ActorName98 = actorName,
                 MeshLibrary98 = meshLibrary,
                 Detail98 = detail,
@@ -195,6 +215,12 @@ public static partial class ClassicSourceGroundTextures98
             }
 
             var materials = new ClassicSourceSceneryMaterials98(modelFiles, cancellation);
+            bool tracksideDetail = owner.Trackside is not null && owner.Detail98 is not null;
+            using var bumpBank = new MemoryStream();
+            using var bumpWriter = new BinaryWriter(bumpBank);
+            var bumpParts = new List<object>();
+            bool tracksideLamp = owner.Trackside is not null && owner.Night98.Mode == "lamp";
+            materials.LinkedTracksideLamp98 = tracksideLamp;
             var signal = owner.Trackside?.Signal;
             bool hasIndexedLamps = signal is { Lamps.Length: > 0 };
             List<ClassicStaticIm98.Attachment>? lamps =
@@ -213,6 +239,9 @@ public static partial class ClassicSourceGroundTextures98
             // Claude, 2 Dec 2026: authored night meshes follow the day parts (RawSceneryNight98).
             var nightParts98 = new List<int>();
             var detailParts = owner.Detail98 is null ? null : new List<int>();
+            var detailName = owner.Detail98?.Name;
+            var dormantNameFrames = detailName is null ? null : new List<ClassicStaticIm98.Attachment>();
+            int? detailNamePart = null;
             var animationRows = new List<RawSceneryAnimation98.Binding>();
             RawSceneryAnimation98.Binding? crossingAnimation = null;
             RawRotaryTurntable98.Binding? rotaryBinding = null;
@@ -222,10 +251,10 @@ public static partial class ClassicSourceGroundTextures98
                     StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("Classic scenery legacy and linked night references name different meshes.");
             var references = junctionAttachment is null ? owner.MeshReferences : owner.MeshReferences.Take(1);
-            foreach (var (reference, night98, animation, levels) in references.Select((reference, index) =>
-                         (reference, false, owner.Animations98.GetValueOrDefault(index), owner.Detail98?.Day[index].Levels ?? 0))
+            foreach (var (reference, night98, animation, levels, index) in references.Select((reference, index) =>
+                         (reference, false, owner.Animations98.GetValueOrDefault(index), owner.Detail98?.Day[index].Levels ?? 0, index))
                          .Concat(owner.Night98.References.Select((reference, index) =>
-                             (reference, true, (RawSceneryAnimation98.Declaration?)null, owner.Detail98?.Night[index].Levels ?? 0))))
+                             (reference, true, (RawSceneryAnimation98.Declaration?)null, owner.Detail98?.Night[index].Levels ?? 0, index))))
             {
                 cancellation.ThrowIfCancellationRequested();
                 bool legacyBody = !night98 && owner.LegacyBody98;
@@ -237,7 +266,9 @@ public static partial class ClassicSourceGroundTextures98
                 if (hasIndexedLamps && Path.GetFileName(member).StartsWith("rail_end", StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("A Classic rail-end signal requires its own buffer runtime support.");
                 var anchors = night98 ? null : fixedAnchors ?? smokeAnchors ?? lamps;
-                var actorName = !night98 && owner.ActorName98 is { } declaration &&
+                bool namedDetailSlot = !night98 && owner.Detail98?.NameSlot == index;
+                var actorName = namedDetailSlot ? detailName :
+                    !night98 && owner.ActorName98 is { } declaration &&
                     (declaration.Mesh is null || declaration.Mesh == reference) ? declaration.Style : null;
                 List<ClassicStaticIm98.Attachment>? discovered = junctionAttachment is not null || actorName is not null ||
                     (owner.Trackside is null && anchors is null) ? [] : null;
@@ -249,12 +280,18 @@ public static partial class ClassicSourceGroundTextures98
                 if (rigidSelector && (animation is not null || anchors is not null || actorName is not null))
                     throw new InvalidDataException("Classic scenery LM selector effects or animation require the LOD runtime.");
                 var rotaryAnchors = owner.RotaryTurntable98 is null ? null : new List<ClassicStaticIm98.Attachment>();
-                var geometryAnchors = rigidSelector ? new List<ClassicStaticIm98.Attachment>() : discovered ?? anchors;
+                var geometryAnchors = rigidSelector || tracksideDetail ? new List<ClassicStaticIm98.Attachment>() :
+                    discovered ?? anchors;
+                var linear = owner.RotaryTurntable98 is { } turntable && reference == turntable.DeckMesh
+                    ? turntable.Linear : null;
                 var geometries = rotaryAnchors is not null
-                    ? RawRotaryTurntable98.ReadGeometry(modelFiles[member], member, rotaryAnchors, cancellation)
+                    ? RawRotaryTurntable98.ReadGeometry(modelFiles[member], member, rotaryAnchors, cancellation,
+                        linear, linear is null ? null : modelFiles.GetValueOrDefault(linear.Member))
                     : ClassicStaticIm98.ReadBounded(modelFiles[member], member,
-                        ClassicStaticIm98.MaximumMemberBytes, cancellation, geometryAnchors, bones: bones,
-                        allowEmptyPrimitive: kind == SceneryKind && animation is null && !rigidSelector);
+                        ClassicStaticIm98.MaximumMemberBytes, cancellation, geometryAnchors, allowTangents: tracksideDetail, bones: bones,
+                        allowEmptyPrimitive: kind == SceneryKind && animation is null && !rigidSelector,
+                        allowZeroAreaInvalidNormals: kind == SceneryKind && animation is null && !rigidSelector &&
+                            member.EndsWith(".im", StringComparison.OrdinalIgnoreCase));
                 if (owner.RotaryTurntable98 is { } rotary)
                 {
                     var attached = rotaryAnchors!.Select(RawRotaryTurntable98.Unqualify).ToArray();
@@ -262,12 +299,28 @@ public static partial class ClassicSourceGroundTextures98
                         rotaryBinding = RawRotaryTurntable98.Bind(rotary, attached, parts.Count);
                     fixedAnchors!.AddRange(attached);
                 }
+                // Passive map objects have no wagon mounting, load or coupling owner. Original IM
+                // locator banks are retained, including the mesh-only cull marker on those frames.
+                if (tracksideDetail && geometryAnchors!.Any(anchor =>
+                    !System.Text.RegularExpressions.Regex.IsMatch(anchor.Name,
+                        @"^a\.(?:(?:load|couple|bog)[0-9]+|(?:lampmesh|lim)(?:back|front))(?::cull)?$",
+                        System.Text.RegularExpressions.RegexOptions.CultureInvariant)))
+                    throw new InvalidDataException("Classic Track Object mesh detail needs its own mounted attachment.");
                 if (rigidSelector && geometryAnchors is { Count: > 0 })
                     throw new InvalidDataException("Classic scenery LM selector attachments require the LOD runtime.");
                 if (owner.CrossingAnimation98 is { } motion)
                     crossingAnimation = RawCrossingAnimation98.Bind(motion, files, bones!, geometries, parts.Count);
-                if (owner.Detail98 is not null && discovered is { Count: > 0 })
-                    throw new InvalidDataException("Classic scenery mesh detail attachment needs its own mounted effect.");
+                if (owner.Detail98 is not null && discovered is not null)
+                {
+                    foreach (var frame in discovered)
+                    {
+                        if (detailName?.Matches(frame.Name) != true)
+                            throw new InvalidDataException("Classic scenery mesh detail attachment needs its own mounted effect.");
+                        if (!namedDetailSlot) dormantNameFrames!.Add(frame);
+                    }
+                    if (namedDetailSlot && geometries.Length > 0) detailNamePart = parts.Count;
+                    if (!namedDetailSlot && dormantNameFrames is not null) discovered.Clear();
+                }
                 if (animation is not null)
                     animationRows.Add(RawSceneryAnimation98.Bind(animation, files, bones!, geometries, parts.Count,
                         allowIdentityAncestor: ordinaryRigid && discovered is { Count: 0 }));
@@ -310,9 +363,22 @@ public static partial class ClassicSourceGroundTextures98
                     }
                 foreach (var geometry in geometries)
                 {
+                    ClassicSourceSceneryMaterials98.VehicleMaterial? bumpTerms = null;
                     var (materialIndex, materialName) = owner.Trackside is null
                         ? materials.AddScenery(geometry.Material.Span, member, allowSceneryWrap: kind == SceneryKind)
-                        : materials.AddTrackside(geometry.Material.Span, member);
+                        : geometry.Tangents is not null && tracksideDetail
+                            ? materials.AddTracksideBump(geometry.Material.Span, member, out bumpTerms)
+                            : materials.AddTrackside(geometry.Material.Span, member);
+                    if (bumpTerms is not null && geometry.Tangents is { } tangents)
+                    {
+                        int count = geometry.Vertices.Length / ClassicStaticIm98.VertexWidth;
+                        if (tangents.Length != count * 3 || count == 0 ||
+                            tangents.Any(tangent => !float.IsFinite(tangent)) || 12L * count > MaximumMember - bumpBank.Length)
+                            throw new InvalidDataException("Classic Track Object has invalid authored bump tangents.");
+                        bumpParts.Add(new { meshId = parts.Count, railyard = bumpTerms.Terms,
+                            bumpTangents = new { offset = (int)bumpBank.Length, count } });
+                        foreach (float tangent in tangents) bumpWriter.Write(tangent);
+                    }
                     if (owner.Trackside is not null) meshFiles.Add(member.ToLowerInvariant());
                     string name = owner.Name + "/" + materialName;
                     packedSize += 20L + geometry.Vertices.Length * 4L + geometry.Indices.Length * 4L + Utf8.GetByteCount(name);
@@ -335,6 +401,11 @@ public static partial class ClassicSourceGroundTextures98
             if (owner.Trackside is { } trackside)
             {
                 var tracksideRow = RawTrackside.PortableRow(trackside, meshFiles, lamps, materials);
+                if (tracksideLamp)
+                {
+                    tracksideRow.Add("nightMode", owner.Night98.Mode);
+                    tracksideRow.Add("nightMeshes", nightParts98);
+                }
                 if (owner.ActorName98 is { } actorName)
                 {
 #if TRAINZLAB_SURVEYOR_90S1
@@ -357,13 +428,47 @@ public static partial class ClassicSourceGroundTextures98
                         description.Add("sound", definition);
                     }
                 }
+                if (tracksideDetail && owner.Detail98 is { } trackDetail)
+                    description.Add("classicMeshDetail", new { count = trackDetail.Count, parts = detailParts });
+                if (bumpParts.Count != 0)
+                {
+                    byte[] tangents = bumpBank.ToArray();
+                    description.Add("classicBumpParts", bumpParts);
+                    description.Add("bumpTangentsSha256", System.Convert.ToHexString(
+                        System.Security.Cryptography.SHA256.HashData(tangents)).ToLowerInvariant());
+                    Add(target + "/bump_tangents.bin", tangents);
+                }
                 description.Add("trackside", tracksideRow);
             }
             else
             {
                 description.Add("rotationRadians", owner.RotationRadians);
+                if (owner.GroundOpening98 is not null)
+                    description.Add(ClassicSceneryGroundOpening98.ManifestField, new
+                    {
+                        config = binary is not null ? "config.chump" : "config.txt",
+                        configSha256 = System.Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+                            binary ?? files["config.txt"]))
+                    });
                 if (owner.Detail98 is { } detail)
-                    description.Add("classicMeshDetail", new { count = detail.Count, parts = detailParts });
+                {
+                    var portableDetail = new Dictionary<string, object>
+                    {
+                        ["count"] = detail.Count,
+                        ["parts"] = detailParts!
+                    };
+                    if (detailName is not null)
+                    {
+                        if (detailNamePart is not int namePart || dormantNameFrames!.Any(frame =>
+                                !nameAnchors.Any(anchor => anchor.Name.Equals(frame.Name, StringComparison.Ordinal) &&
+                                    anchor.Position.AsSpan().SequenceEqual(frame.Position) &&
+                                    anchor.Orientation.AsSpan().SequenceEqual(frame.Orientation))))
+                            throw new InvalidDataException("Classic scenery mesh detail name needs its exact authored mounted frames.");
+                        portableDetail.Add("namePart", namePart);
+                        description.Add("classicNameEffect", ClassicSceneryActorNames98.Bind(detailName, nameAnchors));
+                    }
+                    description.Add("classicMeshDetail", portableDetail);
+                }
                 if (animationRows.Count != 0) description.Add("classicSceneryAnimation", animationRows);
                 if (crossingAnimation is not null) description.Add(RawCrossingAnimation98.Field, crossingAnimation);
                 if (owner.ActorName98 is { } actorName && (actorName.Mesh is not null || nameAnchors.Count > 0))
@@ -428,7 +533,7 @@ public static partial class ClassicSourceGroundTextures98
         private static IReadOnlyList<string> ReadMeshReferences(Dictionary<string, object> config, bool trackside,
             bool ordinary, out (string? Mesh, ClassicSceneryActorNames98.Declaration Style)? actorName,
             out SurveyorNativeKuid? meshLibrary, Dictionary<int, RawSceneryAnimation98.Declaration> animations,
-            bool passiveScenery)
+            bool passiveScenery, bool tracksideLamp = false)
         {
             actorName = null;
             meshLibrary = null;
@@ -447,6 +552,8 @@ public static partial class ClassicSourceGroundTextures98
             {
                 if (value is not Dictionary<string, object> mesh)
                     throw new InvalidDataException("Invalid Classic scenery mesh slot: " + slot);
+                // The linked child's fields and active day parent are read by RawSceneryNight98.
+                if (tracksideLamp && mesh.ContainsKey("night-mesh-base")) continue;
                 if (trackside && mesh.Keys.Any(key => key is not ("mesh" or "auto-create") &&
                     !(passiveScenery && key == "effects")))
                     throw new InvalidDataException("A Classic Track Object needs passive mesh slots: " + slot);

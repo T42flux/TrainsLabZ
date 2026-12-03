@@ -64,12 +64,12 @@ namespace TrainzLab.Engine.Surveyor.EditorIntegration
         private IReadOnlyList<LocalRotaryTurntable98.Cut> ReadRotaryTerrainCuts98()
         {
             var assets = _actualScene18.Assets;
-            if (!LocalRotaryTurntable98.HasInstalled(assets)) return [];
+            if (!ClassicSceneryGroundOpening98.HasInstalledCuts(assets)) return [];
             if (_route.Generation != _rotaryRouteGeneration98 || _session.Generation != _rotarySessionGeneration98)
             {
                 var route = NativeObsPopulation93.ReadBank93("route/mapfile.obs", _route.CaptureBytes98());
                 var session = NativeObsPopulation93.ReadBank93("session/profile.obs", _session.CaptureBytes98());
-                _rotaryCuts98 = LocalRotaryTurntable98.TerrainCuts(assets, route.Concat(session));
+                _rotaryCuts98 = ClassicSceneryGroundOpening98.TerrainCuts(assets, route.Concat(session));
                 _rotaryRouteGeneration98 = _route.Generation;
                 _rotarySessionGeneration98 = _session.Generation;
             }

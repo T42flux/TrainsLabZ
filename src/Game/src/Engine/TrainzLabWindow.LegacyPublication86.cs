@@ -20,7 +20,8 @@ public sealed partial class TrainzLabWindow
         var depth=new Dictionary<(int,int),float>(_portalDepth);var entered=_portalEntered.ToArray();
         var switches=_network!.ExplicitSwitchDirections.ToDictionary(p=>p.Key,p=>p.Value);
         long revision=_network.RoutingRevision83;var points=_network.JunctionController;
-        var tables=_scene!.Turntables.Tables.Select(t=>(Owner:t,t.DeltaDeg,t.TargetDeltaDeg,t.SignedVelocityDegPerSec,t.Moving,t.Locked,t.TargetStop)).ToArray();
+        var tables=_scene!.Turntables.Tables.Select(t=>(Owner:t,t.DeltaDeg,t.TargetDeltaDeg,t.SignedVelocityDegPerSec,
+            t.Moving,t.Locked,t.TargetStop,t.LinearFrame98,t.LinearTargetStop98)).ToArray();
         var crossings=_scene.CrossingVisuals.Select(c=>(Owner:c,c.Phase,c.Closed,c.Updates)).ToArray();
         return ()=>
         {
@@ -30,7 +31,11 @@ public sealed partial class TrainzLabWindow
             Restore(()=>roster.Rollback());
             Restore(()=>_network.RestoreDetachedSwitchState86(switches,revision,points));
             foreach(var t in tables)Restore(()=>
-            {t.Owner.DeltaDeg=t.DeltaDeg;t.Owner.TargetDeltaDeg=t.TargetDeltaDeg;t.Owner.SignedVelocityDegPerSec=t.SignedVelocityDegPerSec;t.Owner.Moving=t.Moving;t.Owner.Locked=t.Locked;t.Owner.TargetStop=t.TargetStop;});
+            {
+                t.Owner.DeltaDeg=t.DeltaDeg;t.Owner.TargetDeltaDeg=t.TargetDeltaDeg;t.Owner.SignedVelocityDegPerSec=t.SignedVelocityDegPerSec;
+                t.Owner.Moving=t.Moving;t.Owner.Locked=t.Locked;t.Owner.TargetStop=t.TargetStop;
+                t.Owner.LinearFrame98=t.LinearFrame98;t.Owner.LinearTargetStop98=t.LinearTargetStop98;
+            });
             foreach(var c in crossings)Restore(()=>
             {c.Owner.Phase=c.Phase;c.Owner.Closed=c.Closed;c.Owner.Updates=c.Updates;_scene.SetCrossingVisual(c.Owner.Kuid,c.Owner.Position,c.Closed,0);c.Owner.Updates=c.Updates;});
             _sim=sim;_gslState.Sim=gslSim;_gslHost=host;_nativeSession=native;_driverPool=drivers;_compiledPresentationHost83=presentationHost;

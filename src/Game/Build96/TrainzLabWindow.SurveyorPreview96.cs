@@ -61,7 +61,25 @@ public sealed partial class TrainzLabWindow
         shader.SetVector3("uMatEmissive", lighting?.Emissive ?? Vector3.Zero);
     }
 
-    private readonly record struct PreviewPart96(float[] Vertices, uint[] Indices, int Material, Matrix4 Model, Vector3 Min, Vector3 Max);
+    private readonly record struct PreviewPart96(float[] Vertices, uint[] Indices, int Material, Matrix4 Model,
+        Vector3 Min, Vector3 Max, int TracksideBumpMesh = -1);
+
+    private static Mesh CreateSurveyorPreviewMesh98(Scene scene, PreviewPart96 part)
+        => scene.CreateTracksideBumpPreview98(part.TracksideBumpMesh) ??
+            Mesh.Create(part.Vertices, part.Indices, MeshData.VertexStrideFloats, PrimitiveType.Triangles);
+
+    private static void BindSurveyorPreviewBump98(Shader shader, PreviewPart96 part, SceneMaterial material,
+        Vector3 eye, Vector3 ambient, Vector3 diffuse)
+    {
+        if (part.TracksideBumpMesh >= 0 && material.StockBump98 is { } bump)
+        {
+            StockBumpShader98.BindSamplers(shader);
+            shader.SetVector3("uCameraPos", eye);
+            shader.SetVector3("uSunSpecular", diffuse);
+            bump.Bind(shader, ambient, diffuse);
+        }
+        else shader.SetInt("uBumpMode98", 0);
+    }
 
     private static List<PreviewPart96>? SurveyorPreviewParts96(SurveyorEditorSession editor, char kind, SurveyorNativeKuid kuid, bool catalogueViewer = false)
     {
@@ -85,7 +103,9 @@ public sealed partial class TrainzLabWindow
                     if (resource.PreviewBindPose98 && resource.AnimatedParts97f11?[index] is { } part)
                         pose = part.Draw(pose, 0);
                     parts.Add(new(piece.Mesh.Vertices, piece.Mesh.Indices, piece.Mesh.MaterialId,
-                        pose, piece.Mesh.AabbMin, piece.Mesh.AabbMax));
+                        pose, piece.Mesh.AabbMin, piece.Mesh.AabbMax,
+                        editor.ActualScene96.Assets.LocalAddons98.ClassicTracksideBump98.ContainsKey(piece.MeshId)
+                            ? piece.MeshId : -1));
                 }
                 break;
             case 't':
@@ -214,9 +234,11 @@ public sealed partial class TrainzLabWindow
                 {
                     var material = scene.Materials[p.Material];
                     if (material.Blend != blended) continue;
-                    var mesh = Mesh.Create(p.Vertices, p.Indices, MeshData.VertexStrideFloats, PrimitiveType.Triangles); created.Add(mesh);
+                    var mesh = CreateSurveyorPreviewMesh98(scene, p); created.Add(mesh);
                     shader.SetMatrix("uModel", p.Model);
                     BindSurveyorPreviewLighting98(shader, material);
+                    BindSurveyorPreviewBump98(shader, p, material, centre + toEye * distance,
+                        new Vector3(.15f), new Vector3(.3f));
                     shader.SetFloat("uOpacity", material.Blend ? Math.Clamp(material.BaseColor.W, .05f, 1f) : 1f);
                     shader.SetInt("uHasTexture", material.Texture is null ? 0 : 1);
                     shader.SetInt("uTextureAlphaIsOpacity", material.TextureAlphaIsOpacity ? 1 : 0);

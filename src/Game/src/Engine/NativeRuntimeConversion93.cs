@@ -42,7 +42,7 @@ public sealed class NativeRuntimeConversion93
         get
         {
             if(terrainInputs93 is not null)return terrainInputs93;
-            var rotaryCuts = LocalRotaryTurntable98.TerrainCuts(Original, Snapshot.RemainingDomains93.Obs.Actors.Values);
+            var rotaryCuts = ClassicSceneryGroundOpening98.TerrainCuts(Original, Snapshot.RemainingDomains93.Obs.Actors.Values);
             var retainedTables = TurntableRecord.LoadFromMap(Original);
             if(EditedSurface98 is { } edited)
                 return terrainInputs93=new(Original,Geometry,edited,retainedTables,null,rotaryCuts);

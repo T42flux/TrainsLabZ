@@ -65,12 +65,15 @@ public sealed class NativeTurntableTrackAdapter20261104
 
     public NativeVehicleTrackPoint TransformPoint(int edge,NativeVehicleTrackPoint point)
     {
-        if(!_decks.TryGetValue(edge,out var deck)||deck.Table.DeltaDeg==0)return point;
+        if (!_decks.TryGetValue(edge, out var deck) || deck.Table.Record.Linear98 is null && deck.Table.DeltaDeg == 0)
+            return point;
         var source=point.Coordinates;uint sector=source.Sector;
         float east=(short)sector*720f,north=(short)(sector>>16)*720f;
         var p=source.Position;
         var world=new Vector3(p.X+east,p.Z,-(p.Y+north));
-        world=deck.Table.Record.Pivot+Rotate(world-deck.Table.Record.Pivot,deck.Table.DeltaDeg);
+        world = deck.Table.Record.Linear98 is not null
+            ? _tables.PlaceLinearDeckPoint98(deck.Table, world)
+            : deck.Table.Record.Pivot + Rotate(world - deck.Table.Record.Pivot, deck.Table.DeltaDeg);
         return new(new(sector,new(world.X-east,-world.Z-north,world.Y)),point.RawFlag);
     }
 

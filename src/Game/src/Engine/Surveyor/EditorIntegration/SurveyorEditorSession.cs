@@ -1272,6 +1272,7 @@ public SurveyorLocalContent18.Registration SaveAs18(SurveyorLocalContent18 actua
         var original = _resources.Resolve(resource);
         if (CompoundShape98(resource) is { } shape)
             return CreateCompound98(session, resource, original, shape, actualPosition, requestedYaw, layer);
+        actualPosition = SnapImportedScenery98(resource, actualPosition);
         SurveyorEditorActor created=default;
         Change(session?Domain.Session:Domain.Route,"Create scenery",()=>{created=new(session,Source(session).Create(resource,actualPosition,requestedYaw,layer));Selection=created;});return created;
     }
@@ -1283,7 +1284,9 @@ public SurveyorLocalContent18.Registration SaveAs18(SurveyorLocalContent18 actua
         RequireSingleWorldOrigin98(current.Asset);
         if (SurveyorCompositeObs98.IsSupportedTag(current.Tag))
             return Create(actor.Session, current.Asset, actualPosition, current.YawBits, layer);
-        Destination(actor.Session,layer);LoadedPosition(actualPosition);SurveyorEditorActor created=default;
+        Destination(actor.Session,layer);LoadedPosition(actualPosition);
+        actualPosition = SnapImportedScenery98(current.Asset, actualPosition);
+        SurveyorEditorActor created=default;
         Change(actor.Session?Domain.Session:Domain.Route,"Duplicate scenery",()=>{created=new(actor.Session,Source(actor.Session).Duplicate(actor.Id,actualPosition,layer));Selection=created;});return created;
     }
     public void Delete(SurveyorEditorActor actor)
@@ -1311,8 +1314,12 @@ public SurveyorLocalContent18.Registration SaveAs18(SurveyorLocalContent18 actua
                 throw new NotSupportedException("Use the attached object's layer operation to move its tracks together.");
             MoveCompound98(actor, current, position, requestedYaw);
         }
-        else Change(actor.Session ? Domain.Session : Domain.Route, "Scenery pose/layer",
-            () => Source(actor.Session).SetPose(actor.Id, position, requestedYaw, layer));
+        else
+        {
+            position = SnapImportedScenery98(current.Asset, position, current.Position);
+            Change(actor.Session ? Domain.Session : Domain.Route, "Scenery pose/layer",
+                () => Source(actor.Session).SetPose(actor.Id, position, requestedYaw, layer));
+        }
     }
     public void BeginPoseStroke(SurveyorEditorActor actor)
     {
@@ -1388,10 +1395,13 @@ public SurveyorLocalContent18.Registration SaveAs18(SurveyorLocalContent18 actua
             MoveCompound98(actor, Source(actor.Session).Actor(actor.Id), position, requestedYaw, heightOffset);
             return;
         }
-        long generation=Source(domain).Generation;var before=_expected;
+        var source = Source(domain);
+        var current = source.Actor(actor.Id);
+        position = SnapImportedScenery98(current.Asset, position, current.Position);
+        long generation=source.Generation;var before=_expected;
         try
         {
-            Source(domain).SetPose(actor.Id,position,requestedYaw);
+            source.SetPose(actor.Id,position,requestedYaw);
             if (Source(domain).Generation==generation) return;
             Observe(Capture());
         }

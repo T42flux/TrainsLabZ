@@ -5,6 +5,7 @@ param(
     [ValidateSet('baseline','inbox','visible','prepared-visible','original-folders','typeahead-baseline','typeahead-identity-before','typeahead')] [string]$Case = 'baseline',
     [ValidateSet('center','left','right')] [string]$Slot = 'left',
     [string]$Fixture = "$PSScriptRoot/raw-classic-spline-fixture98-r3",
+    [string]$ColdFrom,
     [switch]$CompileOnly
 )
 
@@ -15,7 +16,13 @@ $fixtureRoot = (Resolve-Path -LiteralPath $Fixture).Path
 if (Test-Path -LiteralPath $Output) { throw "Use a fresh spline intake test directory: $Output" }
 $receipts = (New-Item -ItemType Directory -Path $Output).FullName
 $runner = Join-Path $receipts 'spline-probe.dll'
-$source = if ($Case -eq 'original-folders') {
+$warm = if ($ColdFrom) { (Resolve-Path -LiteralPath $ColdFrom).Path }
+if ($warm -and ($Case -ne 'original-folders' -or -not (Test-Path -LiteralPath "$warm/surveyor-track.trk"))) {
+    throw 'Cold reopen requires a warm original-folder fixture with a saved track bank.'
+}
+$source = if ($warm) {
+    Join-Path $fixtureRoot 'Build98OriginalSplineColdWindow.generated.cs'
+} elseif ($Case -eq 'original-folders') {
     Join-Path $fixtureRoot 'Build98OriginalSplineWindow.generated.cs'
 } elseif ($Case -in 'visible','prepared-visible') {
     Join-Path $PSScriptRoot 'classic-spline-intake-window.generated.cs'
@@ -53,7 +60,8 @@ $env:B98_SPLINE_PREPARED_CONTROL = (Resolve-Path -LiteralPath (Join-Path $PSScri
 $env:B98_SCENERY_ASSETS = $assetRoot
 $env:B98_SCENERY_FIXTURE = $fixtureRoot
 $env:B98_SCENERY_CASE = $Case
-$env:B98_SCENERY_STATE = $null
+$env:B98_SCENERY_STATE = if ($warm) { (Resolve-Path -LiteralPath "$warm/state").Path } else { $null }
+$env:B98_SPLINE_COLD_FROM = $warm
 $env:B98_FUNCTIONAL_WINDOW_SLOT = $Slot
 $env:TRAINZLAB_GAMEPLAY_BACKEND = 'csharp'
 $env:ALSOFT_DRIVERS = 'null'

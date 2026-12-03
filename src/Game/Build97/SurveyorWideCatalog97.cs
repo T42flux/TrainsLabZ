@@ -320,6 +320,11 @@ namespace TrainzLab.Engine.Surveyor.ManagedS1
                         int index = templates.FindIndex(row => row.Key == template.Key);
                         templates[index] = template with { HistoricalMarker98 = templates[index] };
                     }
+                    else if (template.InstalledNightMeshes98 is not null)
+                    {
+                        int index = templates.FindIndex(row => row.Key == template.Key);
+                        templates[index] = template;
+                    }
                     else if (template.FollowGradient98)
                     {
                         int index = templates.FindIndex(row => row.Key == template.Key);
@@ -343,6 +348,19 @@ namespace TrainzLab.Engine.Surveyor.ManagedS1
                 try
                 {
                     var pieces=new List<(int MeshId,MeshData Mesh,Matrix4 Local)>();
+                    if (template.InstalledNightMeshes98 is { } night && template.InstalledMeshes98 is { } dayAndNight)
+                    {
+                        foreach (int id in dayAndNight)
+                            pieces.Add((id, meshes[id], Matrix4.Identity));
+                        var slots = dayAndNight.Select(id =>
+                            new SurveyorSceneryPart97f11(night.Contains(id), Matrix4.Identity, null, 0, false)).ToArray();
+                        var resource = SurveyorS1Resource.FromScenePrototype97(template.Key, template.Name, 0x3c8efa35,
+                            pieces, slots);
+                        resource.BindAnimatedParts97f11(slots);
+                        result.Add(resource);
+                        have.Add(template.Key);
+                        continue;
+                    }
                     if(occurrences.TryGetValue(template.Key,out var candidates))
                         foreach(var o in candidates)
                         {

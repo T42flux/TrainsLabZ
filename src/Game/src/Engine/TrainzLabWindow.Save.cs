@@ -248,7 +248,9 @@ public sealed partial class TrainzLabWindow
                 doc.Turntables.Add(new SnapshotTurntable {Kuid=table.Record.Kuid,RecordOffset=table.Record.RecordOffset,
                     CompoundOwner98=table.Record.CompoundOwner98,
                     DeltaDeg=table.DeltaDeg,TargetDeltaDeg=table.TargetDeltaDeg,SignedVelocityDegPerSec=table.SignedVelocityDegPerSec,
-                    Moving=table.Moving,Locked=table.Locked,TargetStop=table.TargetStop});
+                    Moving=table.Moving,Locked=table.Locked,TargetStop=table.TargetStop,
+                    LinearFrame98=table.Record.Linear98 is null ? null : table.LinearFrame98,
+                    LinearTargetStop98=table.Record.Linear98 is null ? null : table.LinearTargetStop98});
             foreach(var crossing in _scene.CrossingVisuals)
                 doc.Crossings.Add(new SnapshotCrossing {Kuid=crossing.Kuid,Position=SourceRefIndex.ToArray(crossing.Position),
                     NativeOwner98=crossing.NativeOwner98,

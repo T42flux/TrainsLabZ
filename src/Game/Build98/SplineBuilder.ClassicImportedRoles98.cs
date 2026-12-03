@@ -129,19 +129,25 @@ public static partial class SplineBuilder
             Vector3 direction = next - position;
             if (direction.LengthSquared > 1e-8f)
             {
-                Emit(body, position, direction, scale);
-                // TrackSpec 0x5b4b34 and 0x5b4a28 keep the cap source scale and aim into the end cell.
+                Vector3 forward = direction.Normalized();
+                Matrix4 frame = Orient(forward);
+                // 0x5b4f18 holds the upright-height point over the original knot while pitching the body.
+                Vector3 seat = position + asset.Upright * (Vector3.UnitY - Vector3.TransformVector(Vector3.UnitY, frame));
+                Emit(body, seat, frame, scale);
                 if (cell == 0 && openStart && asset.Roles.ContainsKey("initiator"))
-                    Emit(ImportedSplineModule(assets, asset, "initiator").Meshes, position, direction, 1f);
+                    Emit(ImportedSplineModule(assets, asset, "initiator").Meshes, position, frame, 1f);
                 if (cell == count - 1 && openEnd && asset.Roles.ContainsKey("terminator"))
-                    Emit(ImportedSplineModule(assets, asset, "terminator").Meshes, next, -direction, 1f);
+                {
+                    // 0x5b4a28 keeps the endpoint and suppresses pitch for a positive upright height.
+                    Matrix4 terminalFrame = asset.Upright > 0 ? Orient(-forward, 0f, 0f) : Orient(-forward);
+                    Emit(ImportedSplineModule(assets, asset, "terminator").Meshes, next, terminalFrame, 1f);
+                }
             }
             position = next;
         }
 
-        void Emit(List<SplineAssetMeshInfo> parts, Vector3 seat, Vector3 direction, float longitudinalScale)
+        void Emit(List<SplineAssetMeshInfo> parts, Vector3 seat, Matrix4 frame, float longitudinalScale)
         {
-            Matrix4 frame = Orient(direction.Normalized());
             foreach (var piece in parts)
             {
                 MeshData source = assets.Meshes[piece.MeshId];

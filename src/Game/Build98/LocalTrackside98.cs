@@ -119,6 +119,21 @@ public static partial class AssetLoader
             files[index++] = file;
         }
 
+        var night = LocalNightParts98(row, meshCount);
+        if (row.TryGetProperty("nightMode", out var lampMode) || night is not null)
+        {
+            if (lampMode.ValueKind != JsonValueKind.String || lampMode.GetString() != "lamp" || night is null ||
+                signal is not null || row.TryGetProperty("speedMps", out _) || junctionAttachment is not null ||
+                row.TryGetProperty("junctionPartsPerMode", out _) || row.TryGetProperty("nameEffect", out _) ||
+                ReadLocalTracksideSource98(root, key, out _) is not { Night98: { Mode: "lamp", References.Count: 1 } } source ||
+                source.MeshReferences.Count != 1 ||
+                files.Where((_, index) => !night.Contains(index)).Any(file =>
+                    !file.Equals(source.MeshReferences[0], StringComparison.OrdinalIgnoreCase)) ||
+                files.Where((_, index) => night.Contains(index)).Any(file =>
+                    !file.Equals(source.Night98.References[0], StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidDataException("Classic linked Track Object lamp parts differ from their authored day and night mounts.");
+        }
+
         bool autoName = row.TryGetProperty("autoname", out var autoNameValue);
         bool hasName = row.TryGetProperty("nameEffect", out var nameEffect);
         if ((autoName || hasName) && (signal is not null || row.TryGetProperty("speedMps", out _) ||
@@ -190,7 +205,8 @@ public static partial class AssetLoader
             frame, new(actor, 1, suffix, window, coordinate))
         {
             InstalledOffset98 = offset, InstalledMeshes98 = Enumerable.Range(meshStart, meshCount).ToArray(),
-            FollowGradient98 = followGradient, AutoName98 = autoName, PassiveName98 = worldName
+            FollowGradient98 = followGradient, AutoName98 = autoName, PassiveName98 = worldName,
+            InstalledNightMeshes98 = night?.Select(part => meshStart + part).ToHashSet()
         };
         var attachment = new JsonObject
         {

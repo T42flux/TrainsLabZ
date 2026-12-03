@@ -20,6 +20,7 @@ internal sealed class LocalKuidAddons98
     internal readonly Dictionary<SurveyorNativeKuid, TrainzLab.Engine.PlacedSceneryPfxCatalog27.Resource> Smoke98 = new();
     internal readonly Dictionary<SurveyorNativeKuid, TracksideWorldName98> SceneryNames98 = new();
     internal readonly Dictionary<int, (ClassicSceneryDetail98 Detail, ClassicSceneryDetail98.Part Part)> ClassicDetailMeshes98 = new();
+    internal readonly Dictionary<int, PreparedVehicleBumpPart98> ClassicTracksideBump98 = new();
     // Claude, 2 Dec 2026: imported scenery SoundScripts by the sound catalogue's version-less KUID.
     internal readonly Dictionary<string, LocalScenerySound98> Sounds98 = new(StringComparer.Ordinal);
     internal readonly Dictionary<SurveyorNativeKuid, TrainzLab.Engine.InstalledSignals98.Entry> Trackside = new();
@@ -31,6 +32,7 @@ internal sealed class LocalKuidAddons98
     internal int? FreshDecorationMeshOffset98 { get; set; }
     internal int? FixedTrackMarkMeshOffset98 { get; set; }
     internal readonly Dictionary<SurveyorNativeKuid, LocalRigidCompound98> RigidCompounds98 = new();
+    internal readonly Dictionary<SurveyorNativeKuid, ClassicSceneryGroundOpening98> SceneryGroundOpenings98 = new();
     internal int? DriverCompoundMeshOffset98 { get; set; }
     internal int DriverCompoundMeshCount98 { get; set; }
     internal int? DriverIndustryMeshOffset98 { get; set; }
@@ -172,7 +174,10 @@ public static partial class AssetLoader
         var localMaterials = ParseMaterials(materialRows);
         var authoredLighting = ClassicSceneryLighting98.ReadRows(materialRows, localMaterials, kind);
         var authoredFinishes = ReadClassicMeshFinishes98(materialRows, localMaterials);
-        if (authoredFinishes.Count != 0 && kind is not ("scenery" or "track" or "fixedtrack" or "mocrossing" or "turntable"))
+        bool tracksideLamp98 = kind == "trackside" && row.GetProperty("trackside").TryGetProperty("nightMode", out var lampMode) &&
+            lampMode.ValueKind == JsonValueKind.String && lampMode.GetString() == "lamp";
+        if (authoredFinishes.Count != 0 && !tracksideLamp98 &&
+            kind is not ("scenery" or "track" or "fixedtrack" or "mocrossing" or "turntable"))
             throw new InvalidDataException("Classic mesh finishes require ordinary scenery or spline geometry.");
         bool sceneryTextureWrap = kind == "scenery";
         if (localMaterials.Count == 0 || localMaterials.Any(m =>
@@ -187,6 +192,14 @@ public static partial class AssetLoader
                 Id = finish.Key, Name = localMaterials[finish.Key].Name, Texture = finish.Value.Map
             }));
 #if TRAINZLAB_SURVEYOR_90S1
+        bool classicTracksideDetail = kind == "trackside" && row.TryGetProperty("classicMeshDetail", out _);
+        var normalMaps = PreparedVehicleMaterials98.NormalMaps(materialRows).ToArray();
+        if (normalMaps.Length != 0)
+        {
+            if (!classicTracksideDetail || normalMaps.Any(map => !LocalTexturePath98(map.Texture)))
+                throw new InvalidDataException("Classic Track Object normal maps require a passive detail owner and valid texture paths.");
+            missing.AddRange(normalMaps.Where(map => !textures.ContainsKey(map.Texture!)));
+        }
         LocalTrackSignal98? localSignal = null;
         bool localJunction = false;
         ClassicSourceGroundTextures98.RawTrackside.BoundJunctionAttachment? junctionAttachment = null;
@@ -302,14 +315,19 @@ public static partial class AssetLoader
                 ReadLocalScenerySound98(row, root, key);
                 var smoke = ClassicSourceGroundTextures98.RawScenerySmoke98.ReadInstalled(row, key);
                 var sceneryName = ClassicSceneryActorNames98.ReadPortable(row);
+                var opening = ClassicSceneryGroundOpening98.ReadInstalled(row,
+                    PortablePath98(root, PortableOriginalFolder98(key)), key);
                 var detail = row.TryGetProperty("classicMeshDetail", out var meshDetail)
                     ? ClassicSceneryDetail98.Read(meshDetail, localMeshes, nightScenery) : null;
+                if (detail is not null && detail.Parts.Any(part => part.NameMount) != (sceneryName is not null))
+                    throw new InvalidDataException("Classic scenery detail needs the matching mounted name effect.");
 #endif
                 loaded.Scenery.Add(key, new(key, name, BitConverter.SingleToUInt32Bits(rotation),
                     Enumerable.Range(meshes.Count, localMeshes.Count).ToArray()));
 #if TRAINZLAB_SURVEYOR_90S1
                 if (smoke is not null) loaded.Smoke98.Add(key, smoke);
                 if (sceneryName is not null) loaded.SceneryNames98.Add(key, sceneryName);
+                if (opening is not null) loaded.SceneryGroundOpenings98.Add(key, opening);
                 if (detail is not null)
                     for (int index = 0; index < detail.Parts.Length; index++)
                         loaded.ClassicDetailMeshes98.Add(meshes.Count + index, (detail, detail.Parts[index]));
@@ -317,10 +335,42 @@ public static partial class AssetLoader
             }
 #if TRAINZLAB_SURVEYOR_90S1
             else if (kind == "trackside")
-                loaded.Trackside.Add(key, ReadLocalTrackside98(row.GetProperty("trackside"), key, root, name,
-                    meshes.Count, localMeshes.Count, localSignal, junctionAttachment));
+            {
+                var trackside = row.GetProperty("trackside");
+                var entry = ReadLocalTrackside98(trackside, key, root, name,
+                    meshes.Count, localMeshes.Count, localSignal, junctionAttachment);
+                if (classicTracksideDetail)
+                {
+                    if (localSignal is not null || localJunction || trackside.TryGetProperty("speedMps", out _) ||
+                        row.TryGetProperty("nightMeshes", out _) || row.TryGetProperty("nightMode", out _))
+                        throw new InvalidDataException("Classic Track Object detail needs a passive day owner.");
+                    var detail = ClassicSceneryDetail98.Read(row.GetProperty("classicMeshDetail"), localMeshes, null);
+                    var parts = row.TryGetProperty("classicBumpParts", out var partRows)
+                        ? partRows.EnumerateArray().ToArray() : Array.Empty<JsonElement>();
+                    if (row.TryGetProperty("bumpTangentsSha256", out _))
+                        TrainzLab.Engine.UserSessionRegistry93.NoLinks(Path.Combine(folder, "bump_tangents.bin"));
+                    var bump = PreparedVehicleMaterials98.ReadBumpParts98(folder, row, parts, localMeshes,
+                        meshes.Count, textures, localImages);
+                    if (bump.Length != localMeshes.Count(mesh => materialRows[mesh.MaterialId].TryGetProperty("normalTexture", out _)) ||
+                        bump.Any(part => !ClassicSceneryLighting98.ValidColor(part.Ambient) ||
+                            !ClassicSceneryLighting98.ValidColor(part.Diffuse) || !ClassicSceneryLighting98.ValidColor(part.Specular) ||
+                            !ClassicSceneryLighting98.ValidColor(part.Emissive)))
+                        throw new InvalidDataException("Classic Track Object normal materials need valid terms and their own tangent streams.");
+                    for (int index = 0; index < detail.Parts.Length; index++)
+                        loaded.ClassicDetailMeshes98.Add(meshes.Count + index, (detail, detail.Parts[index]));
+                    foreach (var part in bump)
+                        loaded.ClassicTracksideBump98.Add(part.MeshId, part);
+                }
+                else if (row.TryGetProperty("classicBumpParts", out _) || row.TryGetProperty("bumpTangentsSha256", out _))
+                    throw new InvalidDataException("Classic Track Object bump data requires an authored detail owner.");
+                loaded.Trackside.Add(key, entry);
+            }
             else if (kind is "fixedtrack" or "mocrossing" or "turntable")
-                loaded.RigidCompounds98.Add(key, ReadLocalRigidCompound98(row, root, key, kind, name, meshes.Count, localMeshes));
+            {
+                var compound = ReadLocalRigidCompound98(row, root, key, kind, name, meshes.Count, localMeshes);
+                loaded.RigidCompounds98.Add(key, compound);
+                ambientTrackside = compound.Rotary?.AmbientOnly ?? false;
+            }
 #else
             else if (kind is "fixedtrack" or "mocrossing" or "turntable")
                 throw new NotSupportedException("Classic attached track requires native compound authoring.");

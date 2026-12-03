@@ -15,10 +15,12 @@ internal sealed partial class ClassicSourceSceneryMaterials98(Dictionary<string,
         [property: JsonPropertyName("baseColor")] float[] BaseColor,
         [property: JsonPropertyName("doubleSided")] bool DoubleSided,
         [property: JsonPropertyName("classicLighting"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] object? ClassicLighting,
-        [property: JsonPropertyName("classicFinish"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] object? ClassicFinish);
+        [property: JsonPropertyName("classicFinish"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] object? ClassicFinish,
+        [property: JsonPropertyName("normalTexture"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? NormalTexture = null,
+        [property: JsonPropertyName("sourceBindings"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] object? SourceBindings = null);
 
     private readonly record struct MaterialKey(string Name, string Texture, Vector4 Color, bool DoubleSided,
-        ClassicSceneryLighting98? Lighting, FinishKey? Finish);
+        ClassicSceneryLighting98? Lighting, FinishKey? Finish, string? NormalTexture = null, string? SourceBindings = null);
 
     private readonly record struct SourceBinding(uint Role, string Reference, float Amount);
     private readonly record struct FinishBinding(
@@ -41,6 +43,7 @@ internal sealed partial class ClassicSourceSceneryMaterials98(Dictionary<string,
     private readonly Dictionary<string, byte[]> textures = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> prepared = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> preparedWithWrap = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, string> preparedBumpNormal = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<(string Mesh, string Binding, string Member)> missingTextures = [];
     internal IEnumerable<object> MissingTextures => missingTextures
         .OrderBy(row => row.Mesh, StringComparer.Ordinal).ThenBy(row => row.Binding, StringComparer.Ordinal)
@@ -51,6 +54,7 @@ internal sealed partial class ClassicSourceSceneryMaterials98(Dictionary<string,
     internal IReadOnlyDictionary<string, byte[]> Textures => textures;
 
     internal int TextureBytes => textureBytes;
+    internal bool LinkedTracksideLamp98 { get; set; }
 
     internal (int MaterialIndex, string Name) Add(ReadOnlySpan<byte> material, string meshRelativePath) =>
         AddMaterial(material, meshRelativePath, allowLighting: true, allowFinishes: false);
@@ -66,7 +70,18 @@ internal sealed partial class ClassicSourceSceneryMaterials98(Dictionary<string,
             unlitSpline: unlitSpline);
 
     internal (int MaterialIndex, string Name) AddTrackside(ReadOnlySpan<byte> material, string meshRelativePath) =>
-        AddMaterial(material, meshRelativePath, allowLighting: true, allowFinishes: false, plainTrackside: true);
+        AddMaterial(material, meshRelativePath, allowLighting: true, allowFinishes: LinkedTracksideLamp98,
+            plainTrackside: !LinkedTracksideLamp98, allowSceneryOneTex: LinkedTracksideLamp98);
+
+    internal (int MaterialIndex, string Name) AddTracksideBump(ReadOnlySpan<byte> material, string meshPath,
+        out VehicleMaterial value)
+    {
+        value = AddVehicle(material, meshPath, tracksideBump: true);
+        if (value.NormalTexture is null || value.SourceBindings is null || value.Color.W != 1)
+            throw new InvalidDataException("Classic Track Object tangents require an opaque diffuse/normal material.");
+        return RowsFor(new(value.Name, value.Texture, value.Color, value.DoubleSided, value.WorldLighting, null,
+            value.NormalTexture, System.Text.Json.JsonSerializer.Serialize(value.SourceBindings)), value.SourceBindings);
+    }
 
     private (int MaterialIndex, string Name) AddMaterial(ReadOnlySpan<byte> material, string meshRelativePath,
         bool allowLighting, bool allowFinishes, bool plainTrackside = false, bool allowMissingTexture = false,
@@ -85,12 +100,17 @@ internal sealed partial class ClassicSourceSceneryMaterials98(Dictionary<string,
         if (finish)
         {
             // The reflective world pass uses uniform material opacity for blending.
-            if (count != 2 || (opacity != 1 && materialType != "reflect") || ambient != diffuse || emissive != Vector3.Zero ||
+            bool repeatedEnvironment = LinkedTracksideLamp98 && materialType == "reflect" && count == 3;
+            if (count != 2 && !repeatedEnvironment || (opacity != 1 && materialType != "reflect") ||
+                ambient != diffuse || emissive != Vector3.Zero ||
                 specular.X is < 0 or > 1 || specular.Y is < 0 or > 1 || specular.Z is < 0 or > 1)
                 throw input.Invalid("unsupported authored diffuse/finish contract for " + name);
             var first = ReadBinding(ref input);
             var second = ReadBinding(ref input);
             var (primary, environment) = first.Role == 1 ? (first, second) : (second, first);
+            // MATL's role-9 setter uses the last entry. An identical authored repeat has the same map and strength.
+            if (repeatedEnvironment && ReadBinding(ref input) != environment)
+                throw input.Invalid("unsupported differing environment bindings for " + name);
             if (primary.Role != 1 || primary.Amount != 1 || environment.Role != 9 || environment.Amount is < 0 or > 1 ||
                 string.IsNullOrWhiteSpace(first.Reference) || string.IsNullOrWhiteSpace(second.Reference) || !input.End)
                 throw input.Invalid("invalid authored diffuse/environment bindings for " + name);
@@ -147,14 +167,15 @@ internal sealed partial class ClassicSourceSceneryMaterials98(Dictionary<string,
     private FinishBinding Bind(SourceBinding binding, string meshPath) => new(binding.Role, binding.Reference,
         binding.Amount, PrepareTexture(ResolveTexture(binding.Reference, meshPath)));
 
-    private (int MaterialIndex, string Name) RowsFor(MaterialKey key)
+    private (int MaterialIndex, string Name) RowsFor(MaterialKey key, VehicleBinding[]? bindings = null)
     {
         if (!materialIds.TryGetValue(key, out int id))
         {
             id = rows.Count;
             var color = key.Color;
             rows.Add(new(id, key.Name, key.Texture, [color.X, color.Y, color.Z, color.W], key.DoubleSided,
-                key.Lighting?.PortableRow(), key.Finish?.PortableRow()));
+                key.NormalTexture is null ? key.Lighting?.PortableRow() : null,
+                key.Finish?.PortableRow(), key.NormalTexture, bindings));
             materialIds.Add(key, id);
         }
         return (id, key.Name);
@@ -174,13 +195,15 @@ internal sealed partial class ClassicSourceSceneryMaterials98(Dictionary<string,
         return PrepareTexture(sources[0]);
     }
 
-    private string PrepareTexture(string path, bool reportMissingImages = false, bool allowSceneryWrap = false)
+    private string PrepareTexture(string path, bool reportMissingImages = false, bool allowSceneryWrap = false,
+        bool normalMap = false)
     {
-        var cache = allowSceneryWrap ? preparedWithWrap : prepared;
+        var cache = normalMap ? preparedBumpNormal :
+            allowSceneryWrap ? preparedWithWrap : prepared;
         if (cache.TryGetValue(path, out string? texture)) return texture;
         cancellation.ThrowIfCancellationRequested();
         var (png, tile) = ClassicSourceGroundTextures98.PrepareSceneryTextureWithWrap98(members, path.Length == 0 ? null : path,
-            cancellation, reportMissingImages, allowSceneryWrap);
+            cancellation, reportMissingImages, allowSceneryWrap, normalMap);
         cancellation.ThrowIfCancellationRequested();
         // Equal pixels can have different sampler states. Keep their renderer keys distinct.
         string member = "textures/" + (tile is null ? "" : tile + "/") +

@@ -203,7 +203,8 @@ public sealed partial class NativeObsSceneProjection93
                         if (installed is not null)
                         {
                             var added = ProjectInstalledSignal98(actor,installed,installedAssembly,assets,route,placements,
-                                bundle.Layers.Hidden(actor.Layer),rows,attachedRows,installedScripts,installedSpeedboards98);
+                                bundle.Layers.Hidden(actor.Layer),rows,attachedRows,installedScripts,installedSpeedboards98,
+                                installedParts);
                             projected.Add(actor.Key,added);
                             if (installed.MeshFiles98 is { } files)
                             {

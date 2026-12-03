@@ -27,7 +27,8 @@ public sealed partial class Scene
         var batch = occurrence.Batch;
         int slot = occurrence.Slot;
         return batch.HiddenSlots89?[slot] != true && batch.SurveyorReplacedSlots21?[slot] != true &&
-            batch.SurveyorOriginalHiddenSlots26?[slot] != true;
+            batch.SurveyorOriginalHiddenSlots26?[slot] != true &&
+            batch.ClassicDetailSlots98?[slot] is not { IsVisible: false };
 #else
         return true;
 #endif

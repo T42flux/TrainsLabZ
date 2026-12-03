@@ -495,7 +495,8 @@ public static partial class AssetLoader
                         owner.Kind == ClassicSourceGroundTextures98.DriverCharacter.Kind
                             ? member is "asset.json" or ClassicSourceGroundTextures98.DriverCharacter.PortraitMember
                             : member == "asset.json" || owner.Kind is not (ClassicSourceGroundTextures98.DriverMesh.Kind or
-                                ClassicSourceGroundTextures98.ModelLibrary98.Kind) && member == "meshes.bin");
+                                ClassicSourceGroundTextures98.ModelLibrary98.Kind) && member == "meshes.bin" ||
+                                owner.Kind == "trackside" && member == "bump_tangents.bin" && size > 0 && size % 12 == 0);
             }
             else if (ordinary)
                 allowed = LocalSceneryTexturePath98("addons/" + name, out _) &&

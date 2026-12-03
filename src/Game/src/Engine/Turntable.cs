@@ -34,6 +34,8 @@ public sealed class TurntableRecord
     internal uint? SourceActorId98 { get; init; }
     public NativeDomainKey93? CompoundOwner98 { get; init; }
     internal bool AuthoredGridOpening98 { get; init; }
+    internal ClassicLinearTurntable98? Linear98 { get; init; }
+    internal float LinearRenderYaw98 { get; init; }
     public required Vector3 Pivot { get; init; }
     public required float SavedYawDeg { get; init; }
     public required int DeckHandle { get; init; }
@@ -131,6 +133,34 @@ public sealed class TurntableRecord
         // geometric 178.33 for AU1), so it is deliberately not used.
         float savedYaw = TrackNetwork.YawDeg(deckB0 - deckA0);
 
+        float[]? routeSourceStops = null;
+        bool authoredGridOpening = false;
+        ClassicLinearTurntable98? linear = null;
+        float linearRenderYaw = 0f;
+#if TRAINZLAB_SURVEYOR_90S1
+        if (row.TryGetProperty("native_compound_fresh98", out var freshSource) && freshSource.GetBoolean() &&
+            assets.NativeRemainingPlan93?.Source.Obs.Actors.TryGetValue(new NativeDomainKey93(
+                row.GetProperty("native_source_member").GetString()!, row.GetProperty("native_source_id").GetUInt32()),
+                out var sourceActor) == true &&
+            assets.LocalAddons98.RigidCompounds98.GetValueOrDefault(sourceActor.Resource)?.Rotary is { } rotary)
+        {
+            if (sourceActor.Tag != 0x74744f62 ||
+                !NativeObsPopulation93.CompositeMergeTrackIds98(sourceActor).SequenceEqual(authoredOrder) ||
+                authoredOrder[rotary.DeckSpan] != deck.Handle)
+                throw new InvalidDataException("Turntable stop authority differs from its saved deck.");
+            routeSourceStops = rotary.Angles;
+            authoredGridOpening = rotary.Opening.HasValue;
+            linear = rotary.Linear;
+            linearRenderYaw = MathHelper.RadiansToDegrees(BitConverter.UInt32BitsToSingle(sourceActor.YawBits));
+        }
+#endif
+        var sweptEndpoints = linear?.Stops.SelectMany(stop =>
+        {
+            Vector3 displacement = linear.DeckDisplacement(stop, linearRenderYaw);
+            return new[] { deckA0 + displacement, deckB0 + displacement };
+        }).ToArray();
+        bool ReachesDeck(Vector3 point) => sweptEndpoints?.Any(end => ClassicLinearTurntable98.CanJoin(point, end)) == true;
+
         var sectionHandles = sections.Select(s => s.Handle).ToHashSet();
         var outletRows = new List<(uint Handle, string Kind, Vector3 Near,
             Vector3 Far, int NearKnot)>();
@@ -138,6 +168,15 @@ public sealed class TurntableRecord
         foreach (var s in sections)
         {
             bool aNear = Horiz(s.A) < Horiz(s.B);
+            if (linear is not null)
+            {
+                if (s.Handle == deck.Handle) continue;
+                bool aJoins = ReachesDeck(s.A), bJoins = ReachesDeck(s.B);
+                if (!aJoins && !bJoins) continue; // Authored extensions remain ordinary rail.
+                if (aJoins && bJoins)
+                    throw new InvalidDataException("Classic traverser outlet has two moving-deck ends.");
+                aNear = aJoins;
+            }
             ringKnots.Add(aNear ? s.KnotA : s.KnotB);
             if (s.Handle == deck.Handle)
                 continue;
@@ -151,7 +190,7 @@ public sealed class TurntableRecord
             if (!ringKnots.Contains(h.KnotA) && !ringKnots.Contains(h.KnotB))
                 continue;
             Vector3 a = ToVector(h.A), b = ToVector(h.B);
-            bool aNear = Horiz(a) < Horiz(b);
+            bool aNear = linear is null ? Horiz(a) < Horiz(b) : ringKnots.Contains(h.KnotA);
             outletRows.Add((h.Handle, h.Kind, aNear ? a : b, aNear ? b : a,
                 aNear ? h.KnotA : h.KnotB));
         }
@@ -182,23 +221,6 @@ public sealed class TurntableRecord
             outlets.Add(outlet);
         }
 
-        float[]? routeSourceStops = null;
-        bool authoredGridOpening = false;
-#if TRAINZLAB_SURVEYOR_90S1
-        if (row.TryGetProperty("native_compound_fresh98", out var freshSource) && freshSource.GetBoolean() &&
-            assets.NativeRemainingPlan93?.Source.Obs.Actors.TryGetValue(new NativeDomainKey93(
-                row.GetProperty("native_source_member").GetString()!, row.GetProperty("native_source_id").GetUInt32()),
-                out var sourceActor) == true &&
-            assets.LocalAddons98.RigidCompounds98.GetValueOrDefault(sourceActor.Resource)?.Rotary is { } rotary)
-        {
-            if (sourceActor.Tag != 0x74744f62 ||
-                !NativeObsPopulation93.CompositeMergeTrackIds98(sourceActor).SequenceEqual(authoredOrder) ||
-                authoredOrder[rotary.DeckSpan] != deck.Handle)
-                throw new InvalidDataException("Turntable stop authority differs from its saved rotary deck.");
-            routeSourceStops = rotary.Angles;
-            authoredGridOpening = true;
-        }
-#endif
         if (assets.MapId == NorthbayFreeDrive98.MapId && kuid == "63290:38201")
         {
             const string northbayTrack = "627a1e2a12f018e6dd2662f384cfb4731426e56cdec805ba357f1e9f3e55b7c5";
@@ -233,6 +255,8 @@ public sealed class TurntableRecord
             SourceActorId98 = row.TryGetProperty("recordId", out var sourceId98) ? sourceId98.GetUInt32() : null,
             RouteSourceStopAngles98 = routeSourceStops,
             AuthoredGridOpening98 = authoredGridOpening,
+            Linear98 = linear,
+            LinearRenderYaw98 = linearRenderYaw,
             CompoundOwner98 = row.TryGetProperty("native_compound_fresh98", out var fresh) && fresh.GetBoolean()
                 ? new NativeDomainKey93(row.GetProperty("native_source_member").GetString()!, row.GetProperty("native_source_id").GetUInt32())
                 : null,
@@ -330,6 +354,19 @@ public sealed class TurntableNetwork : ITurntableNetwork
 
         public float DeltaDeg;                       // rotation from the saved pose
         public float TargetDeltaDeg;
+        private float _linearFrame98;
+        internal int LinearTargetStop98;
+        internal Vector3 LinearDisplacement98 { get; private set; }
+        internal float LinearFrame98
+        {
+            get => _linearFrame98;
+            set
+            {
+                if (_linearFrame98 == value) return;
+                _linearFrame98 = value;
+                LinearDisplacement98 = Record.Linear98?.DeckDisplacement(value, Record.LinearRenderYaw98) ?? Vector3.Zero;
+            }
+        }
         public float SignedVelocityDegPerSec;
         public bool Moving;
         public bool Locked;
@@ -502,6 +539,13 @@ public sealed class TurntableNetwork : ITurntableNetwork
     private Vector3 LiveEnd(Table t, bool aEnd)
     {
         Vector3 saved = aEnd ? t.Record.DeckA0 : t.Record.DeckB0;
+        if (t.Record.Linear98 is not null)
+        {
+            Vector3 translated = saved + t.LinearDisplacement98;
+            foreach (var outlet in t.Record.Outlets)
+                if (ClassicLinearTurntable98.CanJoin(translated, outlet.NearEnd)) return outlet.NearEnd;
+            return translated;
+        }
         Vector3 rel = saved - t.Record.Pivot;
         float radius = MathF.Sqrt(rel.X * rel.X + rel.Z * rel.Z);
         float baseYaw = MathF.Atan2(rel.X, -rel.Z);
@@ -512,6 +556,13 @@ public sealed class TurntableNetwork : ITurntableNetwork
 
     public Vector3 LiveA(Table t) => LiveEnd(t, true);
     public Vector3 LiveB(Table t) => LiveEnd(t, false);
+
+    internal Vector3 PlaceLinearDeckPoint98(Table t, Vector3 point)
+    {
+        Vector3 savedAxis = t.Record.DeckB0 - t.Record.DeckA0;
+        float arc = Vector3.Dot(point - t.Record.DeckA0, savedAxis) / savedAxis.LengthSquared;
+        return point + Vector3.Lerp(LiveA(t) - t.Record.DeckA0, LiveB(t) - t.Record.DeckB0, arc);
+    }
 
     private float EndYaw(Table t, bool aEnd)
     {
@@ -614,6 +665,13 @@ public sealed class TurntableNetwork : ITurntableNetwork
 
     public int EndAlignedToOutlet(Table t, TurntableOutlet outlet)
     {
+        if (t.Record.Linear98 is not null)
+        {
+            Vector3 offset = t.LinearDisplacement98;
+            if (ClassicLinearTurntable98.CanJoin(t.Record.DeckA0 + offset, outlet.NearEnd)) return 0;
+            if (ClassicLinearTurntable98.CanJoin(t.Record.DeckB0 + offset, outlet.NearEnd)) return 1;
+            return -1;
+        }
         for (int end = 0; end < 2; end++)
         {
             float delta = Wrap180(EndYaw(t, end == 0) - outlet.RayYawDeg);
@@ -791,6 +849,7 @@ public sealed class TurntableNetwork : ITurntableNetwork
 
     public int GetStopPosition(Table t)
     {
+        if (t.Record.Linear98 is not null) return t.LinearTargetStop98;
         int best = 0;
         float bestDistance = float.MaxValue;
         for (int i = 0; i < t.Record.StopYawsDeg.Count; i++)
@@ -861,6 +920,7 @@ public sealed class TurntableNetwork : ITurntableNetwork
 
     public CommandResult MoveToStop(Table t, int stopIndex, IEnumerable<Train> trains)
     {
+        if (t.Record.Linear98 is not null) return MoveToAuthoredStop98(t, stopIndex, trains);
         if (t.Record.StopYawsDeg.Count == 0)
             return new CommandResult
             {
@@ -896,6 +956,14 @@ public sealed class TurntableNetwork : ITurntableNetwork
                     StopIndex = stopIndex,
                 };
         }
+        if (t.Record.Linear98 is not null)
+        {
+            t.LinearTargetStop98 = stopIndex;
+            t.Moving = target != t.LinearFrame98;
+            t.LastReason = null;
+            return new CommandResult { Accepted = true, Reason = "accepted", StopIndex = stopIndex,
+                TargetYawDeg = Wrap360(t.YawDeg) };
+        }
         // The existing save stores a connected-road index, or -1 when there
         // is none. The authored script index is recovered from the target angle.
         t.TargetStop = authored ? -1 : stopIndex;
@@ -914,6 +982,7 @@ public sealed class TurntableNetwork : ITurntableNetwork
 
     internal int GetAuthoredStop98(Table t)
     {
+        if (t.Record.Linear98 is not null) return t.LinearTargetStop98;
         var angles = t.Record.AuthoredStopAngles98;
         if (angles.IsEmpty) return GetStopPosition(t);
         // ANG1 +0x4b0 is the selected target even while +0x4b4 is moving.
@@ -936,6 +1005,16 @@ public sealed class TurntableNetwork : ITurntableNetwork
 
     internal CommandResult MoveToAuthoredStop98(Table t, int index, IEnumerable<Train> trains)
     {
+        if (t.Record.Linear98 is { } linear)
+        {
+            if ((uint)index >= (uint)linear.Stops.Count)
+                return new CommandResult { Reason = "traverser stop index is out of range", StopIndex = index };
+            float stop = linear.Stops[index];
+            if (t.LinearFrame98 == stop)
+                return new CommandResult { Accepted = true, Reason = "traverser already at requested stop", StopIndex = index,
+                    TargetYawDeg = Wrap360(t.YawDeg) };
+            return BeginTurntableMove98(t, index, stop, trains, authored: true);
+        }
         var angles = t.Record.AuthoredStopAngles98;
         if (angles.IsEmpty) return MoveToStop(t, index, trains);
         // ANG1 0x3730d8 ignores an out-of-range index or a zero remaining arc.
@@ -966,6 +1045,8 @@ public sealed class TurntableNetwork : ITurntableNetwork
 
     internal CommandResult MoveToAdjacentAuthoredStop98(Table t, bool next, IEnumerable<Train> trains)
     {
+        if (t.Record.Linear98 is not null)
+            return MoveToAuthoredStop98(t, t.LinearTargetStop98 + (next ? 1 : -1), trains);
         var angles = t.Record.AuthoredStopAngles98;
         if (angles.IsEmpty) return MoveDirectional(t, next, false, trains);
         // ANG1 0x373b78 and 0x3737e4 step the target index first, then
@@ -988,6 +1069,7 @@ public sealed class TurntableNetwork : ITurntableNetwork
 
     private CommandResult MoveDirectional(Table t, bool next, bool bothEnds, IEnumerable<Train> trains)
     {
+        if (t.Record.Linear98 is not null) return MoveToAdjacentAuthoredStop98(t, next, trains);
         // Repeated presses advance the pending destination. An opposite press
         // uses the live angle, so a moving deck can brake and reverse.
         float origin=t.Moving && MathF.Sign(t.TargetDeltaDeg-t.DeltaDeg)==(next?1:-1)
@@ -1012,11 +1094,11 @@ public sealed class TurntableNetwork : ITurntableNetwork
 
     public bool HoldsTrain(Train train) => _tables.Any(t => t.Moving && CheckContainment(t,train)!=Containment.None);
 
-    public bool CanMoveToNextStop(Table t) =>
-        t.Record.StopYawsDeg.Count > 1 && !t.Locked;
+    public bool CanMoveToNextStop(Table t) => !t.Locked && (t.Record.Linear98 is { } linear
+        ? t.LinearTargetStop98 + 1 < linear.Stops.Count : t.Record.StopYawsDeg.Count > 1);
 
-    public bool CanMoveToPrevStop(Table t) =>
-        t.Record.StopYawsDeg.Count > 1 && !t.Locked;
+    public bool CanMoveToPrevStop(Table t) => !t.Locked && (t.Record.Linear98 is not null
+        ? t.LinearTargetStop98 > 0 : t.Record.StopYawsDeg.Count > 1);
 
     public bool IsMoving(Table t) => t.Moving;
 
@@ -1047,6 +1129,15 @@ public sealed class TurntableNetwork : ITurntableNetwork
             if (!t.Moving)
             {
                 t.SignedVelocityDegPerSec = 0f;
+                continue;
+            }
+            if (t.Record.Linear98 is { } linear)
+            {
+                float target = linear.Stops[t.LinearTargetStop98];
+                float distance = target - t.LinearFrame98;
+                float step = dt * linear.Rate;
+                t.LinearFrame98 = MathF.Abs(distance) <= step ? target : t.LinearFrame98 + MathF.CopySign(step, distance);
+                t.Moving = t.LinearFrame98 != target;
                 continue;
             }
             float remaining = t.TargetDeltaDeg - t.DeltaDeg;
@@ -1084,6 +1175,10 @@ public sealed class TurntableNetwork : ITurntableNetwork
         public float YawDeg { get; set; }
         public bool Locked { get; set; }
         public int StopIndex { get; set; } = -1;
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public float? LinearFrame98 { get; set; }
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public bool? LinearMoving98 { get; set; }
     }
 
     public DeckState CaptureState(Table t) => new()
@@ -1093,6 +1188,8 @@ public sealed class TurntableNetwork : ITurntableNetwork
         YawDeg = Wrap360(t.YawDeg),
         Locked = t.Locked,
         StopIndex = GetStopPosition(t),
+        LinearFrame98 = t.Record.Linear98 is null ? null : t.LinearFrame98,
+        LinearMoving98 = t.Record.Linear98 is null ? null : t.Moving,
     };
 
     public bool ValidateState(Table t, DeckState state, out string error)
@@ -1110,6 +1207,16 @@ public sealed class TurntableNetwork : ITurntableNetwork
                 $"{t.Record.Kuid}";
             return false;
         }
+        bool hasLinearState = state.LinearFrame98.HasValue || state.LinearMoving98.HasValue;
+        if (t.Record.Linear98 is { } linear
+            ? state.LinearFrame98 is not float frame || state.LinearMoving98 is not bool moving ||
+                !linear.ValidState(frame, state.StopIndex, moving) || moving && state.Locked ||
+                state.YawDeg != Wrap360(t.Record.SavedYawDeg)
+            : hasLinearState)
+        {
+            error = "turntable state differs from the authored traverser motion";
+            return false;
+        }
         if (!float.IsFinite(state.YawDeg))
         {
             error = "turntable state yaw is not finite";
@@ -1124,7 +1231,9 @@ public sealed class TurntableNetwork : ITurntableNetwork
         float delta = Wrap180(state.YawDeg - Wrap360(t.Record.SavedYawDeg));
         t.DeltaDeg = delta;
         t.TargetDeltaDeg = delta;
-        t.Moving = false;
+        t.LinearFrame98 = state.LinearFrame98 ?? 0f;
+        t.LinearTargetStop98 = t.Record.Linear98 is null ? 0 : state.StopIndex;
+        t.Moving = state.LinearMoving98 ?? false;
         t.SignedVelocityDegPerSec = 0f;
         t.Locked = state.Locked;
         t.LastReason = null;

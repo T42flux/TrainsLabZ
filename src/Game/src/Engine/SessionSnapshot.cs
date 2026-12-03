@@ -319,6 +319,10 @@ public sealed class SnapshotTurntable
     public bool Moving { get; set; }
     public bool Locked { get; set; }
     public int TargetStop { get; set; } = -1;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public float? LinearFrame98 { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? LinearTargetStop98 { get; set; }
 }
 
 public sealed class SnapshotCrossing

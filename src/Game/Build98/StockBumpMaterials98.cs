@@ -51,14 +51,17 @@ internal sealed class StockBumpMaterials98 : IDisposable
         Convert.ToHexString(SHA256.HashData(data)).Equals(expected, StringComparison.OrdinalIgnoreCase);
 
     internal static StockBumpMaterials98? Load(string assetsDir, IReadOnlyList<MeshData> meshes,
-        IReadOnlyList<PreparedLocalVehicle98>? prepared = null)
+        IReadOnlyList<PreparedLocalVehicle98>? prepared = null) => LoadWorld98(assetsDir, meshes, prepared, []);
+
+    internal static StockBumpMaterials98? LoadWorld98(string assetsDir, IReadOnlyList<MeshData> meshes,
+        IReadOnlyList<PreparedLocalVehicle98>? prepared, IReadOnlyCollection<PreparedVehicleBumpPart98> placed)
     {
         string root = Path.Combine(assetsDir, "catalog");
         string dir = Path.Combine(root, "bump-materials98");
         string path = Path.Combine(dir, "manifest.json");
         if (!File.Exists(path))
         {
-            if (prepared?.Any(vehicle => vehicle.BumpParts98.Length > 0) == true)
+            if (placed.Count != 0 || prepared?.Any(vehicle => vehicle.BumpParts98.Length > 0) == true)
                 throw new InvalidDataException("Prepared authored bump surfaces require the original specular lookup.");
             return null;
         }
@@ -129,7 +132,7 @@ internal sealed class StockBumpMaterials98 : IDisposable
                     throw new InvalidDataException("Ambiguous authored bump material identity: " + mesh.Name);
             }
         }
-        foreach (var source in (prepared ?? []).SelectMany(vehicle => vehicle.BumpParts98))
+        foreach (var source in (prepared ?? []).SelectMany(vehicle => vehicle.BumpParts98).Concat(placed))
         {
             if ((uint)source.MeshId >= (uint)meshes.Count)
                 throw new InvalidDataException("The prepared bump mesh is missing.");
@@ -177,9 +180,17 @@ internal sealed class StockBumpMaterials98 : IDisposable
             { PullmanParameters98 = part.PullmanParameters98 is { } parameters ? upload(parameters) : null };
     }
 
-    internal Mesh? CreateMesh(int meshId, MeshData mesh)
+    internal InstancedMesh? CreateInstancedScenery98(int meshId, MeshData mesh, int capacity, bool stream)
+        => _meshes.TryGetValue(meshId, out var part)
+            ? InstancedMesh.CreateBumpScenery98(Interleave(mesh, part), mesh.Indices, capacity, stream) : null;
+
+    internal Mesh? CreateMesh(int meshId, MeshData mesh) => _meshes.TryGetValue(meshId, out var part)
+        ? Mesh.CreateAttributed(Interleave(mesh, part), mesh.Indices, MeshData.VertexStrideFloats + 3, PrimitiveType.Triangles,
+            new VertexAttribute(0,3,0), new VertexAttribute(1,3,3), new VertexAttribute(3,2,6),
+            new VertexAttribute(9,3,MeshData.VertexStrideFloats)) : null;
+
+    private float[] Interleave(MeshData mesh, Part part)
     {
-        if (!_meshes.TryGetValue(meshId, out var part)) return null;
         const int originalStride = MeshData.VertexStrideFloats;
         const int stride = originalStride + 3;
         int count = mesh.Vertices.Length / originalStride;
@@ -192,9 +203,7 @@ internal sealed class StockBumpMaterials98 : IDisposable
             mesh.Vertices.AsSpan(i * originalStride, originalStride).CopyTo(vertices.AsSpan(i * stride));
             tangents.Slice(i * 3, 3).CopyTo(vertices.AsSpan(i * stride + originalStride));
         }
-        return Mesh.CreateAttributed(vertices, mesh.Indices, stride, PrimitiveType.Triangles,
-            new VertexAttribute(0,3,0), new VertexAttribute(1,3,3), new VertexAttribute(3,2,6),
-            new VertexAttribute(9,3,originalStride));
+        return vertices;
     }
 
     internal void BindLookup()

@@ -316,7 +316,10 @@ public sealed class ImportedContentInventory98
                 foreach (var value in materials.EnumerateArray()
                     .Select(material => Text(material, "texture")).Distinct(StringComparer.Ordinal))
                 {
-                    if (!AssetLoader.ImportedContentTexturePath98(value)) throw new InvalidDataException("Invalid local texture path.");
+                    bool validTexture = kind == "scenery"
+                        ? AssetLoader.ImportedContentSceneryTexturePath98(value)
+                        : AssetLoader.ImportedContentTexturePath98(value);
+                    if (!validTexture) throw new InvalidDataException("Invalid local texture path.");
                     string texture = Path.Combine(local, value["addons/".Length..]);
                     size = checked(size + MemberSize(texture, Path.GetFileNameWithoutExtension(texture)));
                     if (kind == "groundtexture") thumbnail ??= texture;
@@ -650,6 +653,7 @@ public static partial class AssetLoader
     internal static SurveyorNativeKuid ImportedContentKey98(string? text) => PortableKey98(text);
     internal static string ImportedContentOriginal98(SurveyorNativeKuid key) => PortableOriginalFolder98(key);
     internal static bool ImportedContentTexturePath98(string path) => LocalTexturePath98(path);
+    internal static bool ImportedContentSceneryTexturePath98(string path) => LocalSceneryTexturePath98(path, out _);
     internal static bool ImportedContentMemberPath98(string path) => PortableMemberPath98(path);
     internal static void ValidateImportedContentMesh98(string directory, int materials)
     {
