@@ -32,6 +32,7 @@ from android_contact_shadow98 import apply_contact_shadow_gles98
 from android_blob_compaction98 import apply_android_blob_compaction98
 from android_fresh_session_content98 import fresh_session_members98
 from stage_baseboard_edge_textures98 import android_members as baseboard_edge_members98
+from stage_inherited_candidate98 import STOCK_RUNTIME_SPLINES98, stock_runtime_spline_members98
 
 revision = sys.argv[2].removeprefix("r98-").split("-", 1)[0] if len(sys.argv) > 2 else ""
 if revision.isdecimal() and int(revision) >= 479:
@@ -79,6 +80,27 @@ def stage_asset_destination(payload, path):
     if relative.parts[0] == "TrainzResources":
         relative = Path("assets", *relative.parts[1:])
     return relative.as_posix()
+
+
+def verify_android_stock_runtime_splines98(payload, stage_manifest, content):
+    prefix = f"assets/{STOCK_RUNTIME_SPLINES98.as_posix()}/"
+    packaged = [row for row in content if row["destination"].startswith(prefix)]
+    stock_bank = stage_manifest.get("stockRuntimeSplines98")
+    if stock_bank is None and not packaged:
+        return
+    if stock_bank is None:
+        raise ValueError("Android stock runtime spline package requires a staged receipt")
+    stock_directory = stage_asset_member(payload, prefix.rstrip("/"))
+    stock_rows = stock_runtime_spline_members98(stock_directory, stock_bank["manifestSha256"])
+    if stock_rows != stock_bank["members"]:
+        raise ValueError("Android stock runtime spline package differs from the staged receipt")
+    expected = []
+    for row in stock_rows:
+        destination = f"assets/{row['path']}"
+        path = stage_asset_member(payload, destination)
+        expected.append(dict(file=str(path), destination=destination, sha256=row["sha256"]))
+    if sorted(packaged, key=lambda row: row["destination"]) != expected:
+        raise ValueError("Android stock runtime spline members differ from the content plan")
 
 
 def apply_driver_text_owners98(path, desktop):
@@ -169,6 +191,7 @@ for member in stage_manifest.get("importedContentArt", []):
     fix11_content.append(dict(file=str(path), destination=destination, sha256=member["sha256"]))
 if "baseboardEdgeTextures" in stage_manifest:
     fix11_content.extend(baseboard_edge_members98(payload))
+verify_android_stock_runtime_splines98(payload, stage_manifest, fix11_content)
 for marker in stage_manifest.get("mapMarkerTextures", []):
     path = stage_asset_member(payload, marker["path"])
     if path.stat().st_size != marker["bytes"] or sha(path) != marker["sha256"]:
@@ -291,4 +314,5 @@ exec(compile(text, str(recipe), "exec"), {"__file__": str(recipe), "source_gener
     "apply_pinned_android_layout98": apply_pinned_android_layout98,
     "apply_android_blob_compaction98": apply_android_blob_compaction98,
     "stage_asset_member": stage_asset_member, "stage_asset_destination": stage_asset_destination, "revision": revision,
-    "baseboard_edge_members98": baseboard_edge_members98, "fresh_session_members98": fresh_session_members98})
+    "baseboard_edge_members98": baseboard_edge_members98, "fresh_session_members98": fresh_session_members98,
+    "verify_android_stock_runtime_splines98": verify_android_stock_runtime_splines98})

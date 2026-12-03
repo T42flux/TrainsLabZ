@@ -321,7 +321,7 @@ namespace TrainzLab.Engine.Surveyor.Backend20
                 if (!bridge && selected.ChunkyTrack is { } profile)
                 {
                     var generated = NativeChunkyTrack.Generate(curve, state.TraversalLength,
-                        profile.Period, profile.Profile, projectionOwner.PreservesCurve ? null : Height);
+                        profile.Period, profile.Profile, projectionOwner.PreservesCurve ? null : Height, profile.BumpBallast98);
                     meshes.Add(ChunkySplineSurface98(original?.Id, generated.Rails, generated.Origin, state.Sector, profile.RailMaterialId));
                     meshes.Add(ChunkySplineSurface98(original?.Id, generated.Ballast, generated.Origin, state.Sector, profile.BallastMaterialId));
                     return;
@@ -412,7 +412,7 @@ namespace TrainzLab.Engine.Surveyor.Backend20
                 vertices[i+2] = world.Z;
                 (vertices[i+4], vertices[i+5]) = (vertices[i+5], -vertices[i+4]);
             }
-            return new(handle, material, vertices, (uint[])surface.Indices.Clone());
+            return new(handle, material, vertices, (uint[])surface.Indices.Clone()) { Tangents98 = surface.WorldTangents98() };
         }
 
         private NativePortCurveState PlacementCurve98(SurveyorSourcePacket20 packet, SurveyorSplineDraft98 draft,
@@ -556,8 +556,7 @@ namespace TrainzLab.Engine
                         _placementGeometry98 = editor.BuildPlacementDraft98(draft);
                         foreach (var part in _placementGeometry98.Meshes)
                             if (!part.Handle.HasValue && part.Indices.Length > 0 && (uint)part.Material < (uint)scene.Materials.Count)
-                                _placementMeshes98.Add((Mesh.Create(part.Vertices, part.Indices,
-                                    MeshData.VertexStrideFloats, PrimitiveType.Triangles), part.Material));
+                                _placementMeshes98.Add((Mesh.CreateSplineSurface98(part.Vertices, part.Indices, part.Tangents98), part.Material));
                         _placementNeighbourWorld98 = editor.BuildPlacementNeighbourWorld98(_placementGeometry98);
                         if (_placementGeometry98.ExternalLod.Count != 0)
                             _placementExternalLod98 = scene.CreateExternalSplineLodDraw98(_placementGeometry98.ExternalLod);

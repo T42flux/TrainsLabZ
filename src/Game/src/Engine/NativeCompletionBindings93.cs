@@ -94,7 +94,7 @@ public static partial class SplineBuilder
                 continue;
             }
             if(mesh.Indices.Length==0)continue;
-            stats.BentMeshes.Add(new(){MaterialId=mesh.Material,Vertices=mesh.Vertices,Indices=mesh.Indices});
+            stats.BentMeshes.Add(new(){MaterialId=mesh.Material,Vertices=mesh.Vertices,Indices=mesh.Indices,Tangents98=mesh.Tangents98});
             if(mesh.Handle is null)stats.PortalTriangles+=mesh.Indices.Length/3;
         }
         stats.BridgeSpans=packet.Links.Values.Count(l=>l.Kind=="rBkt");

@@ -65,9 +65,9 @@ internal sealed partial class ClassicSourceSceneryMaterials98(Dictionary<string,
             allowMissingTexture: true, allowSceneryOneTex: true, allowSceneryWrap: allowSceneryWrap);
 
     internal (int MaterialIndex, string Name) AddSpline(ReadOnlySpan<byte> material, string meshRelativePath,
-        bool allowAuthoredWorldTerms, bool unlitSpline = false) =>
-        AddMaterial(material, meshRelativePath, allowLighting: allowAuthoredWorldTerms, allowFinishes: allowAuthoredWorldTerms,
-            unlitSpline: unlitSpline);
+        bool allowAuthoredWorldTerms, bool unlitSpline = false, bool allowDiffuseLighting = false) =>
+        AddMaterial(material, meshRelativePath, allowLighting: allowAuthoredWorldTerms || allowDiffuseLighting,
+            allowFinishes: allowAuthoredWorldTerms, unlitSpline: unlitSpline);
 
     internal (int MaterialIndex, string Name) AddTrackside(ReadOnlySpan<byte> material, string meshRelativePath) =>
         AddMaterial(material, meshRelativePath, allowLighting: true, allowFinishes: LinkedTracksideLamp98,

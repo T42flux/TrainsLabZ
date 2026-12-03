@@ -314,6 +314,8 @@ def build(assets, map_id, config_paths, elf, scene_changes=None, compound_layout
         files["roadTraffic"] = ("catalogues/road-traffic.json", traffic, None)
         scene_changes.update(supplemental)
     receipt["roadTraffic"] = traffic or traffic_gap
+    if traffic_gap is not None:
+        receipt["roadTrafficGap"] = traffic_gap
 
     seeded, receipt["sceneSeed"] = seed_classic_scene(directory, actors)
     scene_changes.update({name: value if isinstance(value, bytes) else compact_bytes(value)

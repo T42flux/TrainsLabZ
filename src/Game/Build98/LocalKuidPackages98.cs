@@ -300,15 +300,9 @@ public static partial class AssetLoader
 
             // Validate every destination before the first move. Any orphan from an interrupted publication
             // is reused only if every path and byte agrees with this exact package.
-            var textureReferences = previewMaterials.Select(material => material.Texture)
-                .Concat(previewMaterials.Select(material => material.InstalledSceneryFinish98?.Map?.Path));
-#if TRAINZLAB_SURVEYOR_90S1
-            textureReferences = textureReferences.Concat(preview.Trackside.Values
-                .SelectMany(entry => entry.LocalSignal98?.Lamps ?? [])
-                .Select(lamp => lamp.Texture));
-#endif
-            var textureMembers = textureReferences.Where(texture => LocalSceneryTexturePath98(texture, out _))
-                .Select(texture => texture!["addons/".Length..])
+            // The preview verifies the normalized keys for diffuse, finish, lamp and normal images.
+            var textureMembers = previewTextures.Keys.Where(texture => LocalSceneryTexturePath98(texture, out _))
+                .Select(texture => texture["addons/".Length..])
                 .Where(members.ContainsKey).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal);
             var paths = incoming.SelectMany(row => new[] { row.Original, row.Converted })
                 .Concat(textureMembers).Concat(vehiclePaths).ToArray();

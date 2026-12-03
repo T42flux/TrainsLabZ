@@ -6,6 +6,7 @@ using TrainzLab.Engine.Surveyor.Backend20;
 using TrainzLab.Engine.Surveyor.ManagedS1;
 using TrainzLab.Engine.Surveyor.Native;
 using RawCompound = TrainzLab.Assets.ClassicSourceGroundTextures98.RawFixedTrack98;
+using RawLink = TrainzLab.Assets.ClassicSourceGroundTextures98.RawLinkedCrossing98;
 using RawRotary = TrainzLab.Assets.ClassicSourceGroundTextures98.RawRotaryTurntable98;
 
 namespace TrainzLab.Assets;
@@ -15,9 +16,19 @@ internal sealed record LocalRigidCompound98(SurveyorCompositeShape98 Shape, uint
     LocalRotaryTurntable98? Rotary = null)
 {
     internal bool Crossing => Shape.Kind == RawCompound.Crossing;
+    internal RawLink.BoundAttachment? AttachedScenery98 { get; init; }
 
     internal (SurveyorCompositeShape98 Shape, bool[] Rail)? ResolveTrack(SceneAssets assets)
     {
+        if (AttachedScenery98 is { } child)
+        {
+            if (LocalCrossingChild98.Resolve(assets, child) is null) return null;
+            var span = Shape.Spans98.Single();
+            var declared = LocalBridgeDefinition98.Wire(span.Resource);
+            if (LocalCrossingChild98.HasExactRail(assets, declared)) return (Shape, [true]);
+            return LocalCrossingChild98.HasExactRail(assets, RawLink.MissingSplineWire)
+                ? (Shape.WithSpans98([span with { Resource = RawLink.MissingSpline }]), [true]) : null;
+        }
         if (Model.Animation?.LegacyAdjoining98 == true)
             return ResolveLegacyCrossingTracks98(assets);
         if (!Crossing && Rotary is null)
@@ -69,6 +80,21 @@ internal sealed record LocalRigidCompound98(SurveyorCompositeShape98 Shape, uint
 
 public static partial class AssetLoader
 {
+    private static RawLink.BoundAttachment ReadLinkedCrossingAttachment98(string original, string mesh,
+        RawLink.Attachment child)
+    {
+        var members = OriginalMembers(original).ToDictionary(name => name, _ => Array.Empty<byte>(),
+            StringComparer.OrdinalIgnoreCase);
+        string member = ClassicStaticIm98.ResolveMember(members, mesh, RawCompound.Crossing);
+        string path = PortablePath98(original, member);
+        UserSessionRegistry93.NoLinks(path);
+        var source = PreparedLocalVehicleStore98.Read(path, ClassicStaticIm98.MaximumMemberBytes);
+        var anchors = new List<ClassicStaticIm98.Attachment>();
+        _ = ClassicStaticIm98.ReadBounded(source, member, ClassicStaticIm98.MaximumMemberBytes,
+            CancellationToken.None, anchors, bones: new List<ClassicRigidImSkeleton98.Bone>());
+        return RawLink.Bind(child, anchors);
+    }
+
     private static LocalRigidCompound98 ReadLocalRigidCompound98(JsonElement asset, string root,
         SurveyorNativeKuid key, string kind, string name, int firstMesh, IReadOnlyList<MeshData> meshes)
     {
@@ -122,7 +148,11 @@ public static partial class AssetLoader
             ? ReadLocalCrossingAnimation98(clipRow, root, key, animation, firstMesh, meshes, bell)
             : (meshes.Select((mesh, index) => new DriverCompoundModels98.Part(firstMesh + index,
                 mesh.Name, null, rotary is not null && index >= rotary.FirstDeckMesh, null)).ToArray(), null);
-        return new(shape, BitConverter.SingleToUInt32Bits(rotation), new(kind, name, parts, clip), heightLimits, rotary);
+        return new(shape, BitConverter.SingleToUInt32Bits(rotation), new(kind, name, parts, clip), heightLimits, rotary)
+        {
+            AttachedScenery98 = motion?.Attachment is { } child
+                ? ReadLinkedCrossingAttachment98(original, motion.Mesh, child) : null
+        };
     }
 }
 #endif

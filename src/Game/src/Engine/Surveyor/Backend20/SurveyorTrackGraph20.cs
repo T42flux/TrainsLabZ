@@ -232,6 +232,7 @@ public SurveyorTrackChange20 DeletePoint20(uint point,bool deleteConnected,bool 
         internal Dictionary<uint,uint>? ParentIndex98;
         internal HashSet<uint>? BridgeKnots98;
         internal Dictionary<uint,int>? KnotWireOffsets98;
+        internal Dictionary<uint,SurveyorNativeKuid>? AdjoiningStyleWrites98;
     }
     private sealed record Frame(byte[] Before,byte[] After);
     private readonly int _thread=Environment.CurrentManagedThreadId;
@@ -424,6 +425,15 @@ public SurveyorTrackChange20 DeletePoint20(uint point,bool deleteConnected,bool 
         if(InStroke && reserveNow){_strokeLinks.UnionWith(old.Links.Keys.Concat(next.Links.Keys));_strokePoints.UnionWith(old.Knots.Keys.Concat(next.Knots.Keys));}
         if(!InStroke){if(_cursor<_history.Count)_history.RemoveRange(_cursor,_history.Count-_cursor);_history.Add(new(before,encoded));_cursor++;if(_history.Count>64){_history.RemoveAt(0);_cursor--;}}
         _bytes=encoded;_readModel98=next;_trkSha98=null;CurrentSource20=prepared;
+        if (next.AdjoiningStyleWrites98 is { } inherited)
+        {
+            foreach (var (id, resource) in inherited)
+            {
+                if (!_adjoiningStyles98.TryGetValue(id, out var styles))
+                    _adjoiningStyles98.Add(id, styles = new());
+                styles.Add(resource);
+            }
+        }
         if (reserveNow)
         {
             Reservations();
@@ -570,7 +580,7 @@ public SurveyorTrackChange20 DeletePoint20(uint point,bool deleteConnected,bool 
         {
             start=AddPointRow97f11(model,points,first,layer);
             end=existing??AddPointRow97f11(model,points,next,layer);
-            link=AddStretchRow97f11(model,links,start,end,resource,layer,false,startSide,endSide);
+            link=AddStretchRow97f11(model,links,start,end,resource,layer,false,startSide,endSide, inheritsAdjoining98: true);
             if(originalGroups){GroupOriginalSplinePorts98(model,start);GroupOriginalSplinePorts98(model,end);}
         });
         _createdPoints.Add(start);
@@ -584,7 +594,7 @@ public SurveyorTrackChange20 DeletePoint20(uint point,bool deleteConnected,bool 
         Layer(layer);MembershipTail();if(start==end)throw new ArgumentException("A native stretch requires distinct knots.");uint created=uint.MaxValue;
         Change((model,links,points)=>
         {
-            created = AddStretchRow97f11(model, links, start, end, actualResource, layer, straight, startSide, endSide);
+            created = AddStretchRow97f11(model, links, start, end, actualResource, layer, straight, startSide, endSide, inheritsAdjoining98: true);
             if(originalGroups){GroupOriginalSplinePorts98(model,start);GroupOriginalSplinePorts98(model,end);}
         });_createdLinks.Add(created);return created;
     }
@@ -607,7 +617,8 @@ public SurveyorTrackChange20 DeletePoint20(uint point,bool deleteConnected,bool 
     }
 
     private uint AddStretchRow97f11(Model model, List<uint> links, uint start, uint end, SurveyorNativeKuid resource,
-        byte layer, bool straight, byte startSide, byte endSide, SurveyorS1Ids? linkIds = null)
+        byte layer, bool straight, byte startSide, byte endSide, SurveyorS1Ids? linkIds = null,
+        bool inheritsAdjoining98 = false)
     {
         MutablePoint(model,start);
         MutablePoint(model,end);
@@ -626,10 +637,52 @@ public SurveyorTrackChange20 DeletePoint20(uint point,bool deleteConnected,bool 
         NativeBytes.U32(row,36,resource.PackedUser);
         NativeBytes.U32(row,40,straight?0x20u:0);
         row[44]=layer;
+        if (inheritsAdjoining98)
+        {
+            PropagateNewOrdinarySplineStyle98(model, start, resource);
+            PropagateNewOrdinarySplineStyle98(model, end, resource);
+        }
         Attach(Point(model,start),id,startSide);
         Attach(Point(model,end),id,endSide);
         model.Links.Add(id,row);
         return id;
+    }
+
+    // ANG1 0x5f6054 traverses fixed and adjoining stretches when an ordinary
+    // span attaches. An existing ordinary span ends this style transfer.
+    private void PropagateNewOrdinarySplineStyle98(Model model, uint start, SurveyorNativeKuid resource)
+    {
+        var pending = new Queue<uint>();
+        var visited = new HashSet<uint> { start };
+        var adjoining = new Dictionary<uint, byte[]>();
+        pending.Enqueue(start);
+        while (pending.TryDequeue(out uint knot))
+        {
+            foreach (var port in Ports(Point(model, knot)))
+            {
+                if (port.Handle == uint.MaxValue) continue;
+                var row = Link(model, port.Handle);
+                if (Tag(row) != 0x746b5374) return;
+                uint ownership = NativeBytes.U32(row, 40) & 0xc0;
+                if (ownership == 0) return;
+                if (ownership == 0x40 && _createdCompositeSpans98.TryGetValue(port.Handle, out var created) &&
+                    created.Flags == NativeBytes.U32(row, 40))
+                    adjoining.TryAdd(port.Handle, row);
+                uint first = NativeBytes.U32(row, 24), last = NativeBytes.U32(row, 28);
+                uint opposite = first == knot ? last : first;
+                if (visited.Add(opposite)) pending.Enqueue(opposite);
+            }
+        }
+        foreach (var (id, row) in adjoining)
+        {
+            if (NativeBytes.U32(row, 8) == resource.Content && NativeBytes.U32(row, 12) == resource.PackedUser &&
+                NativeBytes.U32(row, 32) == resource.Content && NativeBytes.U32(row, 36) == resource.PackedUser) continue;
+            NativeBytes.U32(row, 8, resource.Content);
+            NativeBytes.U32(row, 12, resource.PackedUser);
+            NativeBytes.U32(row, 32, resource.Content);
+            NativeBytes.U32(row, 36, resource.PackedUser);
+            (model.AdjoiningStyleWrites98 ??= new())[id] = resource;
+        }
     }
 
     internal uint ExtendSpline97f11(uint start, SurveyorNativeCoordinate position, SurveyorNativeKuid resource,
@@ -642,7 +695,7 @@ public SurveyorTrackChange20 DeletePoint20(uint point,bool deleteConnected,bool 
         Change((model, links, points) =>
         {
             point = AddPointRow97f11(model,points,position,layer);
-            link = AddStretchRow97f11(model,links,start,point,resource,layer,false,startSide,endSide);
+            link = AddStretchRow97f11(model,links,start,point,resource,layer,false,startSide,endSide, inheritsAdjoining98: true);
             if(originalGroups){GroupOriginalSplinePorts98(model,start);GroupOriginalSplinePorts98(model,point);}
         });
         _createdPoints.Add(point);
@@ -902,6 +955,17 @@ public SurveyorTrackChange20 DeletePoint20(uint point,bool deleteConnected,bool 
             MutablePoint(model,survivor);MutablePoint(model,removed);var a=Point(model,survivor);var b=Point(model,removed);
             var handles=Ports(a).Concat(Ports(b)).Where(p=>p.Handle!=uint.MaxValue).Select(p=>p.Handle).ToArray();
             if(handles.Length>4||handles.Distinct().Count()!=handles.Length||explicitSides.Count!=handles.Length||handles.Any(h=>!explicitSides.ContainsKey(h)))throw new InvalidOperationException("Connection needs at most four distinct ports and exactly their explicit actual side assignments.");
+            foreach (var port in Ports(b))
+            {
+                if (port.Handle == uint.MaxValue) continue;
+                var incoming = Link(model, port.Handle);
+                if (Tag(incoming) == 0x746b5374 && (NativeBytes.U32(incoming, 40) & 0xc0) == 0)
+                {
+                    PropagateNewOrdinarySplineStyle98(model, survivor,
+                        new SurveyorNativeKuid(NativeBytes.U32(incoming, 32), NativeBytes.U32(incoming, 36)));
+                    break;
+                }
+            }
             foreach(uint handle in handles)
             {
                 var row=Link(model,handle);int at=BaseOffset20(row);uint start=NativeBytes.U32(row,at),end=NativeBytes.U32(row,at+4);

@@ -6,12 +6,28 @@ namespace TrainzLab.Engine;
 /// curve sample. Source topology and physical car placement are separate.</summary>
 public static class NativeChunkyTrack
 {
-    public sealed record Surface(float[] Vertices, uint[] Indices);
+    public sealed record Surface(float[] Vertices, uint[] Indices)
+    {
+        internal float[]? NativeTangents98 { get; init; }
+
+        internal float[]? WorldTangents98()
+        {
+            if (NativeTangents98 is not { } source) return null;
+            var tangents = (float[])source.Clone();
+            for (int i = 0; i < tangents.Length; i += 3)
+                (tangents[i + 1], tangents[i + 2]) = (tangents[i + 2], -tangents[i + 1]);
+            return tangents;
+        }
+    }
     public sealed record Geometry(Vector3 Origin, float[] Parameters, float[] Distances,
         Surface Ballast, Surface Rails);
 
     public static Geometry Generate(NativeRailCurve curve, float length, float period,
         IReadOnlyList<float> profile, Func<Vector3,float>? terrain = null)
+        => Generate(curve, length, period, profile, terrain, bumpBallast: false);
+
+    internal static Geometry Generate(NativeRailCurve curve, float length, float period,
+        IReadOnlyList<float> profile, Func<Vector3,float>? terrain, bool bumpBallast)
     {
         if (profile.Count != 7 || profile.Any(x=>!float.IsFinite(x)) ||
             !(length>0) || !float.IsFinite(length) || !(period>0) || !float.IsFinite(period))
@@ -71,9 +87,10 @@ public static class NativeChunkyTrack
         float[] railZ={profile[3],profile[5],profile[5],profile[3],profile[3],profile[5],profile[5],profile[3]};
         Vector2[] railN={new(1,0),new(.44721362f,.89442724f),new(-.44721362f,.89442724f),new(-1,0),new(1,0),new(.44721362f,.89442724f),new(-.44721362f,.89442724f),new(-1,0)};
         float[] railU={.751f,.83f,.91f,.99f,.751f,.83f,.91f,.99f};
-        Surface Make(float[] lateral,float[] height,Vector2[] normals,float[] uv,int[] strips)
+        Surface Make(float[] lateral,float[] height,Vector2[] normals,float[] uv,int[] strips, bool bump = false)
         {
             int width=lateral.Length;var vertices=new float[parameters.Count*width*8];
+            float[]? tangents = bump ? new float[parameters.Count * width * 3] : null;
             for(int row=0;row<parameters.Count;row++)
             {
                 var p=Point(parameters[row])-origin;var d=Planar(parameters[row]);
@@ -84,6 +101,15 @@ public static class NativeChunkyTrack
                     vertices[i]=p.X-minusY*lateral[j];vertices[i+1]=p.Y-d.X*lateral[j];vertices[i+2]=p.Z+height[j];
                     vertices[i+3]=d.Y*normals[j].X;vertices[i+4]=minusX*normals[j].X;vertices[i+5]=normals[j].Y;
                     vertices[i+6]=uv[j];vertices[i+7]=v;
+                    if (tangents is not null)
+                    {
+                        // ANG1 0x5b6648 samples the horizontal derivative at 0x34964c,
+                        // then writes normal cross derivative to ballast attribute 0x1b.
+                        int tangent = (row * width + j) * 3;
+                        tangents[tangent] = vertices[i + 4] * d.Z - vertices[i + 5] * d.Y;
+                        tangents[tangent + 1] = vertices[i + 5] * d.X - vertices[i + 3] * d.Z;
+                        tangents[tangent + 2] = vertices[i + 3] * d.Y - vertices[i + 4] * d.X;
+                    }
                 }
             }
             var indices=new List<uint>((parameters.Count-1)*strips.Length*6);
@@ -92,10 +118,10 @@ public static class NativeChunkyTrack
                 uint a=(uint)(row*width+strip),b=a+1,c1=a+(uint)width,d1=c1+1;
                 indices.Add(b);indices.Add(a);indices.Add(d1);indices.Add(d1);indices.Add(a);indices.Add(c1);
             }
-            return new(vertices,indices.ToArray());
+            return new(vertices,indices.ToArray()) { NativeTangents98 = tangents };
         }
         return new(origin,parameters.ToArray(),distances.ToArray(),
-            Make(ballastX,ballastZ,ballastN,ballastU,new[]{0,1,2,3}),
+            Make(ballastX,ballastZ,ballastN,ballastU,new[]{0,1,2,3}, bumpBallast),
             Make(railX,railZ,railN,railU,new[]{0,1,2,4,5,6}));
     }
 }

@@ -14,17 +14,19 @@ namespace TrainzLab.Engine.Surveyor.Backend20;
 public sealed record SurveyorSourceMesh20(uint? Handle,int Material,float[] Vertices,uint[] Indices)
 {
     internal Mesh? Packed97f11 { get; init; }
+    internal float[]? Tangents98 { get; init; }
     internal int IndexCount97f11 => Packed97f11?.IndexCount ?? Indices.Length;
 
     internal SurveyorSourceMesh20 Pack97f11()
         => Indices.Length == 0 ? this : new(Handle, Material, [], [])
         {
-            Packed97f11 = Mesh.CreateDeferredWorld922(Vertices, Indices),
+            Packed97f11 = Mesh.CreateDeferredSplineSurface98(Vertices, Indices, Tangents98),
         };
 
     public static IReadOnlyList<SurveyorSourceMesh20> FromProduction(uint? handle,SceneAssets actual,IReadOnlyList<BentSplineMesh> bent,IReadOnlyList<SplinePlacement> instances)
     {
-        var result=bent.Select(m=>new SurveyorSourceMesh20(handle,m.MaterialId,(float[])m.Vertices.Clone(),(uint[])m.Indices.Clone())).ToList();
+        var result=bent.Select(m=>new SurveyorSourceMesh20(handle,m.MaterialId,(float[])m.Vertices.Clone(),(uint[])m.Indices.Clone())
+            { Tangents98 = m.Tangents98 is { } tangents ? (float[])tangents.Clone() : null }).ToList();
         foreach(var instance in instances)
         {
             if(instance.MeshId<0||instance.MeshId>=actual.Meshes.Count)throw new InvalidDataException("Production spline instance has no actual catalog mesh.");
@@ -113,6 +115,7 @@ public sealed partial class SurveyorSourceGeometry20
             => preserve==PreservesCurve && words.AsSpan().SequenceEqual(CurveWords) &&
                 BitConverter.SingleToUInt32Bits(profile.Period)==BitConverter.SingleToUInt32Bits(Profile.Period) &&
                 profile.RailMaterialId==Profile.RailMaterialId && profile.BallastMaterialId==Profile.BallastMaterialId &&
+                profile.BallastNormal98 == Profile.BallastNormal98 &&
                 MemoryMarshal.AsBytes(profile.Profile.AsSpan()).SequenceEqual(MemoryMarshal.AsBytes(Profile.Profile.AsSpan()));
     }
     private Dictionary<uint,ChunkyMeshReuse28> _chunkyMeshes28=new();
@@ -268,6 +271,8 @@ public sealed partial class SurveyorSourceGeometry20
             {
                 RoutePreparation926.AppendGeometryBytes(hash, MemoryMarshal.AsBytes(mesh.Vertices.AsSpan()));
                 RoutePreparation926.AppendGeometryBytes(hash, MemoryMarshal.AsBytes(mesh.Indices.AsSpan()));
+                if (mesh.Tangents98 is { } tangents)
+                    RoutePreparation926.AppendGeometryBytes(hash, MemoryMarshal.AsBytes(tangents.AsSpan()));
             }
         }
         return Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
@@ -783,12 +788,13 @@ public sealed partial class SurveyorSourceGeometry20
                         sampled?.Add(sector);
                         return projected.Z;
                     }
-                    var geometry=NativeChunkyTrack.Generate(curve,state.TraversalLength,profile.Period,profile.Profile,preserve?null:Project);
+                    var geometry=NativeChunkyTrack.Generate(curve,state.TraversalLength,profile.Period,profile.Profile,
+                        preserve?null:Project, profile.BumpBallast98);
                     void Add(NativeChunkyTrack.Surface surface,int material)
                     {
                         if (material<0 || material>=_actual.Materials.Count) throw new InvalidDataException("Unresolved actual profile material.");
                         var sourceMesh = ChunkySplineSurface98(link.Id, surface, geometry.Origin, state.Sector, material);
-                        meshes.Add(packedSource ? sourceMesh.Pack97f11() : sourceMesh);
+                        meshes.Add(packedSource || sourceMesh.Tangents98 is not null ? sourceMesh.Pack97f11() : sourceMesh);
                     }
                     Add(geometry.Rails,profile.RailMaterialId);Add(geometry.Ballast,profile.BallastMaterialId);
                     if (reusable28)

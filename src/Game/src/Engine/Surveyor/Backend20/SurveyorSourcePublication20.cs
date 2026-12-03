@@ -60,7 +60,15 @@ public sealed class SurveyorSourcePublication20 : IDisposable
             foreach(var mesh in packet.Meshes)
             {
                 if(mesh.Handle is {} id&&!Visible(id))continue;
-                if(mesh.Material<0||mesh.Material>=_scene.Materials.Count||mesh.Indices.Any(i=>i>=mesh.Vertices.Length/8))throw new InvalidDataException("Invalid actual source material/triangle ownership.");
+                if (mesh.Material < 0 || mesh.Material >= _scene.Materials.Count)
+                    throw new InvalidDataException("Invalid actual source material ownership.");
+                if (mesh.Packed97f11 is { } packed)
+                {
+                    stage.Add((packed.ShareDeferredWorld97f11(), _scene.Materials[mesh.Material]));
+                    continue;
+                }
+                if (mesh.Indices.Any(i => i >= mesh.Vertices.Length / 8))
+                    throw new InvalidDataException("Invalid actual source triangle ownership.");
                 if(mesh.Indices.Length==0)continue;
                 stage.Add((_scene.Bounds97f10(Mesh.Create(mesh.Vertices,mesh.Indices,8,PrimitiveType.Triangles),mesh.Vertices),_scene.Materials[mesh.Material])); // build97-fix10: bounds for culling
             }

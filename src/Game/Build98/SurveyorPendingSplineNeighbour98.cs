@@ -251,9 +251,9 @@ namespace TrainzLab.Engine.Surveyor.Backend21
             var stage = new List<(Mesh Mesh,SceneMaterial Material)>(_active.Count + parts.Count);
             var temporary = new List<Mesh>();
             using var owners = new SurveyorOwnedResources21();
-            Mesh Upload(float[] vertices,uint[] indices)
+            Mesh Upload(float[] vertices,uint[] indices,float[]? tangents = null)
             {
-                var mesh = owners.Own(Mesh.Create(vertices,indices,8,PrimitiveType.Triangles));
+                var mesh = owners.Own(Mesh.CreateSplineSurface98(vertices,indices,tangents));
                 _scene.Bounds97f10(mesh,vertices);
                 temporary.Add(mesh);
                 return mesh;
@@ -269,7 +269,7 @@ namespace TrainzLab.Engine.Surveyor.Backend21
             }
             foreach (var part in parts)
                 if (part.Handle is uint handle && handles.Contains(handle) && part.Indices.Length != 0)
-                    stage.Add((Upload(part.Vertices,part.Indices),_scene.Materials[part.Material]));
+                    stage.Add((Upload(part.Vertices,part.Indices,part.Tangents98),_scene.Materials[part.Material]));
             var result = new SurveyorPlacementNeighbourWorld98(stage,temporary,handles);
             owners.TransferAll();
             return result;

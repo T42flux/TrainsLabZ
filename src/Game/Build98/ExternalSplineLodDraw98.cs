@@ -78,9 +78,15 @@ internal sealed class ExternalSplineLodDraw98 : IDisposable
                     var texture = data.Texture is not null ? TextureFor(key.Asset.TextureFiles[data.Texture]) : null;
                     var bump = key.Asset.BumpMaterials.Values.SingleOrDefault(part => part.MaterialId == source.MaterialId);
                     string? normalPath = bump?.Textures.Single(map => map.Type == 8).Path;
+                    ClassicSceneryLighting98? lighting = key.Asset.LocalLighting98?.TryGetValue(data.Id, out var sourceLighting) == true
+                        ? sourceLighting : null;
                     material = new SceneMaterial { Id = data.Id, Name = data.Name, Texture = texture,
                         BaseColor = data.BaseColor, DoubleSided = data.DoubleSided, Blend = data.BaseColor.W < 1f,
                         AlphaCut = texture is { HasAlpha: true } && data.BaseColor.W >= 1f,
+                        Emissive = lighting?.Emissive ?? Vector3.Zero,
+                        ClassicLighting98 = lighting,
+                        Finish97f12 = lighting is { } terms && terms.Specular != Vector3.Zero
+                            ? new(WorldFinishMode.ClassicDirectSpecular, null, 0, terms.SpecularAndPower) : null,
                         StockBump98 = bump is not null && normalPath is not null ?
                             sourceBump.ResolveExternalSpline98(TextureFor(normalPath), bump.Terms) : null };
                     materials.Add(materialKey, material);

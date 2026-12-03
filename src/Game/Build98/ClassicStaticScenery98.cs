@@ -117,6 +117,13 @@ public static partial class ClassicSourceGroundTextures98
             var animations = new Dictionary<int, RawSceneryAnimation98.Declaration>();
             bool passiveScenery = kind == SceneryKind && trackside is { Signal: null, Speed: null };
             var crossingAnimation = isCrossing ? RawCrossingAnimation98.Read(config) : null;
+            if (crossingAnimation?.Attachment is { } child)
+            {
+                if (child.Provider.User == key.User && child.Provider.Content == key.Content)
+                    throw new InvalidDataException("Classic crossing cannot attach its own resource.");
+                dependencies = dependencies.Append(child.Provider.ToString())
+                    .Append(RawLinkedCrossing98.MissingSpline.ToString()).Distinct(StringComparer.Ordinal).ToArray();
+            }
             var detail = ordinary || passiveScenery ? RawSceneryDetail98.Read(config) : null;
             if (passiveScenery && detail is not null && detail.Night.Length != 0)
                 throw new InvalidDataException("Classic Track Object detail night meshes need their own mounted owner.");
@@ -309,7 +316,11 @@ public static partial class ClassicSourceGroundTextures98
                 if (rigidSelector && geometryAnchors is { Count: > 0 })
                     throw new InvalidDataException("Classic scenery LM selector attachments require the LOD runtime.");
                 if (owner.CrossingAnimation98 is { } motion)
+                {
                     crossingAnimation = RawCrossingAnimation98.Bind(motion, files, bones!, geometries, parts.Count);
+                    if (motion.Attachment is { } child)
+                        _ = RawLinkedCrossing98.Bind(child, fixedAnchors!);
+                }
                 if (owner.Detail98 is not null && discovered is not null)
                 {
                     foreach (var frame in discovered)

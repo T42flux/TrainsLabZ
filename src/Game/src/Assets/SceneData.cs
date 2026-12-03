@@ -349,6 +349,8 @@ public sealed class MaterialData
     internal bool SuppressSunShadow98 { get; init; }
 
     internal ClassicSceneryLighting98? ClassicLighting98 { get; init; }
+    internal string? GeneratedBallastNormal98 { get; init; }
+    internal bool GeneratedBumpRail98 { get; init; }
     internal TrainzLab.Engine.WorldMaterialFinish97f12? InstalledSceneryFinish98 { get; init; }
 
 }
@@ -443,6 +445,7 @@ public sealed class SplineAssetInfo
     internal bool FitLegacyBentRoadBody98 { get; set; }
     internal bool RigidLegacyRoad98 { get; init; }
     internal ExternalSplineLodAsset98? LocalDistanceLod98 { get; set; }
+    internal bool RuntimeOnlyStock98 { get; set; }
     internal bool RigidLegacyOther98 { get; init; }
     internal bool? VisibleOnMinimap98 { get; init; }
 
@@ -498,7 +501,11 @@ public sealed class SplineAssetInfo
 
 public sealed record SourceChunkyTrackProfile(float Period, float[] Profile,
 
-    int BallastMaterialId, int RailMaterialId);
+    int BallastMaterialId, int RailMaterialId)
+{
+    internal string? BallastNormal98 { get; init; }
+    internal bool BumpBallast98 => BallastNormal98 is not null;
+}
 
 
 

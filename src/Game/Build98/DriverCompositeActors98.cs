@@ -71,7 +71,7 @@ public sealed partial class NativeObsSceneProjection93
             result.Add(new(tag, actor.IdOffset + 4, NativeDomainBytes93.Kuid(actor.Resource), handles, System.Array.Empty<int>())
             {
                 Bank98 = Bank(actor.Key),
-                ModelMeshIds98 = model.Parts.Select(part => part.MeshId).ToArray()
+                ModelMeshIds98 = model.MeshIds98.ToArray()
             });
         }
         return result;
@@ -153,10 +153,19 @@ public sealed partial class NativeObsSceneProjection93
             span.Resource.PackedUser, span.Resource.Content, span.Flags, installed.Rail[index])).ToArray(), entry.Crossing, entry.HeightLimits, entry.Rotary);
     }
 
+    private static bool MatchesCarriedStyle98(AuthoredRouteLink link, CompoundSpan98 span, SceneAssets? assets)
+    {
+        if (link.Kuid == $"{unchecked((int)span.PackedUser)}:{span.Content}" && link.Flags == span.Flags) return true;
+        return (span.Flags & 0xc0) == 0x40 && (link.Flags & ~0x100u) == (span.Flags & ~0x100u) &&
+            assets?.SplineAssets.TryGetValue(link.Kuid, out var style) == true && style.Kuid == link.Kuid &&
+            style.Spline && style.Class == (span.Rail ? "rail" : "road") && assets.HasSplineGeometry98(style);
+    }
+
     private static CompoundOwner98 ProjectDriverCompound98(NativeObsActor93 actor, CompoundSpec98 spec,
         NativeDomainBundle93 bundle, NativeAuthoredRouteBinding binding, IReadOnlyList<SceneryPlacementData> originalPlacements,
         IReadOnlyDictionary<NativeDomainKey93, JsonObject> sourceRecords, List<SceneryPlacementData> placements,
-        Dictionary<int, int> placementPrototypes, HashSet<int> hidden, JsonArray rows, DriverCompoundModels98.Entry? model)
+        Dictionary<int, int> placementPrototypes, HashSet<int> hidden, JsonArray rows, DriverCompoundModels98.Entry? model,
+        SceneAssets? assets, Dictionary<int, SurveyorSceneryPart97f11> installedParts)
     {
         var (tag, nativeTag) = spec.Kind switch
         {
@@ -182,8 +191,8 @@ public sealed partial class NativeObsSceneProjection93
             var span = spec.Spans[index];
             if (!binding.Source.Links.TryGetValue(handle, out var link) || link.Kind != "tSkt" ||
                 !bundle.TrackLayers.TryGetValue(handle, out byte layer) || layer != actor.Layer ||
-                link.Kuid != $"{unchecked((int)span.PackedUser)}:{span.Content}" ||
-                link.Flags != span.Flags || !binding.Route.TryLength(checked((int)handle), out float length) || length <= 0)
+                !MatchesCarriedStyle98(link, span, assets) ||
+                !binding.Route.TryLength(checked((int)handle), out float length) || length <= 0)
                 throw new InvalidDataException("Saved compound actor has a foreign, detached or mislayered carried span: " + actor.Key);
             links.Add(link);
             if (spec.Kind != "mocrossing") continue;
@@ -225,6 +234,16 @@ public sealed partial class NativeObsSceneProjection93
                 if (part.Spinner) spinnerPlacements.Add(placements.Count);
                 AddPart(part.MeshId, position, yaw, 1f, model.Name, false);
             }
+            if (model.AttachmentParts98.Count != 0)
+            {
+                var actorPose = Matrix4.CreateRotationY(MathHelper.DegreesToRadians(yaw)) * Matrix4.CreateTranslation(position);
+                foreach (var part in model.AttachmentParts98)
+                {
+                    var placed = part.Local * actorPose;
+                    installedParts.Add(placements.Count, part.Animation);
+                    AddPart(part.MeshId, placed.Row3.Xyz, yaw, 1f, model.Name, true, placed.ExtractRotation());
+                }
+            }
         }
         else if (donor.Value is not null)
         {
@@ -246,12 +265,14 @@ public sealed partial class NativeObsSceneProjection93
         {
             throw new NotSupportedException("Saved compound actor has no exact loaded model-part template: " + actor.Resource);
         }
-        void AddPart(int mesh, Vector3 partPosition, float partYaw, float scale, string name, bool attached)
+        void AddPart(int mesh, Vector3 partPosition, float partYaw, float scale, string name, bool attached,
+            Quaternion? orientation = null)
         {
             int placement = placements.Count;
             placements.Add(new()
             {
-                MeshId = mesh, Position = partPosition, YawDeg = partYaw, Scale = scale, Name = name, SourceAttached = attached
+                MeshId = mesh, Position = partPosition, YawDeg = partYaw, Scale = scale, Name = name,
+                SourceAttached = attached, NativeSceneryOrientation98 = orientation
             });
             indices.Add(placement);
             if (isHidden) hidden.Add(placement);

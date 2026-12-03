@@ -120,6 +120,8 @@ public sealed partial class NativeNormalSession : IDisposable
     public TrainSim World { get; }
     public NativeNormalSessionOrigin Origin { get; }
     public NativeAuthoredRouteBinding Route { get; }
+    internal InProcessCrossingRuntime83? RoadTrafficCrossingOwner98 { get; set; }
+    internal ClassicRoadTrafficDriver98? RoadTrafficFrame98 { get; set; }
     /// <summary>Scenery uses the SAME saved original RNG owner as the world.</summary>
     public int SoundScriptInteger(int minimum,int maximum)=>NativeOriginalRandom.RangeWord(_random.NextWord(),minimum,maximum);
     public float SoundScriptRange(float minimum,float maximum)=>_random.Range(minimum,maximum);
@@ -1265,6 +1267,8 @@ public sealed partial class NativeNormalSession : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        RoadTrafficFrame98 = null;
+        RoadTrafficCrossingOwner98 = null;
         if (ReferenceEquals(World.Network.JunctionController, Junctions))
             World.Network.JunctionController = null;
         World.PublicationBatch.SignalSchedules.Clear();
