@@ -35,6 +35,7 @@ internal sealed partial class SurveyorEditorScene : IDisposable
     private SceneryBatch[] _published=Array.Empty<SceneryBatch>();
     private SceneryBatch[] _publishedNight97f11 = [];
     private Dictionary<SurveyorEditorActor, double> _classicSceneryStart98 = new();
+    private Dictionary<SurveyorEditorActor, ClassicSceneryDetailInstance98> _classicEditorDetail98 = new();
     private void RequirePublishedScenery97f11()
     {
         if (_published.Any(b => !_scene.SceneryBatches.Contains(b)) ||
@@ -112,7 +113,7 @@ internal sealed partial class SurveyorEditorScene : IDisposable
                     .Add(entry.Occurrence.Key.Id);
         scene.SurveyorMissingScenery98 = ReadMissingScenery98;
         if (scene.Assets.LocalAddons98.SceneryNames98.Count > 0 ||
-            scene.Assets.LocalAddons98.Trackside.Values.Any(entry => entry.LocalSignal98?.WorldName98 is not null))
+            scene.Assets.LocalAddons98.Trackside.Values.Any(entry => entry.WorldName98 is not null))
             scene.SurveyorWorldSignalNames98 = AppendWorldSignalNames98;
         // Session binds actual current-source terrain before initial publication21.
     }
@@ -157,6 +158,8 @@ internal sealed partial class SurveyorEditorScene : IDisposable
             var signalSlots = new Dictionary<SurveyorEditorActor, SurveyorSignalLamps98.Occurrence>();
             var poseSlots = new Dictionary<SurveyorS1Instance,(SceneryBatch Batch,int Slot)>(ReferenceEqualityComparer.Instance);
             var sceneryNameSlots = new List<SceneryNameSlot98>();
+            var classicEditorDetail = new Dictionary<SurveyorEditorActor, ClassicSceneryDetailInstance98>();
+            var detailMeshes = _scene.Assets.LocalAddons98.ClassicDetailMeshes98;
             var namedActors = new HashSet<SurveyorEditorActor>();
             var sceneryNames = _scene.Assets.LocalAddons98.SceneryNames98;
             var instances=route.Instances.Select(r=>(Session:false,Row:r))
@@ -176,6 +179,17 @@ internal sealed partial class SurveyorEditorScene : IDisposable
                     WorldMin=rows.Select(r=>r.Min).ToArray(), WorldMax=rows.Select(r=>r.Max).ToArray() };
                 for (int i = 0; i < rows.Length; i++)
                 {
+                    if (detailMeshes.TryGetValue(group.Key.MeshId, out var detail))
+                    {
+                        var actor = new SurveyorEditorActor(entries[i].Session, rows[i].ActorId);
+                        if (!classicEditorDetail.TryGetValue(actor, out var instance))
+                        {
+                            int prior = _classicEditorDetail98.TryGetValue(actor, out var previous) &&
+                                ReferenceEquals(previous.Detail, detail.Detail) ? previous.Level : ClassicSceneryDetail98.Unselected;
+                            classicEditorDetail.Add(actor, instance = new(detail.Detail, prior));
+                        }
+                        instance.Bind(batch, i, detail.Part);
+                    }
                     if (rows[i].Animation97f11 is null && !_route.Catalog.TracksideTemplates97.ContainsKey(rows[i].Resource))
                         poseSlots.Add(rows[i],(batch,i));
                     if (!rows[i].Night && sceneryNames.TryGetValue(rows[i].Resource, out var sceneryStyle))
@@ -191,7 +205,7 @@ internal sealed partial class SurveyorEditorScene : IDisposable
                         var owner = key.Session ? _session : _route;
                         if (owner.TryTrackside97(key.Id, out var nativeActor, out _))
                         {
-                            if (nativeActor.Tag == SurveyorTrackside97.Signal && !rows[i].Night)
+                            if (!rows[i].Night && (nativeActor.Tag == SurveyorTrackside97.Signal || tracksideTemplate.PassiveName98 is not null))
                                 signalSlots.TryAdd(key, new(key, nativeActor.Asset, batch, i));
                             var actor = owner.TracksideActor97(key.Id);
                             var coordinate = owner.TracksideCoordinate98(key.Id);
@@ -237,6 +251,8 @@ internal sealed partial class SurveyorEditorScene : IDisposable
             _scene.SceneryBatches.Clear();_scene.SceneryBatches.AddRange(next);
             _scene.NightSceneryBatches.Clear();_scene.NightSceneryBatches.AddRange(nextNight);
             _scene.SurveyorAnimations97f11 = animations;
+            _scene.EditorClassicDetails98 = classicEditorDetail.Values.ToArray();
+            _classicEditorDetail98 = classicEditorDetail;
             _classicSceneryStart98 = starts;
             _tracksideSlots98 = tracksideSlots;
             _plainPoseSlots98 = poseSlots;
@@ -278,6 +294,9 @@ internal sealed partial class SurveyorEditorScene : IDisposable
         foreach(var row in bank.Data.Instances)
         {
             byte flags=_layers.EffectiveFlags(row.Layer);if((flags&4)!=0||(!includeLocked&&(flags&2)!=0)||row.Night)continue;
+            if (_scene.Assets.LocalAddons98.ClassicDetailMeshes98.TryGetValue(row.MeshId, out var detail) &&
+                _classicEditorDetail98.TryGetValue(new(bank.Session, row.ActorId), out var selected) &&
+                !detail.Part.Includes(selected.Level)) continue;
             var model = row.Model;
             var bounds = (row.Min, row.Max);
             if (row.Animation97f11 is { } part)
@@ -331,6 +350,8 @@ internal sealed partial class SurveyorEditorScene : IDisposable
             _scene.SceneryBatches.Clear();_scene.SceneryBatches.AddRange(next);
             foreach (var batch in _publishedNight97f11) _scene.NightSceneryBatches.Remove(batch);
             _scene.SurveyorAnimations97f11 = [];
+            _scene.EditorClassicDetails98 = [];
+            _classicEditorDetail98.Clear();
             using var retired=new SurveyorOwnedResources21();
             foreach(var batch in _published.Concat(_publishedNight97f11)) retired.Own(batch.Mesh);
             _published = [];

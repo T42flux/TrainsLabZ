@@ -103,6 +103,7 @@ public sealed partial class Scene
             var source=assets.LinkHandles.Single(h=>h.Handle==(uint)table.Record.DeckHandle);
             if(!assets.SplineAssets.TryGetValue(source.Kuid,out var style))
                 throw new InvalidDataException("Turntable rail style missing: "+source.Kuid);
+            if (table.Record.AuthoredGridOpening98 && style.InvisibleInDriver98) continue;
             Vector3 a=table.Record.DeckA0, d=Vector3.Normalize(table.Record.DeckB0-a);
             Vector3 right=Vector3.Normalize(new Vector3(d.Z,0,-d.X));
             foreach(var info in style.Meshes)

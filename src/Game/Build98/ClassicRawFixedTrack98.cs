@@ -16,7 +16,20 @@ public static partial class ClassicSourceGroundTextures98
         internal const uint FixedCrossingFlags = 0x94;
         internal const string CrossingSchema = "trainzlab-classic-rigid-crossing-placement/1";
 
-        internal static string ManifestField(string kind) => kind == Crossing ? "crossing" : "fixedTrack";
+        internal static string ManifestField(string kind) => kind switch
+        {
+            Crossing => "crossing", RawRotaryTurntable98.Kind => "turntable", _ => "fixedTrack"
+        };
+
+        internal static string PlacementSchema(string kind) => kind switch
+        {
+            Crossing => CrossingSchema, RawRotaryTurntable98.Kind => RawRotaryTurntable98.Schema, _ => Schema
+        };
+
+        internal static uint PlacementTag(string kind) => kind switch
+        {
+            Crossing => CrossingTag, RawRotaryTurntable98.Kind => RawRotaryTurntable98.ActorTag, _ => ActorTag
+        };
         internal const string Schema = "trainzlab-classic-fixed-track-placement/1";
         // ANG1 0x4cca90 stores the squared default (0.1 m). 0x4c866c takes the first
         // existing actor knot inside that threshold when a fixed-track actor is added.
@@ -57,9 +70,11 @@ public static partial class ClassicSourceGroundTextures98
         internal static Track[] ReadTracks(Dictionary<string, object> config, bool crossing = false)
         {
             string owner = crossing ? "Classic rigid crossing" : "Classic fixed track";
+            var legacyTracks = crossing ? RawCrossingAnimation98.ReadLegacy(config)?.LegacyTracks : null;
             foreach (var field in config.Keys)
                 if (!Metadata.Contains(field) && field is not ("mesh-table" or "attached-track" or "light" or "rotstep") &&
                     !(crossing && field is ("type" or "category-keyword" or "height-range")) &&
+                    !(legacyTracks is not null && field is ("mode0" or "asset-filename" or "track" or "road" or "soundscript")) &&
                     !CheckUnrestrictedField(owner, field, config[field]))
                     throw new InvalidDataException(owner + " field requires its own runtime support: " + field);
             if (config.TryGetValue("trainz-build", out object? declared) &&
@@ -68,15 +83,23 @@ public static partial class ClassicSourceGroundTextures98
                 throw new InvalidDataException("Classic fixed-track source exceeds the supported Trainz 12 builds.");
             if (config.GetValueOrDefault("light", 1) is not (1 or "1"))
                 throw new InvalidDataException("Classic fixed track needs its directional lighting mode.");
+            if (legacyTracks is not null) return legacyTracks;
             if (config.GetValueOrDefault("mesh-table") is not Dictionary<string, object> { Count: > 0 } meshes ||
                 meshes.Values.Any(value => value is not Dictionary<string, object> slot ||
                     slot.Keys.Any(key => key is not ("mesh" or "auto-create") && !(crossing && key == "anim"))))
                 throw new InvalidDataException("Classic fixed track needs rigid auto-created mesh slots.");
             bool animated = crossing && RawCrossingAnimation98.Read(config) is not null;
+            return ReadTrackDeclarations(config, owner, crossing ? FixedCrossingFlags : TrackFlags,
+                allowAdjoining: crossing, defaultAdjoining: crossing ? 1 : null, singleFixed: animated);
+        }
+
+        internal static Track[] ReadTrackDeclarations(Dictionary<string, object> config, string owner, uint fixedFlags,
+            bool allowAdjoining, int? defaultAdjoining, bool singleFixed = false)
+        {
             if (config.GetValueOrDefault("attached-track") is not Dictionary<string, object> { Count: > 0 and <= 128 } declarations)
                 throw new InvalidDataException("Classic fixed track needs authored attached-track slots.");
 
-            if (animated && declarations.Count != 1)
+            if (singleFixed && declarations.Count != 1)
                 throw new InvalidDataException("Classic animated crossing needs one fixed rail slot.");
             return declarations.Values.Select(value =>
             {
@@ -85,14 +108,14 @@ public static partial class ClassicSourceGroundTextures98
                     track.GetValueOrDefault("vertices") is not Dictionary<string, object> { Count: 2 } vertices)
                     throw new InvalidDataException(owner + " slot needs two authored vertices.");
                 // ANG1 0x4c8e80 distinguishes adjoining (default) from fixed styles on MOCompound.
-                object? useAdjoining = track.GetValueOrDefault("useadjoiningtracktype", crossing ? 1 : null);
+                object? useAdjoining = track.GetValueOrDefault("useadjoiningtracktype", defaultAdjoining);
                 uint flags = useAdjoining switch
                 {
-                    0 or "0" => crossing ? FixedCrossingFlags : TrackFlags,
-                    1 or "1" when crossing => AdjoiningCrossingFlags,
+                    0 or "0" => fixedFlags,
+                    1 or "1" when allowAdjoining => AdjoiningCrossingFlags,
                     _ => throw new InvalidDataException(owner + " slot has an unsupported attached track type."),
                 };
-                if (animated && flags != FixedCrossingFlags)
+                if (singleFixed && flags != fixedFlags)
                     throw new InvalidDataException("Classic animated crossing needs its authored fixed rail provider.");
                 string? start = Text(vertices, "0"), end = Text(vertices, "1");
                 if (string.IsNullOrWhiteSpace(start) || string.IsNullOrWhiteSpace(end))
@@ -151,10 +174,10 @@ public static partial class ClassicSourceGroundTextures98
             }).ToArray();
             return new
             {
-                schema = crossing ? CrossingSchema : Schema, configSha256 = configSha,
+                schema = PlacementSchema(kind), configSha256 = configSha,
                 shape = new
                 {
-                    kind, name, localSlots = slots, obs = Convert.ToHexString(Frame(key, slots, uses, crossing)),
+                    kind, name, localSlots = slots, obs = Convert.ToHexString(Frame(key, slots, uses, kind)),
                     orderedNodes = names.Select(node => new { name = node }), liveKnotMap = Enumerable.Range(0, knots.Count),
                     variants = new[] { new { config = new { archive = configSha }, nodes } },
                     sessionSpans = spans, placementArchive = configSha,
@@ -162,12 +185,12 @@ public static partial class ClassicSourceGroundTextures98
             };
         }
 
-        private static byte[] Frame(SurveyorNativeKuid key, int[] slots, List<uint> uses, bool crossing)
+        private static byte[] Frame(SurveyorNativeKuid key, int[] slots, List<uint> uses, string kind)
         {
             using var output = new MemoryStream();
             using var writer = new BinaryWriter(output);
             writer.Write(0u); // Replaced by the allocating OBS bank.
-            writer.Write(crossing ? CrossingTag : ActorTag);
+            writer.Write(PlacementTag(kind));
             writer.Write(key.Content);
             writer.Write(key.PackedUser);
             writer.Write(0u); // Patched once the frame extent is known.
@@ -190,7 +213,7 @@ public static partial class ClassicSourceGroundTextures98
                 writer.Write(index);
                 writer.Write(uses[index]);
             }
-            if (crossing) writer.Write(uint.MaxValue); // Unassigned MOCrossing state object.
+            if (kind == Crossing) writer.Write(uint.MaxValue); // Unassigned MOCrossing state object.
             uint extent = checked((uint)output.Length - 20);
             output.Position = 16;
             writer.Write(extent);

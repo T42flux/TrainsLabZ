@@ -822,6 +822,7 @@ public sealed class ConsistInfo
 public sealed class TextureImage
 {
     public required string Path { get; init; }
+    internal string? ClassicSceneryTile98 { get; set; }
 
     public required int Width { get; init; }
 

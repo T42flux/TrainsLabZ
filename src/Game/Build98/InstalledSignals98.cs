@@ -19,6 +19,7 @@ internal static class InstalledSignals98
         internal bool SignalTrigger98 { get; init; }
         internal IReadOnlyList<string>? MeshFiles98 { get; init; }
         internal TrainzLab.Assets.LocalTrackSignal98? LocalSignal98 { get; init; }
+        internal TrainzLab.Assets.TracksideWorldName98? WorldName98 => LocalSignal98?.WorldName98 ?? Template.PassiveName98;
         internal int[][]? JunctionModeParts98 { get; init; }
     }
 

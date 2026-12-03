@@ -14,6 +14,8 @@ internal sealed record ExternalSplineLodModule98(ExternalSplineLodAsset98 Asset,
 internal readonly record struct ExternalSplineLodView98(Vector3 Eye, byte SeasonIndex,
     float DistanceScale, float MinimumDistanceSquared)
 {
+    internal Matrix4? LegacyCameraView98 { get; init; }
+
     // ANG1 0x1a9698 after a positive observer update interval.
     internal static ExternalSplineLodView98 FromObserver(Vector3 eye, byte season, float detail, float observerSpeed)
         => new(eye, season, (2f - detail) * .5f + 1f, MathF.Max(observerSpeed + observerSpeed, (1f - detail) * 20f));
@@ -121,8 +123,12 @@ internal sealed class ExternalSplineLodDraw98 : IDisposable
             var current = climate is { } season && !source.Asset.IsLocalDistanceLod98 ? view with {
                 SeasonIndex = season.Select(source.Asset, (source.ChordStart.Y + source.ChordEnd.Y) * .5f)
             } : view;
-            string? name = Select(source.Asset.Tree, DistanceSquared(source.ChordStart, source.ChordEnd, view.Eye),
-                current, module.PreviousHigh, module.CurrentHigh);
+            string? name = source.Asset.LegacyUnitDistance98 is float unitDistance
+                ? SelectLegacyUnitMesh98(source.Asset.Tree, source.ChordStart, source.ChordEnd,
+                    view.LegacyCameraView98 ?? throw new InvalidDataException("Legacy unit mesh needs the active camera view."),
+                    unitDistance)
+                : Select(source.Asset.Tree, DistanceSquared(source.ChordStart, source.ChordEnd, view.Eye),
+                    current, module.PreviousHigh, module.CurrentHigh);
             (module.PreviousHigh, module.CurrentHigh) = (module.CurrentHigh, module.PreviousHigh);
             module.CurrentHigh.Clear();
             if (name is null) continue;
@@ -139,6 +145,15 @@ internal sealed class ExternalSplineLodDraw98 : IDisposable
     {
         foreach (var batch in _batches.Values)
             if (batch.Visible > 0) yield return (batch.Mesh, batch.Material, batch.Visible);
+    }
+
+    // MeshReducingTrackObject 0x5b07f0 keeps the detailed mesh while either fitted edge is near.
+    internal static string? SelectLegacyUnitMesh98(ExternalSplineLodNode98 tree, Vector3 from, Vector3 to,
+        Matrix4 camera, float distance)
+    {
+        float first = MathF.Abs(Vector3.TransformPosition(from, camera).Z);
+        float last = MathF.Abs(Vector3.TransformPosition(to, camera).Z);
+        return (first <= distance || last <= distance ? tree.High : tree.Low)?.Mesh;
     }
 
     // ANG1 0x1a5950 and 0x1a5410 choose from the closest point on each spline section's

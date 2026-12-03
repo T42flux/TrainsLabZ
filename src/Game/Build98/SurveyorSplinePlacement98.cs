@@ -591,7 +591,8 @@ namespace TrainzLab.Engine
                     renderer.DrawSurveyorSplineDraft98(scene, _placementMeshes98, viewProjection, depthWrite);
                     if (_placementExternalLod98 is { } external && scene.Assets.ExternalSplineLod98 is { } lod)
                         renderer.DrawExternalSplineLod98(external,
-                            ExternalSplineLodView98.FromObserver(_camera.Position, 0, Renderer.TrackDetail94 * .5f, 0),
+                            ExternalSplineLodView98.FromObserver(_camera.Position, 0, Renderer.TrackDetail94 * .5f, 0)
+                                with { LegacyCameraView98 = _camera.ViewMatrix },
                             Frustum.FromViewProj(viewProjection), false, lod.Climate);
                 }
                 finally { GL.BlendFuncSeparate(sourceRgb, destinationRgb, sourceAlpha, destinationAlpha); }

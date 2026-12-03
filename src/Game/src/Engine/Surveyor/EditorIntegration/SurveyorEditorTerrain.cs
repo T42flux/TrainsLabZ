@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using OpenTK.Graphics.OpenGL4;
 using OpenTK.Mathematics;
+using TrainzLab.Assets;
 using TrainzLab.Engine.Surveyor.Backend20;
 using TrainzLab.Engine.Surveyor.Backend21;
 using TrainzLab.Engine.Surveyor.TerrainIntegration;
@@ -100,7 +101,8 @@ internal sealed class SurveyorEditorTerrain : IDisposable
         if (before.Key.CpuTerrainSha256 != after.Key.CpuTerrainSha256 ||
             before.RailSegments.Count != after.RailSegments.Count ||
             before.Tunnels.Count != after.Tunnels.Count ||
-            before.Pits.Count != after.Pits.Count) return false;
+            before.Pits.Count != after.Pits.Count ||
+            !before.RotaryCuts98.SequenceEqual(after.RotaryCuts98)) return false;
         for (int n = 0; n < before.RailSegments.Count; n++)
         {
             var a = before.RailSegments[n];
@@ -119,11 +121,12 @@ internal sealed class SurveyorEditorTerrain : IDisposable
             if (!ReferenceEquals(before.Pits[n], after.Pits[n])) return false;
         return true;
     }
-    internal void BindSource21(SurveyorSourcePacket20 actualCurrent)
+    internal void BindSource21(SurveyorSourcePacket20 actualCurrent, IReadOnlyList<LocalRotaryTurntable98.Cut> rotaryCuts)
     {
         Owner();
         if (ReferenceEquals(_boundPacket97f11, actualCurrent) && _boundRevision == _source.Revision &&
-            _bound is { } prior && ReferenceEquals(prior.Snapshot, _source.Current))
+            _bound is { } prior && ReferenceEquals(prior.Snapshot, _source.Current) &&
+            prior.RotaryCuts98.SequenceEqual(rotaryCuts))
         {
             _splinePreview98?.RestoreCommitted(_scene);
             _splinePreview98 = null;
@@ -136,7 +139,8 @@ internal sealed class SurveyorEditorTerrain : IDisposable
             _source.ActualRenderKey21 == basis.Key
             ? basis : null;
         var input=new SurveyorTerrainInputs21(_scene.Assets,actualCurrent,_source.Current,
-            _scene.Turntables.Tables.Select(t=>t.Record).ToArray(),editorBasis);
+            _scene.Turntables.Tables.Where(t => t.Record.CompoundOwner98 is null ||
+                !t.Record.AuthoredGridOpening98).Select(t=>t.Record).ToArray(),editorBasis,rotaryCuts);
         if (Environment.GetEnvironmentVariable("TRAINZLAB_TRACE_SURVEYOR_SPLINE98") == "1")
             Console.WriteLine($"Surveyor fit input reuse: CPU snapshot {input.ReusedCpuSnapshot98}, {input.ReusedPaths98} native paths");
         bool reuseLand = basis is not null && _publishedGeometry97f11 is not null && _committedBoards98 is not null &&

@@ -307,7 +307,7 @@ public static partial class AssetLoader
                 .SelectMany(entry => entry.LocalSignal98?.Lamps ?? [])
                 .Select(lamp => lamp.Texture));
 #endif
-            var textureMembers = textureReferences.Where(LocalTexturePath98)
+            var textureMembers = textureReferences.Where(texture => LocalSceneryTexturePath98(texture, out _))
                 .Select(texture => texture!["addons/".Length..])
                 .Where(members.ContainsKey).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal);
             var paths = incoming.SelectMany(row => new[] { row.Original, row.Converted })
@@ -409,7 +409,7 @@ public static partial class AssetLoader
             string original = stockDonor ? "stock" : traincar ? "vehicles/" + leaf : PortableOriginalFolder98(key);
             string converted = traincar || stockDonor ? original : "converted/" + leaf;
             if (row.GetProperty("folder").GetString() != original || row.GetProperty("converted").GetString() != converted ||
-                kind is not ("scenery" or "track" or "trackside" or "groundtexture" or "traincar" or "consist" or "stockdonor" or "fixedtrack" or "mocrossing" or
+                kind is not ("scenery" or "track" or "trackside" or "groundtexture" or "traincar" or "consist" or "stockdonor" or "fixedtrack" or "mocrossing" or "turntable" or
                     ClassicSourceGroundTextures98.HtmlAsset.Kind or ClassicSourceGroundTextures98.DriverCharacter.Kind or
                     ClassicSourceGroundTextures98.DriverMesh.Kind or ClassicSourceGroundTextures98.ModelLibrary98.Kind) ||
                 stockDonor && rows.GetArrayLength() != 1)
@@ -498,7 +498,8 @@ public static partial class AssetLoader
                                 ClassicSourceGroundTextures98.ModelLibrary98.Kind) && member == "meshes.bin");
             }
             else if (ordinary)
-                allowed = name == "textures/" + hash + ".png";
+                allowed = LocalSceneryTexturePath98("addons/" + name, out _) &&
+                    name.EndsWith("/" + hash + ".png", StringComparison.Ordinal);
             if (!allowed || !result.TryAdd(name, (size, hash)))
                 throw new InvalidDataException($"Unexpected or repeated package member {name}.");
         }

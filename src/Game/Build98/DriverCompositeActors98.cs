@@ -13,7 +13,8 @@ namespace TrainzLab.Engine;
 public sealed partial class NativeObsSceneProjection93
 {
     private sealed record CompoundSpan98(uint PackedUser, uint Content, uint Flags, bool Rail);
-    private sealed record CompoundSpec98(string Kind, string Name, CompoundSpan98[] Spans, bool SilentCrossing = false, RawCompound.HeightLimits? HeightLimits = null);
+    private sealed record CompoundSpec98(string Kind, string Name, CompoundSpan98[] Spans, bool SilentCrossing = false,
+        RawCompound.HeightLimits? HeightLimits = null, LocalRotaryTurntable98? Rotary = null);
     private sealed record CompoundOwner98(NativeObsProjected93 Projection, CompoundSpec98 Spec,
         IReadOnlyList<AuthoredRouteLink> Links, JsonArray CrossingAttachments, JsonArray KnotReferences,
         IReadOnlyList<int> SpinnerPlacements, DriverCompoundModels98.Entry? Model);
@@ -77,20 +78,22 @@ public sealed partial class NativeObsSceneProjection93
     }
 
     internal static IReadOnlyList<uint> FreshDriverTurntableDecks98(NativeDomainBundle93 bundle,
-        string mapDirectory)
+        SceneAssets assets, string mapDirectory)
     {
         var result = new List<uint>();
         Dictionary<string, CompoundSpec98>? specs = null;
         foreach (var actor in bundle.Obs.Actors.Values)
         {
             if (actor.Tag != 0x74744f62 || bundle.Obs.TryOriginalLayerMergeActor98(actor, out _)) continue;
-            specs ??= LoadDriverCompoundSpecs98(mapDirectory);
-            if (!specs.TryGetValue(actor.Resource.ToString(), out var spec) || spec.Kind != "turntable")
+            var spec = IsLocalRigidCompound98(assets, actor)
+                ? LocalRigidCompoundSpec98(assets, actor.Resource)
+                : (specs ??= LoadDriverCompoundSpecs98(mapDirectory)).GetValueOrDefault(actor.Resource.ToString());
+            if (spec?.Kind != "turntable")
                 throw new NotSupportedException("Unverified saved turntable deck owner: " + actor.Resource);
             var handles = NativeObsPopulation93.CompositeMergeTrackIds98(actor);
             if (handles.Count != spec.Spans.Length || handles.Distinct().Count() != handles.Count)
                 throw new InvalidDataException("Saved turntable has a different outlet layout.");
-            result.Add(handles[^1]);
+            result.Add(handles[spec.Rotary?.DeckSpan ?? handles.Count - 1]);
         }
         if (result.Count != result.Distinct().Count())
             throw new InvalidDataException("Multiple saved turntables claim the same deck.");
@@ -137,8 +140,9 @@ public sealed partial class NativeObsSceneProjection93
     }
 
     private static bool IsLocalRigidCompound98(SceneAssets? assets, NativeObsActor93 actor) =>
-        actor.Tag == RawCompound.ActorTag || actor.Tag == RawCompound.CrossingTag &&
-            assets?.LocalAddons98.RigidCompounds98.ContainsKey(actor.Resource) == true;
+        actor.Tag == RawCompound.ActorTag || (actor.Tag is RawCompound.CrossingTag or 0x74744f62) &&
+            assets?.LocalAddons98.RigidCompounds98.TryGetValue(actor.Resource, out var entry) == true &&
+            actor.Tag == RawCompound.PlacementTag(entry.Shape.Kind);
 
     private static CompoundSpec98? LocalRigidCompoundSpec98(SceneAssets? assets, SurveyorNativeKuid key)
     {
@@ -146,7 +150,7 @@ public sealed partial class NativeObsSceneProjection93
             entry.ResolveTrack(assets) is not { } installed)
             return null;
         return new(installed.Shape.Kind, installed.Shape.Name, installed.Shape.Spans98.Select((span, index) => new CompoundSpan98(
-            span.Resource.PackedUser, span.Resource.Content, span.Flags, installed.Rail[index])).ToArray(), entry.Crossing, entry.HeightLimits);
+            span.Resource.PackedUser, span.Resource.Content, span.Flags, installed.Rail[index])).ToArray(), entry.Crossing, entry.HeightLimits, entry.Rotary);
     }
 
     private static CompoundOwner98 ProjectDriverCompound98(NativeObsActor93 actor, CompoundSpec98 spec,
@@ -334,7 +338,7 @@ public sealed partial class NativeObsSceneProjection93
         row["recordId"] = actor.Key.Id;
         row["position"] = Position(actor.Position);
         row["rotationRad"] = BitConverter.UInt32BitsToSingle(actor.YawBits);
-        row["deck_handle98"] = owner.Links[^1].Id;
+        row["deck_handle98"] = owner.Links[owner.Spec.Rotary?.DeckSpan ?? owner.Links.Count - 1].Id;
         row["knotStates"] = owner.KnotReferences;
         row["outlets"] = new JsonArray(owner.Links.Select(link => (JsonNode?)new JsonObject
         {

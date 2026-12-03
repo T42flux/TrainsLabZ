@@ -49,15 +49,16 @@ public static partial class ClassicSourceGroundTextures98
 
         internal static Binding Bind(Declaration definition, Dictionary<string, byte[]> files,
             IReadOnlyList<ClassicRigidImSkeleton98.Bone> bones, ClassicStaticIm98.Part[] geometry, int firstPart,
-            Action<NativeKinAnimation>? validate = null)
+            Action<NativeKinAnimation>? validate = null, bool allowIdentityAncestor = false)
         {
             string member = files.Keys.FirstOrDefault(path => path.Equals(definition.Member, StringComparison.OrdinalIgnoreCase))
                 ?? throw new InvalidDataException("Missing Classic scenery animation member: " + definition.Member);
             var clip = NativeKinAnimation.Read(files[member]);
             RequireEventless(clip);
             validate?.Invoke(clip);
-            if (bones.Count != clip.Bones.Count ||
-                !bones.Zip(clip.Bones).All(pair => pair.First.Name == pair.Second.Name && pair.First.Parent == pair.Second.Parent))
+            bool sameHierarchy = bones.Count == clip.Bones.Count &&
+                bones.Zip(clip.Bones).All(pair => pair.First.Name == pair.Second.Name && pair.First.Parent == pair.Second.Parent);
+            if (!sameHierarchy && (!allowIdentityAncestor || !HasIdentityAncestor(bones, clip, geometry)))
                 throw new InvalidDataException("Classic scenery IM and KIN skeletons do not match.");
             var parents = clip.Bones.Select((bone, ordinal) => (bone.Name, ordinal))
                 .ToDictionary(bone => bone.Name, bone => bone.ordinal, StringComparer.Ordinal);
@@ -72,6 +73,48 @@ public static partial class ClassicSourceGroundTextures98
             if (parts.Count == 0) throw new InvalidDataException("Classic scenery KIN has no bound rigid geometry.");
             return new(SourcePath(member), clip.Sha256, definition.Rate, parts);
         }
+
+        internal static void RequireStaticRoot(IReadOnlyList<ClassicRigidImSkeleton98.Bone> bones,
+            ClassicStaticIm98.Part[] geometry, IReadOnlyList<ClassicStaticIm98.Attachment> attachments, string member)
+        {
+            bool hasBinding = geometry.Any(part => part.Parent is not null);
+            if (bones.Count == 0 && !hasBinding) return;
+            // The native IM instance binds each named GEOM part to its skeleton (0x2c15e0).
+            // An identity root leaves those parts in their authored mesh coordinates.
+            if (bones.Count != 1 || bones[0].Rest != Matrix4.Identity || attachments.Count != 0 || !hasBinding ||
+                geometry.Any(part => part.Parent is { } parent && parent != bones[0].Name))
+                throw new InvalidDataException($"Classic IM {member}: Unsupported static GEOM skeleton binding.");
+        }
+
+        private static bool HasIdentityAncestor(IReadOnlyList<ClassicRigidImSkeleton98.Bone> bones,
+            NativeKinAnimation clip, ClassicStaticIm98.Part[] geometry)
+        {
+            // The original skeleton modifier (0xa01824, 0xa0176c) binds an available bone by
+            // its channel name even when other channels have no target in the scene group.
+            if (bones.Count != 1 || clip.Bones.Count != 2 || clip.FrameCount < 2 ||
+                clip.Bones[1].Parent != 0 || clip.Bones[1].Name != bones[0].Name ||
+                !bones[0].Name.StartsWith("b.", StringComparison.Ordinal) ||
+                geometry.Any(part => part.Parent is { } parent && parent != bones[0].Name))
+                return false;
+            var root = bones[0];
+            var first = clip.Frame(0, 1);
+            if (first.Translation != new Vector3(root.Translation[0], root.Translation[1], root.Translation[2]) ||
+                !IsIdentity(first.Rotation) || !IsIdentity(Quaternion.Normalize(new Quaternion(
+                    root.Quaternion[0], root.Quaternion[1], root.Quaternion[2], root.Quaternion[3]))))
+                return false;
+            for (int frame = 0; frame < clip.FrameCount; frame++)
+            {
+                var ancestor = clip.Frame(frame, 0);
+                var active = clip.Frame(frame, 1);
+                if (ancestor.Translation != Vector3.Zero || !IsIdentity(ancestor.Rotation) ||
+                    !float.IsFinite(active.Translation.LengthSquared) || !float.IsFinite(active.Rotation.LengthSquared))
+                    return false;
+            }
+            return true;
+        }
+
+        private static bool IsIdentity(Quaternion rotation) =>
+            rotation.X == 0 && rotation.Y == 0 && rotation.Z == 0 && MathF.Abs(rotation.W) == 1;
 
         internal static void RequireEventless(NativeKinAnimation clip)
         {

@@ -12,7 +12,18 @@ internal static class ClassicSourceSplineGeometry98
     internal static Result Prepare(Dictionary<string, byte[]> files, string assetName, string body,
         string? initiator, string? divider, string? terminator, int availablePackageBytes,
         CancellationToken cancellation, bool allowAuthoredWorldTerms = true,
-        ClassicSourceGroundTextures98.RawSpline.DistanceLod98? distanceLod = null)
+        ClassicSourceGroundTextures98.RawSpline.DistanceLod98? distanceLod = null) =>
+        PrepareModules(files, assetName, body, initiator, divider, terminator, availablePackageBytes,
+            cancellation, allowAuthoredWorldTerms, distanceLod, unlitSpline: false);
+
+    internal static Result PrepareUnlit(Dictionary<string, byte[]> files, string assetName, string body,
+        string? initiator, string? divider, string? terminator, int availablePackageBytes, CancellationToken cancellation) =>
+        PrepareModules(files, assetName, body, initiator, divider, terminator, availablePackageBytes,
+            cancellation, allowAuthoredWorldTerms: false, distanceLod: null, unlitSpline: true);
+
+    private static Result PrepareModules(Dictionary<string, byte[]> files, string assetName, string body,
+        string? initiator, string? divider, string? terminator, int availablePackageBytes, CancellationToken cancellation,
+        bool allowAuthoredWorldTerms, ClassicSourceGroundTextures98.RawSpline.DistanceLod98? distanceLod, bool unlitSpline)
     {
         cancellation.ThrowIfCancellationRequested();
         if (string.IsNullOrWhiteSpace(body))
@@ -42,7 +53,8 @@ internal static class ClassicSourceSplineGeometry98
             foreach (var geometry in ClassicStaticIm98.ReadBounded(files[member], member, (int)remaining, cancellation))
             {
                 cancellation.ThrowIfCancellationRequested();
-                var (index, materialName) = materials.AddSpline(geometry.Material.Span, member, allowAuthoredWorldTerms);
+                var (index, materialName) = materials.AddSpline(geometry.Material.Span, member,
+                    allowAuthoredWorldTerms, unlitSpline);
                 string label = assetName + "/" + materialName;
                 packedBytes += 20 + Encoding.UTF8.GetByteCount(label) + 4L * (geometry.Vertices.Length + (long)geometry.Indices.Length);
                 if (parts.Count >= ClassicStaticIm98.MaximumParts || packedBytes > meshBudget ||

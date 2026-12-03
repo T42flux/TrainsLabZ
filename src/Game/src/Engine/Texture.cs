@@ -123,9 +123,9 @@ public sealed class Texture : IDisposable
         GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMagFilter,
             (int)TextureMagFilter.Linear);
         GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapS,
-            (int)TextureWrapMode.Repeat);
+            (int)(image.ClassicSceneryTile98 is null or "s" ? TextureWrapMode.Repeat : TextureWrapMode.ClampToEdge));
         GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapT,
-            (int)TextureWrapMode.Repeat);
+            (int)(image.ClassicSceneryTile98 is null or "t" ? TextureWrapMode.Repeat : TextureWrapMode.ClampToEdge));
         Aniso.Apply(TextureTarget.Texture2D);
         image.ReleaseReconstructiblePixels922();
         _pendingImage = null;

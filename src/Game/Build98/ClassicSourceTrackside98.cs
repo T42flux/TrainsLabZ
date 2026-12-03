@@ -39,6 +39,7 @@ public static partial class ClassicSourceGroundTextures98
             internal JunctionAttachment? SurveyorJunctionAttachment98 { get; init; }
             internal bool FollowGradient98 { get; init; }
             internal bool SignalTrigger98 { get; init; }
+            internal bool AutoName98 { get; init; }
         }
 
         internal static Owner Read(Dictionary<string, object> config, string kind, byte[]? binary)
@@ -49,6 +50,7 @@ public static partial class ClassicSourceGroundTextures98
             bool hasSpeed = !isSignal && !isJunction && config.ContainsKey("speedlimit");
             bool buffer = isSignal && config.ContainsKey("buffer-speed");
             bool signalTrigger = false;
+            bool autoName = false;
             bool ambientOnly = false;
             if (config.TryGetValue("light", out var light))
             {
@@ -78,6 +80,15 @@ public static partial class ClassicSourceGroundTextures98
                 if (isSpeedboard && !hasSpeed && field == "___" && binary is not null && value is "" or byte[] { Length: 0 } &&
                     new SurveyorNativeConfig(binary).Fields.Any(entry => entry.Name == "___" && entry.Kind == 5))
                     continue;
+                if (kind == "scenery" && !hasSpeed && field == "autoname")
+                {
+                    // MapObjectSpec 0x4d9cc4 stores the auto-name flag for placement.
+                    float enabled = Number(value, field);
+                    if (enabled is not (0 or 1))
+                        throw new InvalidDataException("Classic passive Track Object autoname must be 0 or 1.");
+                    autoName = enabled == 1;
+                    continue;
+                }
                 if (isSignal && field == "trigger")
                 {
                     // ANG1 MapObjectSpec installs the 0x4000 contact bit from this integer flag.
@@ -129,6 +140,7 @@ public static partial class ClassicSourceGroundTextures98
             return new(offset, speed, bufferSpeed, surveyorOnly, signal, label)
             {
                 SignalTrigger98 = signalTrigger,
+                AutoName98 = autoName,
                 AmbientOnly98 = ambientOnly,
                 SurveyorJunctionAttachment98 = isJunction ? ReadSurveyorJunctionAttachment(config) : null,
                 // ANG1 0x4baa6c tests the authored binary32 word for zero.
@@ -238,6 +250,7 @@ public static partial class ClassicSourceGroundTextures98
             if (owner.BufferSpeed is { } buffer) result.Add("bufferSpeedMps", buffer);
             if (owner.SurveyorOnly) result.Add("surveyorOnly", true);
             if (owner.SignalTrigger98) result.Add("signalTrigger", true);
+            if (owner.AutoName98) result.Add("autoname", true);
             if (owner.FollowGradient98) result.Add("followGradient", true);
             if (owner.AmbientOnly98) result.Add("ambientOnly", true);
             if (owner.Signal is not { } signal) return result;

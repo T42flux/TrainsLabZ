@@ -872,6 +872,9 @@ void main()
             // Both passes select the same visible vehicle LOD for this frame.
             scene.ApplyVehicleLod97f9(camera.Position, camera.Forward, _focalPixels927, MathF.Max(_viewport927[2], _viewport927[3]));
         }
+#if TRAINZLAB_SURVEYOR_90S1
+        PrepareClassicSceneryDetail98(scene, camera.Position);
+#endif
         PrepareSunShadows98(scene, camera, wireframe, debugFlat);
         BindSunShadowReceivers98(_shader);
 
@@ -938,7 +941,7 @@ void main()
         _batchLimit94 = _trackLimit94;
         DrawBatches(scene.SplineBatches, frustum, debugFlat, blended: false);
         DrawBatches(scene.SplineBatches, frustum, debugFlat, blended: true);
-        DrawExternalRouteLod98(scene, camera.Position, frustum, debugFlat, settings);
+        DrawExternalRouteLod98(scene, camera, frustum, debugFlat, settings);
 
         // Legacy bridges.bin fallback decks (spans bridges2 does not cover).
         if (scene.BridgeStoneMesh is not null && scene.BridgeStoneMaterial is not null)
@@ -1262,7 +1265,8 @@ void main()
             // fix6: static batches keep their uploaded instance list until their visible cells change.
             bool editorOverrides = false;
 #if TRAINZLAB_SURVEYOR_90S1
-            editorOverrides = batch.SurveyorTracksideTransformed98 || Scene.EditorMarkersVisible94 &&
+            editorOverrides = batch.ClassicDetailSlots98 is not null || batch.SurveyorTracksideTransformed98 ||
+                Scene.EditorMarkersVisible94 &&
                 (batch.SurveyorReplacedSlots21 is not null || batch.SurveyorOriginalHiddenSlots26 is not null);
             if (editorOverrides && _batchCells927.TryGetValue(batch,out var staticBatch)) staticBatch.Signature = ulong.MaxValue;
 #endif
@@ -1291,6 +1295,7 @@ void main()
             {
                 if (batch.HiddenSlots89 is { } hidden&&hidden[i])continue;
 #if TRAINZLAB_SURVEYOR_90S1
+                if (batch.ClassicDetailSlots98?[i] is { IsVisible: false }) continue;
                 if(batch.SurveyorReplacedSlots21 is{}replaced21&&replaced21[i])continue;
                 if(batch.SurveyorOriginalHiddenSlots26 is{}originalHidden26&&originalHidden26[i])continue;
 #endif

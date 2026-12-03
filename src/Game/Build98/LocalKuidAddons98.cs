@@ -19,6 +19,7 @@ internal sealed class LocalKuidAddons98
     internal readonly Dictionary<SurveyorNativeKuid, SurveyorS1Resource> NightScenery98 = new();
     internal readonly Dictionary<SurveyorNativeKuid, TrainzLab.Engine.PlacedSceneryPfxCatalog27.Resource> Smoke98 = new();
     internal readonly Dictionary<SurveyorNativeKuid, TracksideWorldName98> SceneryNames98 = new();
+    internal readonly Dictionary<int, (ClassicSceneryDetail98 Detail, ClassicSceneryDetail98.Part Part)> ClassicDetailMeshes98 = new();
     // Claude, 2 Dec 2026: imported scenery SoundScripts by the sound catalogue's version-less KUID.
     internal readonly Dictionary<string, LocalScenerySound98> Sounds98 = new(StringComparer.Ordinal);
     internal readonly Dictionary<SurveyorNativeKuid, TrainzLab.Engine.InstalledSignals98.Entry> Trackside = new();
@@ -156,7 +157,7 @@ public static partial class AssetLoader
         string name = row.GetProperty("name").GetString() ?? key.ToString();
         string kind = row.GetProperty("kind").GetString() ?? "";
         string wire = FormattableString.Invariant($"{unchecked((int)key.PackedUser)}:{key.Content}");
-        if (kind is not ("scenery" or "track" or "trackside" or "groundtexture" or "fixedtrack" or "mocrossing"))
+        if (kind is not ("scenery" or "track" or "trackside" or "groundtexture" or "fixedtrack" or "mocrossing" or "turntable"))
             throw new InvalidDataException("Unknown converted add-on kind.");
         if (kind == "track" && splines.ContainsKey(wire) ||
             kind == "scenery" && SurveyorGlobalPalette97f10.TryGet(key, out _))
@@ -171,9 +172,11 @@ public static partial class AssetLoader
         var localMaterials = ParseMaterials(materialRows);
         var authoredLighting = ClassicSceneryLighting98.ReadRows(materialRows, localMaterials, kind);
         var authoredFinishes = ReadClassicMeshFinishes98(materialRows, localMaterials);
-        if (authoredFinishes.Count != 0 && kind is not ("scenery" or "track" or "fixedtrack" or "mocrossing"))
+        if (authoredFinishes.Count != 0 && kind is not ("scenery" or "track" or "fixedtrack" or "mocrossing" or "turntable"))
             throw new InvalidDataException("Classic mesh finishes require ordinary scenery or spline geometry.");
-        if (localMaterials.Count == 0 || localMaterials.Any(m => !LocalTexturePath98(m.Texture) ||
+        bool sceneryTextureWrap = kind == "scenery";
+        if (localMaterials.Count == 0 || localMaterials.Any(m =>
+            !(sceneryTextureWrap ? LocalSceneryTexturePath98(m.Texture, out _) : LocalTexturePath98(m.Texture)) ||
             !float.IsFinite(m.BaseColor.X) || !float.IsFinite(m.BaseColor.Y) ||
             !float.IsFinite(m.BaseColor.Z) || !float.IsFinite(m.BaseColor.W)))
             throw new InvalidDataException("Invalid add-on material or texture path.");
@@ -230,8 +233,12 @@ public static partial class AssetLoader
         if (missing.Any(material => !localImages.ContainsKey(material.Texture!)))
             throw new InvalidDataException("An add-on texture could not be decoded.");
         foreach (var (path, image) in localImages)
+        {
             if (!string.Equals(Path.GetFileNameWithoutExtension(path), image.SourcePngSha256922, StringComparison.Ordinal))
                 throw new InvalidDataException("Converted texture hash does not match its package identity: " + path);
+            if (sceneryTextureWrap && LocalSceneryTexturePath98(path, out string? tile))
+                image.ClassicSceneryTile98 = tile;
+        }
         if (kind == "groundtexture")
         {
             if (localMaterials.Count != 1)
@@ -295,22 +302,27 @@ public static partial class AssetLoader
                 ReadLocalScenerySound98(row, root, key);
                 var smoke = ClassicSourceGroundTextures98.RawScenerySmoke98.ReadInstalled(row, key);
                 var sceneryName = ClassicSceneryActorNames98.ReadPortable(row);
+                var detail = row.TryGetProperty("classicMeshDetail", out var meshDetail)
+                    ? ClassicSceneryDetail98.Read(meshDetail, localMeshes, nightScenery) : null;
 #endif
                 loaded.Scenery.Add(key, new(key, name, BitConverter.SingleToUInt32Bits(rotation),
                     Enumerable.Range(meshes.Count, localMeshes.Count).ToArray()));
 #if TRAINZLAB_SURVEYOR_90S1
                 if (smoke is not null) loaded.Smoke98.Add(key, smoke);
                 if (sceneryName is not null) loaded.SceneryNames98.Add(key, sceneryName);
+                if (detail is not null)
+                    for (int index = 0; index < detail.Parts.Length; index++)
+                        loaded.ClassicDetailMeshes98.Add(meshes.Count + index, (detail, detail.Parts[index]));
 #endif
             }
 #if TRAINZLAB_SURVEYOR_90S1
             else if (kind == "trackside")
                 loaded.Trackside.Add(key, ReadLocalTrackside98(row.GetProperty("trackside"), key, root, name,
                     meshes.Count, localMeshes.Count, localSignal, junctionAttachment));
-            else if (kind is "fixedtrack" or "mocrossing")
+            else if (kind is "fixedtrack" or "mocrossing" or "turntable")
                 loaded.RigidCompounds98.Add(key, ReadLocalRigidCompound98(row, root, key, kind, name, meshes.Count, localMeshes));
 #else
-            else if (kind is "fixedtrack" or "mocrossing")
+            else if (kind is "fixedtrack" or "mocrossing" or "turntable")
                 throw new NotSupportedException("Classic attached track requires native compound authoring.");
 #endif
             else
@@ -336,6 +348,8 @@ public static partial class AssetLoader
                 if (info.Class == "road" && !info.RigidLegacyRoad98 && info.Roles.Count == 1)
                     info.FitLegacyBentRoadBody98 = MatchesLegacyBentRoadSource98(
                         PortablePath98(root, PortableOriginalFolder98(key)), key, info);
+                if (info.Class == "road" && info.InvisibleInDriver98 && !info.FitLegacyBentRoadBody98)
+                    throw new InvalidDataException("Prepared invisible road disagrees with its original spline source.");
                 splines.Add(wire, info);
                 skipBridgeSunShadow = bridge?.CastsShadows == false;
             }
@@ -392,14 +406,29 @@ public static partial class AssetLoader
         return false;
     }
 
-    private static bool LocalTexturePath98(string? path)
+    private static bool LocalTexturePath98(string? path) => LocalTexturePath98(path, false, out _);
+
+    private static bool LocalSceneryTexturePath98(string? path, out string? tile) =>
+        LocalTexturePath98(path, true, out tile);
+
+    private static bool LocalTexturePath98(string? path, bool allowSceneryWrap, out string? tile)
     {
         const string prefix = "addons/textures/";
         const string suffix = ".png";
-        if (path is null || path.Length != prefix.Length + 64 + suffix.Length ||
+        tile = null;
+        if (path is null || path.Length < prefix.Length + 64 + suffix.Length ||
             !path.StartsWith(prefix, StringComparison.Ordinal) || !path.EndsWith(suffix, StringComparison.Ordinal))
             return false;
-        return path.AsSpan(prefix.Length, 64).IndexOfAnyExcept("0123456789abcdef".AsSpan()) < 0;
+        var member = path.AsSpan(prefix.Length, path.Length - prefix.Length - suffix.Length);
+        if (allowSceneryWrap && member.Length != 64)
+        {
+            int split = member.IndexOf('/');
+            if (split is not (1 or 4) || member.Length != split + 1 + 64) return false;
+            tile = member[..split].ToString();
+            if (tile is not ("none" or "s" or "t")) return false;
+            member = member[(split + 1)..];
+        }
+        return member.Length == 64 && member.IndexOfAnyExcept("0123456789abcdef".AsSpan()) < 0;
     }
 
     private static bool MatchesLegacyBentRoadSource98(string original, SurveyorNativeKuid key, SplineAssetInfo asset)
@@ -414,7 +443,8 @@ public static partial class AssetLoader
             byte[] bytes = ClassicSourceGroundTextures98.ReadBounded(stream, 1024 * 1024, CancellationToken.None);
             var owner = ClassicSourceGroundTextures98.RawSpline.ReadOwner(config, bytes, key);
             if (!owner.FitLegacyBentRoadBody || asset.Username != owner.Name || asset.SourceType != owner.Type ||
-                asset.SegmentLengthM != owner.Length || asset.GroundedOffsetM != owner.Grounded || asset.Upright != owner.Upright)
+                asset.SegmentLengthM != owner.Length || asset.GroundedOffsetM != owner.Grounded ||
+                asset.Upright != owner.Upright || asset.InvisibleInDriver98 != owner.Invisible)
                 return false;
             var members = OriginalMembers(original).Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(member => member, _ => Array.Empty<byte>(), StringComparer.OrdinalIgnoreCase);
@@ -444,14 +474,24 @@ public static partial class AssetLoader
         var owner = ClassicSourceGroundTextures98.RawSpline.ReadOwner(configName, bytes, key);
         if (!owner.RigidLegacy || asset.Class != expectedClass || asset.Class != owner.Class ||
             asset.SegmentLengthM != owner.Length || !asset.SourceType.Equals(owner.Type, StringComparison.OrdinalIgnoreCase) ||
-            asset.GroundedOffsetM != owner.Grounded || asset.Upright != owner.Upright ||
-            asset.Roles.Count != 1 || !asset.Roles.ContainsKey("body"))
-            throw new InvalidDataException("Prepared Classic rigid spline disagrees with its authored body or config.");
+            asset.GroundedOffsetM != owner.Grounded || asset.Upright != owner.Upright)
+            throw new InvalidDataException("Prepared Classic rigid spline disagrees with its authored config.");
         var files = OriginalMembers(original).Distinct(StringComparer.OrdinalIgnoreCase)
             .ToDictionary(member => member, _ => Array.Empty<byte>(), StringComparer.OrdinalIgnoreCase);
-        string body = ClassicStaticIm98.ResolveMember(files, owner.Body, "rigid spline");
-        if (asset.Meshes.Any(piece => !string.Equals(piece.File, body, StringComparison.OrdinalIgnoreCase)))
-            throw new InvalidDataException("Prepared Classic rigid spline disagrees with its authored body or config.");
+        var roles = new (string Role, string? File)[]
+        {
+            ("body", owner.Body), ("initiator", owner.Initiator), ("terminator", owner.Terminator),
+        };
+        if (asset.Roles.Count != roles.Count(role => role.File is not null))
+            throw new InvalidDataException("Prepared Classic rigid spline disagrees with its authored roles.");
+        foreach (var (role, file) in roles)
+        {
+            if (file is null) continue;
+            string member = ClassicStaticIm98.ResolveMember(files, file, "rigid spline");
+            if (!asset.Roles.TryGetValue(role, out var parts) || parts.Count == 0 ||
+                parts.Any(piece => !string.Equals(piece.File, member, StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidDataException("Prepared Classic rigid spline disagrees with its authored role " + role + ".");
+        }
     }
 
     private static ExternalSplineLodAsset98 ReadLocalDistanceLod98(string root, SurveyorNativeKuid key,
@@ -498,7 +538,7 @@ public static partial class AssetLoader
             .ToDictionary(texture => texture, texture => PortablePath98(root, texture["addons/".Length..]), StringComparer.Ordinal);
         return new(asset.Kuid, key.ToString(), asset.Username, lod.Period, null, lod.Tree,
             leaves, meshes, materials, new Dictionary<int, ExternalSplineLodBump98>(), files)
-        { SourceTrack = lod.SourceTrack, IsLocalDistanceLod98 = true };
+        { SourceTrack = lod.SourceTrack, IsLocalDistanceLod98 = true, LegacyUnitDistance98 = lod.LegacyUnitDistance };
     }
 
     private static SplineAssetInfo ReadLocalSpline98(JsonElement row, string wire, string name, int offset, int count,
@@ -557,8 +597,9 @@ public static partial class AssetLoader
         }
         bool invisible = row.TryGetProperty("invisibleInDriver", out var visibilityInDriver) &&
             visibilityInDriver.GetBoolean();
-        if (invisible && (clazz != "rail" || chunky is not null || roles.Count != 1))
-            throw new InvalidDataException("Invalid prepared invisible rail roles.");
+        if (invisible && (clazz is not ("rail" or "road") || chunky is not null || roles.Count != 1 ||
+            clazz == "road" && (bridge is not null || row.TryGetProperty("legacyRigidRoad", out _))))
+            throw new InvalidDataException("Invalid prepared invisible spline roles.");
         return new()
         {
             UsesImportedSplineRoles98 = bridge is null,

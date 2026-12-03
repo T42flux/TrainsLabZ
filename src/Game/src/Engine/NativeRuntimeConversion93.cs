@@ -42,12 +42,14 @@ public sealed class NativeRuntimeConversion93
         get
         {
             if(terrainInputs93 is not null)return terrainInputs93;
+            var rotaryCuts = LocalRotaryTurntable98.TerrainCuts(Original, Snapshot.RemainingDomains93.Obs.Actors.Values);
+            var retainedTables = TurntableRecord.LoadFromMap(Original);
             if(EditedSurface98 is { } edited)
-                return terrainInputs93=new(Original,Geometry,edited,TurntableRecord.LoadFromMap(Original));
+                return terrainInputs93=new(Original,Geometry,edited,retainedTables,null,rotaryCuts);
             var current=new SurveyorNativeGround(Snapshot.Member("route/mapfile.gnd"));
             var surface=new SurveyorTerrainSurface(current,Original.Terrain,Snapshot.CurrentHashes["route/mapfile.gnd"],SurveyorTerrainSurface.TerrainHash(Original.Terrain));
             var snapshot=surface.Build(current);
-            return terrainInputs93=new(Original,Geometry,snapshot,TurntableRecord.LoadFromMap(Original));
+            return terrainInputs93=new(Original,Geometry,snapshot,retainedTables,null,rotaryCuts);
         }
     }
     public NativeRuntimeConversion93(NativeEditedSnapshot93 snapshot,SceneAssets original,SurveyorSourcePacket20 current,NativeRuntimeJunctionResource93? resource,byte[] originalScenery,byte[] originalAttachments,byte[] originalTrackside)

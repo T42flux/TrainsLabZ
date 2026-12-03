@@ -140,7 +140,14 @@ public sealed partial class ScenerySoundSystem : IDisposable
                 var tags=g.Value.GetProperty("parameters");var repeat=Pair(tags,"repeat-delay",0,0,true);
                 var range=Pair(tags,"value-range",0,0,false);var distance=Pair(tags,"distance",50,150,false);
                 string attachment=Text(tags,"attachment");
-                if(attachment.Length!=0)throw new InvalidDataException("Scenery SoundScript attachment needs its original mesh frame: "+entry.Name+"/"+attachment);
+                bool attachedSource = false;
+#if TRAINZLAB_SURVEYOR_90S1
+                attachedSource = !assetDefinitions.TryGetProperty(entry.Name, out _) &&
+                    assets.LocalAddons98.Sounds98.TryGetValue(entry.Name, out var localSound) &&
+                    localSound.AttachmentPosition is not null;
+#endif
+                if (attachment.Length != 0 && !attachedSource)
+                    throw new InvalidDataException("Scenery SoundScript attachment needs its original mesh frame: " + entry.Name + "/" + attachment);
                 groups.Add(new(g.Name,Text(tags,"trigger"),g.Value.GetProperty("samples").EnumerateArray().Select(v=>v.GetString()!).ToArray(),
                     repeat.Item1,repeat.Item2,range.Item1,range.Item2,Number(tags,"volume",1),distance.Item1,distance.Item2,
                     Number(tags,"ambient",0)==0,Number(tags,"nostartdelay",0)!=0,(int)Number(tags,"priority",1),attachment,Number(tags,"trigger-delay",0)));

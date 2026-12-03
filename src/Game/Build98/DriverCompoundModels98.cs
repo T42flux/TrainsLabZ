@@ -11,7 +11,11 @@ internal static class DriverCompoundModels98
     internal const string IndustryDirectoryName = "driver-industry-models98";
     internal sealed record Part(int MeshId, string File, string? Bone, bool Spinner, IReadOnlyList<float>? BindPose);
     internal sealed record CrossingAnimation(float Fps, float[] Root, IReadOnlyDictionary<string, float[][]> Gates,
-        float? NativeDuration98 = null);
+        float? NativeDuration98 = null)
+    {
+        internal bool LegacyAdjoining98 { get; init; }
+        internal LegacyCrossingBell98? LegacyBell98 { get; init; }
+    }
     internal sealed record Entry(string Kind, string Name, IReadOnlyList<Part> Parts, CrossingAnimation? Animation);
 
     internal static IReadOnlyDictionary<string, Entry> Read(SceneAssets assets)

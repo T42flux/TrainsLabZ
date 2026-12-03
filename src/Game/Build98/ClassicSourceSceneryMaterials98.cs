@@ -40,6 +40,7 @@ internal sealed partial class ClassicSourceSceneryMaterials98(Dictionary<string,
     private readonly Dictionary<MaterialKey, int> materialIds = [];
     private readonly Dictionary<string, byte[]> textures = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> prepared = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, string> preparedWithWrap = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<(string Mesh, string Binding, string Member)> missingTextures = [];
     internal IEnumerable<object> MissingTextures => missingTextures
         .OrderBy(row => row.Mesh, StringComparer.Ordinal).ThenBy(row => row.Binding, StringComparer.Ordinal)
@@ -54,20 +55,22 @@ internal sealed partial class ClassicSourceSceneryMaterials98(Dictionary<string,
     internal (int MaterialIndex, string Name) Add(ReadOnlySpan<byte> material, string meshRelativePath) =>
         AddMaterial(material, meshRelativePath, allowLighting: true, allowFinishes: false);
 
-    internal (int MaterialIndex, string Name) AddScenery(ReadOnlySpan<byte> material, string meshRelativePath) =>
+    internal (int MaterialIndex, string Name) AddScenery(ReadOnlySpan<byte> material, string meshRelativePath,
+        bool allowSceneryWrap = false) =>
         AddMaterial(material, meshRelativePath, allowLighting: true, allowFinishes: true,
-            allowMissingTexture: true, allowSceneryOneTex: true);
+            allowMissingTexture: true, allowSceneryOneTex: true, allowSceneryWrap: allowSceneryWrap);
 
     internal (int MaterialIndex, string Name) AddSpline(ReadOnlySpan<byte> material, string meshRelativePath,
-        bool allowAuthoredWorldTerms) =>
-        AddMaterial(material, meshRelativePath, allowLighting: allowAuthoredWorldTerms, allowFinishes: allowAuthoredWorldTerms);
+        bool allowAuthoredWorldTerms, bool unlitSpline = false) =>
+        AddMaterial(material, meshRelativePath, allowLighting: allowAuthoredWorldTerms, allowFinishes: allowAuthoredWorldTerms,
+            unlitSpline: unlitSpline);
 
     internal (int MaterialIndex, string Name) AddTrackside(ReadOnlySpan<byte> material, string meshRelativePath) =>
         AddMaterial(material, meshRelativePath, allowLighting: true, allowFinishes: false, plainTrackside: true);
 
     private (int MaterialIndex, string Name) AddMaterial(ReadOnlySpan<byte> material, string meshRelativePath,
         bool allowLighting, bool allowFinishes, bool plainTrackside = false, bool allowMissingTexture = false,
-        bool allowSceneryOneTex = false)
+        bool allowSceneryOneTex = false, bool allowSceneryWrap = false, bool unlitSpline = false)
     {
         cancellation.ThrowIfCancellationRequested();
         var input = new MaterialReader(material, meshRelativePath);
@@ -98,9 +101,18 @@ internal sealed partial class ClassicSourceSceneryMaterials98(Dictionary<string,
         }
 
         var lighting = new ClassicSceneryLighting98(ambient, specular, emissive, shininess);
-        // With zero specular RGB, v103's specular power cannot affect a diffuse-only renderer.
-        var diffuseLighting = version == 103 && !allowLighting && specular == Vector3.Zero
-            ? lighting with { Shininess = 0f } : lighting;
+        var diffuseLighting = lighting;
+        if (unlitSpline)
+        {
+            // The unlit river pass uses diffuse colour and coverage. Its source mesh retains the MATL words.
+            terms.ValidateLighting(ref input);
+            diffuseLighting = lighting with { Specular = Vector3.Zero, Shininess = 0f };
+        }
+        else if (version == 103 && !allowLighting && specular == Vector3.Zero)
+        {
+            // With zero specular RGB, v103's specular power cannot affect a diffuse-only renderer.
+            diffuseLighting = lighting with { Shininess = 0f };
+        }
         ClassicSceneryLighting98? authoredLighting = diffuseLighting.IsDefault(diffuse) ? null : lighting;
         if (authoredLighting is not null && !allowLighting)
             throw input.Invalid("independent MATL lighting requires its own spline renderer contract");
@@ -111,13 +123,22 @@ internal sealed partial class ClassicSourceSceneryMaterials98(Dictionary<string,
         try
         {
             string path = reference is null ? "" : ResolveTexture(reference, meshRelativePath, allowMissingTexture);
-            return RowsFor(new(name, PrepareTexture(path, allowMissingTexture), color, sided != 0, authoredLighting, null));
+            return RowsFor(new(name, PrepareTexture(path, allowMissingTexture, allowSceneryWrap), color, sided != 0,
+                authoredLighting, null));
         }
         catch (FileNotFoundException error) when (allowMissingTexture && reference is not null && error.FileName is not null)
         {
             missingTextures.Add((meshRelativePath, reference, error.FileName));
             return RowsFor(new(name, PrepareTexture(""), new(1, 1, 1, color.W), sided != 0, null, null));
         }
+    }
+
+    internal static void RequireEmptyPrimitiveMaterial(ReadOnlySpan<byte> material, string meshPath)
+    {
+        var input = new MaterialReader(material, meshPath);
+        var (name, kind, version) = ReadName(ref input);
+        if (kind != "notex" || ReadTerms(ref input, version).Count != 0 || !input.End)
+            throw input.Invalid("empty GEOM section requires an untextured material: " + name);
     }
 
     private static SourceBinding ReadBinding(ref MaterialReader input) =>
@@ -153,14 +174,17 @@ internal sealed partial class ClassicSourceSceneryMaterials98(Dictionary<string,
         return PrepareTexture(sources[0]);
     }
 
-    private string PrepareTexture(string path, bool reportMissingImages = false)
+    private string PrepareTexture(string path, bool reportMissingImages = false, bool allowSceneryWrap = false)
     {
-        if (prepared.TryGetValue(path, out string? texture)) return texture;
+        var cache = allowSceneryWrap ? preparedWithWrap : prepared;
+        if (cache.TryGetValue(path, out string? texture)) return texture;
         cancellation.ThrowIfCancellationRequested();
-        byte[] png = ClassicSourceGroundTextures98.PrepareSceneryTexture(members, path.Length == 0 ? null : path,
-            cancellation, reportMissingImages);
+        var (png, tile) = ClassicSourceGroundTextures98.PrepareSceneryTextureWithWrap98(members, path.Length == 0 ? null : path,
+            cancellation, reportMissingImages, allowSceneryWrap);
         cancellation.ThrowIfCancellationRequested();
-        string member = "textures/" + Convert.ToHexString(SHA256.HashData(png)).ToLowerInvariant() + ".png";
+        // Equal pixels can have different sampler states. Keep their renderer keys distinct.
+        string member = "textures/" + (tile is null ? "" : tile + "/") +
+            Convert.ToHexString(SHA256.HashData(png)).ToLowerInvariant() + ".png";
         if (!textures.ContainsKey(member))
         {
             if (png.Length > ClassicSourceGroundTextures98.MaximumTextureBytes - textureBytes)
@@ -169,7 +193,7 @@ internal sealed partial class ClassicSourceSceneryMaterials98(Dictionary<string,
             textures.Add(member, png);
         }
         texture = "addons/" + member;
-        prepared.Add(path, texture);
+        cache.Add(path, texture);
         return texture;
     }
 
