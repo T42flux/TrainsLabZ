@@ -38,6 +38,10 @@ public sealed partial class TrainzLabWindow
                 _trainAudio.Update((float)Math.Min(frameSeconds, 0.1), _sim, _camera.Position);
         }
         _audio.SetListener(_camera.Position, _camera.Forward, Vector3.UnitY);
+        // Claude, 2 Dec 2026: the listener's Doppler velocity follows the camera's target (original 0x5512d8), not
+        // the eye, so zooming, orbiting and the free camera no longer swing the pitch.
+        var anchor98 = DopplerListenerAnchor98();
+        _audio.SetListenerMotionAnchor98(anchor98.Kind, anchor98.Point, anchor98.Identity);
         // build97-fix9: velocities over the simulated step; a free camera moves in real time.
         _audio.MotionSeconds97f9 = (float)motionSeconds;
         _audio.ListenerMotionSeconds97f9 = FreeCameraActive ? (float)frameSeconds : _audio.MotionSeconds97f9;

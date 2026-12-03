@@ -232,7 +232,8 @@ public sealed partial class TrainzLabWindow
     {
         float scale=DriverHudNativeScale(w,h);
         return (w-DriverReferenceW*scale,
-            h*(DriverHudBox1TopNative/DriverReferenceH)-DriverHudBox1TopNative*scale,scale);
+            // Claude, 2 Dec 2026: never above the toolbar's bottom (TrainzLabWindow.DriverHudBelowBar98.cs).
+            MathF.Max(h*(DriverHudBox1TopNative/DriverReferenceH),s_driverHudTopFloor98)-DriverHudBox1TopNative*scale,scale);
     }
 
     internal (float X, float Y, float W, float H) DriverSpeedPanelBounds(float w, float h)
