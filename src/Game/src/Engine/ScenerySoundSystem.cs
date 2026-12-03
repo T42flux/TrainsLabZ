@@ -33,13 +33,7 @@ public sealed partial class ScenerySoundSystem : IDisposable
                 AudioEngine.VoiceClass.Driving,group.ReferenceDistance,
                 group.Positional?group.SourceMaximumDistance:AudioEngine.HornMaximumDistance,true,1))return null; // build97-fix13: fades out where admission ends
             if(group.Positional&&!group.NoStartDelay)
-            {
-                // Original1e46e8 creates a LOCAL native generator seeded by
-                // the host clock+10, then submits an integer0..4000ms start delay.
-                var random=new NativeOriginalRandom(unchecked((uint)(int)(System._clock*1000)+10));
-                float unit=(float)((double)random.NextWord()/uint.MaxValue);
-                System._audio.DelayVoice(tag,(int)(unit*4000f));
-            }
+                System._audio.DelayOriginalPositionalSound98(tag,System._clock);
             if(group.RepeatMaximum>0)System._audio.ObserveOneShotCompletion(tag,_=>Owner.Completed(tag,System._clock));
             System._voiceRecipes[tag]=new(Key,group.Name,sample);
             System.Started++;return tag;

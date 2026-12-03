@@ -965,6 +965,7 @@ void main()
         {
             DrawScenery(scene, frustum, debugFlat, blended: false);
             DrawScenery(scene, frustum, debugFlat, blended: true);
+            DrawClassicCarz98(scene, camera, frustum, debugFlat);
             // Report 72 E01: source-tagged night meshes (night windows,
             // night lights) only exist on their night schedule. They were
             // retained by 71B but hidden in daylight; here they draw once the

@@ -34,7 +34,8 @@ internal sealed record ClassicRoadTrafficBinding98(
             spans.Add(new(row.Handle, link.Start, link.End, state.TraversalLength,
                 definition?.EffectiveRateSeconds ?? 0f, definition?.SpeedMetersPerSecond ?? 10f,
                 arc => route.Route.Position(new(handle, arc, true)),
-                arc => NativeVehicleRenderPlacement.ToRender(route.Route.Tangent(new(handle, arc, true)))));
+                arc => NativeVehicleRenderPlacement.ToRender(route.Route.Tangent(new(handle, arc, true))),
+                style.GroundedOffsetM.GetValueOrDefault()));
             bounds.Add(row.Handle, state.Bounds);
         }
 

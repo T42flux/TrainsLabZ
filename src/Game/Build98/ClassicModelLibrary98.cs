@@ -134,11 +134,16 @@ public static partial class AssetLoader
     internal static Dictionary<string, byte[]> ReadClassicLibrary98(string userData, SurveyorNativeKuid key,
         JsonObject row, CancellationToken cancellation)
     {
-        string root = Path.Combine(userData, "local");
+        return ReadClassicLibraryMembers98(Path.Combine(userData, "local"), key,
+            row["name"]!.GetValue<string>(), row["dependencies"]!.AsArray().Select(value => value!.GetValue<string>()), cancellation);
+    }
+
+    private static Dictionary<string, byte[]> ReadClassicLibraryMembers98(string root, SurveyorNativeKuid key,
+        string name, IEnumerable<string> dependencies, CancellationToken cancellation)
+    {
         string original = PortablePath98(root, PortableOriginalFolder98(key));
         string converted = PortablePath98(root, FormattableString.Invariant($"converted/{key.User}-{key.Content}-{key.Version}"));
-        var files = ClassicSourceGroundTextures98.ModelLibrary98.InstalledMembers(original, converted, key,
-            row["name"]!.GetValue<string>(), row["dependencies"]!.AsArray().Select(value => value!.GetValue<string>()));
+        var files = ClassicSourceGroundTextures98.ModelLibrary98.InstalledMembers(original, converted, key, name, dependencies);
         var source = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
         int remaining = ClassicSourceImports98.MaximumSourceBytes;
         foreach (var (member, path) in files)

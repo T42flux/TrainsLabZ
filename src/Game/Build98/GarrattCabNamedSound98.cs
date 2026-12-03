@@ -35,7 +35,13 @@ public sealed partial class AudioEngine
     internal static bool IsPreparedWorldPcm98(byte[] bytes) => DecodeWav(bytes) is { } pcm &&
         pcm.channels == 1 && pcm.bits is 8 or 16 && pcm.rate == 22050 && pcm.data.Length > 0;
 
-    internal bool RegisterPreparedWorldSample98(string id, byte[] bytes, string sha, bool classicHtml = false)
+    internal bool RegisterPreparedWorldSample98(string id, byte[] bytes, string sha, bool classicHtml = false) =>
+        RegisterPreparedSample98(id, bytes, sha, classicHtml ? static wav => DecodeWav(wav) is not null : IsPreparedWorldPcm98);
+
+    internal bool RegisterPreparedPositionalSample98(string id, ReadOnlyMemory<byte> source, string sha) =>
+        RegisterPreparedSample98(id, source.ToArray(), sha, static bytes => DecodeWav(bytes) is { channels: 1 });
+
+    private bool RegisterPreparedSample98(string id, byte[] bytes, string sha, Func<byte[], bool> validPcm)
     {
         if (_preparedWaves98.TryGetValue(id, out var existing))
         {
@@ -43,8 +49,7 @@ public sealed partial class AudioEngine
                 throw new InvalidDataException("Prepared world sound ID has different source bytes: " + id);
             return true;
         }
-        bool validPcm = classicHtml ? DecodeWav(bytes) is not null : IsPreparedWorldPcm98(bytes);
-        if (PreparedLocalVehicleStore98.Hash(bytes) != sha || !validPcm || _files.ContainsKey(id))
+        if (PreparedLocalVehicleStore98.Hash(bytes) != sha || !validPcm(bytes) || _files.ContainsKey(id))
             throw new InvalidDataException("Prepared world sound identity or PCM differs: " + id);
         _preparedWaves98.Add(id, bytes);
         _files.Add(id, id);

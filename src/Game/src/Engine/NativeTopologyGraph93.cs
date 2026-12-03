@@ -49,6 +49,20 @@ public sealed class NativeTopologyGraph93
         var vertices=new List<float>();var edges=new List<uint>();var paths=new Dictionary<uint,int[]>();var pathEdges=new Dictionary<uint,int[]>();var nodes=new Dictionary<uint,int>();var styleNodes=new Dictionary<(uint,string),int>();var nativeOwners=new List<uint>();var handles=new List<LinkHandle>();var styles=new List<SplineStyleRun>();
         // Spell the native coordinate transform without source-world rounding.
         Vector3 Knot(uint knot){var p=source.Knots[knot].Point;return new(p.Position.X+(short)p.Sector*720f,p.Position.Z,-(p.Position.Y+(short)(p.Sector>>16)*720f));}
+        bool MixedRoadProjection(uint knot)
+        {
+            bool elevated = false, draped = false;
+            foreach (uint handle in source.Knots[knot].Handles)
+            {
+                if (!source.Links.TryGetValue(handle, out var incident) ||
+                    !actualOriginal.SplineAssets.TryGetValue(incident.Kuid, out var style) ||
+                    SourceClass93(actualOriginal, incident, style) != "road") continue;
+                if (exactCurrent.Projection!.Owners[handle].PreservesCurve) elevated = true;
+                else draped = true;
+            }
+            return elevated && draped;
+        }
+
         int Node(uint knot,string resource,Vector3 p)
         {if(styleNodes.TryGetValue((knot,resource),out int old)){if((new Vector3(vertices[old*3],vertices[old*3+1],vertices[old*3+2])-p).Length<=.5f)return old;int apart97=vertices.Count/3;vertices.AddRange(new[]{p.X,p.Y,p.Z});nativeOwners.Add(knot);return apart97;} /* build97: weld small per-link projection gaps (Outback bridges), keep big ones apart */int index=vertices.Count/3;vertices.AddRange(new[]{p.X,p.Y,p.Z});nativeOwners.Add(knot);styleNodes.Add((knot,resource),index);nodes.TryAdd(knot,index);return index;}
         foreach(var link in source.Links.Values.OrderBy(l=>l.Id))
@@ -60,7 +74,12 @@ public sealed class NativeTopologyGraph93
             if(actualClass!="rail") // build97: rail bridges keep their exact knots (their middle samples are not projected either)
             {
                 uint sa=curve.Sector,sb=curve.Sector;var pa=exactCurrent.Projection!.Projection.Project(link.Id,ref sa,native.PositionAt(0));var pb=exactCurrent.Projection.Projection.Project(link.Id,ref sb,native.PositionAt(native.Length));
-                a=new(pa.X+(short)sa*720f,pa.Z,-(pa.Y+(short)(sa>>16)*720f));b=new(pb.X+(short)sb*720f,pb.Z,-(pb.Y+(short)(sb>>16)*720f));
+                // Both stretches share this saved topology owner. The ordinary stretch
+                // still uses its individual terrain projection for interior samples.
+                if (actualClass != "road" || !MixedRoadProjection(link.Start))
+                    a = new(pa.X + (short)sa * 720f, pa.Z, -(pa.Y + (short)(sa >> 16) * 720f));
+                if (actualClass != "road" || !MixedRoadProjection(link.End))
+                    b = new(pb.X + (short)sb * 720f, pb.Z, -(pb.Y + (short)(sb >> 16) * 720f));
             }
             bool collapsedRail = actualClass == "rail" && a == b &&
                 source.CompositeParents.ContainsKey(link.Id) && exactCurrent.HasPointLink97f11(link.Id);

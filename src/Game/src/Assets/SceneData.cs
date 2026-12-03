@@ -448,6 +448,7 @@ public sealed class SplineAssetInfo
     internal bool RuntimeOnlyStock98 { get; set; }
     internal bool RigidLegacyOther98 { get; init; }
     internal bool? VisibleOnMinimap98 { get; init; }
+    internal ClassicRoadTrafficDefinition98? RoadTraffic98 { get; set; }
 
     /// <summary>Original legacy ChunkyTrack inputs and generated-surface
 

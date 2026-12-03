@@ -6,6 +6,8 @@ using TrainzLab.Engine.Surveyor.Native;
 using RawVehicle = TrainzLab.Assets.ClassicSourceGroundTextures98.RawOrdinaryVehicle;
 using RawScenery = TrainzLab.Assets.ClassicSourceGroundTextures98.RawScenery;
 using ModelLibrary = TrainzLab.Assets.ClassicSourceGroundTextures98.ModelLibrary98;
+using Carz = TrainzLab.Assets.ClassicSourceGroundTextures98.ClassicCarzAssetBinding98;
+using CarzPortable = TrainzLab.Assets.ClassicSourceGroundTextures98.CarzPortable98;
 
 namespace TrainzLab.Assets;
 
@@ -212,6 +214,7 @@ public static partial class ClassicSourceImports98
         try
         {
             string kind = ClassicSourceGroundTextures98.ReadOwnerKind(configName, bytes);
+            if (kind == "scenery" && CarzPortable.IsLinkedCar(configName, bytes)) return CarzPortable.Kind;
             if (kind == ClassicSourceGroundTextures98.DriverMesh.Kind && ModelLibrary.IsPassiveMesh(configName, bytes))
                 return ModelLibrary.Kind;
             return IsRouteOwner(kind) || kind is "groundtexture" or "consist" or "scenery" or "track" or "bridge" or "mospeedboard" or "mosignal" or "mojunction" ||
@@ -238,6 +241,7 @@ public static partial class ClassicSourceImports98
             ClassicSourceGroundTextures98.DriverCharacter.Kind => ClassicSourceGroundTextures98.DriverCharacter.ReadOwner(configName, config, expected).Key,
             ClassicSourceGroundTextures98.DriverMesh.Kind => ClassicSourceGroundTextures98.DriverMesh.ReadOwner(configName, config, expected).Key,
             ModelLibrary.Kind => ModelLibrary.ReadOwner(configName, config, expected).Key,
+            CarzPortable.Kind => CarzPortable.Key(configName, config, expected),
             _ => throw new InvalidDataException("Unsupported Classic source kind: " + kind)
         };
 
@@ -305,8 +309,9 @@ public static partial class ClassicSourceImports98
         private readonly HashSet<SurveyorNativeKuid> keys = [];
         private readonly Dictionary<SurveyorNativeKuid, RawVehicle.Source> vehicleSources = [];
         private readonly Dictionary<SurveyorNativeKuid, Dictionary<string, byte[]>> modelLibraries = [];
-        private readonly Dictionary<SurveyorNativeKuid, (RawScenery.Owner Owner, Dictionary<string, byte[]> Files,
-            string? DownloadStationId)> linkedScenery = [];
+        private sealed record LinkedScenery(SurveyorNativeKuid Request, string[] Dependencies,
+            Dictionary<string, byte[]> Files, string? DownloadStationId, Carz.Owner? MovingOwner);
+        private readonly Dictionary<SurveyorNativeKuid, LinkedScenery> linkedScenery = [];
         private int contentsBytes;
         private long decodedBytes;
         private readonly Dictionary<SurveyorNativeKuid, (string Kind, ClassicRawRouteNative98.Owner Source)> routeSources = [];
@@ -323,11 +328,13 @@ public static partial class ClassicSourceImports98
         internal void AddCompanion(string kind, RawScenery.Owner? scenery, SurveyorNativeKuid key,
             Dictionary<string, byte[]> files, string? downloadStationId, CancellationToken cancellation)
         {
-            if (scenery?.MeshLibrary98 is not null)
+            var moving = kind == CarzPortable.Kind ? Carz.ReadOwner(files, key) : null;
+            if ((moving?.LibraryRequest ?? scenery?.MeshLibrary98) is { } request)
             {
+                string[] dependencies = scenery?.Dependencies ?? [request.ToString()];
                 if (keys.Contains(key) || vehicleSources.ContainsKey(key) ||
                     keys.Count + vehicleSources.Count + linkedScenery.Count >= MaximumAssets ||
-                    !linkedScenery.TryAdd(key, (scenery, files, downloadStationId)))
+                    !linkedScenery.TryAdd(key, new(request, dependencies, files, downloadStationId, moving)))
                     throw new InvalidDataException("Too many or repeated exact Classic KUIDs: " + key);
                 return;
             }
@@ -343,15 +350,23 @@ public static partial class ClassicSourceImports98
             if (linkedScenery.Count == 0) return;
             var installed = AssetLoader.InstalledClassicLibraries98(userData);
             var available = modelLibraries.Keys.Concat(installed.Keys).ToHashSet();
-            var groups = linkedScenery.Values.GroupBy(source => ModelLibrary.Resolve(source.Owner.MeshLibrary98!.Value, available)).ToArray();
+            var groups = linkedScenery.GroupBy(pair => ModelLibrary.Resolve(pair.Value.Request, available)).ToArray();
             linkedScenery.Clear();
             foreach (var group in groups)
             {
                 var files = installed.TryGetValue(group.Key, out var published) ?
                     AssetLoader.ReadClassicLibrary98(userData, group.Key, published, cancellation) : modelLibraries[group.Key];
-                foreach (var source in group)
-                    AddPrepared(RawScenery.Convert(source.Files, source.Owner.Key, source.DownloadStationId,
+                Carz.Library? movingLibrary = null;
+                foreach (var (key, source) in group)
+                {
+                    if (source.MovingOwner is { } moving)
+                    {
+                        movingLibrary ??= new(files, group.Key, cancellation);
+                        AddPrepared(CarzPortable.Prepare(movingLibrary.Bind(moving), source.Files, source.DownloadStationId, cancellation));
+                    }
+                    else AddPrepared(RawScenery.Convert(source.Files, key, source.DownloadStationId,
                         cancellation, (group.Key, files)));
+                }
             }
         }
 
@@ -407,7 +422,7 @@ public static partial class ClassicSourceImports98
             available.UnionWith(rows.SelectMany(row => row.Dependencies).Select(AssetLoader.ImportedContentKey98));
             foreach (var source in vehicleSources.Values) available.UnionWith(source.Owner.Dependencies());
             foreach (var source in linkedScenery.Values)
-                available.UnionWith(source.Owner.Dependencies.Select(AssetLoader.ImportedContentKey98));
+                available.UnionWith(source.Dependencies.Select(AssetLoader.ImportedContentKey98));
             foreach (var row in routeSources.Values)
             {
                 available.UnionWith((row.Source.Dependencies ?? []).Select(AssetLoader.ImportedContentKey98));

@@ -1,4 +1,4 @@
-"""Build independently authored FT2E block images and compute the host RGBA oracle."""
+"""Build FT2E block images and compute the RGBA oracle from the authored base mip."""
 
 import hashlib
 import json
@@ -9,7 +9,8 @@ import sys
 
 DELIVERY = Path(__file__).resolve().parent
 sys.path.insert(0, str(DELIVERY.parent / "TrainsLabZ" / "tools" / "content"))
-from pc_baked_texture98 import decode_pc_baked_texture
+from pc_baked_texture98 import decode_bc3, decode_pc_baked_texture
+from texture_decode import decode_dxt1
 
 
 def packed_codes(codes, bits):
@@ -41,7 +42,9 @@ def texture(codec, width, height, seed, endpoints, flag=1):
     header = b"FT2E" + struct.pack("<III", 8, width, height)
     header += bytes((0, levels, 1 if codec == b"1txd" else 3, 0, 1, 3, 3, 1))
     header += struct.pack("<I", flag) + codec + bytes((193, 87, 52, 201))
-    return header + struct.pack(f"<{levels}I", *map(len, payload)) + b"".join(payload)
+    length_table = struct.pack(f"<{levels}I", *map(len, payload))
+    # The table lists the base first. The blocks in the file begin with the smallest mip.
+    return header + length_table + b"".join(reversed(payload)), payload[0]
 
 
 def replace(raw, offset, replacement):
@@ -70,8 +73,11 @@ def create(out):
     fixture = {"positive": {}, "refusal": {}}
     for seed, (name, codec, width, height, endpoints, flag) in enumerate(specs, start=4721):
         file = name + ".texture"
-        data = texture(codec, width, height, seed, endpoints, flag)
-        image = decode_pc_baked_texture(data)
+        data, base_blocks = texture(codec, width, height, seed, endpoints, flag)
+        if codec == b"5txd":
+            image = decode_bc3(width, height, base_blocks)
+        else:
+            image = decode_dxt1({"width": width, "height": height, "mips": [base_blocks]})
         rgba = image.tobytes()
         alpha = image[:, :, 3]
         (positives / file).write_bytes(data)

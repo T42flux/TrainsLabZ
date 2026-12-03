@@ -41,7 +41,7 @@ internal sealed class ExternalSplineLodDraw98 : IDisposable
     private readonly Dictionary<string, Texture> _textures = new(StringComparer.Ordinal);
     private bool _disposed;
 
-    internal ExternalSplineLodDraw98(IEnumerable<ExternalSplineLodModule98> modules, StockBumpMaterials98 sourceBump)
+    internal ExternalSplineLodDraw98(IEnumerable<ExternalSplineLodModule98> modules, StockBumpMaterials98? sourceBump)
     {
         var counts = new Dictionary<MeshKey, int>();
         try
@@ -87,8 +87,10 @@ internal sealed class ExternalSplineLodDraw98 : IDisposable
                         ClassicLighting98 = lighting,
                         Finish97f12 = lighting is { } terms && terms.Specular != Vector3.Zero
                             ? new(WorldFinishMode.ClassicDirectSpecular, null, 0, terms.SpecularAndPower) : null,
-                        StockBump98 = bump is not null && normalPath is not null ?
-                            sourceBump.ResolveExternalSpline98(TextureFor(normalPath), bump.Terms) : null };
+                        StockBump98 = bump is not null && normalPath is not null
+                            ? (sourceBump ?? throw new InvalidDataException("Missing original spline bump lookup."))
+                                .ResolveExternalSpline98(TextureFor(normalPath), bump.Terms)
+                            : null };
                     materials.Add(materialKey, material);
                 }
                 var mesh = InstancedMesh.CreateExternalSpline98(Interleave(source.Vertices, key.Tangents),
@@ -264,7 +266,7 @@ internal sealed class ExternalSplineLodDraw98 : IDisposable
 public sealed partial class Scene
 {
     internal ExternalSplineLodDraw98 CreateExternalSplineLodDraw98(IEnumerable<ExternalSplineLodModule98> modules)
-        => new(modules, _stockBump98 ?? throw new InvalidDataException("Missing original spline bump lookup."));
+        => new(modules, _stockBump98);
 }
 
 public sealed partial class Renderer

@@ -120,6 +120,7 @@ public sealed partial class NativeNormalSession : IDisposable
     public TrainSim World { get; }
     public NativeNormalSessionOrigin Origin { get; }
     public NativeAuthoredRouteBinding Route { get; }
+    internal bool RoadTrafficFramePrepared98 { get; set; }
     internal InProcessCrossingRuntime83? RoadTrafficCrossingOwner98 { get; set; }
     internal ClassicRoadTrafficDriver98? RoadTrafficFrame98 { get; set; }
     /// <summary>Scenery uses the SAME saved original RNG owner as the world.</summary>

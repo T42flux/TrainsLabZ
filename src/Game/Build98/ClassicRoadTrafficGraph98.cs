@@ -1,3 +1,5 @@
+using OpenTK.Mathematics;
+
 namespace TrainzLab.Engine;
 
 internal readonly record struct ClassicRoadTrafficLane98(ClassicRoadTrafficSpan98 Span, bool Reverse)
@@ -6,7 +8,7 @@ internal readonly record struct ClassicRoadTrafficLane98(ClassicRoadTrafficSpan9
     internal uint Exit => Reverse ? Span.Start : Span.End;
 }
 
-internal sealed class ClassicRoadTrafficGraph98
+internal sealed class ClassicRoadTrafficGraph98 : INativeTrackRoute
 {
     internal enum CrossingPhase { Open, Closing, Closed, Opening }
     internal sealed record Crossing(int Index, IReadOnlyList<uint> Stops, IReadOnlyList<uint> Roads,
@@ -102,24 +104,65 @@ internal sealed class ClassicRoadTrafficGraph98
     }
 
     internal bool HasPrevious(ClassicRoadTrafficLane98 lane) =>
-        Neighbour(lane with { Reverse = !lane.Reverse }, reciprocal: true) is not null;
+        _ports.Neighbour(lane.Reverse ? lane.Span.End : lane.Span.Start, lane.Span.Handle).HasValue;
+
+    internal readonly record struct LookaheadSection(ClassicRoadTrafficLane98 Lane,
+        float StartDistance, float EndDistance, bool Crossing, bool RequiresStop);
+
+    internal static float LookaheadReach(float speed) => MathF.Max(250f, 5f * speed);
+
+    internal IEnumerable<LookaheadSection> LookAhead(ClassicRoadTrafficLane98 lane, float travelArc, float reach)
+    {
+        float start = -travelArc;
+        for (int steps = 0; steps < MaxLookaheadSpans && start < reach; steps++)
+        {
+            float end = start + lane.Span.Length;
+            if (end < reach && _stopOwners.TryGetValue(lane.Exit, out var owner))
+            {
+                yield return new(lane, start, end, true, _clocks[owner.Index].Phase != CrossingPhase.Open);
+                yield break;
+            }
+            // A native actor may still be seen on the last entered span beyond the reach.
+            yield return new(lane, start, end, false, false);
+            if (end >= reach || Neighbour(lane, reciprocal: true) is not { } next) yield break;
+            start = end;
+            lane = next;
+        }
+    }
 
     internal float? CrossingClearance(ClassicRoadTrafficLane98 lane, float travelArc, float speed)
     {
         if (Held(lane.Span.Handle)) return null;
-        float reach = MathF.Max(250f, 5f * speed);
-        float distance = -travelArc;
-        for (int steps = 0; steps < MaxLookaheadSpans; steps++)
-        {
-            distance += lane.Span.Length;
-            if (distance >= reach) return null;
-            if (_stopOwners.TryGetValue(lane.Exit, out var owner))
-                return _clocks[owner.Index].Phase == CrossingPhase.Open ? null : distance - 5f;
-            var next = Neighbour(lane, reciprocal: true);
-            if (next is not { } continuation) return null;
-            lane = continuation;
-        }
+        foreach (var section in LookAhead(lane, travelArc, LookaheadReach(speed)))
+            if (section.RequiresStop) return section.EndDistance - 5f;
         return null;
+    }
+
+    // The visual pose's +1 m sample uses ordinary TrackPosition traversal. The motion
+    // consumer separately requires spatial membership before accepting a destination.
+    bool INativeTrackRoute.TryLength(int edge, out float length)
+    {
+        bool found = _spans.TryGetValue((uint)edge, out var span);
+        length = span?.Length ?? 0f;
+        return found;
+    }
+
+    bool INativeTrackRoute.TryContinue(NativeTrackCoordinate coordinate, bool forward, out int edge, out bool flipped)
+    {
+        edge = -1;
+        flipped = false;
+        if (!_spans.TryGetValue((uint)coordinate.Edge, out var span) ||
+            Neighbour(new(span, forward != coordinate.Flipped), reciprocal: false) is not { } next)
+            return false;
+        edge = checked((int)next.Span.Handle);
+        flipped = forward != next.Reverse;
+        return true;
+    }
+
+    internal Vector3 SamplePosition(NativeTrackCoordinate coordinate)
+    {
+        var span = _spans[(uint)coordinate.Edge];
+        return span.Position(coordinate.Flipped ? coordinate.Distance : span.Length - coordinate.Distance);
     }
 
     private ClassicRoadTrafficLane98? Neighbour(ClassicRoadTrafficLane98 lane, bool reciprocal)

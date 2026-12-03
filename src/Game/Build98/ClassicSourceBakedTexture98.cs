@@ -32,8 +32,8 @@ public static partial class ClassicSourceGroundTextures98
             throw BakedTextureError(path, "unsupported baked texture mip or header mode");
 
         int blockSize = bc3 ? 16 : 8;
-        // The length table follows the four swatch bytes. All mips must fit
-        // their own block extents, even though the portable PNG uses the base.
+        // The length table follows the swatch and lists the largest extent first.
+        // The compressed payload stores the smallest mip first and the base last.
         int start = 36 + levels * sizeof(uint);
         if (start > data.Length)
             throw BakedTextureError(path, "truncated baked texture mip length table");
@@ -51,7 +51,8 @@ public static partial class ClassicSourceGroundTextures98
         if (position != data.Length)
             throw BakedTextureError(path, "unexpected baked texture tail");
 
-        byte[] pixels = DecodeBakedBlocks(data.Slice(start, Blocks(width) * Blocks(height) * blockSize),
+        int baseExtent = Blocks(width) * Blocks(height) * blockSize;
+        byte[] pixels = DecodeBakedBlocks(data.Slice(position - baseExtent, baseExtent),
             width, height, bc3, blockSize, cancellation);
         return new(width, height, pixels, true);
     }
@@ -90,7 +91,7 @@ public static partial class ClassicSourceGroundTextures98
         if (BinaryPrimitives.ReadUInt32LittleEndian(info[8..]) != levels)
             throw BakedTextureError(path, "unsupported JIRF baked texture mip count");
 
-        // Unlike FT2E, the original JIRF stores mips from 1x1 up to the base image.
+        // The original JIRF frames each mip from 1x1 up to the base image.
         int position = InfoOffset + InfoSize;
         int blockSize = bc3 ? 16 : 8;
         ReadOnlySpan<byte> baseMip = default;

@@ -56,6 +56,14 @@ public sealed partial class AudioEngine
         }
         return false;
     }
+    internal void DelayOriginalPositionalSound98(string tag, float clock)
+    {
+        // Native 1e46e8 uses a local clock-seeded generator for the source start delay.
+        var random = new NativeOriginalRandom(unchecked((uint)(int)(clock * 1000) + 10));
+        float unit = (float)((double)random.NextWord() / uint.MaxValue);
+        DelayVoice(tag, (int)(unit * 4000f));
+    }
+
     private void TickDelayedStarts()
     {
         for(int i=_delayedStarts.Count-1;i>=0;i--)

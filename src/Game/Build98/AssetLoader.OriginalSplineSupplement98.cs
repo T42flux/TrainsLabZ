@@ -13,12 +13,18 @@ public static partial class AssetLoader
 
         // The alternate British context has independent stock IDs. Its
         // supplement can use the identical package stored under the main root.
-        var context = Directory.GetParent(catalog);
-        if (context?.Name != "british-builtin" || context.Parent?.Name != "surveyor-contexts" ||
-            context.Parent.Parent is not { } root)
+        if (Directory.GetParent(catalog) is not { } context ||
+            BuiltInSurveyorInstallation98(context.FullName) is not { } installation)
             return null;
-        string shared = Path.Combine(root.FullName, "catalog", OriginalSplineSupplement98);
+        string shared = Path.Combine(installation, "catalog", OriginalSplineSupplement98);
         return File.Exists(Path.Combine(shared, "manifest.json")) ? shared : null;
+    }
+
+    internal static string? BuiltInSurveyorInstallation98(string assets)
+    {
+        var context = new DirectoryInfo(assets);
+        return context is { Name: "british-builtin", Parent: { Name: "surveyor-contexts", Parent: { } installation } }
+            ? installation.FullName : null;
     }
 
     private static void LoadOriginalSplineSupplement98(string catalog, List<MaterialData> materials,

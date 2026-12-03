@@ -2200,6 +2200,7 @@ public sealed partial class Scene : IDisposable
             b.Mesh.Dispose();
         foreach (Mesh mesh in _consistMeshes.Values)
             mesh.Dispose();
+        DisposeClassicCarzSurfaces98();
         foreach (var wheels in _customBogieDraws98.Values)
             if (wheels is not null)
                 foreach (var item in wheels) item.Draw.Mesh.Dispose();
