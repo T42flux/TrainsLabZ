@@ -2,9 +2,27 @@
 
 TrainsLabZ is a private train simulator project for Windows and Android, based on N3V Games’ **Trainz Simulator for Android**. The project uses **Trainz Simulator 1.3.7, build 57908** as its main reference. We compare the same assets and player actions in both games, and record intentional port fixes when the original leaves an asset broken or invisible.
 
-- **Driver and QuickDrive** let you run a session or explore a route, drive from the cab, switch views, operate junctions and manage consists.
-- **Surveyor** is the route and session editor for terrain, scenery, track, signals, rolling stock and session rules. Save a route and use F2 on Windows to test it in Driver.
-- **Railyard and Imported Content** let you browse rolling stock and local assets, preview supported vehicles and inspect missing dependencies.
+## What you can do
+
+- **Drive trains** in Free Drive, QuickDrive and authored sessions. Use the simple driving dial or interactive cab controls, select a train by clicking it, follow it in Chase view or explore with the free-roaming compass. The map shows trains, track, junctions and route markers. Driver also has trackside cameras, a speed and next-signal HUD, messages, and in-world instructions for session objectives.
+- **Operate a railway.** Couple and uncouple wagons, set two- and three-way junctions, use turntables, and assign AI driver commands. The simulation covers signals and route occupancy, speed limits, wheel slip and sanding, derailments, electric pantographs and industry cargo. Session rules can assign drivers and objectives, control timing, or change the world as a scenario progresses.
+- **Build and edit in Surveyor.** Create or edit routes and sessions, shape and paint terrain, add baseboards and water, and place scenery, splines, junctions, signals and trains. The editor has asset palettes, layers, a session and rule editor, a mini-map and placement tools for both mouse and touch. Save an edit and press F2 on Windows to try it in Driver.
+- **Browse rolling stock and local assets.** Railyard previews supported vehicles. Imported Content groups assets by kind and shows author, date, preview and dependency information when available.
+- **Save and resume.** Driver saves preserve the running session, and Surveyor saves preserve route and session edits. Cold-reopen checks exercise restoration after starting a new process.
+
+## How the port has developed
+
+| Area | Work delivered so far |
+| --- | --- |
+| Routes and sessions | Rebuilt route loading, track and scenery for routes including British Midlands, City and Country USA and Outback Australia. Added Black Forest and Rosworth Vale support. Highland Valley Industries and Northbay County serve as prepared Classic route fixtures for Driver, Surveyor and save/restore checks. Authored scenarios, QuickDrive, tutorials and session-rule editing each have their own test paths. |
+| Simulation | Moved stock behaviour into compiled C# owners. Added and refined AI routing, rail occupancy, junction selection, signal aspects, train contacts, coupling, turntables, steam and electric operation. Kept separate checks for stock and imported rolling stock and industries. |
+| Rendering and animation | Refined terrain and materials, lighting, fog, weather, water and shadows. Added and corrected signal lamps and coronas, headlights and tail lamps, smoke and scenery effects, animated wheels and rods, and rigged cab and vehicle parts. Route and vehicle LOD, reusable meshes and shared draws help keep large scenes practical. |
+| Audio | Reworked locomotive engine loops and throttle transitions, speed-matched steam chuffs, horns, bells, bogie and coupler sounds, junction effects, and route and scenery ambience. Tied playback to vehicle, track and scenery owners so effects follow the relevant source. |
+| Interface and controls | Reworked the route/session menus, Railyard, QuickDrive, pause and save flows, driver list and commands, tools and messages, map transitions and settings. Surveyor adds editing panels, spline handles, placement previews and search. Windows pointer and Android touch paths have separate checks. |
+| Loading and performance | Reduced repeated route preparation, staged expensive content work, and measured frame time under controlled stock train workloads. Terrain, splines, scenery and rolling stock have separate loading and rendering checks. |
+| Windows and Android | Built and tested Windows desktop stages and signed ARM64 Android packages, with compact content manifests and a consistent user-data layout. Added restart-based import staging and Android error display and log export. Release packages are built separately from the source snapshots. |
+
+The comparison work uses the original’s visible behaviour and authored data where available. Comparable saves are checked at the byte or decoded-value level. Rendering, input and gameplay checks exercise the same action in both games. Port additions, including its custom camera transitions and local content browser, remain part of the project.
 
 ## Importing Trainz content
 
