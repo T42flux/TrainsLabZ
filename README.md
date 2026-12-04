@@ -43,12 +43,12 @@ The current scope excludes TANE and newer formats, including TRS19 and TRS22 for
 
 ## Build 98 status
 
-**0.9.8 is in development.** The 0.9.8 Alpha 1 Android APK is planned as a private handset test after the current batch passes. This repository tracks source snapshots separately from playable builds.
+**0.9.8 Alpha 1 is packaged for private Android handset testing.** The signed ARM64 APK was built from r798. Package checks verified its signer, 17,223 content paths and the embedded Surveyor assembly. The final Build 98 release remains in development. This repository tracks source snapshots separately from playable builds.
 
-- **Importer intake on r797** passed 851 of 939 cases, up from 846 with zero losses. Of those, 769 passed from the selected source and 82 passed when tested with additional local dependency providers. This measures intake on the pinned sample. Rendering, gameplay, Save/F2 and cold reopen each have separate checks.
-- **Windows checks** passed 33 of 33 stock Save/F2 checks and 69 of 69 targeted regression checks on r797. The previous r796 build passed all 288 checks in the full Windows regression.
+- **Importer intake on r798** passed 851 of 939 cases, with zero losses from r797. Of those, 769 passed from the selected source and 82 passed when tested with additional local dependency providers. This measures intake on the pinned sample. Rendering, gameplay, Save/F2 and cold reopen each have separate checks.
+- **Windows checks on r798** passed 33 of 33 stock Save/F2 checks and all 288 full regression checks.
 - **Android comparison** uses disposable original and port emulator profiles. Signed r796 passed paired scenery placement and save/reopen checks. Handset testing of Alpha 1 is separate.
-- **Current work** includes shared legacy import and dependency support, an event-driven C# GameScript runtime for imported assets, and continued original-to-port comparisons in Driver and Surveyor. Stock routes, signals and rules continue to use their compiled C# implementations.
+- **Current work** includes shared legacy import and dependency support, bringing imported assets into the new event-driven C# GameScript runtime, and continued original-to-port comparisons in Driver and Surveyor. Stock routes, signals and rules continue to use their compiled C# implementations.
 
 This private repository carries project source and manifests. Build dependencies, third-party content, player data, signing material and APKs live outside Git.
 
