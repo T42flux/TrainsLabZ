@@ -26,7 +26,9 @@ The comparison work uses the original’s visible behaviour and authored data wh
 
 ## Importing Trainz content
 
-The compatibility target is legacy Trainz content through **Trainz 12 (`trainz-build` 3.8)**. In **Imported Content**, choose a loose KUID asset folder or an installed `hash-*` content folder. For Download Station content, use Trainz Content Manager to obtain the asset, then choose its local folder in TrainsLabZ. Import the route, its session and their dependencies together when available. Restart TrainsLabZ to apply queued imports and removals.
+The Build 98 importer accepts assets from any Trainz version when it recognises their formats, fields and dependencies. **Trainz 12 (`trainz-build` 3.8) and older** is the full compatibility target. Newer assets may look different than in newer versions of Trainz. Routes and sessions newer than Trainz 12 are unsupported.
+
+In **Imported Content**, choose a loose KUID asset folder or an installed `hash-*` content folder. For Download Station content, use Trainz Content Manager to obtain the asset, then choose its local folder in TrainsLabZ. Import the route, its session and their dependencies together when available. Restart TrainsLabZ to apply queued imports and removals.
 
 Acceptance depends on the exact asset revision, its dependencies and the features it uses. The table shows how many cases in the fixed local test set passed intake on r797 on 4 December 2026.
 
@@ -39,13 +41,14 @@ Acceptance depends on the exact asset revision, its dependencies and the feature
 | Trainz 12 | 3.5–3.8 | 42 / 63 |
 | Source omits a build tag | — | 213 / 229 |
 
-The current scope excludes TANE and newer formats, including TRS19 and TRS22 formats, PBR materials, SpeedTree, payware and protected scripts. The user-facing importer takes folders. The lab’s test set also uses archived sources so the same assets can be replayed across builds.
+The importer still requires supported file formats and content rights. PBR materials, SpeedTree, payware and protected scripts are outside its current scope. The user-facing importer takes folders. The lab’s test set also uses archived sources so the same assets can be replayed across builds.
 
 ## Build 98 status
 
 **0.9.8 Alpha 1 is packaged for private Android handset testing.** The signed ARM64 APK was built from r798. Package checks verified its signer, 17,223 content paths and the embedded Surveyor assembly. The final Build 98 release remains in development. This repository tracks source snapshots separately from playable builds.
 
-- **Importer intake on r798** passed 851 of 939 cases, with zero losses from r797. Of those, 769 passed from the selected source and 82 passed when tested with additional local dependency providers. This measures intake on the pinned sample. Rendering, gameplay, Save/F2 and cold reopen each have separate checks.
+- **Importer intake on r798** passed 851 of the 939 pinned Trainz 12 and older cases, with zero losses from r797. Of those, 769 passed from the selected source and 82 passed with additional local dependency providers. The Build 98 release target is 917. Rendering, gameplay, Save/F2 and cold reopen each have separate checks.
+- **Newer assets** have a separate test cohort. The initial on-disk inventory reported 83 assets at builds 3.9–4.6 and 56 at 5.x. A subsequent indexed set on the r799t10 Windows development build passed 5 of 102 at builds 3.9–4.6 and 0 of 45 at 5.x. This is intake evidence for the development build. Alpha 1 remains on r798.
 - **Windows checks on r798** passed 33 of 33 stock Save/F2 checks and all 288 full regression checks.
 - **Android comparison** uses disposable original and port emulator profiles. Signed r796 passed paired scenery placement and save/reopen checks. Handset testing of Alpha 1 is separate.
 - **Current work** includes shared legacy import and dependency support, bringing imported assets into the new event-driven C# GameScript runtime, and continued original-to-port comparisons in Driver and Surveyor. Stock routes, signals and rules continue to use their compiled C# implementations.
